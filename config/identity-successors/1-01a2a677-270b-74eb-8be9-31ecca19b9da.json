@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:3780a060a8ee0d155da3ab597eb3f4ede2d9bf8decf48040906303d4b2c4b56d",
+   "successor": "blake3:b41915827387e2f5d414c5205b20d8e4a924384130247a657d072c88c24f6ccb",
+   "change": "A company filing of up to 20 MB is read",
+   "reason": "A filing over the earlier 10 MB cap is acquired where it was left unread; a filing within that cap is acquired and read the same"
+  }
+ ]
+}

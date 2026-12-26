@@ -13,6 +13,7 @@ import json
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -155,6 +156,11 @@ def test_a_resumed_campaign_spends_only_its_remainder_and_refuses_before_exceedi
     ):
         transport.get(INVENTORY, maximum_bytes=1)
     assert len(served) == 3
+
+    # A later release's document cap is no total: the campaign goes on with what it left.
+    wider = replace(DECLARATION, maximum_document_bytes=1_200)
+    with SecCampaignLedger.open(path, declaration=wider) as resumed:
+        assert resumed.summary()["bytes_remaining"] == 0
 
     # The same id with other totals is another campaign, not a widening.
     with pytest.raises(ValueError, match="sec_campaign_declaration_mismatch"):

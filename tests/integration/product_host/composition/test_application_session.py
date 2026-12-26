@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
 from alphalattice.control.observation_runtime.telemetry.process_metrics import ProcessCapacityError
 from alphalattice.control.product_host.composition import application_session as session
+from alphalattice.evidence.alternative_evidence.runtime import execution
+from alphalattice.kernel.execution.spawn import TreeMemory
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/application_session.py"
 
@@ -80,3 +83,23 @@ def test_workers_start_within_the_grant_and_the_room_read_now(
     """requirement: a Task's workers start within its granted width and the room read now."""
     monkeypatch.setitem(session._KEPT_WIDTHS, "study", granted)
     assert admitted(held).width == width
+
+
+@pytest.mark.proves("product_host.kept_workers_fit_the_host_tree")
+def test_the_host_binds_its_one_reading_to_the_ledger_its_tasks_reserve_in(monkeypatch):
+    """requirement: a Task's lease and a buffer charge the serving tree's ledger by the one
+    meter's private bytes, and an incomplete reading admits neither, by its reason."""
+    memory, leases = TreeMemory("host", 10, "observe"), execution.TaskCpuLeases()
+    reading = {"private_bytes": 4, "unread": []}
+    monkeypatch.setattr(session, "TASK_LEASES", leases)
+    monkeypatch.setattr(session, "memory_reading", lambda: reading)
+    monkeypatch.setattr(session.spawn, "host_tree_memory", lambda: memory)
+    for install in ("install_kept_worker_admission", "install_memory_check"):
+        monkeypatch.setattr(session, install, lambda _check: None)
+    session.install_task_worker_admission()
+    policy = execution.CpuBudget(), execution.machine_load(sample_busy=False)
+    with leases.lease(UUID(int=1), 1, policy=policy, reserve=3):
+        assert memory.reserve(4).outcome == "refused"
+    assert memory.reserve(6).outcome == "admitted"
+    reading["unread"].append({"pid": 1})
+    assert memory.reserve(1).why == "the Host's tree read is incomplete: 1 processes unread"

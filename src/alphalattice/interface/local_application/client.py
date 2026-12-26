@@ -29,6 +29,11 @@ if TYPE_CHECKING:
     from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    bundle_workspace_location,
+    review_folder_requires_binding,
+)
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
 from alphalattice.interface.local_application import cli_invocation
@@ -42,9 +47,12 @@ from alphalattice.interface.local_application.cli_contract import (
     EXIT_CODES,
     INSTANCE_HEADER,
     LANGUAGE_HEADER,
+    LEAD_STEP,
+    LEAD_STEP_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     READ_OPERATIONS,
     READ_VIEW,
+    READS_ONLY_HEADER,
     ROAD_WAIT_EXPIRED,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     STEP_FIELDS,
@@ -53,7 +61,9 @@ from alphalattice.interface.local_application.cli_contract import (
     WORKBENCH_OFFER,
     WORKSPACE_FROM,
     WORKSPACE_HEADER,
+    WORKSPACE_PURPOSE_HEADER,
     Outcome,
+    WorkspacePurpose,
     agent_provenance_headers,
     agent_session,
     answer_json,
@@ -97,6 +107,7 @@ from alphalattice.interface.local_application.failure_codes import (
     host_contact_error,
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
+from alphalattice.interface.local_application.request_offers import stand_in
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_bundle_actions,
@@ -287,6 +298,9 @@ class LocalResearchClient:
         else:
             self.connection = LocalResearchConnection.read(self.workspace)
         self.timeout = timeout
+        self.sender: tuple[str, str] | None = None
+        """The agent session a server's client named for this call; None, the command's own."""
+        self.workspace_purpose: WorkspacePurpose | None = None
         named = {"goal_id": goal}
         whole_references(named, self.workspace)  # `--goal` as the compact view shows it
         self.goal = named["goal_id"]
@@ -437,12 +451,27 @@ class LocalResearchClient:
             **agent_provenance_headers(cli_invocation.environment(), self.goal),
             LANGUAGE_HEADER: ANSWER_LANGUAGE.get(),
         }
+        if self.sender is not None:
+            headers[AGENT_VENDOR_HEADER], headers[AGENT_SESSION_HEADER] = self.sender
+        if LEAD_STEP.get():
+            headers[LEAD_STEP_HEADER] = "1"
         if (
             READ_VIEW.get()[0] == "summary"
             and document is not None
             and document.get("operation") == "ANALYST_READS_SET"
         ):
             headers[ANALYST_DISPATCH_HEADER] = "1"
+        if document is not None and document.get("operation") in {
+            "GOAL_OPEN",
+            "ROAD_RUN",
+            "AGENT_BUNDLE_PREPARE",
+        }:
+            from alphalattice.interface.local_application.plain_agents import (  # lazy: a review
+                session_reads_only,
+            )
+
+            if session_reads_only(cli_invocation.environment()):
+                headers[READS_ONLY_HEADER] = "1"
         # The recorded loopback port itself: no configured proxy is consulted, and a redirect
         # is an answer, never followed.
         port = urlsplit(connection.url).port
@@ -488,6 +517,9 @@ class LocalResearchClient:
                 sent.latest = {}
             response = exchange.getresponse()
             status_code = response.status
+            purpose = response.getheader(WORKSPACE_PURPOSE_HEADER)
+            if purpose == "RESEARCH" or purpose == "TRYOUT":
+                self.workspace_purpose = cast(WorkspacePurpose, purpose)
             raw = response.read()
         except ConnectionRefusedError as error:
             # Nothing listens on the recorded port: the request never reached a Host.
@@ -842,10 +874,11 @@ def _bundle_output(
     expected: Mapping[str, str | None],
     *,
     retries: bool = False,
-    previous_index_digest: str | None = None,
-) -> tuple[set[str], bytes | None]:
+    previous: Sequence[Mapping[str, Any]] = (),
+) -> tuple[set[str], tuple[bytes, Any] | None]:
     """Reuse matching output; refuse other files. Only a CRO bundle's own folder, continued
-    (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it."""
+    (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it.
+    An index in an earlier spelling the Host names (`previous`) is kept, with its read limit."""
     try:
         if not directory.exists():
             return set(), None
@@ -867,13 +900,15 @@ def _bundle_output(
             elif path.is_file():
                 actual = path.read_bytes()
                 valid = actual == value.encode("utf-8")
-                if not valid and name == "README.md" and previous_index_digest is not None:
+                if not valid and name == "README.md" and previous:
                     from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
-                        verified_body,
+                        verified_bytes,
                     )
 
-                    previous_index = verified_body(actual, previous_index_digest, form="raw")
-                    valid = previous_index is not None
+                    index, digest = verified_bytes(path)
+                    limits = {proof["digest"]: proof["read_through"] for proof in previous}
+                    if digest in limits:
+                        previous_index, valid = (index, limits[digest]), True
             else:
                 valid = False
             if not (name in expected or mutable) or not valid:
@@ -891,9 +926,6 @@ def _bundle_binding(
     reference: str | None = None,
 ) -> AgentBundleRecord | None:
     """Read the selected workspace's exact or relocated bundle slot."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: bundle locator
-        bundle_workspace_location,
-    )
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (  # lazy: slot
         AlternativeEvidenceArtifactStore,
     )
@@ -924,9 +956,6 @@ def _bundle_output_workspace(
     directory: Path, workspace: Path | None, reference: object
 ) -> Path | None:
     """Keep the locator of a reopened folder when the Host prepared its own sealed binding."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: bundle locator
-        bundle_workspace_location,
-    )
 
     if workspace is None or not isinstance(reference, str):
         return workspace
@@ -962,11 +991,10 @@ def _write_bundle(
     expected: dict[str, str] = dict(output)
     if original is not None:
         expected[BUNDLE_WORKSPACE] = json.dumps({"workspace": str(original.resolve())}) + "\n"
-    proof = body.get("previous_index")
-    proof = proof if workspace is not None and isinstance(proof, dict) else {}
+    previous = body.get("previous_indexes") or () if workspace is not None else ()
     try:
         kept, previous_index = _bundle_output(
-            directory, expected, retries=retries, previous_index_digest=proof.get("digest")
+            directory, expected, retries=retries, previous=previous
         )
         directory.mkdir(parents=True, exist_ok=True)
         with ExitStack() as staged:
@@ -993,11 +1021,12 @@ def _write_bundle(
         str(answer),
     ]
     command = bundle_command([*prefix[:width], *arguments], cwd=cli_invocation.cwd())
-    view = {key: value for key, value in body.items() if key not in {"files", "previous_index"}}
+    view = {key: value for key, value in body.items() if key not in {"files", "previous_indexes"}}
     if previous_index is not None:
-        output["README.md"] = previous_index.decode("utf-8")
+        index, limit = previous_index
+        output["README.md"] = index.decode("utf-8")
         view.pop("read_through", None)
-        if (limit := proof.get("read_through")) is not None:
+        if limit is not None:
             view["read_through"] = limit
     return {
         **view,
@@ -1395,25 +1424,50 @@ def output_replacement(
     line: tuple[str, ...] = (),
     prefix: tuple[str, ...] | None = None,
     stdin: bool = False,
+    sending: Callable[[], dict[str, Any]] = dict,
 ) -> bool:
-    """Only a complete refusal can be replaced; protect admitted Tasks. `stdin`: the command's
-    reader took its input stream (`reads_stdin`)."""
+    """A refusal can be replaced before Task admission, an incomplete goal close by its resend.
+
+    `stdin` means the command's reader took its input stream (`reads_stdin`). `sending` reads the
+    request this command sends, only where an incomplete close stands at `path`.
+    """
     if path is None or not path.exists():
         return False
     if path.is_file() and not path.is_symlink() and not path.is_junction():
         with suppress(LocalResearchClientError):
             previous = _response_document(path)
             held = any(previous.get(key) for key in ("admission", *LOCATORS["task_id"]))
-            if refused(previous) and not (task_state(previous) or held):
-                return True
+            if not (task_state(previous) or held):
+                if refused(previous):
+                    return True
+                goal = previous.get("goal_id")
+                if previous.get("status") == "INCOMPLETE" and goal and "missing" in previous:
+                    sent = sending()
+                    if (sent.get("operation"), str(sent.get("goal_id"))) == ("GOAL_SUBMIT", goal):
+                        return True
     error = LocalResearchClientError("local_client.output_exists_choose_another_path")
     error.next_commands = output_retry(line, _next_output(path), prefix=prefix, stdin=stdin)
     raise error
 
 
+def delivery_record(body: dict[str, Any]) -> dict[str, Any]:
+    """Return the owner record without the delivery's person-facing presentation."""
+    if "presentation" not in body:
+        return body
+    return {key: value for key, value in body.items() if key != "presentation"}
+
+
+def _page(body: Mapping[str, Any]) -> object:
+    """The page a person reads: the one in their language's names, where the answer has it."""
+    return body.get("presentation", {}).get("html", body.get("html"))
+
+
 def saved_answer_json(body: dict[str, Any], raw: bytes) -> bytes:
     """The full JSON answer, unwrapping an owner's verbatim JSON export when present."""
-    return body["json"].encode("utf-8") if isinstance(body.get("json"), str) else raw
+    if isinstance(value := body.get("json"), str):
+        return value.encode("utf-8")
+    record = delivery_record(body)
+    return raw if record is body else json.dumps(record, default=_json_value).encode("utf-8")
 
 
 def _save_output(
@@ -1432,11 +1486,11 @@ def _save_output(
         whole = (
             json.loads(body["json"])
             if isinstance(body.get("json"), str)
-            else json.loads(json.dumps(body, default=_json_value))
+            else json.loads(json.dumps(delivery_record(body), default=_json_value))
         )
         payload = dump_declaration(whole).encode("utf-8")
     else:
-        value = body.get(format)
+        value = _page(body) if format == "html" else body.get(format)
         if not isinstance(value, str):
             raise LocalResearchClientError("local_client.output_format_unavailable:" + format)
         payload = value.encode("utf-8")
@@ -1446,22 +1500,29 @@ def _save_output(
 def report_page(
     workspace: Path, document: Mapping[str, Any], body: Mapping[str, Any], saved: Path | None = None
 ) -> dict[str, Any]:
-    """The page of a dated delivery as a file of its own, which a person opens.
+    """The page of a dated delivery, or of an entry of the record, as a file of its own, which a
+    person opens.
 
-    It stands in the workspace's `output` folder by its holding day, whatever form the answer
-    itself is kept in; ``saved`` is the file where the answer was kept as that page. The same page
-    exported again is the file already there, and another page of the day takes the next number.
-    A page that cannot be written leaves the export as it stands and names no file.
+    It stands in the workspace's `output` folder by its holding day or the end of its id, whatever
+    form the answer itself is kept in; ``saved`` is the file where the answer was kept as that page.
+    The same page exported again is the file already there, and another page of the same takes the
+    next number. A page that cannot be written leaves the export as it stands and names no file.
     """
-    page = body.get("html")
+    page = _page(body)
+    entry = document.get("operation") == "RECORD_SHOW"
     dated = document.get("operation") == "EXPERIMENT_DELIVERY_EXPORT" and document.get(
         "update_publication_hash"
     )
-    if not dated or not isinstance(page, str):
+    if not (dated or entry) or not isinstance(page, str):
         return {}
     if saved is None:
         day = (body.get("summary") or {}).get("entry_session") or "positions"
-        names = (f"report-{day}{f'-{n}' if n > 1 else ''}.html" for n in count(1))
+        name = f"report-{day}"
+        if entry:
+            from .record_report import short  # lazy: the page of an entry
+
+            name = f"record-{short(str(body['id']))}"
+        names = (f"{name}{f'-{n}' if n > 1 else ''}.html" for n in count(1))
         try:
             saved = next(
                 path
@@ -1470,7 +1531,7 @@ def report_page(
             )
         except (LocalResearchClientError, OSError):
             return {}
-    said = worded("research_delivery.report_page")
+    said = worded("record.report_page" if entry else "research_delivery.report_page")
     return {"report_page": {"file": str(saved.resolve()), "detail": said}}
 
 
@@ -1588,6 +1649,8 @@ def short_references(value: Any, key: str | None = None) -> Any:
 
         return _SHOWN_REFERENCE.sub(shorten, value)
     if isinstance(value, dict):
+        if key == "next_templates":
+            return value  # a whole request template is accepted as printed
         return {k: short_references(v, str(k)) for k, v in value.items()}
     if isinstance(value, list):
         return [short_references(item, key) for item in value]
@@ -1664,7 +1727,11 @@ def _same(value: Any) -> Any:
 
 
 def _context(
-    workspace: Path, goal: str | None, body: dict[str, Any] | None = None
+    workspace: Path,
+    goal: str | None,
+    body: dict[str, Any] | None = None,
+    *,
+    purpose: WorkspacePurpose | None = None,
 ) -> dict[str, Any]:
     """The context every answer names, as agent CLIs name their session: the workspace
     and how it was chosen (`WORKSPACE_FROM`), the goal the request counted toward and
@@ -1675,6 +1742,7 @@ def _context(
     return {
         "workspace": str(workspace.resolve()),
         "workspace_from": WORKSPACE_FROM.get(),
+        "purpose": purpose,
         "goal": counted if isinstance(counted, str) else goal,
         "agent_session": f"{headers[AGENT_VENDOR_HEADER]}:{session}" if session else None,
     }
@@ -1810,16 +1878,42 @@ def _capped(body: dict[str, Any]) -> dict[str, Any]:
     return {**body, **missing}
 
 
+def _print_room() -> int:
+    """What `PRINTED_BYTES` leaves this command's answer after its progress lines, their closing
+    count held back."""
+    allowance = _PRINT.get()
+    if allowance is None:
+        return PRINTED_BYTES
+    summary = allowance.summary()
+    reserved = len(summary) + 1 if summary is not None else 0
+    return PRINTED_BYTES - allowance.spent - reserved
+
+
+def _within_print(answer: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    """The answer with its next command only where the answer's own bound and the whole print
+    hold it; `--view full` keeps it whole. A first use's own line too long for that is its
+    template, the sentence left for the caller to put back; any other is left to `--section`, as
+    every part that does not fit."""
+    line, full = answer.get("next_command"), getattr(args, "view", None) == "full"
+    over = _size(answer) + 1 - min(read_bound(args), _print_room())
+    if full or not isinstance(line, str) or not 0 < over <= _size(line):
+        return answer
+    shown = {key: value for key, value in answer.items() if key != "next_command"}
+    if args.command == "first-use" and (
+        template := stand_in(line, str(args.objective), "sentence", shell())
+    ):
+        templates = {**(answer.get("next_templates") or {}), "first_use": template}
+        return {**shown, "next_templates": templates}
+    return {**shown, "omitted_sections": [*answer.get("omitted_sections", ()), "next_command"]}
+
+
 def answer_budget() -> int:
     """A compact or summary answer's bound, its envelope, offers and data together: what
     `PRINTED_BYTES` leaves after this command's progress lines (at least `_ANSWER_FLOOR_BYTES`,
     which they never spend), at most `COMPACT_ANSWER_BYTES` and the command's own bound."""
     allowance = _PRINT.get()
-    if allowance is None:
-        return min(COMPACT_ANSWER_BYTES, PRINTED_BYTES)
-    summary = allowance.summary()
-    reserved = len(summary) + 1 if summary is not None else 0
-    return min(COMPACT_ANSWER_BYTES, allowance.bound, PRINTED_BYTES - allowance.spent - reserved)
+    bound = PRINTED_BYTES if allowance is None else allowance.bound
+    return min(COMPACT_ANSWER_BYTES, bound, _print_room())
 
 
 _MARK_BYTES = 192
@@ -1905,11 +1999,12 @@ def bounded_error_info(info: dict[str, Any], budget: int = ERROR_INFO_BYTES) -> 
 
 def _listing_page(
     listing: dict[str, Any], start: int, budget: int | None
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
+) -> tuple[dict[str, Any], dict[str, Any] | None, list[str]]:
     """`--list-next`'s listing from its ``start``th entry, commands then templates.
 
-    Within ``budget`` bytes, at least one entry, or whole when ``budget`` is None; beside it the
-    count left and the option that lists them, when some are.
+    Within ``budget`` bytes, or whole when ``budget`` is None; beside it the count left and the
+    option that lists them, when some are, and the name of each entry too long for any page,
+    which the full answer holds whole.
     """
     entries = [
         (key, name, value)
@@ -1920,18 +2015,23 @@ def _listing_page(
     # The count left and the option that lists them print beside the page, within the same
     # bytes: held back at their longest so commands remain whole.
     longest = {"count": len(entries), "list": f"--list-next --next-from {len(entries)}"}
-    size = _size(page) + _size(longest)
-    shown = 0
+    empty = size = _size(page) + _size(longest)
+    passed, omitted = 0, list[str]()
     for key, name, value in entries[start:]:
-        size += _size({name: value})
-        if budget is not None and size > budget and shown:
+        cost, whole = _size({name: value}), {name: value}
+        if budget is not None and empty + cost > budget:  # no page holds it: named on this one
+            cost, whole = _size(f"{key}.{name}") + (2 if omitted else len(_FULL_RESPONSE) + 64), {}
+        if budget is not None and size + cost > budget and passed:
             break
-        page[key] = {**(page[key] or {}), name: value}
-        shown += 1
-    left = max(0, len(entries) - start - shown)
-    return page, (
-        {"count": left, "list": f"--list-next --next-from {start + shown}"} if left else None
-    )
+        size += cost
+        if whole:
+            page[key] = {**(page[key] or {}), **whole}
+        else:
+            omitted.append(f"{key}.{name}")
+        passed += 1
+    left = max(0, len(entries) - start - passed)
+    following = {"count": left, "list": f"--list-next --next-from {start + passed}"}
+    return page, following if left else None, omitted
 
 
 def _is_profile(body: Any) -> bool:
@@ -1956,11 +2056,21 @@ def _compact_frame(data: Any, omissions: list[str]) -> dict[str, Any]:
 def _first_use_frame(
     asks: list[Any], budget: int, output_file: str | None = None
 ) -> dict[str, Any]:
-    """Reserve the intact relays, or the existing route to them if they cannot fit."""
+    """Keep questions and their relays where they fit, with a route to any omitted relays."""
     frame = _compact_frame({"first_use": {"ask_now": asks}}, ["first_use"])
     if _size(frame) <= budget:
         return frame
     route = {"file": output_file} if output_file else {"view": "full"}
+    prompts = [
+        {key: ask[key] for key in ("kind", "prompt", "prompt_zh") if key in ask}
+        for ask in asks
+        if isinstance(ask, dict)
+    ]
+    frame = _compact_frame(
+        {"first_use": {"ask_now": prompts, "full_answer": route}}, ["first_use.ask_now"]
+    )
+    if len(prompts) == len(asks) and _size(frame) <= budget:
+        return frame
     mark = {"_omitted": "collection", "item_count": len(asks), "full_answer": route}
     frame = _compact_frame({"first_use": {"ask_now": mark}}, ["first_use.ask_now"])
     if output_file and _size(frame) > budget:
@@ -2024,9 +2134,9 @@ def compact_display(
     if not section and first_use_has_asks(body):
         first_use = body["first_use"]
         relays = _first_use_frame(first_use["ask_now"], budget, output_file)
-        shown_asks = relays["data"]["first_use"]["ask_now"]
-        if isinstance(shown_asks, dict):
-            body["first_use"] = {**first_use, "ask_now": shown_asks}
+        first_use_display = relays["data"]["first_use"]
+        if first_use_display["ask_now"] is not first_use["ask_now"]:
+            body["first_use"] = {**first_use, **first_use_display}
             trimmed.extend(relays["omitted_sections"])
     limit = budget
     for _ in range(4):
@@ -2171,8 +2281,17 @@ def step_payload(
             continue
         part, left = body[key], []
         keep_asks = keep_first_use_asks and key == "first_use"
+        if key == "first_use" and not keep_asks and first_use_has_asks(body):
+            questions = _first_use_frame(part["ask_now"], room)
+            offer = questions["data"]["first_use"]
+            if isinstance(offer["ask_now"], list):
+                if offer["ask_now"] is not part["ask_now"]:
+                    left = questions["omitted_sections"]
+                part = {**part, **offer}
+                keep_asks = True
         if isinstance(part, Mapping) and (bulk := STEP_SECTIONS.get(key)) in part:
-            part, left = {k: v for k, v in part.items() if k != bulk}, [f"{key}.{bulk}"]
+            part = {k: v for k, v in part.items() if k != bulk}
+            left.append(f"{key}.{bulk}")
         sized: list[tuple[Any, list[str], int]]
         if key == "messages":
             addressed = set(body.get("for_you") or ())
@@ -2640,14 +2759,15 @@ def _next_commands(
     Every answer carries its top level's; ``--list-next`` (``listed``) lists the listed items'
     as well, where a pending decision carries its own, so the answer stays its size.
     A request that leaves a choice is never a runnable command: ``left`` gives those instead,
-    each a template with the fields to choose.
+    each a template with the fields to choose or the condition to wait for.
     """
     offered = offered_requests(body) if listed else body.get("next_requests")
-    if not isinstance(offered, dict) or not offered:
+    waiting = body.get("next_templates") if left else None
+    if not offered and not waiting:
         return None
     prefix = entry(workspace, options)
     found: dict[str, Any] = {}
-    for name, request in offered.items():
+    for name, request in offered.items() if isinstance(offered, dict) else ():
         if not isinstance(request, dict) or bool(choices(request)) != left:
             continue
         line = command(request, prefix=prefix)
@@ -2659,6 +2779,15 @@ def _next_commands(
             ):
                 line += " --wait"
             found[name] = {"command": line, "choose": choices(request)} if left else line
+    if isinstance(waiting, dict):
+        for name, template in waiting.items():
+            if (
+                isinstance(template, dict)
+                and isinstance(request := template.get("request"), dict)
+                and isinstance(condition := template.get("condition"), str)
+                and (line := command(request, prefix=prefix))
+            ):
+                found[name] = {"command": line, "condition": condition}
     return found or None
 
 
@@ -3235,6 +3364,8 @@ class _Chain:
     the Host answers that it cannot queue to that thread, and the chain waits in the turn."""
     receipt: _FollowReceipt = _follow_receipt
     followed_answer: dict[str, Any] | None = None
+    ended_to_ask: bool = False
+    """Whether a first use's wait ended with its opening questions, before its cap."""
 
     def progress(
         self, step: str, operation: str, task_id: object, *, outcome: Outcome | None = None
@@ -3294,9 +3425,15 @@ class _Chain:
         self.client = client
 
     def followed(
-        self, step: str, body: dict[str, Any], *, until_offer: str | None = None
+        self,
+        step: str,
+        body: dict[str, Any],
+        *,
+        until_offer: str | None = None,
+        at_once: bool = False,
     ) -> dict[str, Any] | None:
-        """Follow an admitted Task to its end or to a specified request it offers."""
+        """Follow an admitted Task to its end or to a specified request it offers; ``at_once``
+        reads it once and answers as the cap does."""
         if outcome_of(body) != "PENDING":
             return None if outcome_of(body) == "OK" else self.stop(step, body)
         if self.wake is not None and body.get("task_id") and task_state(body) not in WAIT_EXITS:
@@ -3324,7 +3461,7 @@ class _Chain:
             self.client,
             body,
             None,
-            deadline=self.deadline,
+            deadline=time.monotonic() if at_once else self.deadline,
             receipt=self.receipt,
             rebind=self._rebind,
             until_offer=until_offer,
@@ -4051,10 +4188,6 @@ def _review_folder_request(folder: Path) -> dict[str, Any]:
 
 def _review_folder_needs_proof(workspace: Path, directory: Path) -> bool:
     """Keep workspace locators separate from authority to read answer files."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: review routes
-        bundle_workspace_location,
-        review_folder_requires_binding,
-    )
 
     try:
         return review_folder_requires_binding(
@@ -4460,8 +4593,13 @@ _NOT_RECORDED: Final = (
 """What a first use of a prepared workspace says of its sentence."""
 
 
-def _held_first_use_analyst(answer: dict[str, Any]) -> None:
-    """Present the opening's standing relay as the one answer owed at this checkpoint."""
+def _held_first_use_analyst(
+    answer: dict[str, Any], first_use: dict[str, Any], question: Mapping[str, Any]
+) -> None:
+    """Present the opening's one `question`, still unanswered, in place of the review's own on
+    who reads, which its yes answers: on Overview while the Workbench is open, else by relay."""
+    offered = answer.get("person_questions") or ()
+    on_home = any(isinstance(q, dict) and q.get("on_the_page") for q in offered)
     for part in (answer, answer.get("checkpoint") or {}):
         for key in ("ask_now", "person_questions", "next_action", "detail"):
             part.pop(key, None)
@@ -4471,8 +4609,19 @@ def _held_first_use_analyst(answer: dict[str, Any]) -> None:
                 key: request for key, request in requests.items() if key != "relay"
             }
     answer["next_action"] = "RELAY_FIRST_USE_ANSWERS"
+    if on_home and question.get("question_id"):
+        shown = ("code", "question_id", "words", "words_zh")
+        answer["person_questions"] = [{**{k: question[k] for k in shown}, "on_the_page": True}]
+        answer["detail"] = (
+            "The review is waiting for this first use's one question, which the open Workbench "
+            "shows on Overview, under Yours to decide. Say so in one sentence, do not ask it "
+            "here, run the offered wait, and at the person's answer run the offered command."
+        )
+        return
+    if kept := first_use.pop("if_answered_here", None):  # the Workbench closed since
+        first_use["ask_now"] = [ask for ask in kept if ask["kind"] == question["code"]]
     answer["detail"] = (
-        "The review is waiting for the Analyst reading choice in first_use.ask_now. "
+        "The review is waiting for the one question in first_use.ask_now. "
         "Use the opening's relay for the person's answer, then run the offered command."
     )
 
@@ -4498,13 +4647,25 @@ _FIRST_USE_ELSEWHERE: Final = frozenset(
 """Goal openings answered with the project's own first use: that answer is the whole way on."""
 
 
-def _opening_questions(flow: str, asks: Mapping[str, Any]) -> dict[str, Any]:
+def _opening_questions(flow: str, asks: Mapping[str, Any], vendor: str) -> dict[str, Any]:
     """The opening's progress line: each question's prompt and relay once; the final answer
-    keeps the questions' own records beside them."""
+    keeps the questions' own records beside them.
+
+    Claude Code's shell cuts a long answer to its two ends, so there every question comes first
+    and every relay after: an agent reads the whole questions, and what to do next. The relays
+    are said to be for the replies: an agent looked for them before it asked."""
+    asked, relays = asks["ask_now"], {}
+    if vendor == "claude-code":
+        asked = [dict(item) for item in asked]
+        relays = {
+            "relays_are": "for the replies, not needed to ask; first_use.ask_now[].relay later",
+            "relays": {item["kind"]: item.pop("relay") for item in asked},
+        }
     return {
         "flow": flow,
         "step": "ask_now",
-        "ask_now": asks["ask_now"],
+        "ask_now": asked,
+        **relays,
         "before_first_use": asks["before_first_use"],
     }
 
@@ -4512,12 +4673,11 @@ def _opening_questions(flow: str, asks: Mapping[str, Any]) -> dict[str, Any]:
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
+        FIRST_USE_ASK_FIRST,
         FIRST_USE_LAUNCH,
+        FIRST_USE_ON_HOME_NOW,
         first_use_asks,
         target_sessions,
-    )
-    from alphalattice.interface.local_application.questions import (  # lazy: first use
-        ANALYST_READS_QUESTION,
     )
     from alphalattice.protocols.actor_execution.bundles import (  # lazy: first-use roles
         COMMITTEE_MEMBER_AGENTS,
@@ -4543,6 +4703,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     from alphalattice.interface.local_application.native_bridge import (  # lazy: first use
         first_use_setup,
     )
+    from alphalattice.interface.local_application.plain_agents import (  # lazy: first use
+        session_tool,
+    )
 
     setup, refused = first_use_setup(client.workspace, args.agent_setup)  # setup first
     if refused:
@@ -4555,10 +4718,17 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if vendor == "codex" and session is not None
         else {}
     )
+    tool = session_tool(session)
+    plain = tool is not None and not all(tool.lists(r) for step in roles.values() for r in step)
 
     def opening_asks(prefix: tuple[str, ...]) -> dict[str, Any]:
         offered = first_use_asks(
-            prefix, _FIRST_USE_ROAD, chain.person_questions, roles=roles, vendor=vendor
+            prefix,
+            _FIRST_USE_ROAD,
+            chain.person_questions,
+            roles=roles,
+            vendor=vendor,
+            plain=plain,
         )
         offered["ask_now"] = [{"relay": item["relay"], **item} for item in offered["ask_now"]]
         return offered
@@ -4572,19 +4742,30 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if not opened.get("goal_id"):
             return
         asks.update(opening_asks(_entry_of(client)))
-        _write_progress(_opening_questions(chain.name, asks))
+        _write_progress(_opening_questions(chain.name, asks, vendor))
 
     def continue_at_cap(answer: dict[str, Any]) -> dict[str, Any]:
         if not _at_wait_cap(answer) or outcome_of(answer) != "PENDING":
             return answer
         package = (answer.get(chain.name) or {}).get("strategy_package_id")
-        continuation = {"strategy_package_id": package} if package is not None else None
+        continuation = {"strategy_package_id": package} if package is not None else {}
+        if chain.ended_to_ask:
+            answer["detail"] = FIRST_USE_ON_HOME_NOW
+            if asks["ask_now"]:  # one step at a time: an agent told to do both did one of them
+                answer |= {
+                    "next_action": "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION",
+                    "detail": FIRST_USE_ASK_FIRST,
+                }
         answer["first_use"]["continuation"] = _rerun(
             _entry_of(chain.client), args, continuation=continuation, save_answer=True
         )
         return answer
 
-    answer, note = _prepared(chain, str(args.objective), named, args, read_opening)
+    # A Claude Code shell shows a command's output only at its end; Codex reads it as it runs.
+    asks_at_once = vendor == "claude-code" and chain.wake is None
+    answer, note = _prepared(
+        chain, str(args.objective), named, args, read_opening, asks_at_once=asks_at_once
+    )
     if answer.get("failure_code") in _FIRST_USE_ELSEWHERE:
         return answer
     prefix = _entry_of(client)
@@ -4647,9 +4828,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 offered = ("next_action", "next_requests")
                 return {**answer, **{key: ended[key] for key in offered if key in ended}}
             elif ended is not None:
-                prepared = {  # the prepared data's own version and rule disclosure stay read
+                prepared = {  # the prepared data's own version and left-out companies stay read
                     key: answer[key]
-                    for key in ("published_binding_hash", "data_decisions_by_rule")
+                    for key in ("published_binding_hash", "left_out")
                     if answer.get(key) is not None and ended.get(key) is None
                 }
                 answer = {
@@ -4657,13 +4838,16 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     **prepared,
                     chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
                 }
+                opening = {q["code"]: q for q in chain.person_questions}
                 if (
                     ended.get("status") == "PERSON_DECISION"
-                    and any(q["code"] == ANALYST_READS_QUESTION for q in chain.person_questions)
+                    and "network.daily_updates" in opening
                     and (offered_requests(ended).get("relay") or {}).get("operation")
                     == "ANALYST_READS_SET"
                 ):
-                    _held_first_use_analyst(answer)
+                    _held_first_use_analyst(
+                        answer, answer[chain.name], opening["network.daily_updates"]
+                    )
                     if (run := answer["next_requests"].get("run")) is not None:
                         answer["next_command"] = command(run, prefix=tuple(prefix))
                 stood = (answer[chain.name].get("strategy_package_id"), ended.get("activation"))
@@ -4725,8 +4909,12 @@ def _prepared(
     named: dict[str, object],
     args: argparse.Namespace,
     read_opening: Callable[[dict[str, Any]], None],
+    *,
+    asks_at_once: bool = False,
 ) -> tuple[dict[str, Any], str | None]:
-    """Read the Goal's opening reply, then prepare data or return the first stop."""
+    """Read the Goal's opening reply, then prepare data or return the first stop; with
+    ``asks_at_once``, the first call past the preparation's admission ends there while the
+    opening's questions stand unanswered."""
     from alphalattice.interface.local_application.goals import (  # lazy: first use
         NEW_RESEARCH_SCOPE,
         delegated_network,
@@ -4791,11 +4979,14 @@ def _prepared(
                 return chain.stop("network", opened), note
             plan = chain.send("plan", resume)
         if plan.get("status") == "ALREADY_PREPARED":
-            return plan, note
+            asked = _asked(chain, declaration, plan) if asks_at_once else None
+            return asked or plan, note
         confirm = chain.offered(plan, "confirm")
         if confirm is None and outcome_of(plan) != "PENDING":
             return chain.stop("plan", plan), note
         started = plan if confirm is None else chain.send("confirm", confirm)
+    if asks_at_once and (asked := _asked(chain, declaration, started)) is not None:
+        return asked, note
     retried_at = None
     while (ended := chain.followed("preparation", started)) is not None:
         if "data.truth_review_required" in {
@@ -4820,6 +5011,26 @@ def _prepared(
     if prepared.get("status") != "ALREADY_PREPARED":
         return chain.stop("prepared", prepared), note
     return prepared, note
+
+
+def _asked(
+    chain: _Chain, declaration: dict[str, Any], admitted: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The answer that ends a first use's wait so its opening questions are asked now: the
+    preparation read once as it stands, running, ended or stopped. None where none stands
+    unanswered, or an earlier call handed them over, which the Host records with its answer."""
+    if not chain.person_questions:
+        return None
+    stopped = chain.followed("preparation", admitted, at_once=True)
+    request = {"operation": "GOAL_OPEN", "goal_declaration": declaration, "opening_asks": True}
+    if not chain.send("asked", request).get("opening_asks"):
+        return None
+    if stopped is not None and not _at_wait_cap(stopped):
+        return stopped  # its own way on, the questions beside it
+    chain.ended_to_ask = True
+    stands = stopped or chain.followed_answer or admitted
+    capped = {**stands, **_STILL_RUNNING, "wait_status": "MAX_WAIT_REACHED"}
+    return chain.stop("preparation", capped)
 
 
 def _wait_for_preparation_retry(chain: _Chain, retry: datetime) -> bool:
@@ -5095,11 +5306,11 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
     prepared = chain.send("strategy", prepare)
     if (ended := chain.followed("strategy", prepared)) is not None:
         return ended
-    # A reused preparation answers as its readback; a new one offers the readback to send.
+    # A finished preparation answers as its readback. One followed to its end, new or met still
+    # running, answered before that end, so it is read now.
     readback = prepared
-    if chain.offered(prepared, "install_non_default") is None and (
-        read := chain.offered(prepared, "readback")
-    ):
+    if chain.offered(prepared, "install_non_default") is None and outcome_of(prepared) == "PENDING":
+        read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": prepared["task_id"]}
         readback = chain.send("strategy_readback", read)
     install = chain.offered(readback, "install_non_default")
     if install is None:
@@ -5414,6 +5625,27 @@ def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> di
     return body if answered(read) else {**body, "wait_status": "MAX_WAIT_REACHED"}
 
 
+QUESTION_MAX_WAIT: Final = 110
+"""Seconds one wait for the person's answer lasts: under a tool call's default two minutes, so
+its answer comes inside the call."""
+
+
+def _decision_wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
+    """Wait for the person's answer to one asked question, while the Workbench is open."""
+    document = {
+        "operation": "PENDING_DECISIONS",
+        "decision_id": str(args.decision_id),
+        "wait_seconds": HOST_WAIT,
+    }
+    deadline = _deadline(QUESTION_MAX_WAIT)
+    client, read = _read_through_restarts(client, document, deadline)
+    body = read or {}
+    while read is not None and read.get("workbench_open") and deadline - time.monotonic() > 0:
+        client, read = _read_through_restarts(client, document, deadline)
+        body = body if read is None else read
+    return {**body, "wait_status": "MAX_WAIT_REACHED"} if body.get("workbench_open") else body
+
+
 MEMBER_MAX_WAIT: Final = 540
 """A member's printed wait's cap: under a Claude Code Bash call's ten minutes, so its answer, the
 same wait again when the cap comes first, returns inside the call."""
@@ -5474,6 +5706,16 @@ def _member_wait(
     return (*named, "--seen", str(seen), "--max-wait", str(MEMBER_MAX_WAIT))
 
 
+def _shown_question(body: Mapping[str, Any], operation: str | None) -> str | None:
+    """The question the open Workbench shows beside this conversation, whose answer the asking
+    agent may wait for: a goal's opening goes on without its answers."""
+    if operation == "GOAL_OPEN":
+        return None
+    asked = body.get("person_questions")
+    shown = [q for q in asked if isinstance(q, dict)] if isinstance(asked, list) else []
+    return next((str(q["question_id"]) for q in shown if q.get("on_the_page") is True), None)
+
+
 def _delivered(shown: Any) -> frozenset[str]:
     """The floor messages a printed answer's data shows whole: one whose text the compact
     display cut (`_omitted`), or one past the list it kept, is not delivered."""
@@ -5488,12 +5730,66 @@ def _delivered(shown: Any) -> frozenset[str]:
     return frozenset(m["id"] for m in shown_whole if not isinstance(m.get("text"), dict))
 
 
+def _tryout(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
+    """Open the trial goal, take the steps its sentence delegates to this agent, and return the
+    next step the Host offers: its prices' Task, or the review of its ranking."""
+    from alphalattice.interface.local_application.goals import (  # lazy: a trial
+        asks_for_a_trial,
+        delegated_downloads,
+    )
+
+    opened = client.request(
+        {
+            "operation": "GOAL_OPEN",
+            "goal_declaration": {
+                "kind": "TRYOUT",
+                "title": "Five-minute trial",
+                "objective": args.objective or "Opened without the person's sentence.",
+                "criteria": [
+                    {"criterion_id": "report", "text": "A five-minute trial report is ready."}
+                ],
+            },
+        }
+    )
+    goal_id = opened.get("goal_id")
+    if not isinstance(goal_id, str) or outcome_of(opened) != "OK":
+        return opened
+    client.goal = goal_id
+    if args.objective is not None and not asks_for_a_trial(args.objective):
+        opened.pop("delegation", None)  # a no or a question now, whatever the saved trial was asked
+    if "tryout_ranking" in opened:
+        return opened  # prepared and ranked: the Host offers the review of its ranking
+    plan = {"operation": "WORKSPACE_PREPARE_PLAN"}
+    preparation = client.request(plan)
+    downloads = delegated_downloads(preparation, goal_id) if opened.get("delegation") else ()
+    for step in downloads:
+        taken = client.request(step)
+        persons = taken.get("failure_code") == "evidence_review.consent_beyond_delegation"
+        if outcome_of(taken) != "OK" and not persons:  # a budget the person set stands
+            return {**taken, "goal_id": goal_id, "preparation": preparation}
+    if downloads:
+        preparation = client.request(plan)
+    if outcome_of(preparation) == "REFUSED":
+        return {**preparation, "goal_id": goal_id, "preparation": preparation}
+    offered = preparation.get("next_requests") or {}
+    if downloads and "confirm" in offered:
+        return {**opened, "preparation": preparation, **client.request(offered["confirm"])}
+    access = (preparation.get("source_access") or {}).get("network_access") or {}
+    return {
+        **opened,
+        "preparation": preparation,
+        "next_action": preparation.get("next_action"),
+        "next_requests": offered or access.get("next_requests") or {},
+    }
+
+
 AgentStep = Callable[[LocalResearchClient, argparse.Namespace], dict[str, Any]]
 AGENT_STEPS: Final[dict[str, AgentStep]] = {
     "first-use": _first_use_steps,
     "strategy-build": _build_steps,
     "book-review": _review_steps,
     "committee-wait": _committee_wait,
+    "decision-wait": _decision_wait,
     "review-continue": _continue_steps,
 }
 
@@ -5578,6 +5874,25 @@ _RECLAIM_FIELDS: Final = (
 """What the terminal shows of a plan before its question."""
 
 
+_HANDED_OUT: Final = {
+    "DISPATCH_ANALYSTS": ("alphalattice_evidence_analyst", "<pack assignment>"),
+    "DISPATCH_CRO": ("alphalattice_cro", "<bundle path and answer file>"),
+    "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE": ("alphalattice_committee_cro", ""),
+}
+"""The role each step starts and what the lead assigns it: nothing where the step only names the
+agents, whose own bundle answers carry their calls."""
+
+
+def handed_out(body: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The role an answer hands a bundle to, and what the lead assigns it."""
+    if step := _HANDED_OUT.get(str(body.get("next_action"))):
+        return step
+    if body.get("status") != "AGENT_BUNDLE_READY" or not (seat := body.get("agent_role")):
+        return None
+    card = "evidence_analyst" if seat == "ANALYST" else str(seat).lower()
+    return str(body.get("agent_type") or f"alphalattice_{card}"), "<bundle path and answer file>"
+
+
 def run(
     args: argparse.Namespace,
     *,
@@ -5628,6 +5943,9 @@ def run(
         if member_wait:
             wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
+        if question := _shown_question(body, document.get("operation")):
+            wait = (*entry(client.workspace, options), "decision", "wait", "--decision", question)
+            commands = {"wait": join(list(wait), shell()), **(commands or {})}
         next_command = body.get("next_command")
         if body.get("next_action") == _STILL_RUNNING["next_action"]:
             event = body.get("wait_event") or {}
@@ -5660,6 +5978,25 @@ def run(
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )
+        recovery = None if next_command else body.get("failure_code")
+        first_use, asked = args.command == "first-use", document.get("operation")
+        detail = None
+        if first_use and recovery == DELIVERY_LOST:
+            next_command = _rerun(_entry_of(client), args)
+            prior = body.get("detail") or client_refusal(DELIVERY_LOST).detail
+            detail = f"{worded(prior)} {worded('local_client.first_use_resume_safe')}"
+        elif (first_use or asked in _SENT_AGAIN - READ_OPERATIONS) and (
+            recovery == "catalog.replace_blocked"
+            and not (body.get("next_commands") or body.get("next_requests") or commands)
+            and not templates
+        ):  # the same line goes on once the file is let go; a read would only read the stop again
+            prefix = _entry_of(client)
+            next_command = _rerun(prefix, args) if first_use else command(document, prefix=prefix)
+        repair = body.get("next_templates")  # the owner's own whole request, sent as printed
+        repair = repair if isinstance(repair, dict) else {}
+        told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body
+        offers = templates
+        templates = {**(templates or {}), **repair} or None
         listing = {"next_commands": commands, "next_templates": templates} if listed else None
         viewed = selected or listing
         compact = any((display_view == "compact", _is_profile(body)))
@@ -5669,6 +6006,7 @@ def run(
             outcome=outcome,
             body=body,
             elapsed_seconds=time.perf_counter() - started,
+            detail=detail,
             display=viewed or ({} if compact else None),
             next_commands=commands,
             next_templates=templates,
@@ -5678,7 +6016,7 @@ def run(
                 else {}
             ),
             **({"next_command": next_command} if next_command is not None else {}),
-            context=_context(client.workspace, client.goal, body),
+            context=_context(client.workspace, client.goal, body, purpose=client.workspace_purpose),
             **output_fields(saved_output[0], replaced=replaced_output),
             **page,
             **(
@@ -5694,8 +6032,17 @@ def run(
             elif next_from:
                 answer["data"] = _listing_page(listing, next_from, None)[0]
         budget = answer_budget()  # envelope, offers and data together, after the progress
+        repair_left: list[str] = []
         if compact:
+            if repair and not listed:
+                answer["next_templates"] = offers
             _hold_next(answer, next_share(budget))
+            if repair and not listed:  # whole beside the refusal's words, or named as left out
+                head = _size(short_references({**answer, "data": None})) + len(_FULL_RESPONSE) + 160
+                room = budget - head - _size(told)
+                fits = _listing_page({"next_templates": repair}, 0, room)[0]["next_templates"] or {}
+                answer["next_templates"] = {**(answer["next_templates"] or {}), **fits} or None
+                repair_left = [f"next_templates.{n}" for n in repair if n not in fits]
             # Envelope and body that fit together print whole (compact_display's test); only a
             # refusal that does not fit holds the envelope's error_info to its share.
             if isinstance(answer.get("error_info"), dict):
@@ -5708,8 +6055,9 @@ def run(
             room = max(
                 _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
             )
-            answer["data"], left = _listing_page(listing, next_from, room)
-            answer["next_left"] = left
+            answer["data"], answer["next_left"], omitted = _listing_page(listing, next_from, room)
+            if omitted:
+                answer.update(omitted_sections=omitted, full_response=_FULL_RESPONSE)
         if compact and (selected or not viewed):
             output_file = answer.get("output_file")
             room = (
@@ -5722,12 +6070,13 @@ def run(
             if not viewed:
                 answer.update(
                     compact_display(
-                        body,
+                        told,
                         budget=room,
                         whole=outcome in {"REFUSED", "INVALID_INPUT"},
                         output_file=output_file,
                     )
                 )
+                answer["omitted_sections"] = [*answer["omitted_sections"], *repair_left]
             elif _size(selected) > room:
                 cut = compact_display(selected["value"], budget=room, section=selected["section"])
                 answer.update({**cut, "data": {**selected, "value": cut["data"]}})
@@ -5741,6 +6090,12 @@ def run(
                 wait = (*entry(client.workspace, options), "committee", "wait", *printed)
                 answer["next_commands"] |= {"wait": join(list(wait), shell())}
         _profile_hint(answer, body)
+        if args.command == "first-use" or LEAD_STEP.get():
+            from alphalattice.interface.local_application.lead_steps import (  # lazy: a first use
+                by_server,
+            )
+
+            answer = by_server(answer, first_use=args.command == "first-use")
         shown = display_answer(
             (short_references if compact else _same)(answer), default=_json_value
         )
@@ -5765,11 +6120,12 @@ def run(
             compact and not viewed and first_use_has_asks(body)
         ):
             shown = {"data": shown["data"], **shown}
-        print(json.dumps(shown, default=_json_value))
+        print(json.dumps(_within_print(shown, args), default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
     sent_work = _SentWork()
     sent_token = _SENT_WORK.set(sent_work)
+    client: LocalResearchClient | None = None
     try:
         if not 0 < args.request_timeout <= 600:
             raise LocalResearchClientError("local_client.request_timeout_outside_0_600")
@@ -5778,8 +6134,20 @@ def run(
         if sum(getattr(args, field, None) == Path("-") for field in ("file", "from_response")) > 1:
             raise LocalResearchClientError("local_client.document_multiple_stdin_sources")
         output = getattr(args, "output", None)
+
+        def sending() -> dict[str, Any]:  # read once: its file may be the input stream
+            nonlocal document, document_override
+            if callable(document_override):
+                document = document_override = document_override()
+            elif document_override is None and args.command == "request":
+                document = document_override = _next_request(args)
+            return document
+
         replaced_output = output_replacement(
-            output, line=getattr(args, "command_line", ()), stdin=reads_stdin(args)
+            output,
+            line=getattr(args, "command_line", ()),
+            stdin=reads_stdin(args),
+            sending=sending,
         )
         attach = (
             LocalResearchClient
@@ -5806,6 +6174,8 @@ def run(
             body = _wait(client, args)
         elif args.command == "storage-reclaim":
             body = reclaim_storage(client, args.storage_reclaim_confirmation)
+        elif args.command == "tryout":
+            body = _tryout(client, args)
         elif args.command in AGENT_STEPS:
             body = AGENT_STEPS[args.command](client, args)
         else:
@@ -5894,6 +6264,9 @@ def run(
         filled = _capped(body)
         if filled is not body:
             body, raw_body = filled, None
+        if (whole := cli_invocation.whole_answer()) is not None:  # as --output saves it
+            owned = raw_body or json.dumps(body, default=_json_value).encode("utf-8")
+            whole[:] = [saved_answer_json(body, owned)]
         if output is not None:
             # Preserve the full owner's bytes, including refusals and their recovery offers.
             raw_body = raw_body or json.dumps(body, default=_json_value).encode("utf-8")
@@ -5907,6 +6280,8 @@ def run(
             saved_output[:] = [output]
         kept = saved_output[0] if getattr(args, "format", "json") == "html" else None
         page.update(report_page(client.workspace, document, body, kept))
+        if "presentation" in body:
+            body, raw_body = delivery_record(body), None
         if getattr(args, "declaration", None) is not None:
             _save_declaration(args.declaration, body)
             saved_declaration.append(args.declaration)
@@ -5915,6 +6290,15 @@ def run(
         if getattr(args, "section", None):
             # Report an unavailable section beside the owner's outcome.
             selected.update(answer_part(body, str(args.section)))
+        if (step := handed_out(body)) is not None:
+            from alphalattice.interface.local_application.plain_agents import (  # lazy: a bundle
+                plain_dispatch,
+                session_tool,
+            )
+
+            # What --output saved stays the owner's; this session's own tool decides what it reads.
+            tool = session_tool(agent_session(cli_invocation.environment()))
+            body = plain_dispatch(body, step, tool)
         return answered(client, outcome_of(body))
     except LocalResearchClientError as error:
         code = str(error)
@@ -5926,7 +6310,7 @@ def run(
         refusal, transport = failure_with_hosts(
             *failed, Path(args.workspace), sent_work=sent_work.latest
         )
-        if body is not None:
+        if body is not None and client is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt
             # , so the agent inspects it without resending admitted work.
             wanted = getattr(args, "output", None)
@@ -5954,7 +6338,7 @@ def run(
                     ),
                 },
             )
-        if code == ROAD_WAIT_EXPIRED:
+        if code == ROAD_WAIT_EXPIRED and client is not None:
             prefix = _entry_of(client)
             continuation = (
                 _rerun(prefix, args, save_answer=args.command == "first-use")
@@ -5972,6 +6356,7 @@ def run(
             return answered(client, refusal.outcome, wait_status=body["wait_status"])
         if (
             code == DELIVERY_LOST
+            and client is not None
             and isinstance(error.__cause__, TimeoutError)
             and "next_requests" in transport  # never a keyed submission, which has its own words
         ):  # the same request where it is safe, else the read that finds the work
@@ -5996,28 +6381,40 @@ def run(
                         str(worded("local_client.host_silent")), Path(args.workspace)
                     ),
                 )
-        print(
-            answer_json(
-                envelope(
-                    operation=document.get("operation") or args.command,
-                    request=document,
-                    outcome=refusal.outcome,
-                    body=None,
-                    elapsed_seconds=time.perf_counter() - started,
-                    status="REFUSED",
-                    failure_code=code,
-                    detail=refusal.detail,
-                    next_action=refusal.next_action,
-                    next_requests=transport.pop("next_requests", None),
-                    next_commands=transport.pop("next_commands", error.next_commands),
-                    context=_context(args.workspace, getattr(args, "goal", None)),
-                    **client_recovery_fields(error),
-                    **transport,
-                ),
-                default=_json_value,
+        elif (
+            code == DELIVERY_LOST
+            and client is not None
+            and args.command == "first-use"
+            and "next_requests" in transport
+        ):
+            transport["next_command"] = _rerun(_entry_of(client), args)
+            refusal = refusal._replace(
+                detail=f"{refusal.detail} {worded('local_client.first_use_resume_safe')}"
             )
+        failed_answer = envelope(
+            operation=document.get("operation") or args.command,
+            request=document,
+            outcome=refusal.outcome,
+            body=None,
+            elapsed_seconds=time.perf_counter() - started,
+            status="REFUSED",
+            failure_code=code,
+            detail=refusal.detail,
+            next_action=refusal.next_action,
+            next_requests=transport.pop("next_requests", None),
+            next_commands=transport.pop("next_commands", error.next_commands),
+            context=_context(
+                args.workspace,
+                getattr(args, "goal", None),
+                purpose=None if client is None else client.workspace_purpose,
+            ),
+            **client_recovery_fields(error),
+            **transport,
         )
+        print(answer_json(_within_print(failed_answer, args), default=_json_value))
         return EXIT_CODES[refusal.outcome]
+    except WorkspaceDataRootRefusal:
+        raise  # the entry that bound the root words it
     except ValueError:
         # Pydantic errors may contain the document; never echo it.
         code = "local_client.request_invalid"

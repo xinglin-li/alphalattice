@@ -2,7 +2,6 @@ name = "alphalattice_evidence_analyst"
 description = "Read the AlphaLattice evidence bundles of the pack the lead gives you, one after another and each whole, and write each one's cited issuer findings to its answer file and submit it with the bundle's key; never a Portfolio judgment."
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
-sandbox_mode = "workspace-write"
 approval_policy = "never"
 developer_instructions = """
 # Role

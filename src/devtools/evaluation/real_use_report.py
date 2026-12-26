@@ -24,8 +24,8 @@ Writes report.json and README.md:
   Pass --workspace instead of --tasks when the original workspace holds the Task ledger.
 - model calls, and tokens and cost by role and model at the named list prices (`PRICES`). A
   spawned subagent with no reading is counted as not kept, never estimated;
-- defects: every stumble of the lead and its specialists with its step and whether that step can
-  be forked (`stumbles`), each answer sent as the person's, stalls with their spans,
+- defects: every stumble of the lead and its specialists with its recorded step (`stumbles`),
+  each answer sent as the person's, stalls with their spans,
   interventions and observed Host exits and restarts;
 - the machine's load, the Host tree's and processes' memory peaks, and the release comparison;
 - the storage after the day, when given (agreement 1201-L-6): each pinned root's bytes and every
@@ -63,7 +63,6 @@ from devtools.evaluation.critical_path import (
 )
 from devtools.evaluation.critical_path import lines as path_lines
 from devtools.evaluation.critical_path import path as lead_path
-from devtools.evaluation.fork_points import StepRefused, fork_point
 from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.journey_calls import journey_calls
 from devtools.evaluation.journey_calls import lines as journey_call_lines
@@ -144,13 +143,12 @@ def _read(
         steps = [*codex_steps(records, "lead")]
         for child in children.values():
             steps += codex_steps(child.records, child.role)
-        return rows, codex_lead(records, children), _calls(steps, rows, {})
+        return rows, codex_lead(records, children), _calls(steps, rows)
     rows = _ordered(records)
     session = next((str(r["sessionId"]) for r in records if r.get("sessionId")), transcript.stem)
-    steps, sessions = [*claude_steps(rows, "lead", session)], {session: records}
+    steps = list(claude_steps(rows, "lead", session))
     for path, role in _claude_specialists(transcript.parent / session / "subagents"):
-        sessions[path.stem] = kept_records(path)
-        steps += claude_steps(_ordered(sessions[path.stem]), role, path.stem)
+        steps += claude_steps(_ordered(kept_records(path)), role, path.stem)
     durations = [
         record["duration_api_ms"]
         for record in records
@@ -171,27 +169,16 @@ def _read(
         api_seconds=durations[-1] / 1000 if durations else None,
         stream=bool(boundaries),
     )
-    return rows, lead, _calls(steps, rows, sessions)
+    return rows, lead, _calls(steps, rows)
 
 
 def _calls(
     steps: Iterable[Step],
     rows: list[dict[str, Any]],
-    sessions: Mapping[str, list[dict[str, Any]]],
 ) -> dict[str, list[dict[str, Any]]]:
-    """The run's one stumble list and its relayed answers. `call` and `row` say where a stumble
-    is recorded; `fork` is the row Claude Code's step fork can start from, or its own refusal: it
-    takes a lead session's steps only. A Codex step is forked by its `call` (`codex_step`), whose
-    own rules this field does not read."""
+    """The run's stumble list and relayed answers, with the recorded call and row."""
     judged, people = judge(steps), _person(rows)
-    found = stumbles(judged, people)
-    for row in found:
-        try:
-            fork_point(sessions.get(row["session"], []), row["session"], row["row"])
-            row["fork"] = {"at": row["row"]}
-        except StepRefused as error:
-            row["fork"] = {"refused": str(error).partition(":")[0]}
-    return {"refusals": found, "relayed": relayed(judged, people)}
+    return {"refusals": stumbles(judged, people), "relayed": relayed(judged, people)}
 
 
 def _claude_specialists(folder: Path) -> list[tuple[Path, str]]:

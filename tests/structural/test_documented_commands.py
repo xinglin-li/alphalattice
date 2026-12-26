@@ -98,6 +98,24 @@ def test_an_operation_may_stop_requiring_a_field(key, required, allowed, accepte
     assert (not surface_problems(frozen, live)) == accepted
 
 
+@pytest.mark.proves("architecture.an_operation_may_stop_requiring_a_field")
+@pytest.mark.parametrize(
+    ("key", "operations", "accepted"),
+    [
+        ("message:PERSON_QUESTION/daily", ["READS", "BUDGET", "NETWORK"], True),
+        ("message:PERSON_QUESTION/daily", ["READS", "NETWORK"], False),
+        ("message:NOTICE/daily", ["READS", "BUDGET", "NETWORK"], False),
+    ],
+    ids=("gains-one", "loses-one", "not-a-question"),
+)
+def test_a_question_may_gain_a_request(key: str, operations: list[str], accepted: bool) -> None:
+    """Every answer an old agent relays stays admitted."""
+    frozen = {"release": "0.2.0", "entries": {key: {"operations": ["NETWORK", "BUDGET"]}}}
+    frozen["entries"][key]["owner"] = "product"
+    live = {key: {"operations": operations, "owner": "product"}}
+    assert (not surface_problems(frozen, live)) == accepted
+
+
 _TEXT = {"required": True, "schema": {"type": "string"}}
 _BOOK = {"required": False, "schema": {"type": "object", "default": None}}
 _NULLABLE = {"type": "null"}
@@ -812,6 +830,32 @@ def test_goal_record_operations_are_validated_without_request_selectors(tmp_path
         owner.read_text(encoding="utf-8").replace("GoalStore", "OtherStore"), encoding="utf-8"
     )
     assert len(incomplete_offers(tmp_path)) == 5
+
+
+@pytest.mark.proves("architecture.scan_facts_kept_by_bytes_under_seal_and_byte_cap")
+def test_a_store_another_run_is_writing_keeps_its_facts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that meets another's write computes its own facts and leaves the store whole."""
+    import sqlite3
+
+    from devtools.architecture import structural
+
+    monkeypatch.setenv(structural.SCAN_CACHE_ENV, str(tmp_path))
+    monkeypatch.setattr(structural, "SCAN_CACHE_WAIT_SECONDS", 0.05)
+    first = structural.FileFacts(tmp_path, "tree", "v1")
+    first.of("p", b"kept", lambda data: [1], lambda value: value == [1])
+    first.close(returned=True)
+    writer = sqlite3.connect(tmp_path / "tree.sqlite", isolation_level=None)
+    writer.execute("BEGIN EXCLUSIVE")
+    beside = structural.FileFacts(tmp_path, "tree", "v1")
+    assert beside.of("p", b"kept", lambda data: [2], lambda value: True) == [2]
+    assert beside.close(returned=True).endswith("off (another run is writing the store)")
+    writer.execute("COMMIT")
+    writer.close()
+    after = structural.FileFacts(tmp_path, "tree", "v1")
+    after.of("p", b"kept", lambda data: pytest.fail("the kept fact is gone"), lambda value: True)
+    assert after.close(returned=False) == "tree hits 1 misses 0 persistent"
 
 
 @pytest.mark.proves("architecture.scan_facts_kept_by_bytes_under_seal_and_byte_cap")

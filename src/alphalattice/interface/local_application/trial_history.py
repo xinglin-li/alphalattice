@@ -18,7 +18,10 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.protocols.actor_execution.contracts import ActorKind
-from alphalattice.protocols.research_authoring.contracts import ResearchExecutionEvidence
+from alphalattice.protocols.research_authoring.contracts import (
+    ResearchExecutionEvidence,
+    ResearchMeasure,
+)
 
 _ACTORS = {ActorKind.HUMAN: "person", ActorKind.HOST_FALLBACK: "host"}
 
@@ -86,12 +89,16 @@ def started(sealed: SealedSubmission) -> Trial | None:
 
 
 def ended(
-    trial: object, evidence: ResearchExecutionEvidence | None, *, reused: bool = False
+    trial: object,
+    evidence: ResearchExecutionEvidence | None,
+    *,
+    reused: bool = False,
+    measures: tuple[ResearchMeasure, ...] = (),
 ) -> None:
     """Record the trial's end: completed with its evidence as its artifact, or failed. Evidence
-    this run produced is its own artifact, whatever its bytes; evidence `reused`, an earlier
-    run's read back (or a Desk's reuse disposition), stays the artifact of the trial that
-    produced it, named here only when none in this workspace holds it."""
+    this run produced is its own artifact, whatever its bytes, and holds what the run measured;
+    evidence `reused`, an earlier run's read back (or a Desk's reuse disposition), stays the
+    artifact of the trial that produced it, named here only when none in this workspace holds it."""
     if not isinstance(trial, Trial):  # no Host: `started` recorded nothing
         return
     subject = ("trial", trial.trial_id)
@@ -132,6 +139,9 @@ def ended(
         )
     else:  # equal bytes from two runs are two artifacts: equality is never reuse
         new = history.record("artifact.produced", artifact, produced, actor=trial.actor)
+        if measures:
+            result = {"measures": [(name, 1, dims, value) for name, dims, value in measures]}
+            history.record("result.recorded", artifact, result, actor=trial.actor)
     headline = artifact[1] if new is not None else None
     completed: dict[str, Any] = {"disposition": evidence.disposition}
     completed |= {"numerical_calls": evidence.numerical_call_count}

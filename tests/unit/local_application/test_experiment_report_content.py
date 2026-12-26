@@ -5,10 +5,15 @@ from copy import deepcopy
 import pytest
 
 from alphalattice.interface.local_application.evidence_cro import render_review_export
-from alphalattice.interface.local_application.experiment_report import render_experiment_report
+from alphalattice.interface.local_application.experiment_report import (
+    render_experiment_report,
+    render_handoff_report,
+    render_linked_risk_report,
+)
+from tests._support.workspace_reporting import assert_tryout_page, report_workspace
 
 
-def test_report_context_preserves_support_zero_missing_and_untrusted_text():
+def test_report_context_preserves_support_zero_missing_and_untrusted_text(tmp_path):
     body = {
         "status": "EXPERIMENT_PUBLISHED",
         "task_id": "<script>bad()</script>",
@@ -36,7 +41,8 @@ def test_report_context_preserves_support_zero_missing_and_untrusted_text():
         "next_requests": {"curation": {"operation": "EXPERIMENT_CURATION"}},
     }
     before = deepcopy(body)
-    rendered = render_experiment_report(body)
+    rendered = render_experiment_report(body, workspace=report_workspace(tmp_path, "TRYOUT"))
+    assert_tryout_page(rendered)
     assert "<script>" not in rendered and "&lt;script&gt;" in rendered
     assert "<dt>Requested start</dt><dd>2016-01-01</dd>" in rendered
     assert "<dt>Evaluated start</dt><dd>2019-01-01</dd>" in rendered
@@ -46,7 +52,7 @@ def test_report_context_preserves_support_zero_missing_and_untrusted_text():
 
 
 @pytest.mark.proves("local_application.risk_return_reports_show_the_sealed_binding")
-def test_completed_return_preparation_exports_its_sealed_risk_binding():
+def test_completed_return_preparation_exports_its_sealed_risk_binding(tmp_path):
     body = {
         "status": "EXPERIMENT_PUBLISHED",
         "program": {"kind": "risk.return-surface"},
@@ -62,7 +68,8 @@ def test_completed_return_preparation_exports_its_sealed_risk_binding():
         "execution_numerical_call_count": 0,
     }
 
-    report = render_experiment_report(body)
+    report = render_experiment_report(body, workspace=report_workspace(tmp_path, "TRYOUT"))
+    assert_tryout_page(report)
     assert "<h1>Sealed Risk returns</h1>" in report
     assert "Factor research evidence" not in report
     assert "<dt>Covariance estimates</dt><dd>0</dd>" in report
@@ -79,13 +86,18 @@ def test_completed_return_preparation_exports_its_sealed_risk_binding():
         assert value in report
 
 
-def test_unpublished_task_export_is_not_an_empty_factor_result():
-    rendered = render_experiment_report({"status": "RUNNING", "task_id": "pending"})
+def test_unpublished_task_export_is_not_an_empty_factor_result(tmp_path):
+    rendered = render_experiment_report(
+        {"status": "RUNNING", "task_id": "pending"}, workspace=report_workspace(tmp_path, "TRYOUT")
+    )
+    assert_tryout_page(rendered)
     assert "No published numerical result" in rendered and "RUNNING" in rendered
     assert "Selected Factor evidence" not in rendered
 
 
-def test_review_export_keeps_partial_coverage_unadjudicated_findings_and_exact_citations_visible():
+def test_review_export_keeps_partial_coverage_unadjudicated_findings_and_exact_citations_visible(
+    tmp_path,
+):
     snapshot = {
         "claim": "Historical readback only",
         "review": {
@@ -149,7 +161,11 @@ def test_review_export_keeps_partial_coverage_unadjudicated_findings_and_exact_c
         },
     }
     before = deepcopy(snapshot)
-    rendered = render_review_export(snapshot, "<html><h1>Original book</h1></html>")
+    rendered = render_review_export(
+        snapshot,
+        "<html><h1>Original book</h1></html>",
+        workspace=report_workspace(tmp_path / "research"),
+    )
     assert "Held issuers in scope" not in rendered
     assert "Original book" in rendered
     assert rendered.index("Linked recommendation review") < rendered.index("Original book")
@@ -166,11 +182,14 @@ def test_review_export_keeps_partial_coverage_unadjudicated_findings_and_exact_c
     assert "&lt;p&gt;source&lt;/p&gt;" in rendered
     assert "Most of the book has no admitted evidence" in rendered and snapshot == before
     del snapshot["review"]["dossier"]["coverage"]
-    uncovered = render_review_export(snapshot, None)
+    uncovered = render_review_export(
+        snapshot, None, workspace=report_workspace(tmp_path / "trial", "TRYOUT")
+    )
+    assert_tryout_page(uncovered)
     assert not any(value in uncovered for value in ("2.000%", "100.000%", "0.000%"))
 
 
-def test_a_qualification_study_reports_its_conclusion_not_a_development_result():
+def test_a_qualification_study_reports_its_conclusion_not_a_development_result(tmp_path):
     """regression (the fork's baseline): a family qualification's export answered
     `research_experiment.refused:KeyError:<n>`, since every Alpha study went to the development
     section, which reads a result a qualification does not hold; it reports its own conclusion."""
@@ -191,7 +210,81 @@ def test_a_qualification_study_reports_its_conclusion_not_a_development_result()
         },
         "next_requests": {},
     }
-    rendered = render_experiment_report(body)
+    rendered = render_experiment_report(body, workspace=report_workspace(tmp_path, "TRYOUT"))
+    assert_tryout_page(rendered)
     assert "Alpha family qualification" in rendered
     assert "<dt>Disposition</dt><dd>NO_STABLE_CURRENT_ALPHA_MODEL</dd>" in rendered
     assert "<dt>Attempted candidates</dt><dd>3</dd>" in rendered
+
+
+@pytest.mark.proves("local_application.pages_refuse_an_unproved_purpose")
+def test_a_missing_or_changed_workspace_purpose_refuses_a_page(tmp_path):
+    from alphalattice.capabilities.domain_contracts.project_layout import (
+        RESEARCH_WORKSPACE_MANIFEST_NAME,
+        WorkspaceDataRootRefusal,
+    )
+
+    body = {"status": "RUNNING", "task_id": "pending"}
+    with pytest.raises(WorkspaceDataRootRefusal, match="manifest_unreadable"):
+        render_experiment_report(body, workspace=tmp_path)
+    report_workspace(tmp_path, "TRYOUT")
+    manifest = tmp_path / RESEARCH_WORKSPACE_MANIFEST_NAME
+    stored = manifest.read_bytes()
+    manifest.write_bytes(stored.replace(b'"TRYOUT"', b'"RESEARCH"'))
+    with pytest.raises(WorkspaceDataRootRefusal, match="manifest_identity_invalid"):
+        render_experiment_report(body, workspace=tmp_path)
+
+
+@pytest.mark.proves("local_application.trial_risk_and_handoff_pages_carry_the_frame")
+def test_the_risk_and_handoff_pages_use_the_trial_frame(tmp_path):
+    workspace = report_workspace(tmp_path, "TRYOUT")
+    risk = {
+        "status": "EXPERIMENT_PUBLISHED",
+        "program": {"kind": "risk.covariance-development", "authority_hash": "risk-authority"},
+        "document": {
+            "risk": {"estimator": {"parameters": {}}},
+            "experiment": {"sessions": {"as_of": "2026-11-03"}},
+        },
+        "risk_surface": {
+            "capability_handle": "covariance",
+            "formation_sessions": ["2026-11-02"],
+            "ordered_listing_ids": ["listing"],
+        },
+        "result": {"evaluations": []},
+    }
+    portfolio = {
+        "position": {"session": "2026-11-02", "cash": 1, "targets": [], "weights": []},
+        "portfolio_source": {
+            "alpha_task_id": "alpha",
+            "candidate_id": "candidate",
+            "target_recipe_id": "target",
+            "ordered_listing_ids": [],
+        },
+        "document": {"portfolio": {}},
+        "execution_preview": {"score_session_count": 1, "hold_session_count": 0},
+        "result": {},
+        "series": [],
+        "limitations": [],
+    }
+    handoff = {
+        "curation": {"submission": {"proposal": {"choices": []}}, "receipt_hash": "receipt"},
+        "status": "HANDOFF_READY",
+        "input_binding_hash": "binding",
+        "limitations": [],
+    }
+    assert_tryout_page(render_experiment_report(risk, workspace=workspace))
+    assert_tryout_page(
+        render_linked_risk_report(
+            {
+                "link": {
+                    "risk_formation_count": 1,
+                    "portfolio_formation_count": 1,
+                    "link_hash": "risk-link",
+                },
+                "portfolio": portfolio,
+                "risk": risk,
+            },
+            workspace=workspace,
+        )
+    )
+    assert_tryout_page(render_handoff_report(handoff, workspace=workspace))

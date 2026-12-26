@@ -118,7 +118,7 @@ function copyText(text, word = 'Copied') {
   copyFallback(text);
 }
 function copyFallback(text) {
-  openDialog(t('Copy · local fixture'), t('Copy this context'), html`<p class="caption">${t('Clipboard permission is unavailable. Select and copy this text; no remote service is used.')}</p><textarea id="copyField" class="yaml-editor copy-field" readonly aria-label="${t('Copyable context')}">${(text)}</textarea>`, '');
+  openDialog('AlphaLattice', t('Copy'), html`<p class="caption">${t('workbench.page.copy_by_hand')}</p><textarea id="copyField" class="yaml-editor copy-field" readonly aria-label="${t('Copyable context')}">${(text)}</textarea>`, '');
   $('#copyField').focus();
   $('#copyField').select();
 }

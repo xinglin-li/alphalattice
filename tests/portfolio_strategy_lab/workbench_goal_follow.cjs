@@ -16,7 +16,7 @@ const phase=name=>fixture.checkpoints.find(v=>v.phase===name);
 const scope='goal:'+fixture.goal_id;
 const hash='a'.repeat(64);
 function element(){return {dataset:{},style:{setProperty(){}},classList:{add(){},remove(){},toggle(){},contains(){return false;}},innerHTML:'',childElementCount:1,open:false,hidden:false,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},removeEventListener(){},contains:()=>false,setAttribute(){},focus(){},matches:()=>false,close(){this.open=false;},showModal(){this.open=true;}};}
-function context(initial,{address='#page=overview&follow='+scope,typing=false,dialogOpen=false,narrative=null,decisions=null}={}){
+function context(initial,{address='#page=overview&follow='+scope,typing=false,dialogOpen=false,narrative=null,decisions=null,standing=[],mode,day={status:'NO_BOOK',date:null}}={}){
   let checkpoint=clone(initial),overrideNarrative=narrative,overrideDecisions=decisions;
   const requests=[],moves=[],toasts=[],renders=[],gates=new Map(),storage=new Map(),main=element(),dialog=element(),live=element(),inspector=element();
   dialog.open=dialogOpen;
@@ -38,13 +38,14 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
     const at=clone(checkpoint),atNarrative=clone(overrideNarrative||at.narrative),atDecisions=clone(overrideDecisions??(at.phase==='review'?[]:at.decisions));
     let value;
     switch(url.pathname){
-      case '/api/session':value={session_token:'fixture-only',workspace_id:'qa-goal-follow',routes:library.hostRoutes(),research_context:{inputs:{inputs:[]},tasks:{tasks:at.tasks}}};break;
+      case '/api/session':value={session_token:'fixture-only',workspace_id:'qa-goal-follow',execution_mode:mode,routes:library.hostRoutes(),research_context:{inputs:{inputs:[]},tasks:{tasks:at.tasks}}};break;
       case '/api/research-history':value={entries:at.phase==='review'?[reviewEntry()]:[],next_cursor:null};break;
       case '/api/experiments':value={experiments:listing()};break;
       case '/api/goals':value=at.listing;break;
       case '/api/goals/narrative':value=atNarrative;break;
-      case '/api/decisions':value={decisions:atDecisions};break;
+      case '/api/decisions':value={decisions:atDecisions,standing};break;
       case '/api/tasks':value={tasks:at.tasks};break;
+      case '/api/workbench/today':value=day;break;
       case '/api/tasks/recovery':value=at.recoveries[q.get('task_id')];assert.ok(value,'producer supplied the exact Task recovery view');break;
       case '/api/status':
         if(q.has('wait_seconds'))return new Promise(()=>{}); // bounded host wait is held, never fabricated as a move
@@ -56,8 +57,13 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
         // Labelled transport fixture: routing only, not a captured-input acceptance claim.
         value={status:'SUCCEEDED',task_id:fixture.factor,input_binding_hash:hash};break;
       case '/api/experiments/readback':value=readback(q.get('task_id'));break;
+      case '/api/experiments/preview':value={plan_hash:q.get('experiment_plan_hash'),status:'AVAILABLE',document:{},yaml:''};break;
       case '/api/experiments/curation':value={choices:[],receipt_hash:hash,limitations:[]};break;
       case '/api/workbench/portfolio':value={subject:{task_id:q.get('task_id'),session:fixture.book.portfolio_session,input_id:'qa-follow-fixture',input_hash:hash},series:[],metrics:{},holdings:[],sessions:[fixture.book.portfolio_session]};break;
+      case '/api/workbench/review':
+        assert.equal(q.get('review_publication_hash'),fixture.publication,'the verdict pins the exact published review');
+        for(const [key,value]of Object.entries(fixture.book))assert.equal(q.get(key),value,'the verdict retains exact book field '+key);
+        value={status:'NOT_REVIEWED',selector:fixture.book};break;
       case '/api/evidence-cro':
         assert.equal(q.get('review_publication_hash'),fixture.publication,'the reader pins the exact published review');
         for(const [key,value]of Object.entries(fixture.book))assert.equal(q.get(key),value,'the review retains exact book field '+key);
@@ -74,7 +80,7 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
     navigator:{platform:'Win32'},innerWidth:900,innerHeight:1000,matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},removeEventListener(){},
     requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},queueMicrotask:fn=>Promise.resolve().then(fn),setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
     MutationObserver:class{observe(){}disconnect(){}},ResizeObserver:class{observe(){}disconnect(){}},HTMLElement:class{},
-    $:s=>nodes.get(s)||null,$$:()=>[],getSelection:()=>'',scrollTo(){},clone,...library(appDir)};
+    $:s=>nodes.get(s)||null,$$:()=>[],getSelection:()=>'',clone,...library(appDir)};
   library.context(c);script('../data/zh.js').runInContext(c);c.window.ALPHA_ZH_READY=true;
   for(const file of files)script(file).runInContext(c);
   vm.runInContext('globalThis.probe={Data,app,LiveActivity,LiveTasks,LiveStudy,LiveReview,LiveViews,LiveWorkspace,LiveResearch,Inspect,Window,Geometry,Events,ACTIONS,PRODUCT_ACTIONS,dispatchAction,readRoute,hashParams,t,codeWords,stageOf,durationOf};',c);
@@ -89,15 +95,17 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
   p.Window.closeInspector=()=>{const onClose=shown.onClose;Object.assign(shown,{mode:null,by:null,onClose:null});onClose?.();return true;};
   p.Window.closeDetail=()=>{};p.LiveResearch.ready=()=>{};
   p.readRoute();
-  return {c,p,shown,dialog,nodes,requests,moves,toasts,renders,checkpoint:name=>{checkpoint=clone(phase(name));},feed:name=>p.LiveActivity.absorbPage(clone(phase(name).activity)),
+  return {c,p,shown,dialog,nodes,requests,moves,toasts,renders,checkpoint:name=>{checkpoint=clone(phase(name));},stand:value=>{checkpoint=clone(value);},feed:name=>p.LiveActivity.absorbPage(clone(phase(name).activity)),
     setNarrative:value=>{overrideNarrative=value;},setDecisions:value=>{overrideDecisions=value;},
     hold:route=>{let release;const held={promise:new Promise(r=>{release=r;}),entered:false,release:()=>release()};gates.set(route,held);return held;},
     connect:async()=>{await p.Data.connect();assert.equal(p.Data.workspaceStatus,'ready',p.Data.workspaceError);await settle();},
-    boot:()=>{c.window.ALPHA_ENTRY={page:'history'};for(const owner of [p.Window,p.Geometry,p.Events,p.LiveViews,p.LiveTasks,p.LiveWorkspace])owner.bind=()=>{};script('boot.js').runInContext(c);}};
+    boot:()=>{for(const owner of [p.Window,p.Geometry,p.Events,p.LiveViews,p.LiveTasks,p.LiveWorkspace])owner.bind=()=>{};script('boot.js').runInContext(c);}};
 }
 function q(ctx){return new URLSearchParams(ctx.c.location.hash.slice(1));}
 function followed(ctx){assert.equal(q(ctx).get('follow'),scope,'the exact Goal remains followed');assert.equal(ctx.p.LiveActivity.state().following,scope);}
-async function manual(ctx,page='history'){await ctx.p.dispatchAction('go',page);await settle();assert.equal(ctx.p.app.page,page);assert.equal(q(ctx).get('follow'),scope);assert.equal(q(ctx).get('follow_paused'),'1');assert.equal(ctx.p.LiveActivity.followPaused(),scope);}
+async function manual(ctx,page='history'){await ctx.p.dispatchAction('go',page);await settle();assert.equal(ctx.p.app.page,page);assert.equal(q(ctx).get('follow'),scope);assert.equal(q(ctx).get('follow_paused'),'1');assert.equal(ctx.p.LiveActivity.state().paused,scope);}
+// Today pressed, as its entry is.
+async function today(ctx){ctx.p.LiveActivity.comeBack();await ctx.c.navigate('overview');await settle();}
 const checks=[];
 async function check(name,fn){await fn();checks.push(name);}
 (async()=>{
@@ -114,12 +122,12 @@ async function check(name,fn){await fn();checks.push(name);}
     ctx.checkpoint('portfolio');ctx.feed('portfolio');
     await until(()=>ctx.p.app.page==='portfolio'&&ctx.p.app.book===fixture.portfolio,'the finished Portfolio opens its exact book');await settle();followed(ctx);
     ctx.checkpoint('decision');ctx.feed('decision');
-    await until(()=>ctx.p.app.page==='data'&&q(ctx).get('page')==='issues','the actual attributed data decision opens its offered Data maintenance section');
+    await until(()=>ctx.p.app.page==='issues'&&q(ctx).get('page')==='issues','the actual attributed data decision opens the page of the prices in doubt');
     assert.ok(ctx.p.Data.decisions().some(v=>v.case_token===fixture.case_token&&v.waits_on==='PERSON'&&v.goal_ids.includes(fixture.goal_id)));followed(ctx);
     ctx.checkpoint('review');ctx.feed('review');
-    await until(()=>q(ctx).get('review_publication')===fixture.publication,'the published CRO review opens its exact publication');await settle();
+    await until(()=>q(ctx).get('review_publication')===fixture.publication,'the published CRO review opens its exact publication');await settle();ctx.p.LiveViews.page();await settle();ctx.p.LiveViews.page();await settle();
     for(const [key,value]of Object.entries(fixture.book))assert.equal(JSON.parse(q(ctx).get('review_selector'))[key],value);
-    assert.ok(ctx.requests.some(v=>v.startsWith('/api/evidence-cro?')),'the actual review consumer read its pinned publication');followed(ctx);
+    assert.equal(ctx.requests.filter(v=>v.startsWith('/api/workbench/review?')).length,1,'the verdict page read its pinned publication once');assert.ok(!ctx.requests.some(v=>v.startsWith('/api/evidence-cro?')),'the review desk is not read behind the verdict');followed(ctx);
   });
   await check('paused following retains moving rows and closing preserves the recorded Task',async()=>{
     const ctx=context(phase('running'));await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'progress opened');
@@ -130,8 +138,7 @@ async function check(name,fn){await fn();checks.push(name);}
     ctx.p.LiveTasks.currentGroup();await settle();rows.length=verbs.length=0;ctx.p.LiveTasks.currentGroup();
     const owner=ctx.p.Data.tasks().find(v=>v.task_id===fixture.factor),recordedDuration=durationOf(owner);
     assert.deepEqual(rows.map(v=>v.run.id),[fixture.factor]);assert.equal(rows[0].run.current,owner.current_stage);assert.equal(rows[0].run.state,owner.lifecycle);assert.equal(durationOf(rows[0].run.object),recordedDuration);
-    assert.equal(rows[0].options.pinned,true);assert.ok(!verbs.some(v=>v.action==='activity-follow-again'));
-    assert.ok(!String(ctx.p.LiveActivity.section()).includes('data-action="activity-follow-again"'));
+    assert.equal(rows[0].options.pinned,true);
     const slot=element();ctx.nodes.set('#currentWork',slot);let writes=0;ctx.c.fillStackSlot=target=>{writes++;target.innerHTML='normalized SVG';};
     ctx.p.LiveTasks.paintActivity();ctx.p.LiveTasks.paintActivity();assert.equal(writes,1);
     ctx.nodes.delete('#currentWork');
@@ -143,7 +150,8 @@ async function check(name,fn){await fn();checks.push(name);}
     const address=ctx.c.location.hash,badGoal=clone(phase('factor').narrative);badGoal.goal.goal_id='not-the-followed-goal';ctx.setNarrative(badGoal);
     ctx.checkpoint('factor');ctx.feed('factor');await settle();assert.equal(ctx.c.location.hash,address);assert.ok(String(ctx.p.LiveActivity.section()).includes('goal.not_found'));assert.equal(ctx.toasts.filter(v=>v==='goal.not_found').length,1);
     ctx.feed('factor');await settle();assert.equal(ctx.toasts.filter(v=>v==='goal.not_found').length,1);ctx.setNarrative(null);ctx.feed('factor');await settle();assert.ok(!String(ctx.p.LiveActivity.section()).includes('goal.not_found'));rows.length=0;ctx.p.LiveTasks.currentGroup();assert.deepEqual(rows,[]);
-    await ctx.p.dispatchAction('activity-follow-again','');await until(()=>ctx.p.app.page==='factor','Follow again opens the same Goal result');followed(ctx);assert.ok(!q(ctx).has('follow_paused'));
+    await today(ctx);assert.equal(ctx.p.app.page,'overview','what had ended is Today\'s to say');followed(ctx);assert.ok(!q(ctx).has('follow_paused'));
+    ctx.checkpoint('portfolio');ctx.feed('portfolio');await until(()=>ctx.p.app.page==='portfolio','and what comes next moves the page again');
   });
   await check('a late result cannot move a manually chosen page',async()=>{
     const ctx=context(phase('running'));await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'running Task opened');
@@ -172,33 +180,13 @@ async function check(name,fn){await fn();checks.push(name);}
     const none=clone(checkpoint.narrative);none.record.tasks=[];
     const ctx=context(checkpoint,{narrative:none,decisions:[{...stop,waits_on:'AGENT'},{...stop,goal_ids:['unrelated-goal'],waits_on:'PERSON'}]});await ctx.connect();ctx.feed('decision');await settle();
     assert.equal(ctx.shown.opens,0,'AGENT and other-Goal decisions never navigate');assert.equal(ctx.p.app.page,'overview');
+    const own=checkpoint.decisions.find(v=>v.case_token===fixture.agent_case_token);
+    assert.equal(own.waits_on,'AGENT');assert.ok(own.goal_ids.includes(fixture.goal_id));
+    const ownCtx=context(checkpoint,{narrative:none,decisions:[own]});await ownCtx.connect();ownCtx.feed('decision');await settle();
+    assert.equal(ownCtx.shown.opens,0,'a data issue the agent settles itself opens nothing');assert.equal(ownCtx.p.app.page,'overview');assert.equal(ownCtx.moves.length,0);
     const legacy=clone(stop);delete legacy.waits_on;
     const legacyCtx=context(checkpoint,{narrative:none,decisions:[legacy]});await legacyCtx.connect();legacyCtx.feed('decision');
     await until(()=>legacyCtx.shown.by?.[1]===fixture.blocked,'an exact legacy decision with no waits_on is person-facing');
-  });
-  await check('successive same-Goal input-version decisions retain their exact family and cutoffs',async()=>{
-    // Labelled owner-shaped transport decisions; the intervening Portfolio checkpoint is real.
-    const first={kind:'INPUT_VERSION',waits_on:'PERSON',goal_ids:[fixture.goal_id],research_input_id:'qa-follow-fixture',input_through:'2024-08-12',data_through:'2024-08-13'};
-    const ctx=context(phase('factor'),{decisions:[first]});let inputTransitions=0;
-    const push=ctx.c.history.pushState.bind(ctx.c.history);
-    ctx.c.history.pushState=(state,title,address)=>{
-      const before=q(ctx).get('page'),value=push(state,title,address);
-      if(before!=='inputs'&&q(ctx).get('page')==='inputs')inputTransitions++;
-      return value;
-    };
-    await ctx.connect();
-    await until(()=>ctx.p.app.page==='inputs','the first input-version decision opens its offered page');
-    // objectEntry preserves the old address in History without navigating to it again.
-    const inputOpens=()=>inputTransitions;
-    const firstOpens=inputOpens();assert.equal(firstOpens,1);
-    ctx.feed('factor');await settle();assert.equal(inputOpens(),firstOpens,'an unchanged input decision opens once');
-    ctx.setDecisions([]);ctx.checkpoint('portfolio');ctx.feed('portfolio');
-    await until(()=>ctx.p.app.page==='portfolio'&&ctx.p.app.book===fixture.portfolio,'clearing the first decision releases the actual Portfolio result');await settle();
-    const second={...first,input_through:first.data_through,data_through:'2024-08-14'};
-    ctx.setDecisions([second]);ctx.checkpoint('decision');ctx.feed('decision');
-    await until(()=>ctx.p.app.page==='inputs','a newer same-Goal input decision opens even without Task, plan, publication or case identifiers');
-    assert.equal(inputOpens(),firstOpens+1);followed(ctx);
-    ctx.feed('decision');await settle();assert.equal(inputOpens(),firstOpens+1,'repeating the accepted new cutoff does not reopen it');
   });
   await check('a delayed exact person decision opens on the existing cadence without a new Goal or Task event',async()=>{
     const checkpoint=phase('decision'),none=clone(checkpoint.narrative);none.record.tasks=[];
@@ -211,21 +199,114 @@ async function check(name,fn){await fn();checks.push(name);}
     const reads=ctx.requests.filter(v=>v.startsWith('/api/goals/narrative')).length;
     const taskState=JSON.stringify(ctx.p.Data.tasks());
     ctx.setDecisions(checkpoint.decisions);ctx.feed('decision');
-    await until(()=>ctx.p.app.page==='data'&&q(ctx).get('page')==='issues','the late owner answer opens the same exact Goal decision');await settle();
+    await until(()=>ctx.p.app.page==='issues'&&q(ctx).get('page')==='issues','the late owner answer opens the same exact Goal decision');await settle();
     assert.equal(JSON.stringify(ctx.p.Data.tasks()),taskState,'the Task lifecycle and hashes did not change');
     assert.equal(ctx.requests.filter(v=>v.startsWith('/api/goals/narrative')).length,reads,'no narrative event was needed');
     assert.ok(ctx.p.Data.decisions().some(v=>v.case_token===person.case_token&&v.goal_ids.includes(fixture.goal_id)));followed(ctx);
     const moves=ctx.moves.length;ctx.feed('decision');await settle();assert.equal(ctx.moves.length,moves,'an unchanged accepted decision opens once');
+  });
+  await check('prices past the newest research input stand beside the decisions: they open nothing, and nobody is asked',async()=>{
+    // the dates of one kept real use on each host: Claude Code on 2026-12-10, Codex on 2026-12-15
+    for(const [input_through,data_through] of [['2026-12-08','2026-12-09'],['2026-12-07','2026-12-15']]){
+      const standing=[{kind:'INPUT_VERSION',goal_ids:[fixture.goal_id],research_input_id:'factor-development',input_through,data_through}];
+      const ctx=context(phase('portfolio'),{decisions:[],standing});await ctx.connect();ctx.feed('portfolio');
+      await until(()=>ctx.p.app.page==='portfolio'&&ctx.p.app.book===fixture.portfolio,'the followed work goes on to its result');await settle();followed(ctx);
+      assert.equal(ctx.p.LiveViews.needs(),0);assert.ok(!ctx.moves.some(v=>String(v).includes('page=inputs')));
+    }
+  });
+  await check('a Daily is paused by the update its own schedule names, never by one a person started',async()=>{
+    // both run one operation and stop on one code: only the schedule's own record tells them apart
+    const ctx=context(phase('running'));await ctx.connect();const kind='portfolio_public_watermark_advancement',judged='data.truth_review_required';
+    const stopped=(task_id,more={})=>({task_id,task_kind:kind,lifecycle:'BLOCKED',latest_failure_code:judged,attention:{unresolved:true,resolution:'STOPPED'},...more});
+    const schedule=(task_id,status='ENABLED_SERVICE_LIFETIME')=>({value:{status,last_attempt_in_service:task_id?{strategy_package_id:'PACKAGE',outcome:{status:'ADMITTED',task_id}}:null},refused:''});
+    const held=(daily,...tasks)=>{ctx.p.Data.setTasks(tasks);return ctx.p.Data.dailyHeld(daily);};
+    assert.equal(held(schedule('own'),stopped('own'),stopped('by-hand')),true,'the schedule names the stopped update');
+    for(const [why,daily,...tasks] of [
+      ['a person started the stopped one',schedule('own'),{...stopped('own'),lifecycle:'SUCCEEDED',latest_failure_code:'',attention:{unresolved:false}},stopped('by-hand')],
+      ['the schedule has run nothing',schedule(''),stopped('by-hand')],['the schedule is off',schedule('own','DISABLED'),stopped('own')],
+      ['it stopped for another reason',schedule('own'),stopped('own',{latest_failure_code:'research_update.inputs_incomplete'})],
+      ['it is settled since',schedule('own'),stopped('own',{attention:{unresolved:false,resolution:'SUPERSEDED'}})],
+    ])assert.equal(held(daily,...tasks),false,why);
+    for(const [why,daily] of [['not read yet',{value:null,refused:''}],['refused',{value:null,refused:'store.lost'}],['refused after it had answered',{...schedule('own'),refused:'store.lost'}]])assert.equal(held(daily,stopped('own')),null,why);
+  });
+  await check('a finished reading of filings opens nothing: the review it is for opens once, as it is published',async()=>{
+    const read=clone(phase('factor').narrative);read.record.tasks=[{task_id:fixture.factor,kind:'alternative_evidence.document_intelligence',state:'SUCCEEDED'}];
+    const ctx=context(phase('factor'),{narrative:read,decisions:[]});await ctx.connect();ctx.feed('factor');await settle();
+    assert.equal(ctx.p.app.page,'overview');assert.equal(ctx.shown.opens,0);assert.equal(ctx.moves.length,0);followed(ctx);
   });
   await check('legacy un-attributed Tasks are not guessed from the activity feed',async()=>{
     const none=clone(phase('factor').narrative);none.record.tasks=[];
     const ctx=context(phase('factor'),{narrative:none,decisions:[]});await ctx.connect();ctx.feed('factor');await settle();
     assert.equal(ctx.p.app.page,'overview');assert.equal(ctx.shown.opens,0);
   });
-  await check('cold latest and paused launch addresses retain their declared meaning',async()=>{
-    const ctx=context(phase('factor'),{address:'#page=overview&follow=latest'});await ctx.connect();await until(()=>ctx.p.app.page==='factor','latest selects the actual active Goal');assert.equal(q(ctx).get('follow'),'latest');
+  /* The printed launch link follows the latest work: only a Task that runs moves the page, once, and never
+   * after the reader chose a page, scrolled or typed. A named Goal's follow is the cases above. */
+  const latest=(name,options={})=>context(phase(name),{address:'#page=overview&follow=latest',decisions:[],...options});
+  const stayed=(ctx,why)=>{assert.equal(ctx.p.app.page,'overview',why);assert.equal(ctx.shown.opens,0,why);assert.equal(ctx.moves.length,0,why);};
+  await check('the latest follow leaves a finished journey on Home, whatever finished or waits there',async()=>{
+    for(const name of ['factor','portfolio','review']){
+      const ctx=latest(name);await ctx.connect();ctx.feed(name);await settle();
+      stayed(ctx,name+': finished work moves nobody');assert.equal(q(ctx).get('follow'),'latest');assert.ok(!q(ctx).has('follow_paused'),'nothing was refused, so nothing is paused');
+      assert.ok(ctx.requests.some(v=>v.startsWith('/api/goals/narrative')),'the actual active Goal is read');
+    }
+    const waiting=latest('decision',{decisions:phase('decision').decisions,narrative:{...clone(phase('factor').narrative)}});await waiting.connect();waiting.feed('decision');await settle();
+    stayed(waiting,'a question that waited before the page opened is Home\'s to say');
+  });
+  await check('the latest follow opens a running Task once and not again when it ends',async()=>{
+    const ctx=latest('running');await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'the running Task opens');
+    assert.equal(ctx.shown.opens,1);ctx.checkpoint('factor');ctx.feed('factor');await settle();
+    assert.equal(ctx.p.app.page,'overview','the Task that moved the page once does not move it again');assert.equal(ctx.shown.opens,1);assert.equal(q(ctx).get('follow'),'latest');
+    ctx.setDecisions(phase('decision').decisions);ctx.checkpoint('decision');ctx.feed('decision');
+    await until(()=>ctx.p.app.page==='issues'&&q(ctx).get('page')==='issues','a first use it follows still brings the person its question');
+  });
+  for(const [act,does] of [['chose a page',ctx=>ctx.p.dispatchAction('go','history')],['scrolled or typed',ctx=>ctx.p.LiveActivity.acted()]])await check('the latest follow moves nobody who '+act,async()=>{
+    // Labelled absence before the work starts; the Task that runs afterwards and its events are real.
+    const quiet=clone(phase('running'));quiet.tasks=[];quiet.narrative.record.tasks=[];quiet.activity={...quiet.activity,items:[],tasks:{}};
+    const ctx=context(quiet,{address:'#page=overview&follow=latest',decisions:[]});await ctx.connect();ctx.p.LiveActivity.absorbPage(clone(quiet.activity));await settle();
+    await does(ctx);await settle();const page=ctx.p.app.page,address=ctx.c.location.hash;
+    ctx.checkpoint('running');ctx.feed('running');await settle();
+    assert.equal(ctx.p.app.page,page);assert.equal(ctx.shown.opens,0,'the running Task leaves the page alone');
+    assert.equal(q(ctx).get('page'),new URLSearchParams(address.slice(1)).get('page'));assert.equal(ctx.p.LiveActivity.state().paused,'latest');
+    await today(ctx);ctx.feed('running');await settle();assert.equal(ctx.p.app.page,'overview','Today pressed comes back to Today, whatever runs');assert.equal(ctx.shown.opens,0);assert.equal(ctx.p.LiveActivity.state().following,'latest','and follows again');assert.ok(!q(ctx).has('follow_paused'));
+  });
+  await check('an act while the latest answer is still being read keeps the page',async()=>{
+    const ctx=latest('running'),held=ctx.hold('/api/goals/narrative'),connecting=ctx.connect();await until(()=>held.entered,'the narrative is held');
+    ctx.p.LiveActivity.acted();held.release();await connecting;await settle();stayed(ctx,'the late answer moves nobody');
+  });
+  await check('the latest follow leaves work that only waits for its place on Home, and its question',async()=>{
+    const queued=clone(phase('running'));queued.tasks[0].lifecycle='QUEUED';for(const task of queued.narrative.record.tasks)task.state='QUEUED';
+    for(const decisions of [[],phase('decision').decisions]){const ctx=context(queued,{address:'#page=overview&follow=latest',decisions});await ctx.connect();await settle();stayed(ctx,'a queued Task has not started');}
+    const ctx=context(queued,{address:'#page=overview&follow=latest',decisions:[]});await ctx.connect();await settle();
+    ctx.checkpoint('running');ctx.feed('running');await until(()=>ctx.shown.by?.[1]===fixture.factor,'it opens once it runs');
+  });
+  for(const [last,options] of [['/api/tasks/recovery',{}],['/api/research-history',{decisions:[{...phase('decision').decisions.find(v=>v.case_token===fixture.case_token),review_publication_hash:fixture.publication}]}]])await check('an act while an opening\'s last read is out keeps the page: '+last,async()=>{
+    // The opening has begun: the Task's record, or the History a review's question needs, is still being read.
+    const quiet=clone(phase('running'));quiet.tasks=[];quiet.narrative.record.tasks=[];quiet.activity={...quiet.activity,items:[],tasks:{}};
+    const ctx=context(quiet,{address:'#page=overview&follow=latest',...{decisions:[],...options}});await ctx.connect();ctx.p.LiveActivity.absorbPage(clone(quiet.activity));await settle();stayed(ctx,'nothing runs yet');
+    ctx.checkpoint('running');const judged=ctx.hold('/api/decisions');ctx.feed('running');await until(()=>judged.entered,'the follow is about to judge');
+    const held=ctx.hold(last);judged.release();await until(()=>held.entered,'the opening reads '+last);
+    ctx.p.LiveActivity.acted();held.release();await settle();stayed(ctx,'its late answer moves nobody');
+    ctx.feed('running');await settle();assert.equal(ctx.p.LiveActivity.state().paused,'latest','the next beat pauses it');stayed(ctx,'and still moves nobody');
+  });
+  await check('a followed PLAN settles its panel while the person types in the Lab',async()=>{
+    const plan={kind:'PLAN_PREVIEW',plan_hash:hash,study_kind:'factor.screening-development',previewed_by:'HUMAN',waits_on:'PERSON',goal_ids:[fixture.goal_id]};
+    const ctx=context(phase('running'),{decisions:[plan]}),held=ctx.hold('/api/experiments/preview');
+    const connecting=ctx.connect();await until(()=>held.entered,'the Lab reads the followed PLAN');
+    assert.equal(ctx.p.app.page,'lab');assert.equal(ctx.p.LiveResearch.shared().loading,true);
+    ctx.c.document.activeElement={matches:()=>true};held.release();await connecting;await settle();
+    const lab=ctx.p.LiveResearch;assert.equal(lab.shared().loading,false,'the panel says what came');assert.equal(lab.shared().body.plan_hash,hash);assert.equal(lab.closeReader(),false,'nothing opened over the editor');
+    ctx.c.document.activeElement=null;ctx.feed('running');await settle();assert.equal(lab.closeReader(),false,'nor once they stop typing');assert.equal(lab.shared().loading,false);
+  });
+  await check('the latest follow brings a question only of the Goal whose work moved the page',async()=>{
+    const ctx=latest('running');await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'the first Goal\'s Task opens');
+    const other=clone(phase('decision')),id='another-goal';other.listing.current_goal={...other.listing.current_goal,goal_id:id};other.narrative.goal.goal_id=id;other.narrative.record.tasks=[];
+    ctx.p.LiveTasks.close();ctx.setDecisions(other.decisions.map(v=>({...v,goal_id:id,goal_ids:[id]})));ctx.stand(other);ctx.feed('decision');await settle();
+    assert.ok(ctx.requests.some(v=>v.endsWith('goal_id='+id)),'the Goal that became current is read');
+    assert.equal(ctx.p.app.page,'overview','its waiting question is Home\'s to say');assert.equal(ctx.moves.length,0);
+  });
+  await check('a paused launch address keeps its declared meaning',async()=>{
     const paused=context(phase('factor'),{address:'#page=history&follow='+scope+'&follow_paused=1'});await paused.connect();paused.feed('factor');await settle();
-    assert.equal(paused.p.app.page,'history');assert.equal(paused.p.LiveActivity.followPaused(),scope);assert.equal(paused.shown.opens,0);
+    assert.equal(paused.p.app.page,'history');assert.equal(paused.p.LiveActivity.state().paused,scope);assert.equal(paused.shown.opens,0);
   });
   await check('bare followed launches start Home, then follow a newly attributed Task',async()=>{
     // Labelled absence transport fixture; the later Goal/Task checkpoint and events are real.
@@ -252,6 +333,65 @@ async function check(name,fn){await fn();checks.push(name);}
     await until(()=>ctx.shown.by?.[1]===fixture.factor,'new real Task events release the empty heartbeat and open their attributed Task');
     assert.equal(ctx.shown.mode,'task');assert.equal(ctx.p.LiveActivity.state().following,'latest');assert.equal(q(ctx).get('follow'),'latest');
     const opens=ctx.shown.opens;ctx.feed('running');await settle();assert.equal(ctx.shown.opens,opens,'the newly followed state opens once');
+  });
+  await check('a visit that names no page opens the entry last left, after what the workspace waits for',async()=>{
+    const empty=clone(phase('running'));empty.listing={goals:[]};empty.tasks=[];empty.decisions=[];empty.activity={...empty.activity,items:[],tasks:{}};
+    const visit=async(left,mode)=>{const ctx=context(empty,{address:'',mode});if(left)vm.runInContext(`savePreference('entry',${JSON.stringify(left)})`,ctx.c);
+      ctx.boot();const first=ctx.renders[0];await until(()=>ctx.p.Data.workspaceStatus==='ready','the visit connects');await settle();return [first,ctx.p.app.page,q(ctx).get('list')||''];};
+    assert.deepEqual(await visit(''),['overview','overview','']);assert.deepEqual(await visit('today'),['overview','overview','']);
+    assert.deepEqual(await visit('strategies'),['strategies','strategies','']);assert.deepEqual(await visit('requests'),['requests','requests','']);
+    for(const gone of ['holdings','record'])assert.deepEqual(await visit(gone),['overview','overview',''],'an entry that is no more opens Today');
+    assert.deepEqual(await visit('review'),['overview','overview',''],'Review waits on Today, which says why, while no day is read');
+    assert.deepEqual((await visit('strategies','UPGRADE')).slice(1),['upgrade',''],'an upgrade that waits comes before the entry');
+  });
+  await check('Review asked for before the day is read opens that day\'s review, never another',async()=>{
+    const selector={position_basis:'CONDITIONAL_ESTIMATE',update_task_id:'task-of-the-day',update_publication_hash:'blake3:'+hash};
+    const opened=async day=>{const ctx=context(phase('running'),{address:'#page=overview&open=review',day});await ctx.connect();
+      const depth=ctx.moves.length;ctx.p.Data.today();assert.equal(ctx.p.app.page,'overview','the page that reads the day holds the place');await settle();
+      assert.equal(ctx.moves.length,depth,'the review takes the place of the wait, so Back passes it');return [ctx.p.app.page,q(ctx)];};
+    const said={status:'TODAY',date:'2026-12-14',selector},reviewed={at:'2026-12-14T12:00:00Z',publication:'blake3:'+'b'.repeat(64)};
+    for(const [day,page,names] of [
+      [{...said,reviewed},'evidence',{review_publication:reviewed.publication,review_selector:JSON.stringify(selector)}],
+      [{...said,reviewed,committee:{native_session_id:'desk',update_task_id:selector.update_task_id}},'evidence',{review_publication:reviewed.publication,review_selector:JSON.stringify(selector)}], // whoever met on it
+      [said,'evidence',{review_selector:JSON.stringify(selector),review_publication:null}],
+      [{status:'NO_BOOK',date:null},'evidence',{review_selector:null,review_publication:null}], // no day at all: Review's own page says there is no review
+      [{status:'NO_BOOK',date:'2026-12-12'},'overview',{open:'review'}], // a day named that held nothing says so, with the way to the latest
+    ]){const [at,address]=await opened(day);assert.equal(at,page);for(const [key,value] of Object.entries(names))assert.equal(address.get(key),value,page+' '+key);}
+  });
+  const DAY={position_basis:'CONDITIONAL_ESTIMATE',update_task_id:'task-of-the-day',update_publication_hash:'blake3:'+hash},REVIEW='blake3:'+'c'.repeat(64);
+  await check('the report asked for before the day is read opens that day\'s report, reviewed or not',async()=>{
+    for(const reviewed of [null,{at:'2026-12-14T12:00:00Z',publication:REVIEW}]){
+      const ctx=context(phase('running'),{address:'#page=overview&open=report',day:{status:'TODAY',date:'2026-12-14',selector:DAY,reviewed}});await ctx.connect();ctx.p.Data.today();await settle();
+      assert.equal(ctx.p.app.page,'report');assert.deepEqual(JSON.parse(q(ctx).get('review_selector')),DAY);assert.equal(q(ctx).get('review_publication'),reviewed?REVIEW:null);}
+  });
+  // The Goal's own record once it completed: its references name the review over one update's positions.
+  const finished=()=>{const at=clone(phase('review'));at.narrative.goal.state='COMPLETE';
+    at.narrative.goal.references=[{reference_id:'positions',request:{operation:'RESEARCH_UPDATE_READBACK',task_id:DAY.update_task_id}},{reference_id:'review',request:{operation:'EVIDENCE_CRO_EXPORT',...DAY,review_publication_hash:REVIEW}}];return at;};
+  const reported=ctx=>{assert.equal(ctx.p.app.page,'report');assert.deepEqual(JSON.parse(q(ctx).get('review_selector')),DAY);assert.equal(q(ctx).get('review_publication'),REVIEW);assert.equal(ctx.p.LiveActivity.reportReady(),false);};
+  await check('a completed Goal opens its report on the page its link follows, once',async()=>{
+    const ctx=context(finished());await ctx.connect();await settle();reported(ctx);followed(ctx);
+    await ctx.p.dispatchAction('go','overview');await settle();const depth=ctx.moves.length;ctx.feed('review');await settle();
+    assert.equal(ctx.p.app.page,'overview');assert.equal(ctx.moves.length,depth,'a report once opened brings nobody back');
+  });
+  await check('a completed Goal tells a reader who went elsewhere that its report is ready, and moves nobody',async()=>{
+    for(const does of [ctx=>ctx.p.dispatchAction('go','history'),ctx=>ctx.p.LiveActivity.acted()]){
+      const ctx=context(phase('running'));await ctx.connect();await settle();ctx.p.LiveTasks.close();await does(ctx);await settle();const page=ctx.p.app.page,address=ctx.c.location.hash;
+      assert.equal(ctx.p.LiveActivity.reportReady(),false);ctx.stand(finished());ctx.feed('review');await settle();
+      assert.equal(ctx.p.app.page,page);assert.equal(ctx.c.location.hash,address);assert.equal(ctx.p.LiveActivity.reportReady(),true,'the top row says the report is ready');
+      await ctx.p.dispatchAction('day-report-ready','');await settle();reported(ctx);
+    }
+  });
+  await check('the latest follow opens the report of the Goal whose work moved the page, never of one that had finished',async()=>{
+    const old=context(finished(),{address:'#page=overview&follow=latest'});await old.connect();old.feed('review');await settle();stayed(old,'yesterday\'s report is Home\'s to offer');assert.equal(old.p.LiveActivity.reportReady(),false);
+    const ctx=latest('running');await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'its running Task opens');ctx.p.LiveTasks.close();
+    ctx.stand(finished());ctx.feed('review');await until(()=>ctx.p.app.page==='report','then its report');reported(ctx);
+  });
+  await check('a day\'s row in History opens that day\'s report; the same record elsewhere keeps its page',async()=>{
+    const rows=[{entry_id:'update:'+DAY.update_publication_hash,kind:'CONTINUOUS_UPDATE',status:'SUCCEEDED',task_id:DAY.update_task_id,recorded_at:'2026-12-14T04:00:00Z',final_delivery:true,positions_session:'2026-12-14',book:DAY}];
+    const ctx=context(phase('factor'),{address:'#page=history'});await ctx.connect();
+    const known=ctx.p.Data.history;ctx.p.Data.history=()=>rows.map(raw=>({id:raw.entry_id,raw}));
+    await ctx.p.dispatchAction('history-open',rows[0].entry_id);await settle();ctx.p.Data.history=known;
+    assert.equal(ctx.p.app.page,'report');assert.deepEqual(JSON.parse(q(ctx).get('review_selector')),DAY);
   });
   async function transportTask(kind){
     const ctx=context(phase('factor'),{address:'#page=overview&follow='+scope+'&follow_paused=1'});await ctx.connect();

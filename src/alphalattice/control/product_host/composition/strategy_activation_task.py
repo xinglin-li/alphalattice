@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import datetime
+from functools import partial
+from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping, stop_requested
@@ -87,12 +89,14 @@ class StrategyActivationCommand:
         book_task_id: UUID | None = None,
         bundle_directory: str | None = None,
         provenance: RequestProvenance | None = None,
+        deployment: dict[str, object] | None = None,
     ) -> None:
         """Bind the workspace owner and any request that is ready to admit."""
         self.host = host
         self.book_task_id = book_task_id
         self.bundle_directory = bundle_directory
         self.provenance = provenance
+        self.deployment = deployment
         self.session = host.workspace_session
         self.clock = host.dispatcher.clock
 
@@ -101,9 +105,12 @@ class StrategyActivationCommand:
         book_task_id: UUID,
         bundle_directory: str | None,
         provenance: RequestProvenance | None,
+        deployment: dict[str, object] | None = None,
     ) -> StrategyActivationCommand:
-        """Bind the admitted book and the checked request that names it."""
-        return StrategyActivationCommand(self.host, book_task_id, bundle_directory, provenance)
+        """Bind the admitted book, the checked request that names it and what it takes over."""
+        return StrategyActivationCommand(
+            self.host, book_task_id, bundle_directory, provenance, deployment
+        )
 
     def admit(self) -> CommandAdmission:
         """Keep only the authorized request's identity and inputs on the serving path."""
@@ -116,6 +123,7 @@ class StrategyActivationCommand:
                 "book_task_id": str(self.book_task_id),
                 "bundle_directory": self.bundle_directory,
                 "provenance": None if self.provenance is None else asdict(self.provenance),
+                **({} if self.deployment is None else {"deployment": self.deployment}),
             },
         )
         goal = ResearchGoal.create(
@@ -155,12 +163,8 @@ class StrategyActivationCommand:
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Retain the workflow and its result contract across worker recovery."""
-        return TaskExecutionCompatibility.create(
-            task_contract_hash=_CONTRACT_ID,
-            workflow_definition_hash=task.plan.workflow_definition_hash,
-            input_schema_id=task.input.input_schema_id,
-            domain_policy_hash=_WORKFLOW_ID,
-            framework_identity_hash=self.session.execution_identity(_WORKFLOW_ID),
+        return self.session.workflow_compatibility(
+            task, contract=_CONTRACT_ID, workflow=_WORKFLOW_ID
         )
 
     def execute_stage(
@@ -175,7 +179,10 @@ class StrategyActivationCommand:
         try:
             with gate_subject("STRATEGY_ACTIVATE", task.task_id):
                 if stage == "activate":
-                    answer = self._activate(UUID(str(payload["book_task_id"])))
+                    answer = self._activate(
+                        UUID(str(payload["book_task_id"])),
+                        cast("dict[str, Any] | None", payload.get("deployment")),
+                    )
                 else:
                     assert stage == "first_update"
                     answer = self.readback(task.task_id, "activate")
@@ -224,7 +231,7 @@ class StrategyActivationCommand:
         finally:
             REQUEST_PROVENANCE.reset(scope)
 
-    def _activate(self, book_task_id: UUID) -> dict[str, object]:
+    def _activate(self, book_task_id: UUID, deployment: dict[str, Any] | None) -> dict[str, object]:
         activations = self.host.activations
         if activations is None:
             raise ValueError("strategy_activation.research_strategy_required")
@@ -234,7 +241,27 @@ class StrategyActivationCommand:
             verified_lifecycle_admissions(),
             verified_study_evidence(),
         ):
-            return activations.activate(book_task_id)
+            back = activations.continues(book_task_id)
+            if deployment is None:
+                return (
+                    activations.activate(book_task_id)
+                    if back is None
+                    else activations.resume(back[0])
+                )
+            from .strategy_deploy import takeover  # lazy: only a swap checks its terms
+
+            done = activations.started(
+                str(deployment["terms"]["strategy"]),
+                datetime.fromisoformat(deployment["approved_at"]),
+            )
+            if done is not None:
+                return done
+            agreed = partial(takeover, cast(Any, self.host), deployment)
+            return (
+                activations.activate(book_task_id, agreed)
+                if back is None
+                else activations.resume(back[0], agreed)
+            )
 
     def _store(self) -> ContentAddressedStore:
         return ContentAddressedStore(

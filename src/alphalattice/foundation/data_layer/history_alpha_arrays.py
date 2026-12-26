@@ -17,6 +17,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     _once,
     flush,
     held,
+    open_first,
 )
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import (
@@ -240,6 +241,8 @@ def _keep_alpha_part(
 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
+    if upgrade_owner is None:
+        open_first()
     with _once:
         if upgrade_owner is not None:
             log, root, workspace = upgrade_owner

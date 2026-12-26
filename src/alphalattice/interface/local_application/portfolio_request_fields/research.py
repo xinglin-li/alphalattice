@@ -53,6 +53,21 @@ class RequestFields(RequestFieldModel):
     """Read instead what the workspace knew, tried and decided by this ISO-8601 time with its
     offset, or by the end of this date in UTC; a later time reads as now. It takes no other
     history filter."""
+    record_id: str | None = Field(default=None, pattern=r"^[0-9A-Fa-f-]{8,36}$")
+    """An entry's id, as `record list` gives it, or the id's last eight characters."""
+    record_export: bool | None = Field(default=None, strict=True)
+    """Whether the entry's report is composed too, and kept as one page in the workspace's `output`
+    folder."""
+    record_kind: Literal["research", "backtest", "factor", "day"] | None = None
+    """Only the entries of this kind."""
+    record_state: (
+        Literal["running", "open", "reading", "finished", "stopped", "dropped", "unreadable"] | None
+    ) = None
+    """Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and
+    `reading` one of an earlier release whose end the Host has not read yet."""
+    record_words: str | None = Field(default=None, min_length=1, max_length=256)
+    """Only the entries whose id, title, question, conclusion or lesson holds each of these
+    words."""
     experience_hypothesis: str | None = Field(default=None, min_length=1, max_length=256)
     """A stated hypothesis ID to test or select in a read."""
     experience_method: str | None = Field(default=None, min_length=1, max_length=256)

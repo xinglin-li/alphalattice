@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +43,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     refusal_words,
     shell,
+    worded,
 )
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.goals import FIRST_USE_ANALYST_BUNDLES
@@ -103,6 +104,7 @@ from .evidence_review_application import (
     ReviewOutcome,
     agent_answer_result,
 )
+from .evidence_tryout import TryoutSelector, fit_tryout_bundle
 from .plain_refusals import refused
 from .roads import ROAD_STEP
 
@@ -386,20 +388,24 @@ class EvidenceReviewBundles:
 
     def settled_analyst_part(self, bundle: AgentBundleRecord) -> AgentAnswerRecord | None:
         """Read the settled answer for this part from the existing answer store."""
-        for number in range(1, MAXIMUM_ANSWER_COUNT + 1):
-            reference = answer_slot(bundle.record_hash, number)
-            if not self.app.artifacts.exists(ANSWER_CATEGORY, reference):
-                return None
-            record = self.app.artifacts.load(ANSWER_CATEGORY, reference, AgentAnswerRecord)
+        for record in self.filed_answers(bundle):
             if record.verdict is not AnswerVerdict.CORRECT:
                 return record
         return None
+
+    def filed_answers(self, bundle: AgentBundleRecord) -> Iterator[AgentAnswerRecord]:
+        """Each answer filed to a bundle, in its order."""
+        for number in range(1, MAXIMUM_ANSWER_COUNT + 1):
+            reference = answer_slot(bundle.record_hash, number)
+            if not self.app.artifacts.exists(ANSWER_CATEGORY, reference):
+                return
+            yield self.app.artifacts.load(ANSWER_CATEGORY, reference, AgentAnswerRecord)
 
     def prepare_agent_bundle(
         self,
         *,
         role: AgentRole,
-        selector: BookSelector | None,
+        selector: BookSelector | TryoutSelector | None,
         directory: str,
         task_id: UUID | None = None,
         unit_id: str | None = None,
@@ -408,6 +414,7 @@ class EvidenceReviewBundles:
         route: tuple[str | BundleRoute, ...] | None = None,
         part_route: Callable[[str], tuple[str | BundleRoute, ...]] | None = None,
         issue_view: Callable[[], dict[str, object]] | None = None,
+        trial_publication_hash: str | None = None,
     ) -> dict[str, object] | ReviewOutcome:
         """Prepare one exact role-specific agent bundle and retained submission association.
 
@@ -425,6 +432,35 @@ class EvidenceReviewBundles:
             raise PortfolioEvidenceReviewError("agent_bundle.role_unknown")
         if not Path(directory).is_absolute():
             raise PortfolioEvidenceReviewError("agent_bundle.directory_not_absolute")
+        if isinstance(selector, TryoutSelector) and role == "ANALYST":
+            if task_id is None:
+                raise PortfolioEvidenceReviewError("agent_bundle.analyst_task_required")
+            packet, context, scope = self.app.tryout_packet(
+                selector, task_id=task_id, unit_id=unit_id
+            )
+            procedure = (self.app.playpen_root / TASK_PROCEDURES[role]).read_text(encoding="utf-8")
+            bundle, documents, cap = fit_tryout_bundle(
+                packet,
+                scope,
+                task_procedure=procedure,
+                instructions=route or (),
+            )
+            submission = self.app._analysis_submission(
+                selector,
+                task_id=task_id,
+                unit_id=unit_id,
+                context_hash=str(context["analysis_context_hash"]),
+            )
+            return self.store_bundle(
+                role=role,
+                directory=directory,
+                bundle=bundle,
+                submission=submission,
+                analyst_documents=tuple(sorted(documents)),
+                analyst_document_limit=cap,
+            ) | {"coverage": scope.coverage(cap)}
+        if isinstance(selector, TryoutSelector):
+            raise PortfolioEvidenceReviewError("tryout.no_book")
         if role not in TASK_PROCEDURES or view is not None:
             return self.prepare_specialist_bundle(
                 role=role,
@@ -433,6 +469,7 @@ class EvidenceReviewBundles:
                 view=view,
                 route=route,
                 issue_view=issue_view,
+                trial_publication_hash=trial_publication_hash,
             )
         chosen = self.app._review_selector(selector)
         if isinstance(chosen, ReviewOutcome):
@@ -500,11 +537,18 @@ class EvidenceReviewBundles:
                         limits=limits(scope),
                     )
 
-                parts = (
-                    split_analyst_bundle(issuers, render)
-                    if oversized
-                    else ((issuers, render(issuers, 1)),)  # one part: held, as every part is
-                )
+                # A written split stands by its own parts, whatever the brief measures today.
+                sealed = [
+                    part.analyst_issuers
+                    for number in range(1, len(() if held is None else held.analyst_parts) + 1)
+                    if (part := self.agent_bundle(folder(number))) is not None
+                ]
+                if held is not None and len(sealed) == len(held.analyst_parts):
+                    parts = tuple((own, render(own, n)) for n, own in enumerate(sealed, 1))
+                elif oversized:
+                    parts = split_analyst_bundle(issuers, render)
+                else:
+                    parts = ((issuers, render(issuers, 1)),)  # one part: held, as every part is
                 directories = tuple(folder(i) for i in range(1, len(parts) + 1))
                 self.store_bundle(
                     role=role,
@@ -598,6 +642,7 @@ class EvidenceReviewBundles:
         view: list[str] | None = None,
         route: tuple[str | BundleRoute, ...] | None = None,
         issue_view: Callable[[], dict[str, object]] | None = None,
+        trial_publication_hash: str | None = None,
     ) -> dict[str, object]:
         """Prepare one interpretation from exact retained Task metadata and references.
 
@@ -618,7 +663,10 @@ class EvidenceReviewBundles:
             ]
         projection = registry.safe_projection(task_id)
         references = [str(task_id), task.record_hash, task.input.input_hash]
-        for reference in projection.artifact_refs:
+        artifacts = projection.artifact_refs
+        if trial_publication_hash is not None:
+            artifacts = (trial_publication_hash,)
+        for reference in artifacts:
             references.append(reference)
             _, tag, payload = reference.rpartition(BLAKE3_TAG)
             digest = tag + payload
@@ -639,7 +687,9 @@ class EvidenceReviewBundles:
                             lines=(
                                 f"Task id: {task_id}",
                                 f"Task kind: {task.task_kind}",
-                                f"Goal: {projection.goal_summary}",
+                                "Goal: Review the five-minute trial's ranked holdings."
+                                if trial_publication_hash is not None
+                                else f"Goal: {projection.goal_summary}",
                                 f"Lifecycle: {projection.lifecycle}",
                                 f"Verified stages: {projection.verified_stage_count}",
                                 f"Total stages: {projection.total_stage_count}",
@@ -714,6 +764,8 @@ class EvidenceReviewBundles:
         analyst_parts: tuple[str, ...] = (),
         analyst_issuers: tuple[str, ...] = (),
         analyst_limits: AnalystAnswerLimits | None = None,
+        analyst_documents: tuple[str, ...] | None = None,
+        analyst_document_limit: int | None = None,
     ) -> dict[str, object]:
         """Keep every role's existing write-once bundle association and public read contract."""
         held = self.agent_bundle(directory)
@@ -738,6 +790,8 @@ class EvidenceReviewBundles:
             analyst_parts=analyst_parts,
             analyst_issuers=analyst_issuers,
             analyst_limits=analyst_limits,
+            analyst_documents=analyst_documents,
+            analyst_document_limit=analyst_document_limit,
             record_hash=bundle_slot(key) if held is None else held.record_hash,
         )
         try:
@@ -748,10 +802,6 @@ class EvidenceReviewBundles:
             raise PortfolioEvidenceReviewError(
                 "agent_bundle.directory_holds_another_bundle"
             ) from error
-        previous = {}
-        if bundle.previous_index is not None:
-            digest, read_through = bundle.previous_index
-            previous["previous_index"] = {"digest": digest, "read_through": read_through}
         return {
             "status": "AGENT_BUNDLE_READY",
             "agent_role": role,
@@ -765,7 +815,16 @@ class EvidenceReviewBundles:
             "files": [{"name": name, "text": text} for name, text in bundle.files],
             # An Analyst brief's size, so the road packs the briefs into the fewest Analysts.
             **({"analyst_tokens": analyst_brief_tokens(bundle)} if role == "ANALYST" else {}),
-            **previous,
+            **(
+                {
+                    "previous_indexes": [
+                        {"digest": digest, "read_through": read_through}
+                        for digest, read_through in bundle.previous_indexes
+                    ]
+                }
+                if bundle.previous_indexes
+                else {}
+            ),
             "packing_rule": PACKING_RULE,
             # Its submit, the directory bound and the answer the one thing left.
             "next_requests": {
@@ -1013,8 +1072,12 @@ def _analyst_question(
     )
 
 
-def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
-    """Present the exact queued question and its one existing route for the person's answer."""
+def analyst_reads_offer(
+    question: dict[str, Any], *, on_the_page: bool = False
+) -> dict[str, object]:
+    """Present the exact queued question and its one existing route for the person's answer.
+    With `on_the_page` the open Workbench shows it, and the answer sends the person there."""
+    how = ANALYST_READS_ASK_HOW
     offered = "<SUBAGENTS or IN_SESSION>" if "IN_SESSION" in question["choices"] else "SUBAGENTS"
     bundles = question["analyst_reads_bundles"]
     relay = [
@@ -1034,9 +1097,11 @@ def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
     ]
     if question_id := question.get("question_id"):
         relay.extend(("--question-id", question_id))
-        question = offered_question(question, question_id)
+        question = offered_question(question, question_id, on_the_page=on_the_page)
+        if on_the_page:
+            how = str(worded("person_question.on_the_page")).format(question_id=question_id)
     return {
-        "ask_now": [ANALYST_READS_ASK_HOW, question["words"], join(relay, shell())],
+        "ask_now": [how, question["words"], join(relay, shell())],
         "person_questions": [question],
     }
 
@@ -1157,6 +1222,17 @@ def analyst_reads_answer(
     return answer | ({"person_questions": [question]} if step else analyst_reads_offer(question))
 
 
+def standing_reads(
+    workspace: Path, mode: str | None, bundles: int | None
+) -> dict[str, object] | None:
+    """The setting's answer where the person's latest choice is already ``mode`` for this many
+    bundles; None where it differs."""
+    record = analyst_reading_record(workspace)
+    if record is None or record["mode"] != mode or record["answered_for"] < (bundles or 1):
+        return None
+    return {**analyst_reads_answer(workspace), "next_requests": {}}
+
+
 def analyst_answer_stands(record: dict[str, Any]) -> bool:
     """An answer that stands for the workspace: one given to a question that said so, or the
     person's own setting, which names no review."""
@@ -1202,16 +1278,18 @@ def analyst_consent_changes(record: dict[str, Any], offered: AnalystReadLimit) -
     return bound.exceeded_by(offered)
 
 
-def analyst_question_covered(workspace: Path, question: dict[str, Any]) -> bool:
-    """Whether the person's answer already covers a queued Analyst question's offer."""
+def analyst_question_covered(workspace: Path, question: dict[str, Any], goal: str = "") -> bool:
+    """Whether the person's answer already covers a queued Analyst question's offer; an answer
+    to the first use of its `goal` covers that goal's reviews."""
     review = str(question.get("analyst_review") or "")
-    record = analyst_consent_for(analyst_reading_record(workspace), review)
+    scopes = (review, f"first-use:{goal}" if goal else "")
+    record = analyst_consent_for(analyst_reading_record(workspace), *scopes)
     if not record or not review:
         return False
     if record["mode"] == "IN_SESSION":
         fits = "IN_SESSION" in question.get("choices", {})
         enough = record["answered_for"] >= question["analyst_reads_bundles"]
-        return fits and enough and analyst_answer_scoped(record, review)
+        return fits and enough and analyst_answer_scoped(record, *scopes)
     return not analyst_consent_changes(record, AnalystReadLimit.from_question(question))
 
 
@@ -1270,11 +1348,17 @@ def set_analyst_reads(
         mode: `SUBAGENTS` or `IN_SESSION`.
         bundles: The bundle count the person answered for; a review with more asks again.
         relayed_by: The agent session that relayed the person's words, if one did.
-        issued: The limits in the question that the Host matched to those words.
+        issued: The limits in the question that the Host matched to those words. A grant that
+            `yields` leaves a choice kept for the workspace or for its own first use.
 
     Returns:
         The setting's answer.
     """
+    latest = analyst_reading_record(workspace)
+    if issued and issued.yields and mode == "SUBAGENTS":
+        kept = analyst_consent_for(latest, issued.review)
+        if kept and analyst_answer_scoped(kept, issued.review):
+            return {**analyst_reads_answer(workspace), "next_requests": {}}
     record = {
         "schema": "review-analyst-reads",
         "version": 1,
@@ -1286,7 +1370,7 @@ def set_analyst_reads(
         record |= {"review": issued.review, "estimated_minutes": issued.minutes}
         if issued.standing:
             record["standing"] = True
-    history = (analyst_reading_record(workspace) or {}).get("review_answers", {})
+    history = (latest or {}).get("review_answers", {})
     _remember_analyst_answer(workspace, {**record, "review_answers": history}, record)
     # The person's answer, set: its reading back offers no switch back as a next step.
     return {**analyst_reads_answer(workspace), "next_requests": {}}

@@ -65,6 +65,9 @@ class AlternativeEvidenceCanonicalDocument(AlternativeEvidenceContract):
     canonical_content_hash: str = Field(pattern=BLAKE3_PATTERN)
     character_count: int = Field(ge=1)
     byte_count: int = Field(ge=1)
+    missing_passages: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    """How many passages the source shows that this text does not hold; absent where no one
+    counted them."""
     document_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -130,6 +133,8 @@ class AlternativeEvidenceDocumentReference(AlternativeEvidenceContract):
         byte_count: Positive admitted byte length.
         published_precision: Optional precision basis for the publication clock.
         report_period_end: Optional reported period end, separate from disclosure clocks.
+        missing_passages: Passages the source shows that the admitted text does not hold; absent
+            where no one counted them, as for a text read before the count and kept since.
     """
 
     semantic_handle: str = Field(pattern=r"^DOC-[A-Z0-9-]{1,48}$")
@@ -154,6 +159,7 @@ class AlternativeEvidenceDocumentReference(AlternativeEvidenceContract):
         default=None, exclude_if=lambda value: value is None
     )
     report_period_end: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    missing_passages: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_reference(self) -> Self:

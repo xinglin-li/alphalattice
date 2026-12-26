@@ -251,6 +251,18 @@ def _relaxed_operation(key: str, before: Any, after: Any) -> bool:
     )
 
 
+def _widened_question(key: str, before: Any, after: Any) -> bool:
+    """A person's question whose answer may send more still admits every request it did."""
+    return (
+        key.startswith("message:PERSON_QUESTION/")
+        and isinstance(before, dict)
+        and isinstance(after, dict)
+        and before.keys() == after.keys() == {"operations", "owner"}
+        and before["owner"] == after["owner"]
+        and set(before["operations"]) <= set(after["operations"])
+    )
+
+
 def _tag_digest_schema(value: Any) -> Any:
     if isinstance(value, dict):
         return {
@@ -418,6 +430,7 @@ def surface_problems(
             _compatible(value, observed)
             or _additive_request_union(key, value, observed)
             or _relaxed_operation(key, value, observed)
+            or _widened_question(key, value, observed)
         ):
             out.append(f"{prefix} {key}: interface changed; restore or declare Deprecated")
     return out
@@ -1436,6 +1449,14 @@ _OFFLINE_CASES: Final[dict[tuple[str, str], list[tuple[str, list[str], int, str]
     ],
     ("plugin", "verify"): [
         ("no plugin composed", ["absent-plugin"], 2, "REFUSED"),
+        ("a missing field", [], 1, "INVALID_INPUT"),
+    ],
+    ("strategy", "new"): [
+        ("no plugin composed", ["absent-strategy"], 2, "REFUSED"),
+        ("a missing field", [], 1, "INVALID_INPUT"),
+    ],
+    ("strategy", "check"): [
+        ("no plugin composed", ["absent-strategy"], 2, "REFUSED"),
         ("a missing field", [], 1, "INVALID_INPUT"),
     ],
     # The walk runs as a shell outside any agent session (`walk`): there is no session to bind,

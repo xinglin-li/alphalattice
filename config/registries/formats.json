@@ -247,6 +247,18 @@
 "strategy-activation"
 ]
 },
+"task_kind:strategy_judge": {
+"owner": "task_kind:strategy_judge",
+"description": "The entered try and the file a judging Task runs.",
+"readers": [
+"src/alphalattice/control/product_host/composition/local_web_session.py",
+"src/alphalattice/control/product_host/composition/strategy_judge_task.py"
+],
+"upgraders": [],
+"version": [
+"strategy-judge"
+]
+},
 "task_kind:strategy_score_preparation": {
 "owner": "task_kind:strategy_score_preparation",
 "readers": [

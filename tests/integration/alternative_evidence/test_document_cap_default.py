@@ -1,8 +1,8 @@
-"""The per-document cap's one default (10,000,000 bytes), read by the source
+"""The per-document cap's one default (20,000,000 bytes), read by the source
 policy, the product's admitted policy and the materializer's flag alike; an
-explicit smaller cap enforced; the ceiling refused; a retained body between
-2 and 10 MB reused under the default without a download; and a request
-sealed with the earlier 2,000,000 read back exactly as sealed.
+explicit smaller cap enforced; the ceiling refused; a large company's report
+read up to the cap's last byte and reused without a download; and a request sealed with the earlier
+2,000,000 read back exactly as sealed.
 """
 
 from __future__ import annotations
@@ -27,7 +27,9 @@ from alphalattice.evidence.alternative_evidence.runtime.policy import AdmittedEv
 from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
 from tests.alternative_evidence_desk.incremental_acquisition_support import (
     AAPL,
+    EIGHT_K,
     TEN_K,
+    TEN_Q,
     _acquire,
     _outcomes,
     _request,
@@ -43,12 +45,12 @@ from tests.alternative_evidence_desk.sec_scenario_transport import (
 
 
 def test_one_default_is_read_by_the_policy_the_product_and_the_materializer() -> None:
-    """The policy, product, and materializer share the document-byte default of 10,000,000."""
+    """The policy, product, and materializer share the document-byte default of 20,000,000."""
 
     from scripts import materialize_evidence_cro_authority as materializer
 
-    assert DEFAULT_SOURCE_DOCUMENT_BYTES == 10_000_000
-    assert MAXIMUM_SOURCE_DOCUMENT_BYTES == 10_000_000
+    assert DEFAULT_SOURCE_DOCUMENT_BYTES == 20_000_000
+    assert MAXIMUM_SOURCE_DOCUMENT_BYTES == 20_000_000
     assert AlternativeEvidenceSourcePolicy().maximum_document_bytes == DEFAULT_SOURCE_DOCUMENT_BYTES
     assert AdmittedEvidencePolicy().source_policy.maximum_document_bytes == (
         DEFAULT_SOURCE_DOCUMENT_BYTES
@@ -78,42 +80,48 @@ def test_one_default_is_read_by_the_policy_the_product_and_the_materializer() ->
         AlternativeEvidenceSourcePolicy(maximum_document_bytes=999)
 
 
-def test_a_retained_body_between_two_and_ten_megabytes_is_reused_under_the_default(
-    tmp_path: Path,
-) -> None:
-    """A retained body between two and ten megabytes is reused under the default."""
+@pytest.mark.proves("alternative_evidence.a_large_companys_report_is_read")
+def test_a_large_report_is_read_to_the_caps_last_byte_then_reused(tmp_path: Path) -> None:
+    """Deere's 10-K of 10,843,820 bytes, left unread under the earlier cap, is read by the next
+    request and reused by the one after; one byte over the cap, or a smaller cap, is named."""
 
     transport = _transport()
-    big = filing_body(TEN_K.accession, words=420_000)
-    assert 2_000_000 < len(big) < 10_000_000
-    transport.bodies[SecScenarioTransport.locator(AAPL, TEN_K)] = big
+    sizes = {
+        TEN_K: 10_843_820,
+        TEN_Q: DEFAULT_SOURCE_DOCUMENT_BYTES,
+        EIGHT_K: DEFAULT_SOURCE_DOCUMENT_BYTES + 1,
+    }
+    for filing, size in sizes.items():
+        body = filing_body(filing.accession)
+        transport.bodies[SecScenarioTransport.locator(AAPL, filing)] = body.ljust(size)
     runtime = _runtime(tmp_path)
     try:
-        explicit = _request(cap=10_000_000)
-        assert explicit.source_policy.maximum_document_bytes == 10_000_000
-        registry, first, _set = _acquire(runtime, transport, explicit)
-        assert _outcomes(first)[TEN_K.accession] == "FETCHED"
-        transport.reset_calls()
+        registry, earlier, _set = _acquire(runtime, transport, _request(cap=10_000_000))
+        assert set(_outcomes(earlier).values()) == {"DEFERRED"}
 
-        default = _request(as_of=NOW + timedelta(hours=1))
-        assert default.source_policy == AlternativeEvidenceSourcePolicy(
-            maximum_documents_per_issuer=3
-        ), "the default policy names no cap of its own"
-        _r, snapshot, source_set = _acquire(runtime, transport, default, registry=registry)
-        assert transport.body_calls == [] and snapshot.status.value == "COMPLETE"
-        assert _outcomes(snapshot)[TEN_K.accession] == "REUSED_LOCAL"
-        assert next(
-            d for d in source_set.documents if d.revision == TEN_K.accession
-        ).content_bytes == (len(big))
+        def later(hours: int, cap: int | None = None):
+            transport.reset_calls()
+            request = _request(as_of=NOW + timedelta(hours=hours), cap=cap)
+            _r, snapshot, held = _acquire(runtime, transport, request, registry=registry)
+            return _outcomes(snapshot), snapshot.limitations, held
 
-        smaller = _request(as_of=NOW + timedelta(hours=2), cap=2_000_000)
-        _r, deferred, _s = _acquire(runtime, transport, smaller, registry=registry)
-        assert transport.body_calls == [] and _outcomes(deferred)[TEN_K.accession] == "DEFERRED"
-        assert any(
-            f"retained body of {len(big):,} bytes exceeds the 2,000,000-byte document cap" in v
-            for v in deferred.limitations
-        )
-        assert len(_source_objects(runtime)) == 3
+        read = {TEN_K.accession: "FETCHED", TEN_Q.accession: "FETCHED"}
+        outcomes, said, held = later(1)
+        assert outcomes == {**read, EIGHT_K.accession: "DEFERRED"}
+        assert {d.revision: d.content_bytes for d in held.documents} == {
+            filing.accession: sizes[filing] for filing in (TEN_K, TEN_Q)
+        }
+        assert any(EIGHT_K.accession in v and "20,000,000-byte document cap" in v for v in said)
+
+        outcomes, _said, _held = later(2)
+        assert transport.body_calls == []
+        assert outcomes == {**dict.fromkeys(read, "REUSED_LOCAL"), EIGHT_K.accession: "DEFERRED"}
+
+        outcomes, said, _held = later(3, cap=2_000_000)
+        assert transport.body_calls == [] and outcomes[TEN_K.accession] == "DEFERRED"
+        kept = "retained body of 10,843,820 bytes exceeds the 2,000,000-byte document cap"
+        assert any(kept in v for v in said)
+        assert len(_source_objects(runtime)) == 2
     finally:
         runtime.close()
 

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import io
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -29,7 +32,7 @@ import pytest
 import yaml
 from blake3 import blake3
 from markdown_it import MarkdownIt
-from scripts.release import install_smoke, wheel_build, wheel_smoke
+from scripts.release import install_smoke, release_boot, wheel_build, wheel_smoke
 from scripts.release.wheel_build import resource_files, runtime_requirements
 
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
@@ -1190,7 +1193,7 @@ print(json.dumps({
 
 
 def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Control: Launch guides retain usable editable and installed command forms."""
     shared = (ROOT / "AGENTS.md").read_bytes()  # its size: test_repository_root
@@ -1273,35 +1276,48 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     monkeypatch.setenv("UV_DEFAULT_INDEX", "https://mirror.invalid/simple")
     monkeypatch.setenv("UV_INDEX", "https://other.invalid/simple")
 
-    def call(command: list[str], **options: object) -> int:
-        if options["stdout"] is subprocess.DEVNULL:
-            return 1  # uv's cache holds nothing yet
-        launched.append((command, Path.cwd(), sorted(p.name for p in Path.cwd().iterdir())))
-        environment = options.get("env") or {}
-        assert isinstance(environment, dict)
-        launched.append((options.get("creationflags"), options.get("stdin") is sys.stdin))
-        launched.append(sorted(key for key in environment if key.startswith("UV_INDEX")))
-        launched.append(environment.get("UV_DEFAULT_INDEX"))
-        return 0
+    def popen(command: list[str], **options: object) -> SimpleNamespace:
+        pipes = {name: io.BytesIO() for name in ("stdin", "stdout", "stderr")}
+        if command[-1]:  # the server's start: the look at uv's cache and the install run no code
+            folder_read = Path(str(options["cwd"]))
+            launched.append((command, folder_read, sorted(p.name for p in folder_read.iterdir())))
+            environment = options["env"]
+            assert isinstance(environment, dict)
+            launched.append((options["creationflags"], options["stdin"], options["stdout"]))
+            launched.append(sorted(key for key in environment if key.startswith("UV_INDEX")))
+            launched.append(environment.get("UV_DEFAULT_INDEX"))
+        return SimpleNamespace(wait=lambda seconds: 0, **pipes)
+
+    given = ast.literal_eval(launch[boot_at].rsplit("\nmain", 1)[1])
+    (tmp_path / "private").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "private"))
+    monkeypatch.setattr(signal, "signal", lambda *_: None)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(release_boot, "with_this_process", lambda child: None)
+    # The start's end leaves the process: here it only waits for the start's work.
+    monkeypatch.setattr(release_boot.Start, "end", lambda _, worker: worker and worker.join())
 
     def boot(uv: Path) -> str:
         monkeypatch.setenv("UV", str(uv))
         monkeypatch.setattr(sys, "argv", ["-c", *launch[boot_at + 1 :]])
-        with pytest.raises(SystemExit) as ended:
-            exec(launch[boot_at], {"__name__": "__main__"})
-        return str(ended.value.code)
+        monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO()))
+        try:
+            release_boot.main(*given)
+        except SystemExit as ended:
+            return str(ended.code)
+        return capsys.readouterr().err
 
-    monkeypatch.setattr(subprocess, "call", call)
     assert boot(folder / "uv.exe").startswith("release_boot.untrusted_tool")
     assert not launched
-    assert boot(trusted) == "0"
-    (command, cwd, held), flags, indexes, default = launched
+    assert boot(trusted) == ""
+    (command, cwd, held), streams, indexes, default = launched
     assert command[:3] == [str(trusted), "tool", "run"] and "--no-config" in command
     assert command[command.index("--from") + 1] == f"./{released}"
     assert command[command.index("--default-index") + 1] == "https://pypi.org/simple"
     assert (indexes, default) == ([], None)  # no inherited index reaches uv
     assert cwd != folder.resolve() and held == sorted(file.name for file in files)
-    assert flags == (getattr(subprocess, "CREATE_NO_WINDOW", 0), True)  # its handles passed
+    windowless = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    assert streams == (windowless, subprocess.PIPE, subprocess.PIPE)
     for changed in (files[0], files[1]):  # the wheel, then a runtime file
         original = changed.read_bytes()
         changed.write_bytes(b"changed")

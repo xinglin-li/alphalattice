@@ -37,6 +37,8 @@ _CONTEXT_STATE = {
     # One in-flight CLI answer's transient launch offer.
     "src/alphalattice/interface/local_application/cli_contract.py::WORKBENCH_OFFER",
     "src/alphalattice/interface/local_application/cli_contract.py::READ_VIEW",  # a view binding
+    # the lead's one step the server runs as this command
+    "src/alphalattice/interface/local_application/cli_contract.py::LEAD_STEP",
     "src/alphalattice/interface/local_application/call_span.py::_REPLACED",  # span names
     "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::_UPDATES",  # callbacks
     "src/alphalattice/foundation/data_layer/history_alpha_arrays.py::_ALPHA_PARTS",  # parts

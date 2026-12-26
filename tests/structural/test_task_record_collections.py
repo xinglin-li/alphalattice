@@ -17,12 +17,15 @@ PREPARATION = "control/product_host/data_preparation/"
 STRICT_READERS = {
     COMPOSITION + "decision_advancement.py": (
         "DecisionAdvancementApplication",
-        "_plan admit _stopped _completed_input reusable publication_task readback _cycle_owner",
+        # Admission reads twice: the same day's update under way, then this plan's own ended Task.
+        "_plan admit admit _stopped _completed_input reusable publication_task readback "
+        "_cycle_owner expected_minutes unfinished",
     ),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
+        # Trial preparation must establish whether the exact ranking already owns a Task.
         "_run_tasks _active_refresh_task offered_installs _completed_task "
-        "_accepted_answer_delivery recovery_commands risk_lines",
+        "_accepted_answer_delivery recovery_commands risk_lines prepare_tryout",
     ),
     # Continuation chooses a retained preparation only from complete canonical authority.
     COMPOSITION + "evidence_review_resume.py": ("", "resumable_preparation"),
@@ -32,7 +35,8 @@ STRICT_READERS = {
     COMPOSITION + "local_web_session.py": ("LocalPortfolioWebSession", "_recovery_commands"),
     COMPOSITION + "portfolio_operations_core.py": (
         "_PortfolioOperationsCore",
-        "__post_init__",
+        # A day's admission asks which days the schedule published, from complete authority.
+        "__post_init__ _published_days",
     ),
     COMPOSITION + "portfolio_operations_installs.py": (
         "PortfolioOperationsInstalls",
@@ -65,7 +69,7 @@ STRICT_READERS = {
     ),
     COMPOSITION + "strategy_activation.py": (
         "StrategyActivation",
-        "standing offer",
+        "standing _newest_book",
     ),
     COMPOSITION + "strategy_calibration.py": (
         "StrategyCalibrationApplication",
@@ -101,7 +105,7 @@ STRICT_READERS = {
         "WorkspaceDataUpdateApplication",
         # DUPD: select the exact retained Human approval/journal only from complete authority.
         "_approved_plans _unfinished confirm.approve receipt_task "
-        "readback reusable prepare admit _step _planned _audit_parent _supplemented",
+        "_latest_task reusable prepare admit _step _planned _supplemented",
     ),
     "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
     "control/task_control/registry.py": ("DuckDbTaskControlRegistry", "active_task"),
@@ -126,6 +130,9 @@ STRICT_READERS = {
 # resolved stop under its successor from readable canonical records in admission order; they
 # grant no authority either.
 PARTIAL_READERS = {
+    # Both pages name each record they cannot read beside the rest (their `lost`).
+    COMPOSITION + "research_experiment_projection.py": ("", "read_workbench_factors"),
+    COMPOSITION + "strategy_board.py": ("", "_saved"),
     COMPOSITION + "local_web_session.py": ("LocalPortfolioWebSession", "_recovery_commands"),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",

@@ -69,6 +69,12 @@ _SEC_DATA = "https://data.sec.gov"
 _SEC_ARCHIVES = "https://www.sec.gov/Archives/edgar/data"
 _REGISTRY_URL = "https://www.sec.gov/files/company_tickers.json"
 _ALLOWED_MIME = {"application/json", "text/json", "text/plain", "text/html"}
+_FULL_TEXT_SEARCH = re.compile(
+    r"https://efts\.sec\.gov/LATEST/search-index\?(?:q=%22[A-Za-z0-9%._~-]+%22&)?"
+    r"dateRange=custom&startdt=\d{4}-\d\d-\d\d&enddt=\d{4}-\d\d-\d\d"
+    r"&forms=(?:10-K|10-Q|8-K)(?:,(?:10-K|10-Q|8-K))*&ciks=\d{10}(?:,\d{10})*(?:&from=[1-9]00)?"
+)
+"""The SEC's own full-text search, asked only in `filing_search.address`'s form."""
 
 
 class _OutcomeRecorder:
@@ -374,9 +380,9 @@ class HttpxSecOfficialTransport:
 
     def get(self, url: str, *, maximum_bytes: int) -> SecOfficialResponse:
         """Fetch a bounded official response with budgeted retries."""
-        _require_official_url(url)
+        require_official_url(url)
         error: Exception | None = None
-        resource = "body" if url.startswith(_SEC_ARCHIVES) else "metadata"
+        resource = "body" if _is_body(url) else "metadata"
         for attempt in range(self._maximum_attempts):
             response: HttpResponse | None = None
             reservation: int | None = None
@@ -559,6 +565,19 @@ class SecEdgarSource:
         self._network_call_count += 1
         return self._transport.get(url, maximum_bytes=maximum_bytes)
 
+    def read(self, url: str, maximum_bytes: int) -> SecOfficialResponse:
+        """Read one official address; a filing's own text spends one of the campaign's bodies."""
+        if _is_body(url):
+            if (
+                self._maximum_body_resources is not None
+                and url not in self.body_resources
+                and len(self.body_resources) >= self._maximum_body_resources
+            ):
+                raise ValueError("alternative_evidence.sec_campaign_body_budget_exhausted")
+            self.body_resources.add(url)
+            self.body_request_count += 1
+        return self._get(url, maximum_bytes=maximum_bytes)
+
     def close(self) -> None:
         """Close the bound transport if it owns a close method."""
         close = getattr(self._transport, "close", None)
@@ -662,7 +681,7 @@ class SecEdgarSource:
             excerpt = None if known_excerpt is None else known_excerpt(document)
             if excerpt is None:
                 try:
-                    markdown = full_filing_markdown(document, input_cap_bytes=cap)
+                    markdown = full_filing_markdown(document, input_cap_bytes=cap).markdown
                 except LiveEvidenceError:
                     markdown = extract_canonical_markdown(document.content, input_cap_bytes=cap)
                 excerpt = re.sub(r"\s+", " ", markdown.decode("utf-8")).strip()[:1600]
@@ -1066,8 +1085,8 @@ class SecEdgarSource:
                         f"known oversize: {known.observed_bytes:,}+ bytes observed on "
                         f"{known.observed_at.date().isoformat()} under a "
                         f"{known.admitted_cap_bytes:,}-byte cap; not transferred again under "
-                        f"this request's {cap:,}-byte cap; eligible under a larger cap or by "
-                        "explicit accession scope"
+                        f"this request's {cap:,}-byte cap, and not read: the SEC shows it under "
+                        "its accession number"
                     ),
                 )
                 continue
@@ -1118,18 +1137,7 @@ class SecEdgarSource:
         accession_compact = accession.replace("-", "")
         cik_compact = str(int(registry_entry.cik))
         locator = f"{_SEC_ARCHIVES}/{cik_compact}/{accession_compact}/{primary}"
-        if (
-            self._maximum_body_resources is not None
-            and locator not in self.body_resources
-            and len(self.body_resources) >= self._maximum_body_resources
-        ):
-            raise ValueError("alternative_evidence.sec_campaign_body_budget_exhausted")
-        self.body_resources.add(locator)
-        self.body_request_count += 1
-        filing_response = self._get(
-            locator,
-            maximum_bytes=request.source_policy.maximum_document_bytes,
-        )
+        filing_response = self.read(locator, request.source_policy.maximum_document_bytes)
         if filing_response.content_type not in {"text/html", "text/plain"}:
             raise ValueError("alternative_evidence.sec_filing_media_type_invalid")
         media_type = filing_response.content_type
@@ -1449,7 +1457,15 @@ def _json_object(content: bytes) -> dict[str, JsonValue]:
     return payload
 
 
-def _require_official_url(url: str) -> None:
+def _is_body(url: str) -> bool:
+    """Whether an address is a filing's own text, rather than an index or a filing's header."""
+    return url.startswith(_SEC_ARCHIVES) and not url.endswith("-index-headers.html")
+
+
+def require_official_url(url: str) -> None:
+    """Refuse an address that is not one of the SEC's own the client may ask."""
+    if _FULL_TEXT_SEARCH.fullmatch(url):
+        return
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"

@@ -55,6 +55,7 @@ for(const file of fs.readdirSync(appDir).filter(x=>x.endsWith('.js'))) {
  const src=fs.readFileSync(path.join(appDir,file),'utf8');
  traverse(babelParse(src,file,false),{CallExpression(p){
   const callee=p.node.callee;
+  if(file==='panel.js')return; // what a row opens is drawn again whole with its page, its head too (workbench_table.cjs)
   if(callee.type!=='MemberExpression'||callee.object.name!=='Window'||callee.property.name!=='openInspector')return;
   const arg=p.node.arguments[0];assert.equal(arg.type,'ObjectExpression',file+' explicit header contract');
   const header=arg.properties.find(x=>x.key?.name==='readHeader');
@@ -62,6 +63,8 @@ for(const file of fs.readdirSync(appDir).filter(x=>x.endsWith('.js'))) {
   assert.ok(headerValue&&['ArrowFunctionExpression','FunctionExpression'].includes(headerValue.type),file+':'+p.node.loc.start.line+' lazy locale header');
   const c={...library(appDir),t:words.t,h:{ticker:'SYNTH'},id:'synthetic',recorded:{task_id:'synthetic'},b:{fold_index:0},
    row:{id:'synthetic',name:'Factor screening',kind:'Factor screening',summary:'2 factors',raw:{kind:'factor.screening-development',status:'SUCCEEDED'}},
+   said:{title:'synthetic'},key:'synthetic',say:key=>words.t('workbench.page.today_'+key),detail:()=>({title:'synthetic',kind:words.t('workbench.page.today_holding')}),
+   S:{value:{}},kind:'told',shown:null,steps:'',subject:()=>({title:words.t('Factor screening'),kind:words.t('Research')}),
    Data:{history:()=>[{id:'synthetic',name:'Factor screening',kind:'Factor screening',summary:words.t('{n} factors',{n:2}),raw:{kind:'factor.screening-development',status:'SUCCEEDED'}}]},
    words:x=>x,titleOf:()=>words.t('Research experiment'),foldLabel:i=>words.t('Fold {n}',{n:i+1}),codeWords:words.codeWords,reading:{row:{reference:{label:'synthetic',request:{operation:'REPORT'}}}},
    panelHeader:on=>({title:words.t('Tasks'),kind:words.t('Research'),tabs:[{key:'facts',word:words.t('Facts'),on:on==='facts'},{key:'record',word:words.t('Record'),on:on==='record'}]})};
@@ -199,7 +202,8 @@ const counts=new Set(quantityKeys);
 const backwards=new RegExp('^(?:'+measures+')[^0-9{}]*\\{\\w+\\}');
 for(const bad of ['条交流 {n}','个对象 {n}','行 {from}\u2013{to}'])
  assert.ok(backwards.test(bad),'quantity mutation is rejected');
-for(const key of counts)assert.ok(Object.hasOwn(c.window.ALPHA_ZH,key),'count key missing: '+key);
+const catalog=library(_appDir).MESSAGE_WORDS; // a word with a stable id lives in the catalog
+for(const key of counts)assert.ok(Object.hasOwn(c.window.ALPHA_ZH,key)||catalog[key]?.['zh-CN'],'count key missing: '+key);
 let checked=0;
 for(const [key,zh] of Object.entries(c.window.ALPHA_ZH)) {
  const quantities=[...zh.matchAll(grammar)];

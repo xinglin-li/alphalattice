@@ -107,7 +107,7 @@ const Inspect = (() => {
       if (S.observation < a || S.observation > b) cross.setAttribute('opacity', '0');
       else {
         const w = +target.dataset.width, l = +target.dataset.left, rr = +target.dataset.right;
-        const x = l + ((S.observation - a) / Math.max(1, b - a)) * (w - l - rr);
+        const x = chartX(S.observation - a, b - a + 1, l, w - l - rr, target.dataset.chart === 'daily');
         cross.setAttribute('x1', x);
         cross.setAttribute('x2', x);
         cross.setAttribute('opacity', '1');
@@ -122,7 +122,7 @@ const Inspect = (() => {
   const PROOF_NAMES = {knowledge: 'Knowledge boundary', declaration: 'Declaration changes', observation: 'Observation source', coverage: 'Review coverage', annual: 'Return, with its scope', vol: 'Volatility, with its scope', drawdown: 'Drawdown, with its scope', sharpe: 'Sharpe, with its scope', sortino: 'Sortino, with its scope'};
   const proofBody = (key) => LiveViews.proofBody(key, S.observation);
   const PROOF_KEYS = ['knowledge', 'declaration', 'observation', 'coverage', 'annual', 'vol', 'drawdown', 'sharpe', 'sortino'];
-  const proofSections = () => app.page === 'portfolio' && Data.subject() ? PROOF_KEYS.filter((k) => k === 'knowledge' || k === 'observation' || k in (Data.metrics() || {}) || LiveViews.metricAbsence(k)).map((k) => ({key: k, title: t(PROOF_NAMES[k]), body: proofBody(k)})) : [];
+  const proofSections = () => app.page === 'performance' && Data.subject() ? PROOF_KEYS.filter((k) => k === 'knowledge' || k === 'observation' || k in (Data.metrics() || {}) || LiveViews.metricAbsence(k)).map((k) => ({key: k, title: t(PROOF_NAMES[k]), body: proofBody(k)})) : [];
   function openLens(key) {
     if (!PROOF_NAMES[key]) return false;
     closeDialog();
@@ -160,119 +160,69 @@ const Inspect = (() => {
     if (typeof Window !== 'undefined') Window.afterRender();
   }
 
-  /* ---- Quick Open: local navigation, never an AI prompt ---- */
-  function pageActions() {
-    const seen = new Set(), out = [];
-    // the page's own actions first, then the dock's, then the chrome's
-    for (const b of [...$$('#main button[data-action]'), ...$$('#top button[data-action]'), ...$$('#side button[data-action]')]) {
-      const action = b.dataset.action, value = b.dataset.value || '';
-      if (!action || ['close', 'quick-open', 'quick-pick', 'tools-menu', 'copy-block', 'workspace-switch', 'workspace'].includes(action)) continue;
-      if (b.disabled || b.getAttribute('aria-disabled') === 'true' || b.dataset.mutating === 'true' || b.closest('.list-row, .row-actions, .card-note, dialog')) continue;
-      if (!b.offsetParent && !b.closest('.rail-tools')) continue; // The menu label excludes its chord so the key hint is not glued onto the command word.
-      const label = (b.getAttribute('aria-label') || b.querySelector('strong')?.textContent || b.querySelector('.menu-word')?.textContent || [...b.childNodes].filter((n) => !(n.getAttribute?.('aria-hidden') === 'true')).map((n) => n.textContent).join('') || '').replace(/\s+/g, ' ').trim();
-      if (!label || label.length > 48) continue;
-      const key = action + ':' + value;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(['!' + key, label, t('Action on this page'), 'arrow', action, value, (b.querySelector('.menu-note')?.textContent || '').trim()]);
-    }
-    return out;
+  /* ---- the search: what was opened last, the pages of the side, and the works of the research log ---- */
+  /* What was opened last in this workspace, the newest first, each once by its name and its page. */
+  const RECENT = 'search.viewed', KEPT = 4;
+  const viewedHere = () => { const all = readPreference(RECENT); return (Array.isArray(all) ? all : []).filter((x) => x.workspace === app.workspace); };
+  function viewed(name) {
+    const q = new URLSearchParams(location.hash.slice(1)); q.delete('part'); q.delete('follow');
+    const one = {workspace: app.workspace, name, page: $('#side [data-entry][aria-current]')?.dataset.entry || app.page, hash: '#' + q};
+    if (name) savePreference(RECENT, [one, ...viewedHere().filter((x) => x.name !== name || x.page !== one.page)].slice(0, KEPT));
   }
-  const KEY_OF_ACTION = {shortcuts: '?', 'focus-toggle': '', 'step-prev': '[', 'step-next': ']'};
-  const RECORD_ICONS = {'portfolio.policy-development': 'portfolio', 'alpha.model-development': 'branch', 'factor.screening-development': 'lab', 'risk.covariance-development': 'evidence', CRO_REVIEW: 'review'};
-  const recentIds = () => { const v = readPreference('commands.recent'); return Array.isArray(v) ? v : []; };
-  function commands() {
-    const out = [];
-    const object = SAVED_VIEWS.has(app.page);
-    const scoped = Boolean(S.commandScope) || !SAVED_VIEWS.has(app.page);
-    for (const a of pageActions()) {
-      const [id, label, , , action] = a;
-      // the object's own verbs first, the page tools after them, the rest of the page last
-      const button = $$('#main button[data-action], #top button[data-action]').find((b) => b.dataset.action === action && (b.dataset.value || '') === (a[5] || ''));
-      const tool = Boolean(button?.closest('.rail-tools')), verb = Boolean(button?.closest('.object-actions, .top-actions')) && !tool;
-      if (verb && object && !scoped) continue;
-      out.push({section: 'Actions', id, icon: 'arrow', words: label, sub: verb && object ? t('On this object') : tool ? t('Page tools') : t('On this page'), key: KEY_OF_ACTION[action] || a[6] || '', rank: verb ? 0 : tool ? 1 : 2, run: () => window.AlphaLattice.action(action, a[5] || '')});
+  /* The works these words find, asked of the research log as they are typed. Only the answer to these very words is listed, so
+   * that Enter never opens what fewer letters had found. */
+  function works(words) {
+    if (S.works?.words !== words) {
+      const asked = S.works = {words, rows: []};
+      void Data.read('/api/workbench/record' + (words && '?' + new URLSearchParams({words}))).then((v) => { if (S.works !== asked) return; asked.rows = v.entries; if (quickOpenActive()) drawCommands(); }).catch(() => {}); // unread, the pages stand
     }
-    // the object's head links (Compare, Review evidence…) are its verbs too
-    if (scoped) for (const link of $$('#main .object-actions a[href^="#page="], #top .top-actions a[href^="#page="]')) { const words = link.textContent.replace(/\s+/g, ' ').trim(); if (words) out.push({section: 'Actions', id: 'link:' + link.getAttribute('href'), icon: 'arrow', words, sub: t('On this object'), key: '', rank: 0, run: () => { location.href = link.getAttribute('href'); }}); }
-    for (const [key, name, words, section] of LiveViews.quickEntries()) out.push({section: 'Pages', id: 'page:' + key, icon: section, words: t(name), sub: words, key: Controls.chordFor(key), rank: Controls.chordFor(key) ? 0 : 1, run: () => navigate(key)});
-    for (const [mode, word] of NAV_MODES) out.push({section: 'Pages', id: 'nav:' + mode, icon: 'panel', words: t('Navigation: {mode}', {mode: t(word)}), sub: Window.navMode() === mode ? t('Current') : t('Where the navigation stands'), key: '', rank: 2, run: () => Window.setNavigation(mode)});
-    for (const [side, word] of DOCK_SIDES) out.push({section: 'Pages', id: 'dock:' + side, icon: side === 'right' ? 'panel-right' : 'panel', words: t('Dock: {side}', {side: t(word)}), sub: Window.dockSide() === side ? t('Current') : t('Dock side'), key: '', rank: 2, run: () => Window.setDockSide(side)});
-    out.push({section: 'Actions', id: 'zoom:+', icon: 'edit', words: t('Larger text'), sub: t('Text size {n} %', {n: Window.zoomLevel()}), key: 'Ctrl =', rank: 3, run: () => Window.stepZoom(1)},
-      {section: 'Actions', id: 'zoom:-', icon: 'edit', words: t('Smaller text'), sub: t('Text size {n} %', {n: Window.zoomLevel()}), key: 'Ctrl −', rank: 3, run: () => Window.stepZoom(-1)},
-      {section: 'Actions', id: 'zoom:0', icon: 'edit', words: t('Reset text size'), sub: '100 %', key: 'Ctrl 0', rank: 3, run: () => Window.setZoom(100)});
-    for (const x of Data.history()) out.push({section: 'Records', id: 'record:' + x.id, icon: RECORD_ICONS[x.raw?.kind] || 'file', words: t(x.name) + (x.words ? ' · ' + x.words : ''), sub: [x.reference, x.recordedAt ? when(x.recordedAt) : ''].filter(Boolean).join(' · '), key: '', rank: 1, run: () => History.openItem(x.id)});
-    for (const v of Data.tasks()) out.push({section: 'Records', id: 'task:' + v.task_id, icon: 'task', words: v.goal_summary ? t(v.goal_summary) : v.task_id, sub: t('Task') + ' ' + short(v.task_id || '', SHORT.id), key: '', rank: 2, run: () => { navigate('tasks'); LiveTasks.select(v.task_id); }});
-    return out;
+    return S.works.rows;
   }
-  const SECTIONS = ['Recent', 'Actions', 'Pages', 'Records'];
-  function commandResults(query) {
-    const all = commands(), words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const text = (c) => `${c.words} ${c.sub} ${c.id}`.toLowerCase();
-    if (!words.length) {
-      const recent = recentIds().map((id) => all.find((c) => c.id === id)).filter(Boolean).map((c) => ({...c, section: 'Recent'}));
-      const take = (section, n) => all.filter((c) => c.section === section).sort((a, b) => a.rank - b.rank).slice(0, n);
-      return [...recent, ...take('Actions', 6), ...take('Pages', 8), ...take('Records', 5)];
-    }
-    return all.filter((c) => words.every((w) => text(c).includes(w))).sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || a.rank - b.rank).slice(0, 24);
+  const FEW = 5, find = (key) => t('workbench.find.' + key);
+  /* A row each: its icon, its name and one short line. With no words yet: the last opened, every page of the side and the newest works. */
+  function found(query) {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean), holds = (x) => words.every((w) => `${x.words} ${x.sub}`.toLowerCase().includes(w));
+    const entries = LiveViews.quickEntries(), iconOf = (page) => entries.find((x) => x.key === page)?.icon || 'note';
+    const pages = entries.filter((x) => words.length || x.side).map((x) => ({section: 'pages', id: 'page:' + x.key, icon: x.icon, words: x.name, sub: x.line, run: () => { const own = $(`#side [data-entry="${x.key}"]`); if (own) own.click(); else navigate(x.key); }}));
+    const last = viewedHere().map((x) => ({section: 'viewed', id: 'viewed:' + x.hash, icon: iconOf(x.page), words: x.name, sub: t(dockWord(x.page)), run: () => { location.hash = x.hash; }}));
+    const done = works(query.trim()).slice(0, words.length ? 24 : FEW).map((x) => { const {run, ...row} = LiveRecord.sought(x); return {section: 'works', id: 'work:' + x.id, ...row, run: () => { run(); viewed(row.words); }}; });
+    return [...last.filter(holds), ...pages.filter(holds), ...done];
   }
+  const lit = () => $$('#quickResults .quick-result').forEach((el, i) => { el.classList.toggle('active', i === S.commandIndex); el.setAttribute('aria-selected', String(i === S.commandIndex)); });
   function drawCommands() {
-    const q = $('#quickInput')?.value || '';
-    const rows = commandResults(q);
-    S.commandRows = rows;
+    const rows = S.commandRows = found($('#quickInput')?.value || '');
     S.commandIndex = Math.max(0, Math.min(S.commandIndex, rows.length - 1));
-    let section = '';
-    $('#quickResults').innerHTML = rows.length
-      ? html`${rows.map((r, i) => { const head = r.section !== section ? html`<p class="menu-section">${t(r.section)}</p>` : ''; section = r.section; return html`${head}<button class="quick-result${i === S.commandIndex ? ' active' : ''}" data-action="quick-pick" data-value="${r.id}" id="quickOption${i}" role="option" aria-selected="${i === S.commandIndex}">${icon(r.icon)}<span class="quick-words"><strong>${r.words}</strong>${r.sub ? html`<small>${r.sub}</small>` : ''}</span>${r.key ? keycap(r.key) : ''}</button>`; })}`
-      : html`<div class="quick-empty"><strong>${t('Nothing matches.')}</strong><p>${t('Try a page, an action or a record\'s words. No web search is sent.')}</p></div>`;
-  }
-  /* Where you are: the open object (its name and id) or the page */
-  function commandContext() {
-    const object = SAVED_VIEWS.has(app.page) && $('#main .object-header h1');
-    return {eyebrow: t(ROUTES[app.page]?.[0] || 'Workbench'), name: object ? object.textContent.replace(/\s+/g, ' ').trim() : t(ROUTES[app.page]?.[1] || app.page), id: object ? $('#main .object-id code')?.textContent || '' : ''};
+    const row = (r, i) => html`${r.section === rows[i - 1]?.section ? '' : html`<p class="menu-section">${r.section === 'works' ? t(dockWord('requests')) : find(r.section)}</p>`}<button class="quick-result" data-action="quick-pick" data-value="${r.id}" id="quickOption${i}" role="option">${icon(r.icon)}<span class="quick-words"><strong>${r.words}</strong>${r.sub ? html`<small>${r.sub}</small>` : ''}</span></button>`;
+    $('#quickResults').innerHTML = rows.length ? html`${rows.map(row)}` : html`<div class="quick-empty"><strong>${find('none')}</strong><p>${find('none_say')}</p></div>`;
+    lit();
   }
   function openQuick() {
     closeLens(false);
-    const c = commandContext();
-    S.commandScope = SAVED_VIEWS.has(app.page) ? c : null; // the open object: its verbs first while the chip stands
-    const chip = S.commandScope ? html`<span class="quick-context" id="quickContext">${c.name}${c.id ? html` <code>${short(c.id, SHORT.id)}</code>` : ''}</span>` : '';
-    openPalette(html`<div class="quick-search">${icon('search')}${chip}<label class="sr-only" for="quickInput">${t('Search pages, records and actions…')}</label><input id="quickInput" autocomplete="off" placeholder="${t('Search pages, records and actions…')}" aria-controls="quickResults" role="combobox" aria-expanded="true" aria-autocomplete="list"></div><div id="quickResults" role="listbox" aria-label="${t('Quick Open')}"></div>`, () => openQuick());
+    const key = (keys, word) => html`<span>${keys.map(keycap)}${find(word)}</span>`;
+    openPalette(html`<div class="quick-search">${icon('search')}<label class="sr-only" for="quickInput">${find('ask')}</label><input id="quickInput" autocomplete="off" placeholder="${find('ask')}" aria-controls="quickResults" role="combobox" aria-expanded="true" aria-autocomplete="list"></div><div id="quickResults" role="listbox" aria-label="${find('ask')}"></div><p class="quick-keys">${key(['↑', '↓'], 'move')}${key(['Enter'], 'open')}${key(['Esc'], 'close')}</p>`, () => openQuick());
     S.commandIndex = 0;
+    S.works = null; // what was done since is in the next answer
     drawCommands();
     $('#quickInput').focus();
+    // the row under the pointer is the one lit, so there is never a second
+    $('#quickResults').addEventListener('pointermove', (e) => { const at = $$('#quickResults .quick-result').indexOf(e.target.closest('.quick-result')); if (at >= 0 && at !== S.commandIndex) { S.commandIndex = at; lit(); } });
   }
-  function dropCommandScope() { S.commandScope = null; $('#quickContext')?.remove(); drawCommands(); }
   function commandPick(id) {
     const row = (S.commandRows || []).find((c) => c.id === id);
     closeDialog();
     if (!row) return;
-    if (/^(page|record|task|link):/.test(id) && typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
-    savePreference('commands.recent', [id, ...recentIds().filter((x) => x !== id)].slice(0, 5));
+    if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
     return row.run();
   }
   const quickOpenActive = () => $('#dialog').open && $('#dialog').classList.contains('quick-dialog');
   function quickKeydown(e) {
     if (!quickOpenActive() || e.target.id !== 'quickInput') return false;
-    const rows = commandResults(e.target.value);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      S.commandIndex = rows.length ? (S.commandIndex + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length : 0;
-      drawCommands();
-      $('#quickOption' + S.commandIndex)?.scrollIntoView({block: 'nearest'});
-    }
-    if (e.key === 'Backspace' && !e.target.value && S.commandScope) { e.preventDefault(); dropCommandScope(); return true; }
-    if (e.key === 'Tab' && rows.length) {
-      e.preventDefault();
-      const here = rows[S.commandIndex]?.section;
-      const next = rows.findIndex((r, i) => (e.shiftKey ? i < S.commandIndex : i > S.commandIndex) && r.section !== here);
-      S.commandIndex = next >= 0 ? (e.shiftKey ? rows.findIndex((r) => r.section === rows[next].section) : next) : (e.shiftKey ? rows.length - 1 : 0);
-      drawCommands();
-      $('#quickOption' + S.commandIndex)?.scrollIntoView({block: 'nearest'});
-    }
-    if (e.key === 'Enter' && rows.length) {
-      e.preventDefault();
-      commandPick(rows[S.commandIndex].id);
-    }
+    const rows = S.commandRows || [], go = (at) => { e.preventDefault(); S.commandIndex = at; lit(); $('#quickOption' + at)?.scrollIntoView({block: 'nearest'}); };
+    if (!rows.length) return true;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') go((S.commandIndex + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
+    // Tab goes to the first row of the next part, and with Shift of the one before
+    if (e.key === 'Tab') { const parts = rows.flatMap((r, i) => r.section === rows[i - 1]?.section ? [] : [i]), here = parts.filter((i) => i <= S.commandIndex).length - 1; go(parts[(here + (e.shiftKey ? -1 : 1) + parts.length) % parts.length]); }
+    if (e.key === 'Enter') { e.preventDefault(); commandPick(rows[S.commandIndex].id); }
     return true;
   }
 
@@ -302,9 +252,9 @@ const Inspect = (() => {
     return html`${id ? html`<p class="peek-id mono">${id}</p>` : ''}<h3>${title}</h3>${props.length ? html`<p class="peek-props">${props.join(' · ')}</p>` : ''}${why && why !== title ? html`<p class="peek-note">${why}</p>` : ''}${time ? html`<p class="peek-time">${time}</p>` : ''}${keys}`;
   }
   function placePeek(row, below = false) {
-    const el = peekEl(), r = layoutRect(row), vw = viewW(), vh = viewH(), wide = vw >= BREAKPOINTS.window.narrow && !below, edge = param('viewport-inset'), gap = param('popover-gap'), near = param('space-2'), w = Math.min(param('width-sm'), vw - 2 * edge);
+    const el = peekEl(), small = el.classList.contains('is-row'), r = layoutRect(row), left = small ? layoutRect(row.querySelector('.is-name')).right : r.left, vw = viewW(), vh = viewH(), wide = vw >= BREAKPOINTS.window.narrow && !below, edge = param('viewport-inset'), gap = param('popover-gap'), near = param('space-2'), w = Math.min(param(small ? 'peek-width' : 'width-sm'), vw - 2 * edge);
     el.style.width = w + 'px';
-    el.style.left = (wide ? Math.max(edge, Math.min(r.right - w - near, vw - w - edge)) : Math.max(edge, Math.min(r.left, vw - w - edge))) + 'px';
+    el.style.left = (wide ? Math.max(edge, Math.min(r.right - w - near, vw - w - edge)) : Math.max(edge, Math.min(left, vw - w - edge))) + 'px';
     el.style.top = '0px';
     const h = el.offsetHeight;
     el.style.top = (wide ? Math.min(Math.max(near, r.top), Math.max(near, vh - h - near)) : (r.bottom + gap + h > vh - near ? Math.max(near, r.top - h - gap) : r.bottom + gap)) + 'px';
@@ -315,7 +265,7 @@ const Inspect = (() => {
     if (row.classList.contains('tp-task') && row.dataset.key) { LiveTasks.open(row.dataset.key); return true; }
     const card = peekEl();
     if (!card) return false;
-    peekRow = row; peekMode = 'peek'; hoverEl = null;
+    peekRow = row; peekMode = 'peek'; hoverEl = null; card.classList.remove('is-row');
     card.innerHTML = peekCard(row);
     card.hidden = false;
     placePeek(row);
@@ -340,7 +290,7 @@ const Inspect = (() => {
   function peekFollow(row) { if (peekOpen() && peekMode === 'peek') peek(row); }
 
   /* A hover card reads an object the browser already holds; an uncached object has no card and triggers no second fetch. */
-  const HOVER_LINKS = '#main [data-action="history-open"]:not(.list-row-main), #main [data-action="task"]:not(.list-row-main), #main a[href*="study="]:not(.list-row-main), #main a[href*="book="]:not(.list-row-main), #main [data-cite], #inspector [data-cite]';
+  const HOVER_LINKS = '#main tr[data-peek], #main [data-action="history-open"]:not(.list-row-main), #main [data-action="task"]:not(.list-row-main), #main a[href*="study="]:not(.list-row-main), #main a[href*="book="]:not(.list-row-main), #main [data-cite], #inspector [data-cite]';
   const NOT_A_LINK = '.view-rail, .object-actions, .tabs, nav'; // navigation carries the open object in its routes: not a link to it
   let peekMode = 'peek', hoverEl = null, hoverTimer = 0;
   function linkRecord(el) {
@@ -351,7 +301,7 @@ const Inspect = (() => {
     // a study link names its object in `study`; a book link in `book` (the route carries the open
     // book beside every link, so `book` counts only on a Portfolio route)
     const href = el.getAttribute('href') || '', params = new URLSearchParams(href.replace(/^#/, ''));
-    const id = params.get('study') || (/^(portfolio|compare)$/.test(params.get('page') || '') ? params.get('book') : '') || '';
+    const id = params.get('study') || (/^(portfolio|performance|compare)$/.test(params.get('page') || '') ? params.get('book') : '') || '';
     return ['record', id ? Data.history().find((r) => r.id === id || r.task_id === id || r.raw?.book?.result_hash === id) : null];
   }
   function recordCard(kind, x) {
@@ -359,6 +309,13 @@ const Inspect = (() => {
     if (kind === 'task') return html`<p class="peek-id mono">${x.task_id}</p><h3>${LiveViews.nameOf(x).name || x.task_id}</h3>${x.goal_summary ? html`<p class="peek-note">${t(x.goal_summary)}</p>` : ''}<p class="peek-props">${[codeWords(x.task_kind), codeWords(x.lifecycle), html`${t('Verified stages')} · ${count(x.verified_stage_count)} / ${count(x.total_stage_count)}`].filter(Boolean).map(String).join(' · ')}</p>${x.last_activity_at ? html`<p class="peek-time">${when(x.last_activity_at)}</p>` : ''}`;
     const props = [x.reference, x.interval, x.input ? `${x.input}${x.inputCutoff ? ' · ' + x.inputCutoff : ''}` : '', x.holdingsSession ? `${t('holdings')} ${x.holdingsSession}` : ''].filter(Boolean);
     return html`<p class="peek-id mono">${x.id}</p><h3>${t(x.name)}${x.words || x.summary ? ' · ' + (x.words || x.summary) : ''}</h3>${props.length ? html`<p class="peek-props">${props.join(' · ')}</p>` : ''}${x.recordedAt ? html`<p class="peek-time">${when(x.recordedAt)}</p>` : ''}`;
+  }
+  /* What a card under the pointer says: of a table's row, what its page has for it, unless one is open beside the list; of a link,
+   * the record it leads to. */
+  function hoverWords(el) {
+    if (el.tagName === 'TR') return Board.opened() ? '' : DataTable.peek(el.closest('[data-table]').dataset.table, el.dataset.key);
+    const [kind, x] = linkRecord(el);
+    return x ? recordCard(kind, x) : '';
   }
   let swallowSpace = false; // Space opened a card on a focused button: its keyup must not click the button
   function hoverCard(el, byKey = false) {
@@ -368,16 +325,20 @@ const Inspect = (() => {
     if (peekMode === 'hover' && !card.hidden && hoverEl === el) { closePeek(); return true; } // Space again closes
     if ($('#dialog')?.open || $('.menu:not([hidden]):not([data-leaving])')) return false;
     if (el.closest(NOT_A_LINK)) return false;
-    const [kind, x] = linkRecord(el);
-    if (!x) return false;
+    const said = hoverWords(el);
+    if (isBlank(said)) return false;
     hoverEl = el; peekMode = 'hover'; peekRow = null;
-    card.innerHTML = recordCard(kind, x);
+    card.classList.toggle('is-row', el.tagName === 'TR');
+    card.innerHTML = said;
     card.hidden = false;
     placePeek(el, true);
     requestAnimationFrame(() => card.classList.add('is-open'));
     return true;
   }
+  /* A row's card takes in what has been read since it opened. */
+  function hoverAgain() { if (peekMode === 'hover' && peekOpen() && hoverEl?.isConnected && hoverEl.tagName === 'TR') peekEl().innerHTML = hoverWords(hoverEl); }
   function bindHover() {
+    document.addEventListener('pointerdown', () => { clearTimeout(hoverTimer); if (peekMode === 'hover') closePeek(); }, true); // what is pressed opens over it
     document.addEventListener('keyup', (e) => { if (e.key === ' ' && swallowSpace) { e.preventDefault(); swallowSpace = false; } });
     document.addEventListener('mouseover', (e) => {
       const el = e.target.closest?.(HOVER_LINKS);
@@ -421,21 +382,23 @@ const Inspect = (() => {
 
   const study = {has: () => LiveStudy.hasFacts(), sections: () => LiveStudy.factsSections()};
   const glossary = {has: () => true, sections: () => [glossarySection()]};
-  const FACTS = {factor: study, alpha: study, risk: study, portfolio: {has: () => Boolean(Data.raw()?.declaration), sections: () => LiveViews.bookFactsSections()},
-    evidence: {has: () => true, sections: () => [...LiveReview.overviewFacts(), glossarySection()]}, 'evidence-stream': {has: () => true, sections: () => [...LiveReview.sourcesFacts(), glossarySection()]}, 'evidence-reading': {has: () => true, sections: () => [...LiveReview.readingFacts(), glossarySection()]}, report: {has: () => true, sections: () => [...LiveReview.reportFacts(), glossarySection()]}, handoff: {has: () => true, sections: () => [...LiveReview.handoffFacts(), glossarySection()]}, 'team-evidence': glossary, ...Object.fromEntries(['goal', 'goal-conversation', 'goal-results'].map((page) => [page, {has: () => LiveGoals.hasFacts(), sections: () => [...LiveGoals.factsSections(), glossarySection()]}]))};
+  const book = {has: () => Boolean(Data.raw()?.declaration), sections: () => [...LiveHoldings.facts(), ...LiveViews.bookFactsSections()]};
+  const FACTS = {factor: study, alpha: study, risk: study, portfolio: book, performance: book, overview: {has: () => Data.today().value?.status === 'TODAY', sections: () => LiveToday.facts(Data.today().value)},
+    evidence: {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.overviewFacts()), glossarySection()]}, 'evidence-stream': {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.sourcesFacts()), glossarySection()]}, 'evidence-reading': {has: () => true, sections: () => [...LiveReview.readingFacts(), glossarySection()]}, report: {has: () => true, sections: () => [...LiveReview.reportFacts(), glossarySection()]}, handoff: {has: () => true, sections: () => [...LiveReview.handoffFacts(), glossarySection()]}, 'team-evidence': glossary, ...Object.fromEntries(['goal', 'goal-conversation', 'goal-results'].map((page) => [page, {has: () => LiveGoals.hasFacts(), sections: () => [...LiveGoals.factsSections(), glossarySection()]}]))};
   const hasFacts = () => Boolean(FACTS[app.page]?.has());
   const studyTask = () => hashParams().get('study') || '';
+  const bookRecord = {has: () => Boolean(Data.subject()?.task_id), body: () => LiveActivity.recordOf(Data.subject().task_id)};
   const RECORD = {
     tasks: {has: () => Boolean(hashParams().get('task')), body: () => LiveActivity.recordOf(hashParams().get('task'))},
     handoff: {has: () => LiveReview.boundTasks().length > 0, body: () => LiveReview.handoffRecord()},
     factor: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())}, alpha: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())}, risk: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())},
-    portfolio: {has: () => Boolean(Data.subject()?.task_id), body: () => LiveActivity.recordOf(Data.subject().task_id)},
+    portfolio: bookRecord, performance: bookRecord,
     team: {has: () => Boolean(LiveTeam.summary?.().session), body: () => LiveTeam.recordOf(LiveTeam.summary().session)}, 'team-evidence': {has: () => Boolean(LiveTeam.summary?.().session), body: () => LiveTeam.recordOf(LiveTeam.summary().session)},
   };
   const hasRecord = () => Boolean(RECORD[app.page]?.has());
   const panelHead = () => { const route = ROUTES[app.page] || [], object = clean($('#main .object-header h1')?.textContent), name = t(route[1] || ''); return {kind: name, title: object || name, sameKind: !object || object === name}; };
   // one tab alone is not a row of tabs: its word joins the kind line instead
-  const panelKind = (h, tabs) => { const group = typeof SIDEBAR_GROUPS !== 'undefined' && SIDEBAR_GROUPS[app.page] ? t(SIDEBAR_GROUPS[app.page].word) : t(ROUTES[app.page]?.[0] || ''); const kind = h.sameKind ? group : h.kind; return tabs.length > 1 ? kind : [kind, tabs[0]?.word].filter(Boolean).join(' · '); };
+  const panelKind = (h, tabs) => { const group = typeof GROUP_OF !== 'undefined' && GROUP_OF[app.page] ? t(GROUP_OF[app.page].word) : t(ROUTES[app.page]?.[0] || ''); const kind = h.sameKind ? group : h.kind; return tabs.length > 1 ? kind : [kind, tabs[0]?.word].filter(Boolean).join(' · '); };
   const panelTabs = (on) => [hasFacts() ? {key: 'facts', word: t('Facts'), on: on === 'facts'} : null, hasRecord() ? {key: 'record', word: t('Record'), on: on === 'record'} : null].filter(Boolean);
   const panelHeader = (on) => { const h = panelHead(), tabs = panelTabs(on); return {title: h.title, kind: panelKind(h, tabs), tabs: tabs.length > 1 ? tabs : null}; };
   const openPanelTab = (key) => (key === 'record' ? openRecord() : openFacts());
@@ -502,7 +465,8 @@ const Inspect = (() => {
     selectAddressMode('facts');
     return Window.openInspector({mode: 'facts', readHeader: () => panelHeader('facts'), title: h.title, kind, tabs: tabRow, body: sections(list), onClose: () => { S.factsId = ''; replaceHash({facts: ''}); }, by: by || (Window.inspectorOpen() ? null : ['facts', ''])});
   }
-  const factsList = () => hasFacts() ? [{title: t('Research context'), body: LiveViews.proofBody('context', S.observation)}, ...FACTS[app.page].sections(), ...proofSections()] : [];
+  // the page's own facts first; the identities they stand on, and each figure's proof, after them
+  const factsList = () => hasFacts() ? [...FACTS[app.page].sections(), {title: t('Research context'), body: LiveViews.proofBody('context', S.observation)}, ...proofSections()] : [];
   function refreshFacts() {
     if (Window.inspectorMode() === 'facts' && !S.factsId && hasFacts()) Window.setInspectorBody(sections(factsList()));
   }
@@ -510,7 +474,7 @@ const Inspect = (() => {
   function shortcutsBody(search = false) {
     const rows = Controls.keymap(), groups = [...new Set(rows.map((r) => r.group))];
     // a place's chord is named by the dock's word for it (PG4: one word per page)
-    const words = (r) => r.words ? t(r.words) : t('Go to {place}', {place: t(SIDEBAR.find((x) => x.page === r.page)?.word || pageWord(r.page))});
+    const words = (r) => r.words ? t(r.words) : t('Go to {place}', {place: t(dockWord(r.page))});
     const row = (r) => html`<div class="key-row" data-words="${words(r).toLowerCase()}" data-keys="${r.keys.toLowerCase()}"><span>${words(r)}</span>${keycap(r.keys)}</div>`;
     const sections = groups.map((g) => html`<section class="key-group" data-group><h3>${t(g)}</h3>${rows.filter((r) => r.group === g).map(row)}</section>`);
     return html`${search ? html`<div class="key-search"><label class="sr-only" for="keySearch">${t('Search shortcuts')}</label><div class="input-with-icon">${icon('search')}<input id="keySearch" class="ui-field" type="search" data-key-filter placeholder="${t('Search shortcuts')}" autocomplete="off"></div></div>` : ''}${sections}`;
@@ -542,7 +506,7 @@ const Inspect = (() => {
     get observation() {
       return S.observation;
     },
-    recordIcon: (x) => RECORD_ICONS[x.raw?.kind] || 'file',
+    viewed,
     observationDock, presetsFor,
     syncObservation,
     selectObservation,
@@ -575,6 +539,7 @@ const Inspect = (() => {
     closePeek,
     openPeeked,
     hoverCard,
+    hoverAgain,
     bindHover,
     HOVER_LINKS,
     peekOpen,

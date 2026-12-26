@@ -949,18 +949,35 @@ def _cached_canonical(
     return canonical
 
 
-def _entries(folder: Path, stem: str) -> list[tuple[Path, str]]:
+type _Entry = tuple[Path, str]
+"""A kept form's file and the digest its name holds."""
+_LISTED: BoundedMemo[Path, dict[str, list[_Entry]]] = BoundedMemo(capacity=2)
+"""What the cache's folder held by stem when this process first asked, with its own writes since."""
+_LISTING = Lock()
+
+
+def _entries(folder: Path, stem: str) -> list[_Entry]:
     """The folder's entries for this stem with the digest each name holds; none when the folder
-    is missing or cannot be listed, which the caller reads as a miss."""
-    found = []
+    is missing or cannot be listed, which the caller reads as a miss.
+
+    The folder is listed once a process: an entry another process adds later is a miss, parsed
+    and written again under the same name."""
+    with _LISTING:
+        held = _LISTED.get(folder)
+        if held is None:
+            held = _LISTED[folder] = _listed(folder)
+        return list(held.get(stem, ()))
+
+
+def _listed(folder: Path) -> dict[str, list[_Entry]]:
+    found: dict[str, list[_Entry]] = {}
     try:
         with os.scandir(folder) as listing:
             for item in listing:
-                named = _NAMED.fullmatch(item.name)
-                if named is not None and named["stem"] == stem:
-                    found.append((Path(item.path), named["digest"]))
+                if (named := _NAMED.fullmatch(item.name)) is not None:
+                    found.setdefault(named["stem"], []).append((Path(item.path), named["digest"]))
     except OSError:
-        return []
+        return {}
     return found
 
 
@@ -1057,7 +1074,11 @@ def _keep(folder: Path, stem: str, named: dict[str, str], canonical: _Canonical)
         }
         partial.write_text(json.dumps(text, ensure_ascii=False), encoding="utf-8")
         own = blake3_hex(FileDigestTrust.fresh_digest(partial))
-        replace_with_retry(partial, folder / f"{stem}.{own}.json")
+        entry = folder / f"{stem}.{own}.json", own
+        replace_with_retry(partial, entry[0])
+        with _LISTING:
+            if (held := _LISTED.get(folder)) is not None and entry not in held.get(stem, ()):
+                held.setdefault(stem, []).append(entry)
     except OSError:
         with suppress(OSError):
             partial.unlink(missing_ok=True)

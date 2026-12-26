@@ -88,6 +88,7 @@ def test_every_refusal_and_answer_template_command_parses(
                 "bytes": "21474836480",
                 "id": dummy_id,
                 "task-id": dummy_id,
+                "goal-id": dummy_id,
                 "task": dummy_id,
                 "component": "G2_R0_TREND",
                 "its readback": dummy_id,
@@ -403,6 +404,11 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     assert request_of(["network", "set", "--enabled", "False"])["network_enabled"] is False
     with pytest.raises(client.LocalResearchClientError, match="boolean_invalid"):
         request_of(["network", "set", "--enabled", "flase"])
+    # A read's yes-or-no option may stand alone; a setting never turns on by a missing value.
+    shown = request_of(["record", "show", "3f9a21bc", "--export"])
+    assert (shown["record_id"], shown["record_export"]) == ("3f9a21bc", True)
+    with pytest.raises(SystemExit):
+        request_of(["network", "set", "--enabled"])
     assert (
         request_of(["bundle", "prepare", "--role", "@@home", "--dir", "B"])["agent_role"] == "@home"
     )

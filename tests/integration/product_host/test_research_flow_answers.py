@@ -17,6 +17,10 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceManifest,
+)
+from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
@@ -30,6 +34,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
 )
 from alphalattice.kernel.identity import blake3_filename, file_stamp
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.scheduled_workspaces import BOTH, ONE, data, workspace
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _agent, _resolved, _Resolver
 
@@ -470,6 +475,14 @@ def test_each_flow_names_its_prerequisites_and_the_way_on(tmp_path):
     assert review["next_requests"] == {
         "book": {"operation": "EXPERIMENT_READBACK", "task_id": "p-1"}
     }
+    from alphalattice.control.product_host.composition.research_experiments import (
+        ResearchExperimentApplication,
+    )
+
+    tryout = SimpleNamespace(manifest=SimpleNamespace(purpose="TRYOUT"))
+    no_book = ResearchExperimentApplication.prerequisites_of(tryout, "BOOK_REVIEW")["prerequisites"]
+    assert no_book["detail"] == "The five-minute trial has no book to review."
+    assert no_book["present"] == no_book["next_requests"] == {}
     start = datetime(2026, 9, 30, tzinfo=UTC)
     folder = "research-experiments/factor-one"
     receipts = tmp_path / folder / FACTOR_DEVELOPMENT_CURATION_CATEGORY / "checkpoint"
@@ -795,10 +808,11 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
         tmp_path, ContentAddressedStore(tmp_path, uri_prefix="test://automation")
     )
 
-    def owner():
+    def owner(manifest=ONE):
         return ResearchUpdateAutomation(
             index=index,
-            workspace_manifest_hash="b" * 64,
+            manifest=manifest,
+            ledger=GoalStore(tmp_path / "goals", "automation"),
             installed_package_ids=("one", "two"),
             clock=lambda: datetime.now(UTC),
             execute=execute,
@@ -819,7 +833,7 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
     finally:
         assert first.close(timeout=None)
     reached.clear()
-    second = owner()
+    second = owner(BOTH)  # another strategy was installed and activated meanwhile
     second.start()
     try:
         assert second.readback()["settings"] == saved["settings"]
@@ -838,6 +852,16 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
         assert not reached.wait(0.3) and calls == ["RESEARCH_UPDATE_PLAN"] * 4
     finally:
         assert second.close(timeout=None)
+    calls.clear()
+    third = owner(workspace(data_update=data("another-catalog")))  # what its own days read moved
+    third.start()
+    try:
+        read = third.readback()
+        assert (read["status"], read["next_due_at"]) == ("SETTINGS_REAPPROVAL_REQUIRED", None)
+        assert read["changed"] == [{"strategy_package_id": None, "rows": ["data_update"]}]
+        assert calls == []
+    finally:
+        assert third.close(timeout=None)
 
 
 def test_a_named_date_is_never_answered_with_another_dates_plan():
@@ -911,12 +935,14 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
         ContentAddressedStore,
     )
 
+    hang = 60  # a wait below ends by what it waits for; this ends one that never comes
     now = [datetime(2026, 10, 9, 15, tzinfo=UTC)]
     daily, ran, resumed = [], [], []
     reached = threading.Event()
     automation = ResearchUpdateAutomation(
         index=CommittedIndex(tmp_path, ContentAddressedStore(tmp_path, uri_prefix="test://held")),
-        workspace_manifest_hash="b" * 64,
+        manifest=ResearchWorkspaceManifest.research_only("automation"),
+        ledger=GoalStore(tmp_path / "goals", "automation"),
         installed_package_ids=("one",),
         clock=lambda: now[0],
         execute=lambda request: daily.append(request.operation) or {},
@@ -939,7 +965,7 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
         assert not reached.wait(0.05) and resumed == [True]
         now[0] += timedelta(hours=7)
         automation.held_wake.event.set()
-        assert reached.wait(5)
+        assert reached.wait(hang)
         assert automation.held_wake.seconds_until_due(now[0]) is None  # its worker sleeps
         reached.clear()
         automation.held_wake.event.set()  # once: a second wake runs nothing
@@ -951,7 +977,7 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
                 raise error
 
         automation.hold(now[0], flaky)
-        end = time.monotonic() + 5
+        end = time.monotonic() + hang
         while automation.held_wake.seconds_until_due(now[0]) != 30.0:
             assert time.monotonic() < end, automation.held_wake.seconds_until_due(now[0])
             reached.wait(0.01)
@@ -1014,7 +1040,8 @@ def test_automation_attends_what_it_admitted_and_never_replans_a_stopped_update(
 
     automation = ResearchUpdateAutomation(
         index=CommittedIndex(tmp_path, ContentAddressedStore(tmp_path, uri_prefix="test://a")),
-        workspace_manifest_hash="b" * 64,
+        manifest=ResearchWorkspaceManifest.research_only("automation"),
+        ledger=GoalStore(tmp_path / "goals", "automation"),
         installed_package_ids=("one",),
         clock=lambda: clock[0],
         execute=execute,
@@ -1113,6 +1140,8 @@ def _check_book_support_refusal(live, monkeypatch):
     assert stop_detail("research_experiment", code, "TASK_CONTROL") == explain(code)["detail"]
     unworded = stop_detail("research_experiment", "an_owner.code_without_words", "TASK_CONTROL")
     assert unworded.startswith("The Task stopped at a governed boundary")
+    left_open = stop_detail("workspace_preparation", "host.resource_left_open", "TASK_CONTROL")
+    assert "never your data's" in left_open and "resume this Task" in left_open
     host = live.operations
     assert host is not None and live.application is not None
     asked: list[object] = []

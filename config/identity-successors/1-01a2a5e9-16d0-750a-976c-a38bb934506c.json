@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:e7d9c827f46538bf077a8ba7273547c9e223bfc060c13980c3d5a956201b0685",
+   "successor": "blake3:507ec8f458886006e8b4b216ed0b964346f438001f849daf8bfbe715ac577a04",
+   "change": "The new pages, the five-minute trial and a person's own list join the product",
+   "reason": "No value of a first use or a daily update moves. The history of a saved book is read once, only a workspace opened for a five-minute trial prepares its prices alone, and the price store gained one read of a list's bars and corporate actions that no installed strategy calls. Each part's own replay read the same on every record."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:5fbe948ed837ad59d323e1753ca8cc70c819960869ecdb892c3c3a36598db02d",
+   "successor": "blake3:799330afa43b8ec60056ffb825bb6cac0c30d068ef08c68f5eb129b373d0eec7",
+   "change": "The new pages, the five-minute trial and a person's own list join the product",
+   "reason": "No value of a first use or a daily update moves. The history of a saved book is read once, only a workspace opened for a five-minute trial prepares its prices alone, and the price store gained one read of a list's bars and corporate actions that no installed strategy calls. Each part's own replay read the same on every record."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:f2331bed1158a4fee536c9a29fafe658da601c566c592e7863e03929f27b5d37",
+   "successor": "blake3:d4792f6df3974e0e70e46125bbcf86705b9b491aeae5ef90de24b96e87cb1259",
+   "change": "The new pages, the five-minute trial and a person's own list join the product",
+   "reason": "No value of a first use or a daily update moves. The history of a saved book is read once, only a workspace opened for a five-minute trial prepares its prices alone, and the price store gained one read of a list's bars and corporate actions that no installed strategy calls. Each part's own replay read the same on every record."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d6d883fb4c5e314571d2f3c4dbe20cc339facd706739892d1afc9a6f8ea5cad0",
+   "successor": "blake3:9241584b4764ee7d9879d71db5899c18b18822847a1aeafbb2d6769d4f84cdef",
+   "change": "The new pages, the five-minute trial and a person's own list join the product",
+   "reason": "No value of a first use or a daily update moves. The history of a saved book is read once, only a workspace opened for a five-minute trial prepares its prices alone, and the price store gained one read of a list's bars and corporate actions that no installed strategy calls. Each part's own replay read the same on every record."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:6323d9ad11b6708bfd821163ecf101b193bc62b3ab84cbdca402295ce8fc395f",
+   "successor": "blake3:19a9ee9414fe4c59b55890f6ae3b1d62b7c888945f9a300eadd05904205fcdda",
+   "change": "The new pages, the five-minute trial and a person's own list join the product",
+   "reason": "No value of a first use or a daily update moves. The history of a saved book is read once, only a workspace opened for a five-minute trial prepares its prices alone, and the price store gained one read of a list's bars and corporate actions that no installed strategy calls. Each part's own replay read the same on every record."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c83540da42c405dba73b1e72c747cc2c360484d6e96014efca79b03dab44b9fa",
+   "successor": "blake3:4cfd2d31a0df62b24c551861694807da1696c196ca6dbcdc499f17462d4d2e7c",
+   "change": "The new pages, the five-minute trial and a person's own list join the product",
+   "reason": "No value of a first use or a daily update moves. The history of a saved book is read once, only a workspace opened for a five-minute trial prepares its prices alone, and the price store gained one read of a list's bars and corporate actions that no installed strategy calls. Each part's own replay read the same on every record."
+  }
+ ]
+}

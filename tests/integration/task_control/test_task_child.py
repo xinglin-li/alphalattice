@@ -2122,7 +2122,7 @@ def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(
                 first.wait(timeout=10)
                 reader.start_ahead()
                 assert reader._child is first
-                assert reader.read("goal_notes") == []
+                assert reader.read("trials_and_notes") == ([], [])
                 replacement = reader._child
                 assert replacement is not None and replacement is not first
             finally:

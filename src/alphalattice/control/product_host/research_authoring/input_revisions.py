@@ -541,15 +541,60 @@ class ResearchInputRevisions:
         groups = []
         refusals: list[dict[str, object]] = []
         anchors = read_research_workspace_manifest(self.workspace).experiment_inputs or ()
-        # One Task Control connection for every revision's lifecycle.
-        with self.session.task_control_registry.retain(read_only=True):
-            publications, refusals = self._discover_publications()
-            publication_refusals = list(refusals)
-            for anchor in anchors:
-                try:
-                    rows = self._lineage_from_verified(anchor, publications)
-                except (TypeError, ValueError, KeyError) as error:
-                    failure_code = self._lineage_failure_code(error)
+        # Each lifecycle is a read of its own: the bundles are read from the disk between them, and
+        # the Host's log never waits for a file.
+        publications, refusals = self._discover_publications()
+        publication_refusals = list(refusals)
+        for anchor in anchors:
+            try:
+                rows = self._lineage_from_verified(anchor, publications)
+            except (TypeError, ValueError, KeyError) as error:
+                failure_code = self._lineage_failure_code(error)
+                refusals.append(
+                    {
+                        "status": "REFUSED",
+                        "input_id": anchor.input_id,
+                        "failure_code": failure_code,
+                        "detail": (
+                            f"The retained versions for declared input {anchor.input_id} "
+                            f"could not be verified ({failure_code}). Only its declared "
+                            "default is shown; no retained revision is inferred absent or "
+                            "selectable. Inspect the workspace, retained backups, and "
+                            "stored files before choosing a version."
+                        ),
+                        "next_requests": self._publication_next_requests(),
+                    }
+                )
+                anchor_version = self._version(anchor.binding_hash, None)
+                values = [
+                    {
+                        **anchor_version,
+                        "available": False,
+                        "unreadable": failure_code,
+                        "detail": (
+                            f"The retained versions for declared input {anchor.input_id} "
+                            f"could not be verified ({failure_code}); this default cannot be "
+                            "chosen until the input's version history is read successfully."
+                        ),
+                        "next_requests": self._publication_next_requests(),
+                    }
+                ]
+            else:
+                versions = [(anchor.binding_hash, None), *((v.binding_hash, v) for v in rows)]
+                values = [self._version(binding, revision) for binding, revision in versions]
+                if publication_refusals and not rows:
+                    failure_code = str(publication_refusals[0]["failure_code"])
+                    values[0] = {
+                        **values[0],
+                        "available": False,
+                        "unreadable": failure_code,
+                        "detail": (
+                            f"The retained versions for declared input {anchor.input_id} "
+                            f"could not be verified ({failure_code}); this default cannot be "
+                            "chosen until the input's version history is read successfully."
+                        ),
+                        "next_requests": self._publication_next_requests(),
+                    }
                     refusals.append(
                         {
                             "status": "REFUSED",
@@ -558,82 +603,37 @@ class ResearchInputRevisions:
                             "detail": (
                                 f"The retained versions for declared input {anchor.input_id} "
                                 f"could not be verified ({failure_code}). Only its declared "
-                                "default is shown; no retained revision is inferred absent or "
-                                "selectable. Inspect the workspace, retained backups, and "
-                                "stored files before choosing a version."
+                                "default is shown; no retained revision is inferred absent "
+                                "or selectable. Inspect the workspace, retained backups, "
+                                "and stored files before choosing a version."
                             ),
                             "next_requests": self._publication_next_requests(),
                         }
                     )
-                    anchor_version = self._version(anchor.binding_hash, None)
+                elif publication_refusals:
+                    # Exact selection of a captured revision remains strict over the whole
+                    # publication set, even if this validated prefix is still listable.
+                    failure_code = str(publication_refusals[0]["failure_code"])
                     values = [
-                        {
-                            **anchor_version,
-                            "available": False,
-                            "unreadable": failure_code,
-                            "detail": (
-                                f"The retained versions for declared input {anchor.input_id} "
-                                f"could not be verified ({failure_code}); this default cannot be "
-                                "chosen until the input's version history is read successfully."
-                            ),
-                            "next_requests": self._publication_next_requests(),
-                        }
-                    ]
-                else:
-                    versions = [(anchor.binding_hash, None), *((v.binding_hash, v) for v in rows)]
-                    values = [self._version(binding, revision) for binding, revision in versions]
-                    if publication_refusals and not rows:
-                        failure_code = str(publication_refusals[0]["failure_code"])
-                        values[0] = {
-                            **values[0],
-                            "available": False,
-                            "unreadable": failure_code,
-                            "detail": (
-                                f"The retained versions for declared input {anchor.input_id} "
-                                f"could not be verified ({failure_code}); this default cannot be "
-                                "chosen until the input's version history is read successfully."
-                            ),
-                            "next_requests": self._publication_next_requests(),
-                        }
-                        refusals.append(
+                        values[0],
+                        *[
                             {
-                                "status": "REFUSED",
-                                "input_id": anchor.input_id,
-                                "failure_code": failure_code,
+                                **value,
+                                "available": False,
+                                "unreadable": failure_code,
                                 "detail": (
-                                    f"The retained versions for declared input {anchor.input_id} "
-                                    f"could not be verified ({failure_code}). Only its declared "
-                                    "default is shown; no retained revision is inferred absent "
-                                    "or selectable. Inspect the workspace, retained backups, "
-                                    "and stored files before choosing a version."
+                                    f"This retained version cannot be selected because a "
+                                    f"research input publication could not be verified "
+                                    f"({failure_code}). The declared default remains a "
+                                    "separate exact choice; inspect the workspace, retained "
+                                    "backups, and stored files before choosing this version."
                                 ),
                                 "next_requests": self._publication_next_requests(),
                             }
-                        )
-                    elif publication_refusals:
-                        # Exact selection of a captured revision remains strict over the whole
-                        # publication set, even if this validated prefix is still listable.
-                        failure_code = str(publication_refusals[0]["failure_code"])
-                        values = [
-                            values[0],
-                            *[
-                                {
-                                    **value,
-                                    "available": False,
-                                    "unreadable": failure_code,
-                                    "detail": (
-                                        f"This retained version cannot be selected because a "
-                                        f"research input publication could not be verified "
-                                        f"({failure_code}). The declared default remains a "
-                                        "separate exact choice; inspect the workspace, retained "
-                                        "backups, and stored files before choosing this version."
-                                    ),
-                                    "next_requests": self._publication_next_requests(),
-                                }
-                                for value in values[1:]
-                            ],
-                        ]
-                groups.append({"input_id": anchor.input_id, "versions": values})
+                            for value in values[1:]
+                        ],
+                    ]
+            groups.append({"input_id": anchor.input_id, "versions": values})
         result: dict[str, object] = {"status": "AVAILABLE", "inputs": groups}
         if refusals:
             result["refusals"] = refusals

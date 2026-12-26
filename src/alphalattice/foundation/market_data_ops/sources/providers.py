@@ -51,7 +51,11 @@ YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "newest_close": "own-regular-price-else-regular-hours-and-estimated-volume-else-missing",
     "split_integrity": "action-aligned-open-ratio-and-unexplained-fivefold-discontinuity",
 }
-YFINANCE_PRICE_POLICY_HASH = canonical_hash(YFINANCE_PRICE_POLICY)
+_POLICY_HASHES = {
+    repair: canonical_hash({**YFINANCE_PRICE_POLICY, "repair": repair}) for repair in (True, False)
+}
+"""The price policy's identity, as the library repairs an answer and as the source sends it."""
+YFINANCE_PRICE_POLICY_HASH = _POLICY_HASHES[True]
 
 
 DEFERRED_PROVIDER_CODES = (
@@ -497,6 +501,8 @@ class YFinanceMarketDataProvider:
         start: date,
         end: date,
         provisional: list[date] | None = None,
+        *,
+        repair: bool = True,
     ) -> Any:
         with self._ticker(yf, symbol, provisional) as ticker:
             return ticker.history(
@@ -504,7 +510,7 @@ class YFinanceMarketDataProvider:
                 end=(end + timedelta(days=1)).isoformat(),
                 auto_adjust=False,
                 actions=True,
-                repair=True,
+                repair=repair,
                 raise_errors=True,
             )
 
@@ -549,14 +555,16 @@ class YFinanceMarketDataProvider:
         provider_symbol: str,
         start: date,
         end: date,
+        repair: bool = True,
     ) -> HydrationEvidence:
-        """Fetch raw, actions, and adjusted-close diagnostics from one chart response."""
+        """Fetch raw, actions, and adjusted-close diagnostics from one chart response, as the
+        library repairs it or, without `repair`, as the source answers it."""
         if start > end:
             raise ValueError("hydration provider range start is after end")
         yf = self._module()
         provisional: list[date] = []
         try:
-            frame = self._daily_history(yf, provider_symbol, start, end, provisional)
+            frame = self._daily_history(yf, provider_symbol, start, end, provisional, repair=repair)
         except ProviderFetchError:
             raise
         except Exception as exc:
@@ -596,7 +604,7 @@ class YFinanceMarketDataProvider:
                 start=start,
                 end=end,
             ),
-            provider_policy_hash=YFINANCE_PRICE_POLICY_HASH,
+            provider_policy_hash=_POLICY_HASHES[repair],
             provisional_sessions=tuple(sorted(set(provisional))),
         )
 

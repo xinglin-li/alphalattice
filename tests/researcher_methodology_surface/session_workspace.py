@@ -424,12 +424,13 @@ def carry_market(workspace: Path, root: Path) -> None:
         world.carry_workspace(root, database)
 
 
-def restore_seed(source: Path) -> None:
-    """Start the held data root, still fresh, on the machine a seed was built on: a copy's
-    outcome bodies live in that machine's catalog alone."""
+def restore_seed(source: Path, root: Path | None = None) -> None:
+    """Start the held data root, still fresh, or `root`, a Host's served apart, on the machine a
+    seed was built on: a copy's outcome bodies live in that machine's catalog alone."""
     record = json.loads((Path(source).parent / "complete.json").read_text(encoding="utf-8"))
     if record.get("machine") is not None:
-        restore_data_root(Path(source).parent / record["machine"], Path(os.environ[DATA_ROOT_ENV]))
+        root = root or Path(os.environ[DATA_ROOT_ENV])
+        restore_data_root(Path(source).parent / record["machine"], root)
 
 
 @contextmanager

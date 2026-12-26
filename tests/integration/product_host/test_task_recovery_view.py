@@ -1359,7 +1359,9 @@ def test_the_recovery_catalog_keys_capture_and_data_update_without_their_modules
         "alphalattice.control.product_host.data_preparation.input_capture",
     ):
         monkeypatch.setitem(sys.modules, name, _Unloaded(name))
-    operations = SimpleNamespace(has_portfolio=False, has_data_update=True, manifests=None)
+    operations = SimpleNamespace(
+        has_portfolio=False, has_data_update=True, manifests=None, file_recoveries={}
+    )
     owner = SimpleNamespace(
         operations=operations,
         workspace_manifest=SimpleNamespace(data_update=object()),
@@ -1368,3 +1370,55 @@ def test_the_recovery_catalog_keys_capture_and_data_update_without_their_modules
     )
     commands = LocalPortfolioWebSession._recovery_commands(cast(Any, owner))
     assert CAPTURE_TASK_KIND in commands and WORKSPACE_DATA_UPDATE_TASK_KIND in commands
+
+
+@pytest.mark.proves("product_host.a_study_sent_again_waits_or_names_its_recovery")
+def test_a_study_sent_again_after_a_restart_is_waited_for_or_names_its_recovery() -> None:
+    """Two studies a killed Host left: while the first resumes, the second waits its turn and is
+    answered as queued work with its words; once no command holds it, by its recovery."""
+    from alphalattice.control.product_host.composition.research_experiments import (
+        ResearchExperimentApplication,
+    )
+    from alphalattice.interface.local_application.answers import stopped_problem
+    from alphalattice.interface.local_application.cli_contract import outcome_of
+
+    first, second = (
+        SimpleNamespace(
+            task_id=uuid4(),
+            task_kind="research_experiment",
+            lifecycle=TaskLifecycle.RECOVERY_REQUIRED,
+            failure_code="TASK_WRITER_INTERRUPTED",
+        )
+        for _ in range(2)
+    )
+    started, release = threading.Event(), threading.Event()
+
+    def execute(task_id: UUID, *, expected_task_hash: str | None = None) -> None:
+        started.set()
+        assert release.wait(10)
+
+    port = SimpleNamespace(
+        tasks=lambda: (first, second), may_start=lambda _: True, turn_stamp=lambda: ("|",)
+    )
+    dispatcher = LocalBackgroundDispatcher(cast(Any, port))  # one worker: the second waits
+    application = cast(Any, object.__new__(ResearchExperimentApplication))
+    application.dispatcher = dispatcher
+    command = cast(Any, SimpleNamespace(command_kind="research_experiment", execute=execute))
+    try:
+        dispatcher.resume({"research_experiment": command})
+        assert started.wait(10)
+        waiting = application._existing_task_answer(second)
+        assert (waiting["lifecycle"], waiting["failure_code"]) == ("QUEUED", None)
+        assert outcome_of(waiting) == "PENDING" and "its turn" in waiting["detail"]
+        assert waiting["task_id"] == str(second.task_id) and stopped_problem(waiting) is None
+        release.set()
+        dispatcher.drain_for_tests()
+        stopped = application._existing_task_answer(second)
+        assert stopped["lifecycle"] == "RECOVERY_REQUIRED" and stopped_problem(stopped) is None
+        assert stopped["detail"].startswith("The writer stopped")
+        assert stopped["next_requests"] == {
+            "recovery": {"operation": "TASK_RECOVERY", "task_id": str(second.task_id)}
+        }
+    finally:
+        release.set()
+        dispatcher.close(timeout=10)

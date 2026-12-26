@@ -7,6 +7,7 @@ import shutil
 from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from functools import partial
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -796,7 +797,8 @@ def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
 def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work(
     qualified, tmp_path, monkeypatch
 ):
-    """Control: Stale member on entrant recheck day is governed before any feature work."""
+    """A member that fails on a day with an entrant's recheck is judged over the members alone,
+    before any Feature work: the entrant waits outside, and setting the member aside is offered."""
 
     from alphalattice.control.task_control.child import ChildCalls
     from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
@@ -920,8 +922,12 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
         assert issue["subjects"] == {stale_listing.listing_id: stale_symbol}
         offered = {option["option_id"] for option in case["options"]}
         assert {"bounded_full_history_retry", "wait_for_provider_recovery"} <= offered
-        assert not offered & {"recoverable_quarantine", "exclude_from_next_manifest"}
-        assert issue["confirmable_option_ids"] == ["wait_for_provider_recovery"]
+        assert {"recoverable_quarantine", "exclude_from_next_manifest"} <= offered
+        assert set(issue["confirmable_option_ids"]) == {
+            "wait_for_provider_recovery",
+            "recoverable_quarantine",
+            "exclude_from_next_manifest",
+        }
         (continuation,) = issues["continuations"]
         assert continuation["task_id"] == rerun["task_id"]
         assert continuation["failure_reason"]["code"] == "data.truth_review_required"
@@ -978,7 +984,7 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
         assert "`retry_after_at`" in early["detail"], early
 
         # The Provider recovers; at the retry time the same Task resumes,
-        # refreshes only the stale member, builds, and admits the entrant.
+        # refreshes only the stale member and builds; the entrant is asked again the next day.
         stale["on"] = False
         clock_now = retry_after + timedelta(minutes=1)
         fetches_before = len(provider.calls)
@@ -1003,11 +1009,12 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
             member_fetches
         )
         assert len(built) > built_day_one
-        events = market.membership_events("us-current-index-research")
-        assert [(event.listing_id, event.kind) for event in events] == [
-            (entrant.listing_id, "ENTRY")
-        ]
-        assert events[0].effective_session > tomorrow.date()
+        assert market.membership_events("us-current-index-research") == ()
+        (outside,) = panel_state.active_listing_quarantines(
+            prior.revision_sha256, include_profile_history=True
+        )
+        assert outside.listing_id == entrant.listing_id
+        assert outside.recheck_after_at.date() > tomorrow.date()
         published = panel_state.feature_panel_snapshot_for_active("us-current-index-research")
         assert published["manifest_uri"] != day_one["manifest_uri"]
         assert _json(live, "/api/data-update")["inputs"]["panel_through"] == (
@@ -1022,13 +1029,13 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
         (False, False, False),
         (True, False, False),
         (True, True, False),
-        pytest.param(False, True, True, id="admitted-entrant-owes-audit"),
+        pytest.param(False, True, True, id="a-members-price-was-restated"),
     ],
 )
 def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
     qualified, tmp_path, monkeypatch, raw_admits, interrupted, audit
 ):
-    """The Host retains recheck progress through interruption or a confirmed audit."""
+    """The Host retains recheck progress through an interruption or a member's audit."""
 
     from alphalattice.control.data_platform.maintenance.coordinator import (
         WorkspaceMaintenanceCoordinator,
@@ -1154,35 +1161,13 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
         )
         live.dispatcher.drain_for_tests(timeout=300)
         result = _json(live, "/api/status?task_id=" + rerun["task_id"])
-        if audit:
-            assert result["lifecycle"] == "BLOCKED", result
-            assert result["latest_failure_code"] == "data.full_history_audit_approval_required"
-            moved = market.readiness.load("us-current-index-research")
-            assert moved.status == "FEATURE_BUILDING"
-            assert moved.active_manifest_revision != current.revision_sha256
-            assert (
-                market.load_universe_manifest_revision(
-                    moved.active_manifest_revision
-                ).listing_for_symbol("NEWH")
-                is not None
-            )
-            proposal = _json(live, "/api/data-update/plan", method="POST", payload={})
-            assert proposal["status"] == "CONFIRMATION_REQUIRED", proposal
-            assert proposal["change"]["action"] == "FULL_HISTORY_AUDIT"
-            assert proposal["change"]["full_history_listing_ids"] == [
-                current.listing_for_symbol(audited).listing_id
-            ]
-            request = {"update_plan_hash": proposal["plan_hash"]}
-            refused = _json(live, "/api/data-update/run", method="POST", payload=request)
-            assert refused["failure_code"] == "workspace_data_update.human_confirmation_required"
-            assert refused["detail"]
-            assert refused["next_requests"]["plan"] == {"operation": "DATA_UPDATE_PLAN"}
-            confirmed = _json(live, "/api/data-update/confirm", method="POST", payload=request)
-            assert confirmed["task_id"] == rerun["task_id"], confirmed
-            resumed = _json(live, "/api/data-update/run", method="POST", payload=request)
-            assert resumed["task_id"] == rerun["task_id"], resumed
-            live.dispatcher.drain_for_tests(timeout=300)
-            result = _json(live, "/api/status?task_id=" + rerun["task_id"])
+        if audit:  # the member's whole history was read in the same run, and nobody asked
+            (whole,) = {  # its bars and its adjusted closes, one window
+                item[1:]
+                for item in provider.calls[prices_before:]
+                if item[0] == (audited,) and (item[2] - item[1]).days > FULL_HISTORY
+            }
+            assert whole[1] == tomorrow.date()
         if interrupted:
             assert result["lifecycle"] == "RECOVERY_REQUIRED", result
             assert result["latest_failure_code"] == "TASK_EXECUTION_INTERRUPTED"
@@ -1454,7 +1439,9 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
 def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     qualified_seed, tmp_path
 ):
-    """behaviour: candidate projection never discards a real member's last owed session."""
+    """Candidate projection never discards a real member's last owed session, and while a book
+    holds the one that left, its price is proved as of when it came: after the plan, on a clock
+    that moves."""
     from alphalattice.control.data_platform.readiness import WorkspaceReadinessGate
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -1521,14 +1508,17 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
         provider=provider,
         source_loader=lambda **_: candidate,
     ).refresh_sources_if_due(observed_at=NOW)
+    seconds = count(1)
     with LocalPortfolioWebSession(
         workspace=workspace,
         workspace_manifest=binding,
         resolver=_Resolver(_resolved()),
         data_provider=provider,
         data_source_loader=lambda **_: candidate,
-        clock=lambda: NOW,
+        clock=lambda: NOW + timedelta(seconds=next(seconds)),
     ) as live:
+        held = {"a" * 64: ("b" * 64, (removed.listing_id,))}
+        live.operations.data_update.portfolio_obligations = lambda: held
         plan = _json(live, "/api/data-update/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED"
         assert plan["change"]["removals"] == [removed.symbol]
@@ -1539,6 +1529,8 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
         live.dispatcher.drain_for_tests(timeout=300)
         status = _json(live, "/api/status?task_id=" + started["task_id"])
         assert status["lifecycle"] == "SUCCEEDED", status
+        receipt = live.operations.data_update.readback(UUID(started["task_id"]))["receipt"]
+        assert len(receipt["valuation_receipt_hashes"]) == 1
     events = market.membership_events("us-current-index-research")
     assert [(event.listing_id, event.kind) for event in events] == [(removed.listing_id, "EXIT")]
     assert events[0].effective_session > NOW.date()

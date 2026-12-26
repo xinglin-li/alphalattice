@@ -17,8 +17,14 @@ import html
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from alphalattice.capabilities.domain_contracts.page_frame import (
+    DOCUMENT_OPEN_SLOT,
+    TITLE_SLOT,
+    page_frame,
+)
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     MINIMUM_REVIEWED_ENDING_WEIGHT_COVERAGE,
     PortfolioReviewAssessmentSubmission,
@@ -1704,6 +1710,18 @@ def _coverage_facts(dossier: dict[str, Any]) -> str:
     return "".join(pieces)
 
 
+def _passages_missing(issuer: Mapping[str, Any]) -> str:
+    """What the texts read of an issuer's filings miss, as its record says; "not recorded" for a
+    review made before they were counted."""
+    if (missing := issuer.get("missing_passages")) is None:
+        read = str(issuer.get("review_state")).startswith("EXECUTED_")
+        return " · passages missing: not recorded" if read else ""
+    uncounted = issuer.get("filings_uncounted", 0)
+    known = [str(missing)] if missing else []
+    unknown = [f"not recorded for {uncounted} filing(s)"] if uncounted else []
+    return f" · passages missing: {', '.join(known + unknown)}" if known or unknown else ""
+
+
 def _coverage_section(review: dict[str, Any]) -> str:
     """Keep mapping and completion separate from issuer count and weight coverage."""
     dossier = review["dossier"]
@@ -1739,6 +1757,7 @@ def _coverage_section(review: dict[str, Any]) -> str:
             + html.escape(" " + _holding_context(str(issuer.get("transition")), ""))
             + "</td><td>"
             + html.escape(str(issuer.get("review_state", "UNSTATED")))
+            + _passages_missing(issuer)
             + "</td><td>"
             + str(len(entity_findings))
             + "</td><td>"
@@ -2273,7 +2292,9 @@ def _provenance_section(snapshot: dict[str, object]) -> str:
     )
 
 
-def render_review_export(snapshot: dict[str, object], base_html: str | None) -> str:
+def render_review_export(
+    snapshot: dict[str, object], base_html: str | None, *, workspace: Path
+) -> str:
     """Append exact review facts to the existing Portfolio HTML, without I/O."""
     review = snapshot["review"]
     pieces = ['<section id="linked-evidence-review"><h2>Evidence &amp; CRO</h2>']
@@ -2350,13 +2371,14 @@ def render_review_export(snapshot: dict[str, object], base_html: str | None) -> 
         # drop the review because no explicit </body> was written.
         for closing in ("</main>", "</body>", "</html>"):
             if closing in base_html:
-                return base_html.replace(closing, section + closing, 1)
+                return page_frame(workspace, base_html.replace(closing, section + closing, 1))
         raise ValueError("local_application.review_export_html_invalid")
-    return (
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+    document = (
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        "<title>Portfolio Evidence Review</title><body>" + section + "</body></html>"
+        f"{TITLE_SLOT}Portfolio Evidence Review</title><body>" + section + "</body></html>"
     )
+    return page_frame(workspace, document)
 
 
 def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:

@@ -8,13 +8,13 @@
   background: transparent;
 }
 .evidence-head strong {
-  font-size: var(--style-headline-size);
-  line-height: var(--style-headline-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
 }
 /* Stage 03 / the reading layer. Frozen brand palettes remain upstream, unchanged. */
 .es-page {
-  --es-edge: var(--edge-card);
-  --es-paper: var(--content-surface);
+  --es-edge: var(--line);
+  --es-paper: var(--sheet);
   container-type: inline-size;
   min-width: 0;
   padding-bottom: var(--space-4);
@@ -23,23 +23,23 @@
   box-shadow: none;
 }
 :is(.subpanel) {
-  border: 1px solid var(--ds-edge);
+  border: 1px solid var(--line);
   border-radius: var(--radius-block);
 }
 :is(.table-scroll) {
   border-radius: var(--radius-block);
 }
 :is(.field textarea) {
-  font: var(--style-body-size)/var(--style-body-leading) var(--font-ui);
-  border: 1px solid var(--ds-edge);
+  font: var(--style-text-size)/var(--style-text-leading) var(--font-ui);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-block);
-  background: var(--field-face);
+  background: var(--sheet);
   padding: var(--space-3);
 }
 :is(.data-readiness-strip,.stat-strip) {
   background: transparent;
   box-shadow: none;
-  border: 1px solid var(--ds-edge);
+  border: 1px solid var(--line);
   border-radius: var(--radius-block);
 }
 @container reading-lane (width < 640px) {
@@ -50,21 +50,20 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
 }
 /* Canonical object stamps distinguish preparation state from response state. */
 :is(.object-heading h1) {
-  font-size: var(--style-large-title-size);
-  line-height: var(--style-large-title-leading);
-  letter-spacing: var(--style-large-title-tracking);
+  font-size: var(--style-name-size);
+  line-height: var(--style-name-leading);
 }
 :is(.lede) {
-  font-size: var(--style-body-size);
-  line-height: var(--style-body-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
   max-width: var(--ds-prose-measure);
   margin-top: var(--space-2);
   color: var(--muted);
 }
 :is(.panel .panel,.subpanel) {
   box-shadow: none;
-  background: var(--surface-well);
-  border-color: var(--ui-soft-line);
+  background: var(--ground);
+  border-color: var(--line);
 }
 .doc-facts {
   max-width: var(--width-lg);
@@ -76,16 +75,15 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
 }
 .doc-facts .kv {
   padding: var(--space-2) 0;
-  border-bottom-color: var(--edge-hair);
+  border-bottom-color: var(--line);
 }
 .doc-facts .kv dd {
   text-align: left;
-  line-height: var(--style-body-leading);
+  line-height: var(--style-text-leading);
 }
 .doc-facts .kv .mono {
-  font-size: var(--style-footnote-size);
-  line-height: var(--style-footnote-leading);
-  letter-spacing: var(--style-footnote-tracking);
+  font-size: var(--style-aside-size);
+  line-height: var(--style-aside-leading);
 }
 /* The Provider actions under the head: a section, not a card. */
 .review-stage {
@@ -111,13 +109,13 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
 }
 .review-claim-blocks section {
   padding: var(--space-4) 0 var(--space-4);
-  border-top: 1px solid var(--edge-hair);
+  border-top: 1px solid var(--line);
   min-width: 0;
 }
 .review-claim-blocks h3 {
   margin: 0 0 var(--space-2);
-  font-size: var(--style-headline-size);
-  line-height: var(--style-headline-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
   font-weight: var(--weight-strong);
 }
 .review-claim-blocks ul {
@@ -132,21 +130,21 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
   background: transparent;
   padding: 0 0 var(--space-3);
   margin-bottom: var(--space-3);
-  border-bottom: 1px solid var(--edge-hair);
+  border-bottom: 1px solid var(--line);
 }
 [data-layer="detail"] blockquote.record-statement {
   margin: var(--space-3) 0 var(--space-2);
   padding: var(--space-05) 0 var(--space-05) var(--space-4);
-  border-left: var(--rule-width) solid var(--edge-strong);
+  border-left: var(--rule-width) solid var(--line-strong);
   color: var(--text);
-  font-size: var(--style-body-size);
-  line-height: var(--style-prose-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
   max-width: var(--ds-prose-measure);
 }
 .prose {
   max-width: var(--ds-prose-measure);
-  font-size: var(--style-body-size);
-  line-height: var(--style-prose-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
   color: var(--text);
   margin: 0 0 var(--space-4);
 }
@@ -156,10 +154,10 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
   padding: var(--space-4) var(--space-4);
   border: 0;
   border-radius: var(--radius-block);
-  background: var(--surface-well);
+  background: var(--ground);
 }
 .review-answer-error {
-  color: var(--danger-ink);
+  color: var(--warning);
 }
 .review-refusal ul {
   margin: var(--space-2) 0 0;
@@ -167,21 +165,21 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
 }
 /* An uncertain transport outcome is neither a refusal nor an admission: it keeps the warning
  * frame without the refusal's red mark, so the reader does not read "refused" into it. */
-.review-refusal[data-outcome="uncertain"] { /* The glass has no border to dash, so the dashed frame is an outline on its ring. */
-  outline: 1px dashed var(--edge-strong);
+.review-refusal[data-outcome="uncertain"] {
+  outline: 1px dashed var(--line-strong);
   outline-offset: -1px;
 }
 .review-refusal[data-outcome="uncertain"] > .icon {
   color: var(--accent);
 }
 .review-draft-note {
-  color: var(--danger-ink);
+  color: var(--warning);
 }
 .review-work[data-bound="false"] .lab-work-head h2 {
   color: var(--muted);
 }
-.es-cite { display: inline-flex; margin: 0 var(--space-2) 0 0; align-items: center; padding: 1px var(--space-2); border: 0; border-radius: var(--radius-micro); background: color-mix(in srgb,var(--muted) var(--tint-wash),transparent); color: var(--text); font: inherit; cursor: pointer; }
-.es-cite .mono { font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); }
+.es-cite { display: inline-flex; margin: 0 var(--space-2) 0 0; align-items: center; padding: 1px var(--space-2); border: 0; border-radius: var(--radius-control); background: color-mix(in srgb,var(--muted) var(--tint-wash),transparent); color: var(--text); font: inherit; cursor: pointer; }
+.es-cite .mono { font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .es-cite:hover,
 .es-cite:focus-visible { background: color-mix(in srgb,var(--accent) var(--tint-soft),transparent); }
 .evidence-tree .list-row[data-depth="1"] {
@@ -201,22 +199,22 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
 /* an unresolved question is a row -- its unit a small reference, the
    question whole at its reading measure, the way to the Review at the row's end. */
 .question-rows { list-style: none; margin: 0; padding: 0; }
-.question-rows > li + li { border-top: 1px solid var(--edge-hair); }
+.question-rows > li + li { border-top: 1px solid var(--line); }
 .question-row.with-unit { grid-template-columns: auto minmax(0, var(--ds-prose-measure)) auto; }
 button.question-row { width: 100%; text-align: left; } /* a question is the way to the Review's open questions */
 .question-row { display: grid; grid-template-columns: minmax(0, var(--ds-prose-measure)) auto; justify-content: start; align-items: baseline; column-gap: var(--space-3); padding: var(--space-3) 0; color: var(--text); text-decoration: none; }
-.question-row .question-unit { font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); color: var(--muted); }
+.question-row .question-unit { font-size: var(--style-aside-size); line-height: var(--style-aside-leading); color: var(--muted); }
 .question-row > .icon { align-self: center; width: var(--icon-size); height: var(--icon-size); color: var(--muted); transform: rotate(-90deg); }
 .question-row:hover .question-text, .question-row:focus-visible .question-text { text-decoration: underline; }
 .meter.coverage-meter { --meter-max: none; }
 .coverage-words { margin: 0 0 var(--space-3); }
-.coverage-words .num { font-weight: var(--weight-label); }
-.coverage-key { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-3) 0 0; font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); color: var(--muted); }
-.coverage-key-item { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); margin: 0 calc(-1 * var(--space-2)); border: 0; border-radius: var(--radius-block); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; } /* a group of the key reads as words: left, the full width of the figure */
-.coverage-key-item:hover { background: var(--ds-control-hover); }
-.coverage-key-item[aria-pressed="true"] { background: var(--fill-selected); } /* the key filters the Issuers table (the review, 2026-09-24) */
+.coverage-words .num { font-weight: var(--weight-body); }
+.coverage-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin: var(--space-3) 0 0; font-size: var(--style-aside-size); line-height: var(--style-aside-leading); color: var(--muted); }
+.coverage-key-item { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); margin: 0 calc(-1 * var(--space-2)); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; } /* a group of the key reads as words: left, the full width of the figure */
+.coverage-key-item:hover { background: var(--over); }
+.coverage-key-item[aria-pressed="true"] { background: var(--chosen); } /* the key filters the Issuers table (the review, 2026-09-24) */
 .issuers-filter { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); }
-.coverage-key-item > i { width: var(--space-3); height: var(--meter-height); border-radius: var(--meter-radius); background: var(--meter-track); }
+.coverage-key-item > i { width: var(--space-3); height: var(--meter-height); border-radius: var(--radius-control); background: var(--meter-track); }
 .coverage-key-item > i.on { background: var(--meter-fill); }
 .status-names { color: var(--text); }
 [data-report-section] h3 {
@@ -229,10 +227,10 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
   .ledger-wide { display: block; }
   .ledger-narrow { display: none; }
 }
-.ledger-cell { padding: 0; min-height: 0; white-space: nowrap; font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
+.ledger-cell { padding: 0; min-height: 0; white-space: nowrap; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
 /* Nine columns in one lane: tight cells, nothing wraps */
 .ledger-table :is(th, td) { padding-inline: var(--space-2); white-space: nowrap; }
-.ledger-cell[aria-pressed="true"] { background: var(--fill-selected); border-radius: var(--radius-micro); }
+.ledger-cell[aria-pressed="true"] { background: var(--chosen); border-radius: var(--radius-control); }
 .ledger-topics { margin: 0 0 var(--space-3); }
 .ledger-uniform { margin-top: var(--space-3); } /* the folded uniform rows under the table of mixed rows */
 /* The reading workbench: the view's pickers in one row, the passage's excerpt as a well
@@ -247,39 +245,39 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
-  max-height: calc(var(--excerpt-lines) * var(--style-body-leading) + 2 * var(--space-3));
+  max-height: calc(var(--excerpt-lines) * var(--style-text-leading) + 2 * var(--space-3));
   overflow: auto;
-  background: var(--glass-well); /* it is read in the detail's glass */
-  border-radius: var(--radius-micro);
+  background: var(--ground);
+  border-radius: var(--radius-control);
 }
 .fact-list { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
 
 /* The lane in transition (2026-09-22): the same book's next reading or report is on its way and what
    is painted is the previous one -- it dims after 300 ms and takes no clicks; it never collapses. */
-.es-page .lane-main, .portfolio-detail-surface { transition: opacity var(--dur-1) var(--curve-move); }
-.es-page .lane-main[aria-busy="true"], .portfolio-detail-surface[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
+.es-page .lane-main { transition: opacity var(--dur-1) var(--curve-move); }
+.es-page .lane-main[aria-busy="true"], :is(.holdings-page, .performance-page)[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
 
 /* The Review (E2): one banner over the columns when a person must review; the findings and the
    issues as tables grouped by issuer -- a group's row names it and counts it, a row's first cell
    is its title (the topic, or the issue's rule) over its owner's words (two lines, whole in the
    pane), the other cells one word each; beside them the entries as property sections. */
-.review-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--slot-gap); min-height: var(--row-regular); padding: var(--space-2) var(--inset-card); margin: 0 0 var(--gap-block); border: 1px solid var(--edge-card); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); } /* a box: the one box's material (04-surfaces) */
+.review-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--slot-gap); min-height: var(--row-regular); padding: var(--space-2) var(--inset-card); margin: 0 0 var(--gap-block); border: 1px solid var(--line); font-size: var(--style-text-size); line-height: var(--style-text-leading); } /* a box: the one box's material (04-surfaces) */
 .review-banner > .status-mark { flex: none; }
 .review-banner > .review-banner-words { flex: 1 1 var(--width-xs); min-width: 0; } /* the notice's words -- who asked, then the CRO's recorded words -- take the line; the action goes under them when both do not fit */
 .review-banner-words > p { margin: 0; color: var(--text); max-width: var(--ds-prose-measure); }
 .review-banner-words > .review-rationale { margin-top: var(--space-1); }
-.review-banner b { font-weight: var(--weight-label); }
+.review-banner b { font-weight: var(--weight-body); }
 .review-banner .status-mark { height: auto; }
 .review-banner .status-mark .icon { width: var(--icon-size); height: var(--icon-size); }
-.review-table tr.table-group > th { padding-top: var(--space-4); text-align: left; font-weight: var(--weight-label); color: var(--text); background: transparent; } /* tr: it lost to the grouped table's well (05, one element lighter) and every issue stood as a grey band in its box (the user, 2026-09-24: 这里灰色的row很奇怪) */
+.review-table tr.table-group > th { padding-top: var(--space-4); text-align: left; font-weight: var(--weight-strong); color: var(--text); background: transparent; } /* tr: it lost to the grouped table's well (05, one element lighter) and every issue stood as a grey band in its box (the user, 2026-09-24: 这里灰色的row很奇怪) */
 .table-group-note { margin-left: var(--space-2); color: var(--muted); font-weight: var(--weight-body); }
 .review-table td { vertical-align: middle; }
-.review-table tr[aria-selected="true"] > td { background: var(--fill-selected); }
+.review-table tr[aria-selected="true"] > td { background: var(--chosen); }
 .finding-open { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; white-space: normal; cursor: pointer; }
 .finding-open:focus-visible { outline-offset: var(--focus-ring-inset); }
-.finding-title { display: block; font-weight: var(--weight-label); }
-.finding-title.mono { font-weight: var(--weight-body); font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); }
-.finding-sub { display: -webkit-box; -webkit-line-clamp: var(--clamp-short); -webkit-box-orient: vertical; overflow: hidden; margin-top: var(--space-05); color: var(--muted); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
+.finding-title { display: block; font-weight: var(--weight-strong); }
+.finding-title.mono { font-weight: var(--weight-body); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.finding-sub { display: -webkit-box; -webkit-line-clamp: var(--clamp-short); -webkit-box-orient: vertical; overflow: hidden; margin-top: var(--space-05); color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
 /* A table's toolbar inside a card stands on the card's content edge (E3: the Reading's search sat 24 px in). */
 .panel-body > .holdings-toolbar { padding: 0 0 var(--space-3); }
 /* A narrow lane (a phone): a review table keeps its title and its last word (the state, the
@@ -293,8 +291,8 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 }
 .review-table .finding-open .mono { overflow-wrap: normal; white-space: nowrap; }
 /* where the Review's handoff stands -- the turn, then each party's day -- its first line (a state, not a lede) */
-.review-where { margin: 0 0 var(--head-content-gap); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
-.verdict { padding: var(--space-4); border-radius: var(--radius-card); background: var(--subtle-surface); margin-bottom: var(--space-5); }
+.review-where { margin: 0 0 var(--head-content-gap); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+.verdict { padding: var(--space-4); border-radius: var(--radius-block); background: var(--ground); margin-bottom: var(--space-5); }
 /* The evidence pages' measures as tiles, six
    across where the lane allows, three otherwise; the meter under the figure, the note under the meter. */
 /* Six across when the strip's own box holds six tiles whose labels fit one line (six of 132),
@@ -311,9 +309,6 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 }
 /* the Data figures carry dates and sizes -- two a line under the narrow lane, not three */
 @container (width < 640px) {
-  .es-measures.data-figures { --cols: 2; }
-  .es-measures.data-figures > .stat:nth-child(3n) { border-right: 1px solid var(--line); }
-  .es-measures.data-figures > .stat:nth-child(2n) { border-right: 0; }
 }
 .es-measures .meter { --meter-max: 100%; }
 /* A one-line list (rule R2): the title and its words on one line, the words cut with
@@ -325,11 +320,11 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 .card-list.lines > .list-row > .feature-icon { align-self: center; margin-top: 0; }
 /* The properties' keys lead with a glyph (Linear's property rows). */
 .kv-icons .kv-key { display: inline-flex; align-items: center; gap: var(--space-2); }
-.kv-icons .kv-key > .icon { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.kv-icons .kv-key > .icon { width: var(--icon-size); height: var(--icon-size); flex: none; }
 
 /* Set up: a prerequisite's step under its row -- one sentence, the exact command in a
    block (Vercel's instruction card), `Read again`; the product cannot run it. */
-.setup-card { margin: 0 0 var(--space-3) calc(var(--space-2) + var(--slot-lead) + var(--slot-gap)); padding: var(--space-3) var(--space-4); border-radius: var(--radius-block); background: var(--surface-well); }
+.setup-card { margin: 0 0 var(--space-3) calc(var(--space-2) + var(--slot-lead) + var(--slot-gap)); padding: var(--space-3) var(--space-4); border-radius: var(--radius-block); background: var(--ground); }
 .setup-card .code-block { border: 0; background: transparent; padding: 0; }
 .setup-card p { margin: 0 0 var(--space-2); color: var(--muted); }
 .setup-card .setup-command { margin: 0 0 var(--space-3); white-space: pre-wrap; word-break: break-all; }
@@ -351,17 +346,17 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 /* an issue is a group of the one list -- its issuers, severity and impact
    over the CRO's inference (two lines; whole in the pane), its count and handle small under them. */
 .review-table .table-group.issue-group > th { padding-top: var(--space-5); font-weight: var(--weight-body); }
-.review-table .table-group.issue-group .table-group-note { display: block; margin: var(--space-1) 0 0; font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); }
+.review-table .table-group.issue-group .table-group-note { display: block; margin: var(--space-1) 0 0; font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .review-table .table-group.issue-group .table-group-note .mono { white-space: nowrap; }
 .review-table .table-group.issue-group[aria-selected="true"] > th { box-shadow: inset var(--rule-width) 0 0 var(--accent); }
 .finding-passages { list-style: none; margin: 0; padding: 0; }
 .finding-passage + .finding-passage { margin-top: var(--space-4); }
-.finding-passage-head { margin: 0 0 var(--space-1); font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); color: var(--muted); }
-.finding-passage[data-cite="contra"] > .record-statement { border-left-color: var(--warning-ink); }
+.finding-passage-head { margin: 0 0 var(--space-1); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); color: var(--muted); }
+.finding-passage[data-cite="contra"] > .record-statement { border-left-color: var(--warning); }
 body[data-page] .passages-table td.passage-cited .inline-link { display: flex; white-space: nowrap; text-align: left; } /* the findings a passage cites, one a line: the column is as wide as its longest topic, and the passage takes the rest (it held 371 px of one row's topics on one line and left the passage 137: the quiet control's inline-flex outranked a lighter rule) */
 /* the issuers and their documents, one table -- a row's chevron opens its documents under
    it, a step in; the issuer's name keeps its line. */
-.holdings-table .doc-issuer { font-weight: var(--weight-label); color: var(--text); }
+.holdings-table .doc-issuer { font-weight: var(--weight-body); color: var(--text); }
 .holdings-table .doc-toggle .icon { transform: rotate(-90deg); transition: transform var(--dur-1) var(--curve-move); }
 .holdings-table .doc-toggle[aria-expanded="true"] .icon { transform: none; }
 .holdings-table tr.doc-row > td { color: var(--muted); }

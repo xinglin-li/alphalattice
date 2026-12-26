@@ -250,8 +250,14 @@ _ROUTES = (
         "experience_read",
         "route",
     ),
+    FamilyRoute(("STRATEGY_DEPLOY",), "strategy_deploy", "route"),
+    FamilyRoute(("RECORD_LIST", "RECORD_SHOW"), "record_operations", "route"),
     FamilyRoute(("PLUGIN_INVOKE", "PLUGIN_LIST"), "plugin_operations", "route"),
     FamilyRoute(("REFLECTION_READ",), "reflection_operations", "route"),
+    FamilyRoute(("STRATEGY_DAYS",), "strategy_day_operations", "route"),
+    FamilyRoute(("EVIDENCE_QUOTE", "EVIDENCE_SEARCH"), "filing_search_operations", "route"),
+    FamilyRoute(("STRATEGY_JUDGE",), "strategy_judge_task", "route"),
+    FamilyRoute(("EXPERIENCE_RESEARCH",), "strategy_judge_task", "read_research"),
     FamilyRoute(("ROAD_CANCEL", "ROAD_PROPOSE", "ROAD_RUN"), "roads", "route"),
     FamilyRoute(
         (

@@ -8,16 +8,13 @@
   --card-min: min(100%, var(--kit-specimen-min));
   display: grid;
   grid-template-columns: var(--grid-cards);
-  gap: var(--space-4);
+  gap: var(--gap-block);
   align-items: start;
 }
 .kit-specimen {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
   margin: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--edge-hair);
-  border-radius: var(--radius-card);
   min-width: 0;
 }
 .kit-wide {
@@ -26,6 +23,8 @@
 .kit-stage {
   max-width: 100%;
   overflow-x: auto;
+  margin: calc(-1 * var(--space-3)); /* the lift of what stands on it is not cut */
+  padding: var(--space-3);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -35,6 +34,7 @@
 .kit-stage > .card-list,
 .kit-stage > .form-group,
 .kit-stage > .table-scroll,
+.kit-stage > .table,
 .kit-stage > .panel,
 .kit-stage > .banner,
 .kit-stage > .stat-strip,
@@ -53,8 +53,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  font-size: var(--style-caption-size);
-  line-height: var(--style-caption-leading);
+  font-size: var(--style-aside-size);
+  line-height: var(--style-aside-leading);
   color: var(--muted);
 }
 .kit-specimen figcaption > * {
@@ -64,7 +64,7 @@
 }
 .kit-specimen figcaption strong {
   color: var(--text);
-  font-weight: var(--weight-label);
+  font-weight: var(--weight-body);
 }
 .kit-measure {
   font-family: var(--font-mono);
@@ -73,6 +73,16 @@
   display: grid;
   min-width: min(100%, var(--kit-specimen-min));
   max-width: 100%;
+}
+.kit-state {
+  position: relative; /* a control's words for a reader alone stand with it, not at the page's top */
+  display: inline-flex;
+  align-items: center;
+  max-width: var(--width-xs);
+  padding: var(--space-1);
+}
+.kit-state > :is(.side-row, .ui-field, .search-input) {
+  width: var(--kit-row);
 }
 .kit-swatch {
   display: inline-flex;
@@ -83,6 +93,6 @@
 .kit-swatch i {
   width: var(--space-6);
   height: var(--space-6);
-  border: 1px solid var(--edge-hair);
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
 }

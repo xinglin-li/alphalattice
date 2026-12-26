@@ -223,12 +223,13 @@ def _writes(args: tuple[Any, ...]) -> bool:
     return isinstance(flags, int) and bool(flags & _WRITE_FLAGS)
 
 
-class _Sources(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+class Sources(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     """The child's first finder: it serves the plugin's verified source bytes as its modules,
     never re-reading its folder, and finds every other module through the finders after it,
     refusing by name one the guard finds would load from outside the environment."""
 
     def __init__(self, sources: Mapping[str, bytes]) -> None:
+        """Name each source as the module its path is; its guard is bound once installed."""
         self.guard: Guard | None = None
         self._modules: dict[str, tuple[str, bytes, bool]] = {}
         for relative, body in sources.items():
@@ -242,6 +243,7 @@ class _Sources(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     def find_spec(
         self, fullname: str, path: object = None, target: object = None
     ) -> importlib.machinery.ModuleSpec | None:
+        """Find the plugin's own module first, then ask the finders after it and the guard."""
         if fullname in self._modules:
             relative, _, package = self._modules[fullname]
             return importlib.util.spec_from_loader(
@@ -260,9 +262,11 @@ class _Sources(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         return spec
 
     def create_module(self, spec: importlib.machinery.ModuleSpec) -> None:
+        """Let Python make the module as it makes any other."""
         return None
 
     def exec_module(self, module: ModuleType) -> None:
+        """Run the verified bytes as the module, under a name its tracebacks show."""
         relative, body, package = self._modules[module.__name__]
         if package:
             module.__path__ = []
@@ -732,7 +736,7 @@ def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, i
     staging = os.path.realpath(params["staging_dir"])
     lease = params["context"]["lease"]
     confine(staging, lease)
-    sources = _Sources({path: base64.b64decode(body) for path, body in params["sources"].items()})
+    sources = Sources({path: base64.b64decode(body) for path, body in params["sources"].items()})
     guard = Guard(
         staging,
         network=bool(lease["network"]),

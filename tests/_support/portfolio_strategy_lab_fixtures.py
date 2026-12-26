@@ -18,6 +18,9 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
+from alphalattice.control.product_host.composition.research_workspace import (
+    publish_research_workspace_manifest,
+)
 from alphalattice.interface.local_application import client
 from alphalattice.investment.alpha_research.scores.product_recipe import (
     INSTALLED_ALPHA_PRODUCT_RECIPE,
@@ -55,9 +58,11 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LocalPortfo
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    manifest = _manifest(f"qa-local-web-{uuid4().hex[:12]}")
+    publish_research_workspace_manifest(workspace, manifest)
     session = LocalPortfolioWebSession(
         workspace=workspace,
-        workspace_manifest=_manifest(f"qa-local-web-{uuid4().hex[:12]}"),
+        workspace_manifest=manifest,
         resolver=_Resolver(_resolved()),
         **({"clock": request.param} if hasattr(request, "param") else {}),
     )
@@ -74,6 +79,8 @@ def fake_host(monkeypatch: pytest.MonkeyPatch) -> Any:
     state = SimpleNamespace(answer={"status": "OK"}, raw=None, sent=[], workspaces=[])
 
     class Host:
+        workspace_purpose = None
+
         def __init__(self, workspace: Path, **kwargs: Any) -> None:
             self.workspace, self.goal = workspace, kwargs.get("goal")
             state.workspaces.append(workspace)
@@ -95,9 +102,11 @@ def fake_host(monkeypatch: pytest.MonkeyPatch) -> Any:
 def read_only_live(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LocalPortfolioWebSession]:
     """Keep the synthetic Host open only while its test owns the data root."""
     workspace = tmp_path_factory.mktemp("cli-read")
+    manifest = _manifest(f"qa-cli-read-{uuid4().hex[:12]}")
+    publish_research_workspace_manifest(workspace, manifest)
     host = LocalPortfolioWebSession(
         workspace=workspace,
-        workspace_manifest=_manifest(f"qa-cli-read-{uuid4().hex[:12]}"),
+        workspace_manifest=manifest,
         resolver=_Resolver(_resolved()),
     )
     host.start()
@@ -114,9 +123,11 @@ def completed_host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LocalPo
     from tests.portfolio_strategy_lab.local_web_support import _run_to_completion
 
     workspace = tmp_path_factory.mktemp("local-web-completed")
+    manifest = _manifest(f"qa-local-web-{uuid4().hex[:12]}")
+    publish_research_workspace_manifest(workspace, manifest)
     host = LocalPortfolioWebSession(
         workspace=workspace,
-        workspace_manifest=_manifest(f"qa-local-web-{uuid4().hex[:12]}"),
+        workspace_manifest=manifest,
         resolver=_Resolver(_resolved()),
     )
     host.start()

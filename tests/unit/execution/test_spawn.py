@@ -1,5 +1,7 @@
 import json
+import os
 import pickle
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -198,3 +200,27 @@ def test_a_stop_past_its_bound_ends_work_but_its_observer_and_closes_by_its_dead
     assert spawn._closing_time(6.0, memory.close_by) <= 0.5
     assert spawn._closing_time(6.0, spawn.time.monotonic() - 1.0) == 0.0
     assert spawn._closing_time(6.0, None) == 6.0
+
+
+@pytest.mark.proves("execution.a_closing_watch_reads_its_tree_once_more")
+def test_a_tree_gone_before_its_limit_was_told_is_read_once_more():
+    """The tree ends while its watch waits, before any event: closing reads how it ended."""
+    waiting = threading.Event()
+
+    def wait(stop):
+        waiting.set()
+        os.read(stop, 1)
+
+    scope = SimpleNamespace(
+        events=1,
+        sample=lambda: (70, waiting.is_set()),
+        wait=wait,
+        stop=lambda *, deadline: None,
+        close=lambda: None,
+    )
+    memory = TreeMemory("test", 100, "enforce")
+    watch = spawn._PosixMemoryWatch(17, SimpleNamespace(), memory, scope)
+    assert waiting.wait(10) and not memory.breached
+    watch.close()
+    with pytest.raises(spawn.TreeMemoryLimit):
+        memory.check()

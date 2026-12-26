@@ -960,6 +960,10 @@ def test_exact_copy_guard_names_original_and_counts_only_added_executable_runs(
     )
     assert result[0] and not result[1]
     assert sum("--min-lines" in command for command in commands) == 1
+    # a line shorter or longer than the letters it is looked up by is found wherever it stands
+    held = shape._any_of({"x=1", "0123456789abcdefTAIL", "0123456789abcdefOTHER"})
+    asked = ("..x=1..", "..0123456789abcdefOTHER", "0123456789abcdefNONE", "0123456789abcdef", "")
+    assert [held(text) for text in asked] == [True, True, False, False, False]
     runner = getattr(shape, "jscpd_runner", None)
     assert callable(runner), "a fresh gate checkout must bind the matching locked tool"
     staged = tmp_path / "staged"

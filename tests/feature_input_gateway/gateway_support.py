@@ -116,18 +116,34 @@ def _panel_impact(manifest: UniverseManifest, sectors: dict[str, str]) -> PanelI
     return PanelImpactProjection(distribution, 1.0, 60, True)
 
 
+RULE_WORKSPACE = "retention"
+
+
+def rule_goals(workspace):
+    """The goals of a workspace `rule_retention_confirmations` delegated to its rule."""
+    from alphalattice.control.product_host.composition.goals import GoalApplication
+    from alphalattice.control.product_host.publication.goals import GoalStore
+
+    return GoalApplication(
+        GoalStore(workspace / "artifacts", RULE_WORKSPACE),
+        lambda: NOW,
+        lambda *_: {},
+        lambda _: NOW,
+        lambda _: None,
+        workspace=workspace,
+    )
+
+
 def rule_retention_confirmations(session, application, manifest, evidence, cases):
     """Build an original delegated rule record and its exact sealed choices."""
     from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
     from alphalattice.control.data_platform.remediation_case import (
         seal_validated_data_remediation_execution,
     )
-    from alphalattice.control.product_host.composition.goals import GoalApplication
     from alphalattice.control.product_host.composition.research_workspace import (
         ResearchWorkspaceManifest,
         publish_research_workspace_manifest,
     )
-    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.foundation.market_data_ops.runtime.remediation import (
         PolicyDecision,
     )
@@ -138,18 +154,11 @@ def rule_retention_confirmations(session, application, manifest, evidence, cases
         PortfolioResearchOperationRequest,
     )
 
-    configured = ResearchWorkspaceManifest.research_only("retention").with_bindings(
+    configured = ResearchWorkspaceManifest.research_only(RULE_WORKSPACE).with_bindings(
         data_decision_rule=DataDecisionRule(max_population_share=0.2)
     )
     publish_research_workspace_manifest(session.workspace, configured)
-    goals = GoalApplication(
-        GoalStore(session.workspace / "artifacts", configured.workspace_id),
-        lambda: NOW,
-        lambda *_: {},
-        lambda _: NOW,
-        lambda _: None,
-        workspace=session.workspace,
-    )
+    goals = rule_goals(session.workspace)
     task_id = UUID(int=9)
     opened = goals.operate(
         PortfolioResearchOperationRequest(
@@ -194,7 +203,7 @@ def rule_retention_confirmations(session, application, manifest, evidence, cases
         )
         return {"receipt_hash": receipt.receipt_hash}
 
-    return goals, confirm
+    return confirm
 
 
 def mark_building(market, manifest, now):

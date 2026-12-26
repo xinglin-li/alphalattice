@@ -7,10 +7,10 @@ import os
 import shutil
 import textwrap
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import BinaryIO
 from uuid import uuid4
 
@@ -28,9 +28,13 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 )
 from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
-from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+from alphalattice.control.workspace_runtime.content_store import (
+    full_content_proof,
+    verified_array_read_scope,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.targets.component_training import (
@@ -42,7 +46,6 @@ from alphalattice.kernel.identity import Stamp, file_stamp
 from alphalattice.kernel.resources import (
     ResourceAmounts,
     ResourceLease,
-    task_resource_lifetime,
     use_resource_lease,
 )
 from tests._support.researcher_methodology_session_fixtures import (
@@ -363,7 +366,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     admission_scans = []
     extension_reads = []
     training_ids = tuple(sorted(("gap", input_features[0].split("::")[1], "session_dollar_volume")))
-    whole_read = data_update.read_input_status
+    whole_read = data_update.build_workspace_readiness  # only a whole read builds the gate
+    data_update._KEPT_INPUTS.clear()  # as a Host starts
     fingerprint = MarketDataRepository.maintenance_revision_fingerprint
 
     def scan(*args, **kwargs):
@@ -387,8 +391,7 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
         raise ComponentInputsRead
 
     monkeypatch.setattr(MarketDataRepository, "maintenance_revision_fingerprint", scan)
-    monkeypatch.setattr(data_update, "read_input_status", read_status)
-    monkeypatch.setattr(model_training, "read_input_status", read_status)
+    monkeypatch.setattr(data_update, "build_workspace_readiness", read_status)
     monkeypatch.setattr(model_training, "read_factor_bundle", lambda *_: bundle)
     monkeypatch.setattr(model_training, "factor_input_paths", lambda *_: (workspace, None))
     monkeypatch.setattr(model_training, "read_workspace_component_inputs", read_component)
@@ -481,7 +484,6 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
     """requirement: a stage's capture and every later check that carry its input status read the
     status whole once; a writer that moves a recorded revision makes the next recheck read it
     whole, which answers or refuses by the same code as a whole read, before the capture is used."""
-    from alphalattice.control.product_host.composition import decision_advancement
     from alphalattice.control.product_host.composition.strategy_score_inputs import (
         read_workspace_component_inputs,
         workspace_input_status,
@@ -509,13 +511,13 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         replace_market_store(database.path)
 
     whole: Counter[str] = Counter()
-    read, hashed = data_update.read_input_status, data_update.score_source_identity
-    for owner in (data_update, strategy_score_inputs):  # the handle's read, and its recheck's
-        monkeypatch.setattr(
-            owner,
-            "read_input_status",
-            lambda *args, **kwargs: (whole.update(["read"]), read(*args, **kwargs))[1],
-        )
+    read, hashed = data_update.build_workspace_readiness, data_update.score_source_identity
+    data_update._KEPT_INPUTS.clear()  # as a Host starts
+    monkeypatch.setattr(
+        data_update,
+        "build_workspace_readiness",  # only a whole read builds the gate
+        lambda *args, **kwargs: (whole.update(["read"]), read(*args, **kwargs))[1],
+    )
     monkeypatch.setattr(
         data_update,
         "score_source_identity",
@@ -550,36 +552,41 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         assert (whole["read"], whole["hash"]) == (2, 2)
         return
     if written is None:
-        # A Task execution's holder reads it whole once and rechecks it on each later read.
-        with data_update.carrying_input_status(data_update.carried_input_statuses()):
-            carried = workspace_input_status(input_workspace)
-            assert workspace_input_status(input_workspace) is carried
-        assert (whole["read"], whole["hash"]) == (3, 2)
-        # An advancement execution carries it across its stages; its lifetime's end releases it.
-        stages = decision_advancement.DecisionAdvancementApplication
-        owner, seen = object.__new__(stages), []
-        owner._inputs = None
-        owner._plan_of, owner._cancel, owner._step = (lambda *_: None,) * 3
-        owner._evidence = lambda _: ()
-        owner._execute = lambda *_: seen.append(workspace_input_status(input_workspace))
+        # The process keeps it: a later request, Task or thread rechecks it, with a transition
+        # allowed or not; a full proof reads its own once and rechecks that one.
+        binding = data_update.installed_data_update_binding(input_workspace)
+        with ThreadPoolExecutor(1) as other:
+            assert other.submit(workspace_input_status, input_workspace).result() is inputs
+        allowed = data_update.read_input_status(input_workspace, binding, allow_transition=True)
+        assert allowed.allow_transition and allowed.status is inputs.status
+        with full_content_proof():
+            proved = workspace_input_status(input_workspace)
+            assert workspace_input_status(input_workspace) is proved is not inputs
+        assert workspace_input_status(input_workspace) is inputs
+        assert (whole["read"], whole["hash"]) == (2, 2)
+        # One whose Panel is another manifest's answers only a caller that allows a transition.
+        moving = inputs.status.model_copy(update={"panel_manifest_revision": "another"})
+        for key in tuple(data_update._KEPT_INPUTS):
+            data_update._KEPT_INPUTS[key] = replace(allowed, status=moving)
+        kept = workspace_input_status(input_workspace)
+        assert (kept.status, whole["read"]) == (inputs.status, 3)
 
-        def run(execution, stages_run, ended=None):
-            lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=1))
-            with use_resource_lease(lease), task_resource_lifetime(strict=True):
-                for stage in stages_run:
-                    work = SimpleNamespace(stage_id=stage)
-                    ran = SimpleNamespace(execution_id=execution)
-                    stages.execute_stage(owner, task=None, execution=ran, work_item=work)
-                    assert owner._inputs is not None
-                if ended is not None:
-                    raise ended  # a verifier's exit ends the execution
+        # A foundation that moved since moves no other revision the recheck reads.
+        def unreadable(_store):
+            raise ValueError("changed")
 
-        with pytest.raises(RuntimeError, match="verifier"):
-            run(1, ("verify_request", "update_inputs"), RuntimeError("verifier"))
-        assert owner._inputs is None
-        run(2, ("verify_request",))
-        assert owner._inputs is None and seen[0] is seen[1] is not seen[2]
-        assert whole["hash"] == 4  # each execution's one whole read
+        assert inputs.status.foundation_disposition != "UNREADABLE"
+        monkeypatch.setattr(
+            data_update.FactorResearchArtifactStore, "pre_research_desk_projection", unreadable
+        )
+        with pytest.MonkeyPatch.context() as sealed:  # a research input's copy never moves
+            sealed.setattr(world_reads, "binding", lambda _path: "sealed")
+            assert workspace_input_status(input_workspace) is kept
+            with full_content_proof():  # which still proves the copy
+                assert kept.recheck() is not kept
+        named = workspace_input_status(input_workspace)
+        assert named.status.foundation_disposition == "UNREADABLE"
+        assert whole["read"] == 5
         return
     market = MarketDataRepository(input_workspace)
     if written == "SPY":  # the reference's refresh, written before its Panel is rebuilt

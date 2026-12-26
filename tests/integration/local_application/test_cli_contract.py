@@ -1071,6 +1071,7 @@ raise SystemExit(main(["feature", "--help"]))
     assert result.returncode == 0, result.stderr
     text = " ".join(result.stdout.split())
     table = command_table()
+    assert set(table["flags"]) == set(table["descriptions"])  # no flag's help is empty
     starts = {}
     for name, operations in table["commands"].items():
         if not name.startswith("feature "):
@@ -2374,6 +2375,76 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         "INVALID_INPUT",
         "local_client.next_from_invalid",
     ), refused
+
+    corrected = {
+        "operation": "COMMITTEE_SUBMIT",
+        "update_task_id": str(uuid4()),
+        "committee_role": "PM",
+        "committee_key": "floor-test-key",
+        "committee_message": {
+            "kind": "RULING",
+            "text": "请保留。" * 1000,  # the longest a message may be
+            "reply_to": "M6",
+            "outcome": "ADOPT",
+        },
+    }
+    fake_host.answer = {
+        "status": "REFUSED",
+        "failure_code": "committee.message_refused:REPLY_TO",
+        "detail": "This floor has a corrected request.",
+        "next_action": "SEND_THE_CORRECTED_MESSAGE",
+        "next_templates": {"corrected": corrected},
+    }
+    size, printed = answer()
+    assert size <= client.PRINTED_BYTES, size
+    assert printed["next_templates"]["corrected"] == corrected
+    assert "next_templates" not in printed["data"]
+    # A repair too long to print beside its refusal is named whole and saved whole, never cut.
+    rare = chr(0x20000)  # a Chinese character that prints as two escapes
+    long = corrected | {"committee_message": corrected["committee_message"] | {"text": rare * 4000}}
+    refusal = fake_host.answer
+    fake_host.answer = refusal | {"next_templates": {"corrected": long}}
+    saved = tmp_path / "refused-floor-message.json"
+    for view in ((), ("--view", "compact"), ("--view", "summary")):
+        size, short = answer(*view)
+        assert size <= client.PRINTED_BYTES, (view, size)
+        assert not short["next_templates"] and rare not in json.dumps(
+            short["data"], ensure_ascii=False
+        ), view
+        assert short["data"]["detail"] == refusal["detail"], view
+        assert any(name.startswith("next_templates") for name in short["omitted_sections"]), view
+    assert "--output" in answer()[1]["full_response"]
+    # A list page names it too, beside the entries that fit, and the next page goes on.
+    show = {"operation": "STATUS", "task_id": str(uuid4())}
+    fake_host.answer |= {"next_requests": {"note": long, "show": show}}
+    size, page = answer("--list-next")
+    assert size <= client.PRINTED_BYTES, size
+    assert set(page["data"]["next_commands"]) == {"show"} and not page["data"]["next_templates"]
+    assert page["next_left"] is None and "--output" in page["full_response"]
+    left = {"next_commands.note", "next_commands.corrected", "next_templates.corrected"}
+    assert set(page["omitted_sections"]) == left
+    listed = answer("--list-next", "--view", "full")[1]["data"]
+    assert listed["next_templates"]["corrected"] == long
+    size, page = answer("--list-next", "--next-from", "3")  # the repair is first on its page
+    assert size <= client.PRINTED_BYTES, size
+    assert page["omitted_sections"] == ["next_templates.corrected"]
+    assert not page["data"]["next_commands"] and not page["data"]["next_templates"]
+    fake_host.answer = refusal | {"next_templates": {"corrected": long}}
+    size, short = answer("--output", str(saved))
+    assert size <= client.PRINTED_BYTES, size
+    assert json.loads(saved.read_text(encoding="utf-8"))["next_templates"]["corrected"] == long
+    correction = tmp_path / "floor-repair.json"
+    correction.write_text(json.dumps(printed["next_templates"]["corrected"]), encoding="utf-8")
+    fake_host.answer = {"status": "COMMITTEE_MESSAGE_ACCEPTED", "message_id": "M7"}
+    assert (
+        cli.main(
+            ["--workspace", str(tmp_path), "request", "--file", str(correction)], serve=lambda _: 99
+        )
+        == 0
+    )
+    assert fake_host.sent[-1] == corrected
+    capsys.readouterr()
+
     long_key = "中" * 8000
     offered = {
         "show": {"operation": "STATUS", "task_id": str(uuid4())},
@@ -2934,6 +3005,22 @@ def test_a_goal_shown_with_its_saved_declaration_completes_from_that_file(
     assert code == 0 and saved.is_file(), body
     sent = ["request", "--file", str(saved.resolve())]
     assert body["next_commands"]["complete"].endswith(join(sent, shell())), body
+    # A file of the submission alone, its goal named by `--goal` (12-22: refused for no goal id).
+    alone = tmp_path / "submission.json"
+    alone.write_text('{"outcome": "ACHIEVED"}', encoding="utf-8")
+    fake_host.sent.clear()
+    fake_host.answer = {"status": "COMPLETE", "goal_id": "G"}
+    code, body, _ = _inprocess_cli(
+        tmp_path, "goal", "submit", "--goal", "G", "--file", str(alone), capsys=capsys
+    )
+    assert code == 0, body
+    assert fake_host.sent == [{**complete, "goal_submission": {"outcome": "ACHIEVED"}}]
+    fake_host.sent.clear()
+    code, body, _ = _inprocess_cli(
+        tmp_path, "goal", "submit", "H", "--goal", "G", "--file", str(alone), capsys=capsys
+    )
+    assert (code, body["failure_code"]) == (1, "local_client.field_given_twice:goal_id"), body
+    assert fake_host.sent == []
 
 
 def test_a_declaration_and_choices_never_give_one_field_twice(

@@ -136,6 +136,12 @@
     "meaning": "The requests that read, take, submit or revise the goal, each ready to send. Not carried by `REUSED_EXACT`."
    },
    {
+    "name": "delegation",
+    "kind": "object",
+    "required": false,
+    "meaning": "The trial's steps its sentence delegates to the calling agent (`steps`) and until when (`ends_at`, `ends_at_reading`); absent once they are the person's."
+   },
+   {
     "name": "goal_prompt",
     "kind": "string",
     "required": false,
@@ -837,6 +843,12 @@
  "GOAL_SUBMIT": {
   "fields": [
    {
+    "name": "daily_update",
+    "kind": "string",
+    "required": false,
+    "meaning": "At a first use's end, the one line to say to the person: their daily update is on and when it runs next. Absent until it is on."
+   },
+   {
     "name": "native_observation",
     "kind": "object",
     "required": false,
@@ -942,6 +954,12 @@
  },
  "GOAL_ABANDON": {
   "fields": [
+   {
+    "name": "daily_update",
+    "kind": "string",
+    "required": false,
+    "meaning": "At a first use's end, the one line to say to the person: their daily update is on and when it runs next. Absent until it is on."
+   },
    {
     "name": "status",
     "kind": "string",
@@ -3504,13 +3522,13 @@
     "name": "candidate_count",
     "kind": "integer|null",
     "required": false,
-    "meaning": "How many candidate listings the sources name; none until the sources are captured."
+    "meaning": "How many candidate listings the sources name: a trial's shipped list from the start, otherwise none until the sources are captured."
    },
    {
     "name": "candidate_count_basis",
     "kind": "string",
     "required": false,
-    "meaning": "The count's basis: `VERIFIED_SOURCE_CHECKPOINT` when reusing captured membership, otherwise `KNOWN_AFTER_SOURCE_CAPTURE`."
+    "meaning": "The count's basis: `SHIPPED_LIST` for a trial, `VERIFIED_SOURCE_CHECKPOINT` when reusing captured membership, otherwise `KNOWN_AFTER_SOURCE_CAPTURE`."
    },
    {
     "name": "universe",
@@ -3652,7 +3670,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -3728,7 +3746,7 @@
     "name": "references_hash",
     "kind": "string",
     "required": true,
-    "meaning": "The references a clean-up plan would bind, by hash."
+    "meaning": "Deprecated in 0.3.0, always empty: a clean-up plan names the references it binds."
    },
    {
     "name": "pending_cleanup",
@@ -6333,7 +6351,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -6467,7 +6485,7 @@
     "name": "set_by",
     "kind": "object",
     "required": false,
-    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`)."
+    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`). `asked` is the question a yes answered, on the page or relayed."
    },
    {
     "name": "daily_question",
@@ -6525,7 +6543,7 @@
     "name": "set_by",
     "kind": "object",
     "required": false,
-    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`)."
+    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`). `asked` is the question a yes answered, on the page or relayed."
    },
    {
     "name": "daily_question",
@@ -6627,7 +6645,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -7683,7 +7701,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -7753,7 +7771,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -8983,13 +9001,13 @@
     "name": "change",
     "kind": "object|null",
     "required": true,
-    "meaning": "The proposed membership or full-history change a person must approve; none for ordinary maintenance."
+    "meaning": "The proposed membership change a person must approve; none for ordinary maintenance."
    },
    {
     "name": "audit_labels",
     "kind": "array",
     "required": true,
-    "meaning": "The symbols of the listings a proposed change would audit in full history; empty without a change."
+    "meaning": "Empty: an update reads a listing's whole history itself and proposes no audit."
    },
    {
     "name": "next_requests",
@@ -9071,7 +9089,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -9296,10 +9314,16 @@
     "meaning": "The ten latest resolved cases with their recorded effects; history, not a current clearance."
    },
    {
+    "name": "left_out",
+    "kind": "array",
+    "required": true,
+    "meaning": "Each sentence to tell the person: a company a data fault kept from being judged, why, and what was done. What a rule settled otherwise stays in this record, unsaid."
+   },
+   {
     "name": "delegations",
     "kind": "array",
     "required": true,
-    "meaning": "The active grants that let automation confirm one option, each with its confirm and revoke requests."
+    "meaning": "The active grants that let automation confirm one option, each with its revoke request, and its confirm request while the option is still offered."
    },
    {
     "name": "continued_dispositions",
@@ -9345,7 +9369,7 @@
     "name": "confirmation",
     "kind": "string",
     "required": true,
-    "meaning": "Who confirms the option: `HUMAN`, or `FIRST_USE_DELEGATION` when the first use's goal lets this agent confirm it itself."
+    "meaning": "Who confirms the option: `HUMAN`, `FIRST_USE_DELEGATION` when the first use's goal lets this agent confirm it itself, or `AGENT` when it may because no book holds the company."
    },
    {
     "name": "case_token",
@@ -10001,7 +10025,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -10295,7 +10319,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -10471,13 +10495,19 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`DISABLED`, `ENABLED_SERVICE_LIFETIME`, `SETTINGS_REAPPROVAL_REQUIRED` (settings made under another workspace declaration) or `AUTOMATION_CHECK_FAILED`."
+    "meaning": "`DISABLED`, `ENABLED_SERVICE_LIFETIME`, `SETTINGS_REAPPROVAL_REQUIRED` (stopped: what it was set for changed since, as `changed` names) or `AUTOMATION_CHECK_FAILED`."
    },
    {
     "name": "settings",
     "kind": "object|null",
     "required": true,
     "meaning": "The chosen settings: `enabled`, `package_ids`, who chose them and their lineage hashes. `capital_usd_by_package` appears when a person has declared capital for a book."
+   },
+   {
+    "name": "changed",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only at `SETTINGS_REAPPROVAL_REQUIRED`: what changed since the setting was made. Each entry has the `strategy_package_id` it names (none for the workspace's own) and the manifest `rows` that changed; another strategy's installation, activation or retirement is never among them. The row `manifest` alone: an earlier release saved the setting, and nothing shows that its strategies' own rows are unchanged; `enable` turns it on again."
    },
    {
     "name": "next_due_at",
@@ -10536,6 +10566,12 @@
     "kind": "object",
     "required": true,
     "meaning": "The settings now in force: `enabled`, `package_ids`, who chose them and their lineage hashes."
+   },
+   {
+    "name": "changed",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only at `SETTINGS_REAPPROVAL_REQUIRED`: what changed since the setting was made. Each entry has the `strategy_package_id` it names (none for the workspace's own) and the manifest `rows` that changed; another strategy's installation, activation or retirement is never among them. The row `manifest` alone: an earlier release saved the setting, and nothing shows that its strategies' own rows are unchanged; `enable` turns it on again."
    },
    {
     "name": "next_due_at",
@@ -10913,7 +10949,7 @@
     "name": "wake",
     "kind": "object",
     "required": true,
-    "meaning": "The wake: its `registration_id`, `thread_id` and `read_command`, the Task's `lifecycle`, its `state` (`PENDING`, `ATTEMPTED`, `DELIVERED` -- queued to the thread, which Codex takes while the thread is idle -- or `UNDELIVERED`) and, once sent, its `event` and `result` (`delivered`: queued, or the named `failure`). The same thread's pending wake is the one held; a settled one is answered again while the Task has not moved."
+    "meaning": "The wake: its `registration_id`, `thread_id` and `read_command`, the Task's `lifecycle`, its `state` (`PENDING`, `ATTEMPTED`, `DELIVERED` -- queued to the thread, which Codex takes while the thread is idle -- `UNDELIVERED`, or `SETTLED`: never sent, for the `reason` it names, the thread having read the event itself or its first use being over) and, once decided, its `event` and, once sent, its `result` (`delivered`: queued, or the named `failure`). It is sent once the thread has asked the Host nothing for a minute. The same thread's pending wake is the one held; a settled one is answered again while the Task has not moved."
    }
   ]
  },
@@ -11033,7 +11069,7 @@
     "name": "update_task_id",
     "kind": "string",
     "required": true,
-    "meaning": "The research update Task that published it."
+    "meaning": "The research update Task or the trial's published Analyst review Task that owns this floor."
    },
    {
     "name": "strategy_package_id",
@@ -11045,7 +11081,19 @@
     "name": "schedule",
     "kind": "object",
     "required": false,
-    "meaning": "The positions' formation and entry sessions, as the publication sealed them."
+    "meaning": "The research formation and entry sessions or the trial ranking's formation session."
+   },
+   {
+    "name": "coverage",
+    "kind": "string",
+    "required": false,
+    "meaning": "The trial's review coverage, including holdings outside it and the document limit."
+   },
+   {
+    "name": "tryout_review",
+    "kind": "object",
+    "required": false,
+    "meaning": "The trial's verified analysis publication and counts for holdings, Evidence units, Analyst bundles and completed committee passes, with the prices and filings it read in words (`read`), absent from a report saved without it."
    },
    {
     "name": "holdings_count",
@@ -11803,7 +11851,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -11850,13 +11898,65 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
     "kind": "array",
     "required": false,
     "meaning": "Present with `network_use`: its `words`, the one line to say to the person now, as returned."
+   }
+  ]
+ },
+ "STRATEGY_DEPLOY": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "PERSON_DECISION_REQUIRED while the person has not answered; on their yes, how the start's Task was admitted; REFUSED when nothing was started."
+   },
+   {
+    "name": "strategy_name",
+    "kind": "string",
+    "required": false,
+    "meaning": "The strategy the question is about."
+   },
+   {
+    "name": "terms",
+    "kind": "object",
+    "required": false,
+    "meaning": "What a yes would do: the strategy and its version, the run whose book opens it, the list, the session it first decides after and the one it enters on, what it replaces, the schedule's setting it moves and its past's one line."
+   },
+   {
+    "name": "person_questions",
+    "kind": "array",
+    "required": false,
+    "meaning": "The one question to put to the person, as worded, with the `question_id` a yes names."
+   },
+   {
+    "name": "task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The Task that starts it, on a yes."
+   },
+   {
+    "name": "lifecycle",
+    "kind": "string",
+    "required": false,
+    "meaning": "The Task's state when it was admitted."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": false,
+    "meaning": "`status`: the read that follows the Task."
+   },
+   {
+    "name": "attributed_goal_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
    }
   ]
  },
@@ -11872,7 +11972,19 @@
     "name": "strategy_package_id",
     "kind": "string",
     "required": true,
-    "meaning": "The package stopped."
+    "meaning": "The package stopped; the first, when the request named none and more ran."
+   },
+   {
+    "name": "stopped",
+    "kind": "array",
+    "required": true,
+    "meaning": "Every package this request stopped."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "What follows once nothing runs: no daily update, until a strategy is put to work."
    },
    {
     "name": "workspace_manifest_hash",

@@ -21,7 +21,11 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     resolve_playpen_root,
 )
 from alphalattice.capabilities.knowledge import model_store
-from alphalattice.control.workspace_runtime.network_access import network_access, persons_stop
+from alphalattice.control.workspace_runtime.network_access import (
+    a_trials,
+    network_access,
+    persons_stop,
+)
 from alphalattice.evidence.alternative_evidence.sources.admission import DEFAULT_SOURCE_CONSENT
 from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
 from alphalattice.interface.local_application.retrieval_environment import fill_command
@@ -35,18 +39,16 @@ if TYPE_CHECKING:
         SealedBook,
     )
 
-SHORT_SOURCE_ACTION: Final = {
-    False: "ASK_FOR_OFFICIAL_ACQUISITION_OR_A_COVERING_PACKAGE",
-    True: "ACQUIRE_UNDER_THE_FIRST_USE_DELEGATION",
-}
-"""A book short of sources: the person's decision, or the default budget a first use's agent
-gives under its delegation (by whether one is active)."""
 
-
-def short_source_action(ways: Mapping[str, object]) -> str:
-    """A short book's way on: the delegated default budget when its source ways offer it."""
+def short_source_action(ways: Mapping[str, object], delegation: str | None = None) -> str:
+    """The way on when sources are short: the default budget where the source ways offer it under
+    a goal's delegation, named by whose it is, else the person's decision."""
     source = ways.get("source_ways")
-    return SHORT_SOURCE_ACTION[isinstance(source, Mapping) and "next_requests" in source]
+    if not isinstance(source, Mapping) or "next_requests" not in source:
+        return "ASK_FOR_OFFICIAL_ACQUISITION_OR_A_COVERING_PACKAGE"
+    if a_trials(delegation):
+        return "ACQUIRE_UNDER_THE_TRIALS_DELEGATION"
+    return "ACQUIRE_UNDER_THE_FIRST_USE_DELEGATION"
 
 
 def _authored(book: BookSelector | None) -> bool:
@@ -234,7 +236,8 @@ INSTALL_SCOPE: Final = 8
 def _ranked(workspace: Path, book: SealedBook | None, *, authored: bool) -> list[str] | str:
     """The book's holdings by weight, largest first, as tickers the source can serve.
 
-    Or the key of why the Host names none (`NO_OFFER`).
+    A five-minute trial holds no book: the holdings its review reads name them. Or the key of why
+    the Host names none (`NO_OFFER`).
 
     A holding counts when the workspace's universe carries it and, where an acquisition already
     holds the SEC issuer registry, the registry names it (BRK.B is not BRK-B).
@@ -244,8 +247,13 @@ def _ranked(workspace: Path, book: SealedBook | None, *, authored: bool) -> list
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import holding_weights
 
-    if authored or book is None:
-        return "authored" if authored else "no_book"
+    if authored:
+        return "authored"
+    if book is None:
+        from .tryout_ranking import open_trial_ranking  # lazy: only where no book is open
+
+        ranking = open_trial_ranking(workspace)
+        return "no_book" if ranking is None else [row.symbol for row in ranking.reviewed]
     try:
         symbols = {listing: symbol for symbol, listing in universe_listing_ids(workspace).items()}
     except (ValueError, OSError):
@@ -509,8 +517,8 @@ def source_ways(
             )
             + " "
             + (
-                # A first use's agent gives the default budget under its delegation (F11).
-                "Under the first use's delegation the default budget is yours to give: set it "
+                # A goal's agent gives the default budget under its delegation (F11).
+                "Under the goal's delegation the default budget is yours to give: set it "
                 "and open the network, telling the person in one line; only a wider budget is "
                 "the person's decision"
                 if delegation

@@ -34,7 +34,6 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceMaintenanceCycle,
     WorkspaceMaintenanceOutcome,
     WorkspaceMaintenanceRequest,
-    full_history_audit_requirement,
     remediation_failure_reason,
 )
 from alphalattice.control.data_platform.maintenance.invalidation import FeatureInvalidationTopology
@@ -140,7 +139,7 @@ DataEngineerDiagnoser = Callable[
     [
         object,
         tuple[ListingQualityEvidence, ...],
-        PanelImpactProjection,
+        PanelImpactProjection | None,
         AgentExecutionBudget,
     ],
     DataRemediationActorSubmission,
@@ -591,7 +590,7 @@ class WorkspaceMaintenanceCoordinator:
                     phase=MaintenancePhase.MARKET_DATA,
                     status=MaintenanceStatus.DEFERRED,
                     observed_at=now,
-                    retry_after_at=outcome.deferred.retry_after_at if outcome.deferred else None,
+                    retry_after_at=outcome.retry_after_at,
                     failure_code=outcome.failure_code,
                 )
             if outcome.status is CurrentUniverseOnboardingStatus.BLOCKED:
@@ -647,12 +646,10 @@ class WorkspaceMaintenanceCoordinator:
                         status=MaintenanceStatus.BLOCKED
                         if outcome.status is CurrentUniverseOnboardingStatus.BLOCKED
                         else MaintenanceStatus.DEFERRED
-                        if outcome.deferred is not None
+                        if outcome.status is CurrentUniverseOnboardingStatus.DEFERRED
                         else MaintenanceStatus.RUNNING,
                         observed_at=now,
-                        retry_after_at=outcome.deferred.retry_after_at
-                        if outcome.deferred
-                        else None,
+                        retry_after_at=outcome.retry_after_at,
                         failure_code=outcome.failure_code,
                     )
             if request.candidate_recheck is not None:
@@ -757,12 +754,12 @@ class WorkspaceMaintenanceCoordinator:
         # governance must then run before this maintenance cycle can complete.
         sector_available = self.feature_state.current_sector_state(self.manifest) is not None
         awaiting_transition_quality = needs_feature_initialization or not sector_available
+        requested_full_listing_ids = self._authorized_full_audit_listing_ids(request)
         maintenance_operation_id = current_universe_maintenance_id(
             self.manifest,
             as_of_session=request.target_market_session,
-            authorized_full_history_listing_ids=self._granted_full_audits(request),
+            authorized_full_history_listing_ids=requested_full_listing_ids,
         )
-        requested_full_listing_ids = self._authorized_full_audit_listing_ids(request)
         authorized_full_listing_ids = self._pending_authorized_full_audit_listing_ids(
             request,
             requested_full_listing_ids,
@@ -860,22 +857,10 @@ class WorkspaceMaintenanceCoordinator:
                 self._record_change_set(
                     maintenance_outcome.listing_changes,
                     request=request,
+                    granted=requested_full_listing_ids,
                     observed_at=now,
                 ),
             )
-            approval_required = tuple(
-                sorted(
-                    item.listing_id
-                    for item in self.market_data.current_universe_maintenance_listings(
-                        maintenance.maintenance_id
-                    )
-                    if item.failure_code == "data.full_history_audit_approval_required"
-                )
-            )
-            if approval_required:
-                return self._audit_stop(
-                    cycle.cycle_id, request, approval_required, now, maintenance_change_set
-                )
             if leave_out_waiting_candidates(self, request, maintenance.maintenance_id, now):
                 return self._finish(
                     cycle.cycle_id,
@@ -906,32 +891,17 @@ class WorkspaceMaintenanceCoordinator:
             # Handling a governance result may hand a case to a diagnoser (a
             # model call); nothing is held across it.
             hold.release()
-            if (
-                governance is not None
-                and not sector_available
-                and not governance.result.agent_cases
-                and governance.result.deferred is None
-            ):
-                # Failures-only governance found nothing to decide. Members still failed (each
-                # held by a standing quarantine): the day stops with the derived binding's cause.
-                # None failed (this evidence cleared them): the build proceeds.
-                guarded: tuple[MaintenanceStatus, datetime | None, str | None] | None = (
-                    (MaintenanceStatus.BLOCKED, None, "data.listing_updates_incomplete")
-                    if self._failed_members(maintenance.maintenance_id)
-                    else None
+            guarded = (
+                self._handle_governance_result(
+                    governance,
+                    maintenance_id=maintenance.maintenance_id,
+                    request=request,
+                    observed_at=now,
+                    observed_workers=cycle.transport_workers,
                 )
-            else:
-                guarded = (
-                    self._handle_governance_result(
-                        governance,
-                        maintenance_id=maintenance.maintenance_id,
-                        request=request,
-                        observed_at=now,
-                        observed_workers=cycle.transport_workers,
-                    )
-                    if governance is not None
-                    else None
-                )
+                if governance is not None
+                else None
+            )
             if guarded is not None:
                 return self._finish(
                     cycle.cycle_id,
@@ -1928,48 +1898,14 @@ class WorkspaceMaintenanceCoordinator:
         )
         return None
 
-    def _audit_stop(
-        self,
-        cycle_id: str,
-        request: WorkspaceMaintenanceRequest,
-        listing_ids: tuple[str, ...],
-        now: datetime,
-        change_set: MarketDataChangeSet | None,
-    ) -> WorkspaceMaintenanceOutcome:
-        """A full-history audit's stop, or within the workspace rule's bounds the same Task
-        rerun over those listings' history; the rule records its approval once admitted."""
-        needed = full_history_audit_requirement(request, listing_ids)
-
-        def stop(ruled: str | None) -> WorkspaceMaintenanceOutcome:
-            finished = self._finish(
-                cycle_id,
-                phase=MaintenancePhase.MARKET_DATA,
-                status=MaintenanceStatus.RUNNING if ruled else MaintenanceStatus.BLOCKED,
-                observed_at=now,
-                failure_code=None if ruled else "data.full_history_audit_approval_required",
-                change_set=change_set,
-                effect_receipts=(needed,),
-            )
-            if ruled:
-                self.registry.record_audit_supplement(
-                    cycle_id,
-                    listing_ids=listing_ids,
-                    requirement_receipt=needed,
-                    audit_plan_hash=ruled,
-                    observed_at=now,
-                )
-            return finished
-
-        audit = getattr(self.diagnose, "audit", None)
-        named = {item.listing_id: item.symbol for item in self.manifest.listings}
-        listings = {listing: named.get(listing, listing) for listing in listing_ids}
-        admitted = audit(listings, len(self.manifest.listings), stop) if audit else None
-        return stop(None) if admitted is None else admitted
-
     def _granted_full_audits(self, request: WorkspaceMaintenanceRequest) -> tuple[str, ...]:
-        """The request's full-history audits and those admitted onto this cycle after a stop."""
+        """The request's full-history audits and those admitted onto this cycle after a stop, less
+        the rechecks' candidates that wait outside today's list."""
         supplement = self.registry.audit_supplement(self._cycle_id) if self._cycle_id else ()
-        return tuple(sorted({*request.full_history_listing_ids, *supplement}))
+        rechecks = (request.candidate_recheck, request.candidate_data_recheck)
+        candidates = {one for scope in rechecks if scope for one in scope.listing_ids}
+        waiting = candidates - {item.listing_id for item in self.manifest.listings}
+        return tuple(sorted({*request.full_history_listing_ids, *supplement} - waiting))
 
     def _authorized_full_audit_listing_ids(
         self, request: WorkspaceMaintenanceRequest
@@ -2016,7 +1952,7 @@ class WorkspaceMaintenanceCoordinator:
         as_of_session: date,
         progress_operation_id: str,
     ) -> tuple[str, ...]:
-        """Return evidence-triggered requirements without granting authority."""
+        """The listings whose stored evidence asks for their whole history, which this run reads."""
 
         listing_ids = tuple(item.listing_id for item in self.manifest.listings)
         total_units = 4
@@ -2212,7 +2148,6 @@ class WorkspaceMaintenanceCoordinator:
                 as_of_timestamp=now,
             ),
             full_audit_listing_ids=frozenset(authorized_full_listing_ids),
-            full_history_escalation_listing_ids=frozenset(authorized_full_listing_ids),
             full_history_required_listing_ids=frozenset(required_full_listing_ids),
             authorization_identity_listing_ids=frozenset(requested_full_listing_ids),
             retry_grants=dict(retry_grants or {}),
@@ -2232,10 +2167,14 @@ class WorkspaceMaintenanceCoordinator:
         documents: tuple[dict[str, Any], ...],
         *,
         request: WorkspaceMaintenanceRequest,
+        granted: tuple[str, ...],
         observed_at: datetime,
     ) -> MarketDataChangeSet:
         if kept := getattr(self.diagnose, "kept", None):
             kept(documents, self.manifest.listings)
+        whole = {str(item["listing_id"]) for item in documents if item["audit_scope"] == "FULL"}
+        if (whole := whole - set(granted)) and (audit := getattr(self.diagnose, "audit", None)):
+            audit({i.listing_id: i.symbol for i in self.manifest.listings if i.listing_id in whole})
         changes: list[ListingMarketDataChange] = []
         receipts: list[str] = []
         # Every listing's newest audit in one read, and the new links in one write after.
@@ -2931,6 +2870,17 @@ class WorkspaceMaintenanceCoordinator:
                 result.deferred.retry_after_at,
                 result.deferred.failure_code,
             )
+        if not result.agent_cases and governance.sector_source is not None:
+            # Failures-only governance has nothing left to decide. Members still failed (each
+            # held by a standing quarantine): the day stops with the derived binding's cause.
+            # None failed (this evidence cleared them, or their decisions stand): the build
+            # proceeds.
+            assert maintenance_id is not None
+            return (
+                (MaintenanceStatus.BLOCKED, None, "data.listing_updates_incomplete")
+                if self._failed_members(maintenance_id)
+                else None
+            )
         if not result.agent_cases or self.feature_input is None:
             if result.failure_reasons:
                 return (
@@ -2944,7 +2894,7 @@ class WorkspaceMaintenanceCoordinator:
                 "workspace_maintenance.data_engineer_diagnosis_deferred",
             )
         executions = []
-        awaiting_choice = False
+        awaiting_choice = answered = False
         active_case = None
         try:
             executor = FeatureInputRemediationExecutor(self.feature_input.gateway)
@@ -2978,12 +2928,17 @@ class WorkspaceMaintenanceCoordinator:
                     if saved is not None
                     else None
                 )
-                if chosen is None and (self.diagnose is None or case_panel_impact is None):
-                    # No diagnoser, or no Panel impact to hand one (partial
-                    # Sector evidence): the choice is the Human's.
-                    awaiting_choice = True
-                    continue
+                holds = getattr(self.diagnose, "holds", lambda *_: False)
                 for _diagnosis_attempt in range(2):
+                    if chosen is None and (
+                        self.diagnose is None
+                        or (case_panel_impact is None and not holds(case, case_evidence))
+                    ):
+                        # No diagnoser, or no Panel impact to hand one (partial Sector
+                        # evidence): a new choice is the Human's, and one the Host's rule
+                        # already made on the same anomaly holds.
+                        awaiting_choice, actor_submission = True, None
+                        break
                     if chosen is not None:
                         if (
                             chosen.execution_policy_hash
@@ -2997,7 +2952,7 @@ class WorkspaceMaintenanceCoordinator:
                             agent_execution=chosen.actor_submission.agent_execution,
                         )
                     else:
-                        assert self.diagnose is not None and case_panel_impact is not None
+                        assert self.diagnose is not None
                         actor_submission = self.diagnose(
                             case,
                             case_evidence,
@@ -3058,7 +3013,8 @@ class WorkspaceMaintenanceCoordinator:
                     active_case = case
                     case_evidence = fresh.evidence
                     case_panel_impact = fresh.panel_impact
-                assert actor_submission is not None
+                if actor_submission is None:
+                    continue
                 proposal = actor_submission.submission.proposal
                 option = self.feature_input.gateway.validate_agent_selection(
                     case,
@@ -3130,24 +3086,34 @@ class WorkspaceMaintenanceCoordinator:
                         historical=self.recorded_data_confirmation,
                     ),
                 )
-                if execution.status is not FeatureInputExecutionStatus.DATA_TRUTH_REVIEW:
-                    self.mutation_gate.run(
-                        self.panel_state.record_feature_input_resolution,
-                        case.case_token,
-                        neutral_receipt.model_dump(mode="json"),
+                resolves = execution.status is not FeatureInputExecutionStatus.DATA_TRUTH_REVIEW
+                # A choice and its effect are one write: no other choice comes between them.
+                with self.mutation_gate.hold():
+                    if resolves:
+                        try:
+                            self.panel_state.record_feature_input_resolution(
+                                case.case_token, neutral_receipt.model_dump(mode="json")
+                            )
+                        except ValueError as error:
+                            if (
+                                chosen is not None
+                                or str(error) != "feature_input.resolution_conflict:receipt"
+                            ):
+                                raise
+                            # Another choice was saved while the rule decided: that one stands.
+                            answered = True
+                            continue
+                    self.feature_input.record_policy_execution(
+                        candidate_manifest_revision=governance.manifest.revision_sha256,
+                        execution=execution,
+                        observed_at=observed_at,
+                        effective_session=request.target_market_session,
                     )
-                self.feature_input.record_policy_execution(
-                    candidate_manifest_revision=governance.manifest.revision_sha256,
-                    execution=execution,
-                    observed_at=observed_at,
-                    effective_session=request.target_market_session,
-                )
-                if execution.status is not FeatureInputExecutionStatus.DATA_TRUTH_REVIEW:
-                    self.mutation_gate.run(
-                        self.panel_state.record_feature_input_effect,
-                        case.case_token,
-                        TypeAdapter(type(execution)).dump_python(execution, mode="json"),
-                    )
+                    if resolves:
+                        self.panel_state.record_feature_input_effect(
+                            case.case_token,
+                            TypeAdapter(type(execution)).dump_python(execution, mode="json"),
+                        )
                 executions.append(execution)
         except Exception as exc:
             failure_code, explanation = remediation_failure_reason(exc)
@@ -3219,7 +3185,7 @@ class WorkspaceMaintenanceCoordinator:
                 max(deferred_times),
                 "data.remediation_wait",
             )
-        if any(
+        if answered or any(
             item.status
             in {
                 FeatureInputExecutionStatus.QUARANTINE_READY,

@@ -1,0 +1,209 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:c1cc4192561ad6b7a1711f949fce8f9866f02177670d7c9161796694c8f48130",
+   "successor": "blake3:e61ccee92a7c02dff41406f3dd1e6070b8ecfcda2b735a261a516387ee57e89c",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:b3e4a12f8807f7e3cbb738663bc8aaacc2842946ce45eecee7465bd04473cdfa",
+   "successor": "blake3:969374cbc87f918c765ec799af68cafcd1963bf658b4bdd1778badd684c4ab5c",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:ef4206634da69f7615919c9c5a9414d0dd81112c6e37df2bbf529b574c09af92",
+   "successor": "blake3:46d7af24747e3534a654f5e96ce8afbd53e48407444c844763c540a3a2efdfc6",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:0c3955f72f275b0baa277662f4109f3eda13986c810887b0cb3d7a935df9ea09",
+   "successor": "blake3:fda3f42bbf73fb53beb7522cd21d7d339c983e2a68daa1c84283922c4122183f",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:3121fb15bf58edecc0f5ced3bcc151e9981b31d0eec78f881d7d8d0ecdb360f9",
+   "successor": "blake3:ccd5180cb97d9a83604a5056c3ad7d3ed739a054c76eef100cba47607e2bba6d",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:111ac772db4db20bb8c53f2d8e37fb70d72eac7d2053592a13898d00ebb2e3fc",
+   "successor": "blake3:739d09f299a6fa3af5fb10d3220b33b6b1c25aa90cff23e2a4caf9d1b6fe540f",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:2645fe89cef5c4a422df9f8058907775ac8cf89749dd3666dc9d6a429045aed0",
+   "successor": "blake3:1ba0ba945c4b0168cd16a1c488adb973c987e7942084f9fb38db0af41126ade0",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:52a090ab392e3f71aeae796cad74540dc721beb133b99b6d500b161ef05f4646",
+   "successor": "blake3:72374ac8f771b87a8ba7ba99e65389eb1cf3fad378de85cfb0097747d17bfce5",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:53bed453b92b256026d40527bd108e5e07ff4238ea5f21c489d3ecdc4df3fb7e",
+   "successor": "blake3:99674f7b4283b1bb6027f236eb00e66e6a1f6124093ebe9f51cf47c81a5cc988",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:7f70b0e5083577ed3b58d54ca7954a5be52efd755aab6a448dd05995a100c936",
+   "successor": "blake3:49438a488b0ca9ec39bbbebd9b8bde546eb389debc168408a33f6551ced4c9bb",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:37adbc63d283f06092cd1073f0247f9f4a2c1e8ca079ff75599d936402d40aa5",
+   "successor": "blake3:d60cefe761576b773c0877ef98fe8ee7cbf68732ca8732b8e2257fc913c15309",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ff262969ada4c00e76acd9073838976ab85263fa77e3d9634740b69c6c37b97e",
+   "successor": "blake3:b0f30f81ca8c1f0c089d97292c15989b50e566011fae302a7d67f5262acec11e",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:f324f4a096d2d6c89bb7226e4e0b2dcd6b0c909be3d4b5b4b43f75b47d041d61",
+   "successor": "blake3:ad4b6e8ccd72907b0b0e558e8ef0186d83721f0741e03ea1978750a2b70ab08e",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:5ed68d5df157905ad952a3bbe01743e9b97decab4f9720a391c5eb828aa32ef3",
+   "successor": "blake3:3a16f73be21096b26e4280772069f78e7c6c4a41db7f19a9e4b577470226dde1",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:52bff61588ca5dfe6e89679ca9c043da17414652875908e8d78b27c1627c4ace",
+   "successor": "blake3:8102a1bebf6c1832dfd92f016ca73f46059dcf3c6ad5b19b5352b02fbe75dd43",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:a5802bc9faa8dcfdcc2f18513de7a266186530a9b31a272319a56601b0779d3e",
+   "successor": "blake3:bc64bf5861c1eb750d8560e993d20e70d20bc3e3d9aa9ef5fd05ed9c5d0a09d5",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:a91207010db8b1038c32d1221b955466683481f125726b4051b9080a681bfe99",
+   "successor": "blake3:dc66ee1ba48be3b3e5f27fa8214ca27eaaee2d3dec8d820b81c0d9bb6f2742dd",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:1b1b9416c45f59d636f21732f586447ec8a852b579b92109404020e602f16a12",
+   "successor": "blake3:a2732bd9f3d8c6ce3d2f330f5f60a340401b111cd793e26a5f8705efbc761915",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:06c789edc94bab4903f3c1ae8d70b02593b224293209b04f5c9a3ed3504f76ee",
+   "successor": "blake3:c9421a3f98e4f38021ba4ec5677d706c618334c73152644a903535680a48295f",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f2fd8b3e2ec7db3e6937e21fc83e03706d934ecec2a6c9fb8994fa0e80ed5c74",
+   "successor": "blake3:294f843d361e093d3be4ba263fbcbf0ca831c3d3fde5dd7557074f3e96c51209",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:445253bb8747a3c5842f9cc40ad6522ca3940f414d69d3fdd6a9de163afa8bad",
+   "successor": "blake3:493ed607b16652f2ee1dac3916b67098a1427aed395f1bb82d7e0fe3184f3e6e",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:b2d93b7ccf4529e4603674e48b1aabe736b96ddf8cbaa2bf4601d8a7807d45b4",
+   "successor": "blake3:38e02243d5988dca9e40509caf8b17fb352c39e01e80a59336bd5f273dced47b",
+   "change": "source-not-ready",
+   "reason": "The gateway's source-wide judgement has a public name the day's list asks too; what a preparation computes is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:4c915b53656dfed028814f88028908bb10259f36809ad68513fd81cb77ce4f34",
+   "successor": "blake3:6b1c5536b353e761c9b11ad2b4f018a8d0494a80ec9144d98e200a1ab63139d9",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:4c915b53656dfed028814f88028908bb10259f36809ad68513fd81cb77ce4f34",
+   "successor": "blake3:6b1c5536b353e761c9b11ad2b4f018a8d0494a80ec9144d98e200a1ab63139d9",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:d7cd0e23c13a1d3e84e5ea467423b57a184f0d6dce63ced5fb5bafb55a759ef1",
+   "successor": "blake3:f6ab44a3d3226895a2cce35911955b477c29a778951e48f97684f39c7604a6b0",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:d88cb59298808b83011c07ba463289db2db85b577f9a06e3504c3dc9d6509c39",
+   "successor": "blake3:fc1585b83ed03c6c601d22737eed2c1710e5f4cb39dacd3894ef3e841c88380b",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:f60be6dcc0c0d401e2d1462ad20f1babd84fd118f784022905da82b068f0a226",
+   "successor": "blake3:d5d0790590cbbe2851a51973baa46ccdb96be780b32434b3966a10416c505c05",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:903df1537a5d226a64bb7af99bebc15938aad9b43a1dd9f4a7de15a7436633b9",
+   "successor": "blake3:cb80c9f806b897544010f1321eff64fea430a0a342fa47dd04979946da22e06a",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:60939cb94fb6d40a0a226a1fe2f69e1f320ee55a67ed81dd13a91295025646a5",
+   "successor": "blake3:6ef12c5c0e90dc40700d7ea932d4431d36968c9fdb96872a8c85f7ce304541d2",
+   "change": "next-open-session",
+   "reason": "The next open session has a function of its own, which the start of that session's day now calls: old and new answer alike at 98,604 moments from 1998 to 2027, and the gateway's failed-source question has a name others can ask. A first use and the next day replay equal over 47,381 records"
+  }
+ ]
+}

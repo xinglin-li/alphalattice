@@ -6,14 +6,31 @@ those owners remain in the execution source closure.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterable, Mapping
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, Final, Protocol
 from uuid import UUID
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.local_web_query import _optional
+from alphalattice.control.product_host.composition.plain_refusals import (
+    refused,
+    task_record_refusal,
+)
+from alphalattice.control.product_host.publication.goals import opened_by_host
 from alphalattice.control.product_host.research_authoring.authority import (
     exploration_sample_size,
 )
-from alphalattice.control.task_control.contracts import TaskRecord
+from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
+from alphalattice.foundation.data_layer.history_file_research import goals_of
+from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.factor_research.experiments.authoring import factor_horizon
+from alphalattice.foundation.feature_engine.catalog.papers import page_sources
+from alphalattice.interface.local_application import factor_page
+from alphalattice.interface.local_application.factor_page import factor_test
+from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.risk_research.experiments.contracts import (
     RISK_EXPERIMENT_KIND,
     RISK_RETURN_PREPARATION_KIND,
@@ -27,6 +44,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.research_experiment_plan import (
         ExperimentPlan,
     )
+    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.protocols.actor_execution.contracts import ActorSubmissionBinding
 
 
@@ -299,3 +317,102 @@ def published_result_header(
         **lane_fields(plan.document, task_id),
         **recorded_work(original, current_numerical_calls=readback.numerical_call_count),
     }
+
+
+_FINISHED: Final = TaskLifecycle.SUCCEEDED
+_STOPPED: Final = {
+    TaskLifecycle.BLOCKED,
+    TaskLifecycle.CANCELLED,
+    TaskLifecycle.RECOVERY_REQUIRED,
+}
+"""The states of a study that came to nothing: the record lists it, the factor page does not."""
+_NO_GOAL: Final = {"goal_id": None, "title": None, "question": None}
+
+
+class _Experiments(Protocol):
+    def plans(
+        self, tasks: Iterable[TaskRecord], /
+    ) -> tuple[list[tuple[TaskRecord, ExperimentPlan]], list[dict[str, object]]]: ...
+    def readback(self, task_id: UUID, /) -> dict[str, Any]: ...
+
+
+class _Goals(Protocol):
+    @property
+    def store(self) -> GoalStore: ...
+
+
+class _Host(Protocol):
+    """What the factor page reads of the Host's operations."""
+
+    @property
+    def experiments(self) -> _Experiments: ...
+    @property
+    def goals(self) -> _Goals: ...
+    @property
+    def workspace_session(self) -> Any: ...
+
+
+@lru_cache(maxsize=512)
+def factor_came(readback: Callable[[UUID], dict[str, Any]], task: str) -> factor_page.FactorCame:
+    """What a finished factor study was asked and came to. Its results never change and a list says
+    them at each visit, so they are read once."""
+    body = readback(UUID(task))
+    return factor_page.factor_came(body, factor_horizon(body["document"]["factor"]))
+
+
+def read_workbench_factors(host: _Host, query: Mapping[str, list[str]]) -> dict[str, Any]:
+    """The factor page's one read: every finished factor study, the newest first, under the goal
+    that asked it, how many more are under way (`running`), and the results (`test`) of the one the
+    query names (`study`), else of the newest, with the paper behind each factor (`sources`): one
+    opens at `papers_at` and its DOI, since the page itself names no address outside the machine.
+
+    One bad record never takes the page: a Task or a plan that cannot be read is named beside the
+    rest (`lost`), and where the results asked for cannot be read back, `unread` says why."""
+    if set(query) - {"study"}:
+        raise LocalWebError("workbench.query_field_unknown")
+    batch = host.workspace_session.task_control_registry.record_collection()
+    planned, refusals = host.experiments.plans(
+        task for task in batch.records if task.lifecycle not in _STOPPED
+    )
+    lost = [task_record_refusal(task) for task in batch.refused_task_ids] + refusals
+    asked_for = [one for one in planned if "factor" in one[1].document]
+    studies = {
+        str(task.task_id): (task, plan) for task, plan in asked_for if task.lifecycle is _FINISHED
+    }
+    try:
+        goals = goals_of(ledger()[0], studies)
+    except DataError as error:
+        return refused(public_failure(error, "experience.history_unavailable"))
+    said = {
+        goal: _NO_GOAL | {"goal_id": goal}  # nobody's question: such a test goes by its day
+        if opened_by_host(declared.title)
+        else {"goal_id": goal, "title": declared.title, "question": declared.objective}
+        for goal in {*goals.values()}
+        if (declared := host.goals.store.declaration_of(UUID(goal))) is not None
+    }
+    rows = [
+        {
+            "study": key,
+            **said.get(goals.get(key), _NO_GOAL),
+            "horizon": factor_horizon(plan.document["factor"]),
+            "factors": len(plan.document["factor"]["factor_ids"]),
+            "ended_at": task.updated_at.isoformat(),
+        }
+        for key, (task, plan) in studies.items()
+    ]
+    rows.sort(key=lambda row: row["ended_at"], reverse=True)
+    study = _optional(query, "study") or (rows[0]["study"] if rows else None)
+    test, unread = None, next((one for one in lost if one["task_id"] == study), None)
+    if study is not None and unread is None:
+        if study not in studies:
+            raise LocalWebError("local_web.query_parameter_invalid:study")
+        horizon = factor_horizon(studies[study][1].document["factor"])
+        try:
+            test = {"study": study} | factor_test(host.experiments.readback(UUID(study)), horizon)
+        except (ValueError, LookupError, OSError) as error:
+            failed = public_failure(error, "research_experiment.refused")
+            unread = refused(failed) | {"task_id": study}
+    running = len(asked_for) - len(studies)
+    listed = {"studies": rows, "running": running, "test": test, "unread": unread, "lost": lost}
+    sources = page_sources(one["factor"] for one in (test or {}).get("factors", ()))
+    return {"status": "FACTORS", **listed, "sources": sources}

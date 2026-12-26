@@ -9,7 +9,7 @@ import shlex
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from alphalattice.interface.local_application.cli_invocation import environment
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
@@ -26,6 +26,45 @@ its entry, since one Task can have two reviews."""
 _OFFER_DEPTH = 5
 """How deep the collector looks for offered requests: `workspace show`'s are three parts down
 (`intents.0.flows.factor`), and a deeper part offers none."""
+
+
+def found_offers(body: dict[str, Any]) -> list[tuple[str, str | None, str | None, dict[str, Any]]]:
+    """Each request an answer offers as it stands there: its name, its item's identifier, the
+    place of its part, and the request; the same named request offered twice is found once."""
+    found: list[tuple[str, str | None, str | None, dict[str, Any]]] = []
+    seen: set[str] = set()
+
+    def walk(value: Any, place: str | None, depth: int) -> None:
+        if isinstance(value, dict):
+            for field in ("next_requests", "next_templates"):
+                offered = value.get(field)
+                if not isinstance(offered, dict):
+                    continue
+                named = next((str(value[f]) for f in _ITEM_IDENTIFIERS if value.get(f)), None)
+                for name, request in offered.items():
+                    if not isinstance(request, dict) or (
+                        field == "next_templates" and not request.get("operation")
+                    ):
+                        continue  # CLI-only templates describe a command and choices, not a request
+                    key = json.dumps((name, request), sort_keys=True, default=str)
+                    if key not in seen:
+                        seen.add(key)
+                        found.append((name, named, place, request))
+            parts = [
+                (key, inner)
+                for key, inner in value.items()
+                if key not in {"next_requests", "next_templates"}
+            ]
+        elif isinstance(value, list):
+            parts = [(str(index), inner) for index, inner in enumerate(value)]
+        else:
+            return
+        if depth < _OFFER_DEPTH:
+            for key, inner in parts:
+                walk(inner, key if place is None else f"{place}.{key}", depth + 1)
+
+    walk(body, None, 0)
+    return found
 
 
 def offered_requests(
@@ -47,29 +86,7 @@ def offered_requests(
     Returns:
         Each offered request by the name ``--action`` takes.
     """
-    found: list[tuple[str, str | None, str | None, dict[str, Any]]] = []
-    seen: set[str] = set()
-
-    def walk(value: Any, place: str | None, depth: int) -> None:
-        if isinstance(value, dict):
-            offered = value.get("next_requests")
-            if isinstance(offered, dict):
-                named = next((str(value[f]) for f in _ITEM_IDENTIFIERS if value.get(f)), None)
-                for name, request in offered.items():
-                    key = json.dumps((name, request), sort_keys=True, default=str)
-                    if isinstance(request, dict) and key not in seen:
-                        seen.add(key)
-                        found.append((name, named, place, request))
-            parts = [(key, inner) for key, inner in value.items() if key != "next_requests"]
-        elif isinstance(value, list):
-            parts = [(str(index), inner) for index, inner in enumerate(value)]
-        else:
-            return
-        if depth < _OFFER_DEPTH:
-            for key, inner in parts:
-                walk(inner, key if place is None else f"{place}.{key}", depth + 1)
-
-    walk(body, None, 0)
+    found = found_offers(body)
     counts = Counter(name for name, _named, _place, _request in found)
     labels = [
         name if place is None or counts[name] == 1 else f"{name}:{named or place}"
@@ -136,7 +153,36 @@ def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
     return " ".join(shlex.quote(str(part)) for part in parts)
 
 
+_POWERSHELL_WORD: Final = re.compile(r"'((?:[^'\u2018-\u201b]|(['\u2018-\u201b])\2)*)'|(\S+)")
+
+
+def split(line: str, quoting: str) -> list[str] | None:
+    """The parts of a line `join` made, as its shell reads them back; None for any other line, or
+    one these rules would not write again letter for letter."""
+    if quoting == "powershell":
+        found = _POWERSHELL_WORD.finditer(line.removeprefix("& "))
+        parts = [word[3] or re.sub(r"(['\u2018-\u201b])\1", r"\1", word[1] or "") for word in found]
+    else:
+        try:
+            parts = shlex.split(line)
+        except ValueError:
+            return None
+    return parts if parts and join(parts, quoting) == line else None
+
+
 _STAND_IN = re.compile(r"<[^<>]+>")
+
+
+def stand_in(line: str, part: str, name: str, quoting: str) -> str | None:
+    """A line `join` made with one argument left as `<name>`, for its caller to put back; None
+    when the line does not hold that argument."""
+    forms = (
+        (_powershell(part), _powershell_native_argument(part))
+        if quoting == "powershell"
+        else (shlex.quote(part),)
+    )
+    held = next((form for form in forms if form in line), None)
+    return None if held is None else line.replace(held, f'"<{name}>"', 1)
 
 
 _BUNDLE_PATH_FLAGS = frozenset(

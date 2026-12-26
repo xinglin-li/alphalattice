@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pydantic import ValidationError
 
+from alphalattice.control.product_host.composition.company_name_display import show_preparation
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
     invalid_plan_document,
@@ -82,7 +83,9 @@ def execute(
             assert request.task_id is not None
             return operations.input_capture.readback(request.task_id)
         case "PREPARATION_PREVIEW":
-            return operations.preparation.preview(request.task_id)
+            prepared = operations.preparation.preview(request.task_id)
+            show_preparation(prepared, caller, lambda: operations.review)
+            return cast(dict[str, object], prepared)
         case "WORKSPACE_PREPARE_READBACK":
             return operations._preparation_readback(request.task_id)
         case "WORKSPACE_PREPARE_PLAN":

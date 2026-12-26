@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -36,7 +36,14 @@ fields. Help and `operation list` describe installed operations and grant no
 permission. `--lang zh` changes detail wording with English fallback; codes,
 fields and authority stay unchanged.
 
-For all registered commands by help group, see the [Command reference](commands.md).
+The [Command reference](commands.md) lists the commands from the operation table
+by help group. The CLI's top-level help also lists commands that select a
+workspace before contacting its Host.
+
+Ask your agent "Show me a five-minute trial.", or run `alphalattice tryout run` from your
+project yourself, to open or resume the trial in its own numbered workspace. If another
+workspace's Host holds the data root, the command reports `data_layer.host_running` with
+the available next step.
 
 If a Host stops at its memory limit or aborts, the next Host keeps the interrupted
 Task available through `recovery show`. When `recovery run` hands the Task back
@@ -88,7 +95,8 @@ Terminal-attached Hosts also trim by default and continue serving.
 ## Open the Workbench
 
 On a serving Host, run `alphalattice --workspace <workspace> workbench link`.
-Open the answer's `workbench.launch_url` in a browser. Each link opens once.
+Open the answer's `workbench.launch_url` in a browser. Each link opens once, and again in
+the browser where the Workbench is already open.
 Run the command again to get another link. If your Session is already bound,
 you can omit `--workspace`. The offer appears in the displayed answer and
 stays out of the file written by `--output`.
@@ -103,14 +111,21 @@ For example, in a shell with the installation on its path:
 alphalattice-mcp --workspace /path/to/workspace
 ```
 
-The AlphaLattice plugin for Claude Code registers this server, launched by name
-as `alphalattice-mcp`. It starts where AlphaLattice is installed as a tool
-(`uv tool install`, as [Upgrading](upgrading.md) shows) or its scripts are
-otherwise on the path Claude Code runs with; a release run through uvx in its
-isolated mode puts nothing on that path, so Claude Code reports the server as failed and its
-agents use the CLI as before. AlphaLattice's specialist subagents always send their
+The AlphaLattice plugin starts this server through uv, with nothing installed first. The
+server is connected at once: it lists its tools, and downloads and installs the release
+behind that answer. A call made meanwhile waits up to 45 seconds. If the release is still
+on its way, the answer says how many MB have arrived and asks for the same call again. A
+download that fails is tried again while the session is open. A later session starts from
+uv's cache and needs no network. AlphaLattice's specialist subagents always send their
 routes through the CLI: a subagent working in the background cannot ask you to approve
-an MCP tool, so its call would be refused. The server's tools are a first use's own requests, each
+an MCP tool, so its call would be refused. One case differs: in a Codex session that may
+only read, a review's specialist hands its answer to `bundle_submit`, which needs no approval,
+and the Host writes the answer file. There, too, the lead's own next steps of an open first use go
+through `wait_task` with no approval: `first-use prepare` run again, `strategy-book controls`,
+`strategy-book review` and `review continue`. The Host takes them only from the session that
+leads the first use, for that first use's own review, until it closes or 24 hours pass; otherwise
+the answer gives the command.
+The server's tools are a first use's own requests, each
 named by its command (`workspace show` is `workspace_show`, `road run` is
 `road_run`, `bundle submit` is `bundle_submit`), with the command's fields. The
 commands the client composes stay the CLI's: those that send several requests
@@ -134,10 +149,13 @@ has opened, the tool named with no workspace serves the one that first use recor
 that first use is unfinished, starting a new workspace, here or with `serve`, starts the
 recorded one instead; the answer's `first_use` gives its date and the commands that resume
 it. Once it has completed, a start naming another is refused with the recorded workspace's
-start. `serve --new-research` starts separate research either way. A release folder's
+start. `serve --new-research` starts separate research either way. `serve --use-this-copy`
+makes a copied folder the workspace in place of the one it was copied from, only on the
+person's yes. A release folder's
 declaration names the sha256 of its wheel and two runtime files: the server starts with
 the session, before any install, only from verified copies of those files, and its first
-start downloads their locked set. A changed or missing file refuses the start.
+start downloads their locked set behind its first answers, as the plugin's does. With a
+changed or missing file nothing is started, and each call is answered with the reason.
 First use from a release folder checks the release's own launcher. If the check fails,
 the reply names the launcher and the reason. The project's Codex settings make the first
 turn wait for the server. If Codex still lists no `serve_workspace`, it has not started
@@ -173,7 +191,8 @@ and adds the workspace the server found in this project.
 
 Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
 URI with `resources/read` in the workspace that received it. The resource is
-the original saved JSON answer, including its UTF-8 bytes. The stdio session
+the original saved JSON answer, including its UTF-8 bytes. A `step` prints what its
+command prints and always gives its whole answer this way. The stdio session
 keeps its eight newest result resources, which expire when that session ends.
 
 ## Answers and refusals
@@ -290,7 +309,9 @@ through stdin to `request --file -`.
 When `goal submit` returns `INCOMPLETE`, read `missing` for the items to correct.
 If the outcome conflicts with the criteria, use the outcome the recorded answers
 require, or correct the criterion answers and cite why a criterion was unmet.
-The offered resubmission keeps the Goal and the evidence it already names.
+The offered resubmission keeps the Goal and the evidence it already names. For a
+research of judged strategy files it cites that research's own tries, so one in
+which nothing passed can also be completed, with its criteria `NOT_MET`.
 `goal show` returns the outcome recorded in the sealed submission. An unresolved
 Goal with no conclusion reports `QUESTION_OPEN`.
 
@@ -344,6 +365,90 @@ the same way. In a terminal the command asks about each one itself, and its answ
 `missing_workspaces` says what each question came to. Unconfirmed, a workspace keeps its results
 and backups. See [storage and workspace care](data-and-care.md#storage).
 
+## Put another strategy to work
+
+While one strategy runs, another starts only in its place, and `strategy activate` is refused.
+`alphalattice strategy deploy <package>` asks the person one question:
+what starts, what stops, from which session, what the daily schedule does and how the strategy's
+own run did. Nothing starts before their yes, given on the page or relayed with
+`--person-said` and the question's `--question-id`. If anything the question states has changed by
+then, nothing starts and the question is asked again as it now stands.
+
+On the yes the strategy starts from its own reviewed book in the service that is already running,
+and an enabled daily schedule moves to it. Until it is ready the old one runs; a refused start
+changes nothing. What the old strategy decided still settles under its own name, and its record
+stays readable. The same command with the old name brings it back. It goes on in its own record
+when a daily update could catch it up: a gap of at most a year, within its models' last session.
+Past that, or with a newer reviewed book, it begins a new record from that book. The question says which, how many
+sessions are worked out afterwards and about how many minutes that takes. Such a session is
+marked as not in time and never counts in the forward record.
+
+A workspace that already runs two strategies keeps both. The question then asks which one goes;
+a relayed answer names it with `--in-place-of`.
+
+`alphalattice strategy deactivate` stops whatever runs. There is no daily update until a strategy
+is put to work again.
+
+## Questions the person can answer on the page
+
+An open Workbench shows each question an agent asked, with its choices as buttons, on Overview
+under Yours to decide. The agent points the person there instead of asking the same
+thing again; an answer given in the conversation still counts. The first answer stands, and the
+other is refused with the first one's choice, place and time. The record says which place an
+answer came from, not who gave it. A no to the network stands until the person
+changes the setting or raises it; relay a no given in the conversation with
+`alphalattice decision answer --decision <id> --answer decline --person-said "NO_AS_SAID" --asked "QUESTION_AS_ASKED"`.
+
+While the Workbench is open, the answer that asks also offers
+`alphalattice decision wait --decision <id>`. It returns at the person's answer from
+either place, or after two minutes. An agent whose turn has ended runs it again when the person
+says to go on. With the Workbench closed it returns at once, and the question is asked in the
+conversation.
+
+## Find what a list of companies says in its filings
+
+Ask your agent in your own words. It turns the question into phrases a filing would print, writes them in a file and puts them to the SEC's own full-text search, over filings from 2001 on. Three questions, each with its file and with what the filings answered on 24 December 2026:
+
+**"Which S&P 500 companies say this quarter that they are short of labor?"** 59 companies.
+
+```yaml
+phrases: [labor shortage, labor shortages]
+companies: SP500            # or NASDAQ100, DJIA, or a list of up to 520 tickers
+filed_from: 2026-10-01
+filed_to: 2026-12-23
+```
+
+**"Which of them say it for the first time?"** One, Apple, in its annual report of 3 November. The others had said it before, and are named with the filing. For a first time, give every wording a company may have used earlier.
+
+```yaml
+phrases: [labor shortage, labor shortages, shortage of labor, shortages of labor]
+companies: SP500
+filed_from: 2026-10-01
+filed_to: 2026-12-23
+first_since: 2001-01-01
+```
+
+**"Which of these twelve retailers raised their outlook in a press release?"** Ulta Beauty on 3 December and Walmart on 19 November. The search finds words, not meanings: another of the twelve may have said it in words not asked for.
+
+```yaml
+phrases: [raises fiscal, raises outlook, raises guidance, raising its full year]
+companies: [BBY, BURL, COST, DG, DLTR, HD, LOW, ROST, TGT, TJX, ULTA, WMT]
+filed_from: 2026-10-01
+filed_to: 2026-12-23
+forms: [8-K]                # else 10-K and 10-Q
+press_releases: true        # an 8-K's exhibits count too
+```
+
+`alphalattice evidence search --file "<workspace>/output/<session>/question.yaml"` answers each filing found with its company, form, dates and link, and names the companies it cannot speak for. It opens no filing. `alphalattice evidence quote` then opens at most 25 of them, by a file that names each with `null`:
+
+```yaml
+0000320193-26-000026: null
+```
+
+The answer shows the sentences that hold a phrase. With a sentence in place of `null`, the same command puts the company on the list, once, with each filing it is quoted from, and only for words that filing holds letter for letter.
+
+Both need the workspace's network and your consent to SEC filings, and spend its budget. A search that is stopped goes on when the same question is asked again. The companies above are examples of the command, not advice.
+
 ## Dates and network permission
 
 ```powershell
@@ -354,43 +459,54 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 
 `alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
 
-The first-use opening puts daily network access, who reads the Analyst bundles, and
-the daily committee choice in one `ask_now` list, with each question's `relay` first.
-The compact view gives the whole list priority over the continuation. If the list alone
-cannot fit, its marker names the saved answer or `--view full` to read the whole list.
-Make one native question call with a
-`questions` list built from each entry's `prompt` or `prompt_zh` for the person's language.
-Keep each question's `kind` and `relay` with the lead. Relay only the person's
-words that answer that question. If the person has not answered that question,
-leave it open and ask it again. For daily network access, yes uses
-`network set --enabled true` and `evidence-consent set --per-issuer 3`. No uses
-`network set --enabled false`. Both pass `--person-said` and
-`--question-code network.daily_updates`. Each offered question carries its `question_id`,
+The first-use opening asks one question, in `ask_now`: may AlphaLattice keep the workspace up
+to date each day, with up to three helpers reading the filings. Its `relay` comes first.
+The compact view gives it priority over the continuation. If it alone
+cannot fit, its marker names the saved answer or `--view full` to read it whole.
+While the Workbench is open its Overview shows this question, so `ask_now` is empty: the agent
+points the person there in one sentence and goes on, and `if_answered_here` keeps the same
+prompt and relay for an answer given in the conversation. With the Workbench closed, ask it
+with the native question tool from its `prompt`, or `prompt_zh` for a person who reads Chinese.
+Relay only the person's words that answer it. If the person has not answered it,
+leave it open and ask it again. Either answer is one command,
+`decision answer --decision <id> --answer approve --person-said "<their words>"`, or `decline`.
+On a yes the Host records what the question named, in this order: the SEC budget
+(`evidence-consent set --per-issuer 3`), who reads (`analyst-reads set --mode SUBAGENTS --bundles 512`)
+and the network (`network set --enabled true`). The network is last because its record is what
+says the question was answered: a stop before it asks the same question again, and repeating the
+yes records only what is still missing. An earlier choice of who reads is kept. Once the first use
+is over (reported, given up or past its hours, with its update and its review ended), the Host turns the
+daily update on by itself for the strategies that run, under that yes, and the answer that ends the
+first use says so in `daily_update`. It does this once: a schedule the person sets or turns off themselves
+since stays as they left it. Their stop, `network set --enabled false`, also turns off the daily update
+that this yes turned on; the network on again does not turn it back on. The three
+commands still take the yes one by one, each with `--question-code network.daily_updates`. A no
+changes no setting: this first use still finishes under its own delegation, and its review asks
+who reads. When the person says yes and
+changes a part, relay the yes first and then that part: `yes_but` holds the command that keeps
+the reading with the agent, and `evidence-consent set` changes the budget. While the network is
+held offline, the opening says why a yes waits. Each offered question carries its `question_id`,
 and each relay names it with `--question-id`; a relay under a registered code without it is
 refused (`person_confirmation.question_id_required`). The Host admits the answer only to the
 question it issued in this session and still holds open, settles that question in the same
-step, and records the words you showed (`--asked`) beside the registered words. The first
-use's daily committee question stays open after that first use completes: the person's answer,
-given after its report and relayed from the same session without `--goal`, sets the
-workspace's committee setting once; an abandoned first use's question stays withdrawn. The daily
-network yes is one answer sent as two commands: its second command, with the same words,
-belongs to that answer and is admitted once. Any other answer to a question already answered,
+step, and records the words you showed (`--asked`) beside the registered words. The commands
+of one yes belong to that answer and are each admitted once, whether each carries the whole answer or the part it is about.
+The same answer sent again while it stands reads the setting back. Any other answer to a question already answered,
 or one the Host never offered, is refused (`person_confirmation.question_answered`,
-`person_confirmation.question_not_issued`) and the setting keeps its value. The in-session Analyst option states
-the combined bundle size it can admit. An answered question drops out of the
-opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
+`person_confirmation.question_not_issued`) and the setting keeps its value. An answered question
+drops out of the opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
 
 ## The daily committee
 
 To declare capital for a book's liquidity read, run
 `alphalattice automation set --package <package> --capital-usd 1000000`.
-Use `--capital-usd 0` to clear it. `automation show` and Workbench Settings
-show the saved value. The committee uses it when a new floor opens to estimate
+Use `--capital-usd 0` to clear it. `automation show`
+shows the saved value. The committee uses it when a new floor opens to estimate
 trading days at 20% of causal average daily dollar volume over 20 sessions.
 The read names holdings without ADV20 and leaves earlier floors as recorded.
 
-The first-use opening includes the daily committee question. Use its printed relay, including after
-first use closes. On a yes, send
+First use convenes its own committee and does not ask about later days, which convene none until
+the person asks for it. `alphalattice committee ask-daily` then returns the question. On a yes, send
 `alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
 Use the offered question ID and relay only the person's words that answer that question.
 If the person has not answered that question, leave it open and ask it again.
@@ -411,7 +527,7 @@ date with `alphalattice committee open --update <task>`.
 
 ## Installed capabilities
 
-Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check with `plugin verify`, then [enable the exact fingerprint and confirm the effects](plugins.md#enable-and-approve) for a custom factor.
+Write a strategy of your own with `strategy new` and `strategy check`, export the days it would be given with `strategy days`, and see it beside its own list with `strategy judge` ([a strategy of your own](extending.md#a-strategy-of-your-own)). Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check with `plugin verify`, then [enable the exact fingerprint and confirm the effects](plugins.md#enable-and-approve) for a custom factor.
 
 `alphalattice plugin list` lists each installed capability with its plugin, effect, state and input schema, read from its manifest; no plugin code runs. `alphalattice plugin run factor.session_dollar_volume --params @params.json` runs one capability and answers its receipt. The command also takes each string, integer, number or boolean parameter of the capability's input schema, or array of them, as an option of its own, which its `--help` lists; any other parameter goes in the `--params` object, inline JSON or `@` and a file. The Host refuses by name, before anything runs, a capability it does not list, parameters the schema refuses (a missing or mistyped one, or one it does not declare), a capability that writes the ledger, and workspace plugins. Workspace custom factors run through research after the person approves recording their results. The Workbench's Plugins page shows the same list and a run form made from the schema.
 
@@ -428,8 +544,9 @@ or a standalone bundle for that update offers the open road. With no holding roa
 it reads an ended road's terminal result. If that road published a review, the
 command reads that exact review and gives its next steps.
 
-The first-use batch shows the Analyst subagent bundle ceiling and the estimated reading time at that ceiling.
-A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer.
+The opening's question names no bundle count: its relay records the ceiling the answer covers.
+A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer; while Overview shows
+the question, the answer offers its `decision wait`.
 In-session reading fits up to 300,000 combined bytes. If the person chose it and
 their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
@@ -455,16 +572,41 @@ answer marks delivery as uncertain. Read the offered Task or task list before
 resending work. Agent verbs spend their `--max-wait` allowance on each request,
 including the Activity read for `--notify codex-queue`.
 
+Run `alphalattice tryout run` from the project to open or resume its five-minute trial.
+Its list is the whole Nasdaq-100, as the QQQ fund's filing for 2026-09-30 holds it. It
+ships with the release and changes only with one. The trial downloads about 13 months of
+prices for them. Once they are in, the command applies the shipped illustrative
+12-minus-1 momentum rule to each stock's own prices and ranks the trial from highest to
+lowest. It prepares no Feature Panel and compares no sectors. A stock with too few prices
+to rank, such as one whose trading began later, is left out: `unranked` names it beside
+the ranking, and so does the review's scope. The trial saves its ranking once, with the
+rule's recipe and, for each stock, the hashes of the prices and corporate actions it read.
+Opening the trial again shows that same ranking, and its review reads it.
+Sent by your agent with your sentence (`--sentence`), the command also opens the trial
+workspace's network, gives the default SEC budget and starts the prices: a sentence that
+asks for the trial delegates those downloads to the agent, in that workspace alone, until the
+trial ends or a day has passed. What it opened then closes. If you turned that network off
+before, it stays off. Any other sentence, such as a
+question about the trial, opens nothing, and the agent asks you.
+An unreadable rule answers `tryout.rule_unreadable`. If the prices are not there,
+`tryout.prices_not_ready` offers the preparation plan.
+The `evidence` request beside the ranking reviews its eight highest-ranked stocks. In a new
+trial it first answers `product_host.evidence_task_adapter_absent` with one `install`
+request that names those eight. Send it as it stands, then send `evidence` again.
+
 The agent verbs `first-use prepare` and `strategy build` follow each Task they start to
 its end; `strategy-book review`, `review continue` and `road run` wait for the review road's
 next checkpoint. On Claude Code, run a wait or an agent verb in the foreground with
 `--max-wait 540` (the Bash call's `timeout` at 600000) and act on its printed answer, which
 leads with its step. At the first-use cap, run the continuation the answer prints with its fresh
-`--output`. On Codex, the agent verbs accept
+`--output`. On Claude Code, a new first use answers once as soon as its preparation is admitted,
+with `ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION`: the agent asks you its one question, and
+runs the printed continuation after your reply. The Host prepares the data meanwhile. On Codex, the agent verbs accept
 `--notify codex-queue` to return at once while the Host keeps its notification; a notice
 names the continuation when the Task ends, needs a decision or is deferred, for `strategy
 build` also when its Risk study first offers the Strategy controls, and for the
-review road when it reaches its next checkpoint. The
+review road when it reaches its next checkpoint. The notice comes once your agent has asked
+the Host nothing for a minute; news it read itself in the meantime sends none. The
 Host checks that its Codex home can read the thread before it registers the wake.
 If registration answers `local_client.codex_thread_not_found` or
 `local_client.codex_unreachable`, run `activity wait` in the foreground or start the

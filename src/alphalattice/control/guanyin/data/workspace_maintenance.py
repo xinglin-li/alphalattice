@@ -61,10 +61,9 @@ _DETAILS: dict[str, str] = {
         "completed is kept for the next plan; plan again to continue."
     ),
     "data.full_history_audit_approval_required": (
-        "The newest fetch disagrees with history this workspace holds for some listings "
-        "(a restated price or a back-adjusted action), which only a full-history audit of "
-        "those listings settles; nothing older was fetched. The data update's plan now "
-        "proposes that audit for them alone: confirm it, then resume this update."
+        "An earlier release stopped this update because the source changed a stored price or "
+        "dividend. Nobody has to answer that: plan the update again and run it, and it reads "
+        "those listings' whole history itself."
     ),
     "data.listing_updates_incomplete": (
         "One or more listing refresh units exhausted their bounded attempts."

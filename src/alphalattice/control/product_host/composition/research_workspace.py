@@ -14,6 +14,7 @@ import os
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
@@ -30,6 +31,9 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     absolute_recorded_data_root,
     read_research_workspace_document,
     resolve_workspace_data_root,
+)
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspacePurpose as WorkspacePurpose,
 )
 from alphalattice.capabilities.domain_contracts.retired_spellings import (
     PREPARED_BEFORE_RENAMES,
@@ -179,6 +183,25 @@ class ResearchWorkspaceCalibrationInput(_Contract):
     source_kind: Literal["RECORDED_INPUT_SNAPSHOT", "WORKSPACE_DATA_FEATURE"]
 
 
+class ResearchWorkspaceTakeover(_Contract):
+    """What a strategy took over when a person put it to work, written with the row that runs it.
+
+    One write of the manifest is the whole swap. The schedule is moved from this row afterwards,
+    so a Host stopped between the two finishes the move when it starts again.
+    """
+
+    replaced: tuple[str, ...]
+    """The strategies that ran until it started; their records stay under their own names."""
+    closes_after: date
+    """The last session they decide: the one before this strategy's first."""
+    schedule: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
+    """The daily schedule's setting the person's yes moved, by its hash; None where none was on."""
+    approved_at: datetime
+    """When the person said yes."""
+    relayed: dict[str, str] | None = None
+    """The question and their words as an agent relayed them; None from their own click."""
+
+
 class ResearchWorkspaceDecisionUpdate(_Contract):
     """The checkpoint a package's decisions continue, a QA state or a person's activation.
 
@@ -188,6 +211,13 @@ class ResearchWorkspaceDecisionUpdate(_Contract):
     strategy_package_id: str = Field(min_length=1)
     strategy_package_hash: str = Field(pattern=BLAKE3_PATTERN)
     checkpoint_hash: str = Field(pattern=BLAKE3_PATTERN)
+    takeover: ResearchWorkspaceTakeover | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """What it took over; None for a strategy started beside whatever ran."""
+    closes_after: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The last session it decides, once another took its place: it no longer runs, and its row
+    stays only so that what it decided until then is entered and settled under its own name."""
 
 
 class ResearchWorkspaceExperimentInput(_Contract):
@@ -270,6 +300,7 @@ class ResearchWorkspaceManifest(_Contract):
     model_training_inputs: tuple[ResearchWorkspaceModelTrainingInput, ...] | None = None
     data_root: str | None = Field(default=None, exclude_if=lambda value: value is None)
     """Absolute launch location, outside the portable research identity."""
+    purpose: WorkspacePurpose = Field(default="RESEARCH", exclude_if=lambda v: v == "RESEARCH")
     manifest_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
@@ -292,6 +323,7 @@ class ResearchWorkspaceManifest(_Contract):
         strategy_installation: Literal["NOT_INSTALLED", "NON_DEFAULT_RESEARCH"] | None = None,
         data_root: str | None = None,
         research_strategies: tuple[ResearchStrategyInstallation, ...] | None = None,
+        purpose: WorkspacePurpose = "RESEARCH",
     ) -> Self:
         """Seal normalized workspace declarations with absent optional fields excluded.
 
@@ -323,6 +355,7 @@ class ResearchWorkspaceManifest(_Contract):
             "kind": "ResearchWorkspaceManifest",
             "manifest_schema": "research-workspace-manifest-v2",
             "workspace_id": workspace_id,
+            "purpose": purpose,
             "default_strategy_package_id": default_strategy_package_id,
             "default_score_source_mode": default_score_source_mode,
             "strategy_artifacts": ordered,
@@ -386,6 +419,8 @@ class ResearchWorkspaceManifest(_Contract):
             ResearchWorkspaceError: Default strategy, installation/artifact keys, input uniqueness
                 or canonical manifest binding differs.
         """
+        if self.purpose == "TRYOUT" and self.decision_updates:
+            raise ResearchWorkspaceError("tryout.write_refused")
         if self.strategy_installation == "NOT_INSTALLED":
             if (
                 self.default_strategy_package_id is not None
@@ -460,7 +495,13 @@ class ResearchWorkspaceManifest(_Contract):
         return self
 
     @classmethod
-    def research_only(cls, workspace_id: str, *, data_root: str | None = None) -> Self:
+    def research_only(
+        cls,
+        workspace_id: str,
+        *,
+        data_root: str | None = None,
+        purpose: WorkspacePurpose = "RESEARCH",
+    ) -> Self:
         """Declare a workspace with strategy installation explicitly absent.
 
         Args:
@@ -477,6 +518,7 @@ class ResearchWorkspaceManifest(_Contract):
             strategy_artifacts=(),
             strategy_installation="NOT_INSTALLED",
             data_root=data_root,
+            purpose=purpose,
         )
 
     def research_installations(self) -> tuple[ResearchStrategyInstallation, ...]:
@@ -503,6 +545,11 @@ class ResearchWorkspaceManifest(_Contract):
                 ),
             )
         return (*legacy, *(self.research_strategies or ()))
+
+    def closes_after(self, package_id: str) -> date | None:
+        """The last session a strategy decides, once another took its place; None while it runs."""
+        rows = self.decision_updates or ()
+        return next((v.closes_after for v in rows if v.strategy_package_id == package_id), None)
 
     def with_bindings(self, **changes: Any) -> Self:
         """Preserve typed configuration when one owner replaces its bindings."""
@@ -633,6 +680,8 @@ def update_research_workspace_manifest(
     with gate.hold():
         current = read_research_workspace_manifest(workspace)
         updated = change(current)
+        if updated.purpose != current.purpose:
+            raise ResearchWorkspaceError("research_workspace.purpose_immutable")
         if updated != current:
             publish_research_workspace_manifest(workspace, updated)
             try:
@@ -692,7 +741,9 @@ def manifest_fields_hash(manifest: ResearchWorkspaceManifest, fields: Iterable[s
     return str(canonical_hash({name: values.get(name) for name in names}))
 
 
-def initialize_research_workspace(workspace: Path) -> None:
+def initialize_research_workspace(
+    workspace: Path, *, purpose: WorkspacePurpose = "RESEARCH"
+) -> None:
     """Create configuration only for a genuinely empty workspace, under its lease."""
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 
@@ -708,11 +759,72 @@ def initialize_research_workspace(workspace: Path) -> None:
         create_research_workspace_manifest(
             root,
             ResearchWorkspaceManifest.research_only(
-                f"research-{uuid4()}", data_root=str(data_root().resolve())
+                f"research-{uuid4()}", data_root=str(data_root().resolve()), purpose=purpose
             ),
         )
     finally:
         lease.close()
+
+
+def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
+    """Choose the open tryout, or the next number when its goal has ended."""
+    from alphalattice.control.product_host.publication.goals import (  # lazy: read trial state
+        GoalStore,
+    )
+
+    parent = project / "workspaces"
+    if parent.resolve() != parent:
+        raise ResearchWorkspaceError("tryout.first_use_workspace")
+    candidates = {
+        int(suffix): path
+        for path in (parent.iterdir() if parent.is_dir() else ())
+        if (suffix := path.name.removeprefix("tryout-")) != path.name
+        and suffix.isascii()
+        and suffix.isdecimal()
+        and not suffix.startswith("0")
+    }
+    if requested is not None and requested.parent != parent:
+        raise ResearchWorkspaceError("tryout.first_use_workspace")
+    pending: Path | None = None
+    latest_ended = 0
+    vacant: set[int] = set()
+    for number in sorted(candidates, reverse=True):
+        workspace = candidates[number]
+        if workspace.resolve() != workspace or not workspace.is_dir():
+            continue
+        manifest_path = workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
+        if not manifest_path.exists():
+            if not holds_foreign_files(workspace):
+                vacant.add(number)
+            continue
+        manifest = read_research_workspace_manifest(workspace)
+        if manifest.purpose != "TRYOUT":
+            continue
+        goal = GoalStore(workspace / "artifacts", manifest.workspace_id).tryout()
+        if goal is None:
+            pending = pending or workspace
+        elif goal.state == "OPEN":
+            if requested is not None and requested != workspace:
+                raise ResearchWorkspaceError("tryout.first_use_workspace")
+            return workspace
+        else:
+            latest_ended = max(latest_ended, number)
+
+    # An unallocated number exists within one step beyond the occupied names.
+    first_free = next(
+        number
+        for number in range(latest_ended + 1, latest_ended + len(candidates) + 2)
+        if number not in candidates or number in vacant
+    )
+    selected = pending or parent / f"tryout-{first_free}"
+    ended = candidates.get(latest_ended)
+    if (
+        requested is not None
+        and requested != selected
+        and (pending is not None or requested != ended)
+    ):
+        raise ResearchWorkspaceError("tryout.first_use_workspace")
+    return selected
 
 
 def relocate_workspace_data_root(

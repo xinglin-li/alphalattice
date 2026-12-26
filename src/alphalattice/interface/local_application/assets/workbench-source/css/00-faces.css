@@ -1,10 +1,10 @@
 /* Files are concatenated in name order after the generated parameters; that order is the cascade order. */
 @font-face {
-  font-family: "Geist";
+  font-family: "Inter";
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 100 900;
   font-display: swap;
-  src: url(/fonts/geist-latin.woff2) format("woff2");
+  src: url(/fonts/inter-latin.woff2) format("woff2");
 }
 @font-face {
   font-family: "Geist Mono";
@@ -13,29 +13,22 @@
   font-display: swap;
   src: url(/fonts/geist-mono-latin.woff2) format("woff2");
 }
+/* Chinese in common use (scripts/subset_chinese_font.py); fetched only by a page that draws some. A character it lacks falls to the machine's own face. */
+@font-face {
+  font-family: "Noto Sans SC";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(/fonts/noto-sans-sc.woff2) format("woff2");
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF;
+}
 html[data-theme=light],
 html[data-theme=light] body {
   color-scheme: light;
 }
-/* No scroll-padding on the root: with it, Chrome's reveal of a focused control inside the sticky
-   header (the theme select, Quick Open, the workspace chip) scrolled the document by half a
-   screen. Controls the keyboard reveals inside the page are centred by Geometry instead. */
-html {
-  scrollbar-gutter: stable;
-  scroll-behavior: smooth;
-}
 html[data-theme=dark],
 html[data-theme=dark] body {
   color-scheme: dark;
-}
-html[lang=zh-CN] strong,
-html[lang=zh-CN] b,
-html[lang=zh-CN] body :is(h1, h2, .list-row-main > strong, .form-title, .team-exchange-line > strong, .main-cell) { /* YaHei has no Medium weight, so a Chinese title needs Bold; 500 draws the body's Regular face. */
-  font-weight: var(--weight-strong);
-}
-html[lang=zh-CN] .editor-workbench-header strong,
-html[lang=zh-CN] .field label {
-  font-weight: var(--weight-label);
 }
 /* Surface assurance. Original palettes / brand optics are not overwritten. */
 html {
@@ -44,7 +37,7 @@ html {
 html[data-theme=dark],
 html[data-theme=dark] :is(input,select,textarea) {
   color-scheme: dark;
-  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  scrollbar-color: var(--line-strong) var(--scroll-track);
   scrollbar-width: thin;
 }
 html[lang=zh-CN] body {
@@ -55,12 +48,6 @@ html[lang=zh-CN] body[data-page][data-reading] :is(h1,h2,h3) {
   letter-spacing: 0;
 }
 html[lang=zh-CN] body :is(.object-heading h1) {
-  font-size: var(--style-large-title-size);
-  line-height: var(--style-large-title-leading);
-  letter-spacing: var(--style-large-title-tracking);
-}
-@media (width < 640px) {
-html {
-    scrollbar-gutter: auto;
-  }
+  font-size: var(--style-name-size);
+  line-height: var(--style-name-leading);
 }

@@ -894,6 +894,9 @@ for the study edges;
 `test: tests/integration/workspace_runtime/test_content_store.py::test_a_store_read_takes_sealed_bytes_at_their_name_and_full_proof_refuses_a_change`,
 `test: tests/integration/workspace_runtime/test_content_store.py::test_a_sealed_read_holds_no_file_open_and_starts_no_thread`
 for the store's reads;
+`test: tests/integration/product_host/composition/test_published_day.py::test_an_altered_published_file_refuses_on_the_page`,
+`test: tests/integration/product_host/composition/test_published_day.py::test_a_stages_altered_file_refuses_where_the_day_is_proved_and_not_on_a_page`
+for a page's read of a day;
 `private-test: test_review_continuation_clocks_bind_the_resolved_dossier_or_sealed_bundle`,
 `test: tests/integration/alternative_evidence/test_evidence_review_http_route.py::test_external_review_expiry_before_publication_keeps_the_assessment_but_not_a_publication`
 for review delivery clocks and genuine expiry, respectively.

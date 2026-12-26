@@ -164,3 +164,49 @@ def test_a_build_held_back_by_its_own_study_waits_for_it_then_asks_again(
     assert cli_contract.outcome_of(answer) == outcome, answer
     assert sent.count("MODEL_TRAINING_INPUT_PREPARE") == asked, sent
     assert ("STATUS" in sent[3:]) is (asked == 2 or ended == "BLOCKED"), sent
+
+
+_READ = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": "t-1"}
+_DONE = {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}
+
+
+@pytest.mark.proves("local_application.a_first_use_asks_at_its_admission")
+@pytest.mark.parametrize(
+    ("questions", "granted", "read", "asked"),
+    [
+        pytest.param(1, True, _READ, "RUNNING", id="runs"),
+        pytest.param(1, True, {**_DONE, "task_id": "t-1"}, "SUCCEEDED", id="done"),
+        pytest.param(
+            1, True, {**_READ, "status": "BLOCKED", "lifecycle": "BLOCKED"}, "BLOCKED", id="stopped"
+        ),
+        pytest.param(1, False, _READ, None, id="asked"),
+        pytest.param(0, True, None, None, id="nothing-to-ask"),
+    ],
+)
+def test_a_first_uses_questions_end_its_wait_at_the_admission(
+    questions: int, granted: bool, read: dict[str, Any] | None, asked: str | None
+) -> None:
+    """Whatever its preparation came to by the first read, the answer carries the Task as it
+    stands; a stopped one keeps its own way on, and only the Host's grant ends the wait."""
+    sent: list[dict[str, Any]] = []
+
+    def request(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        if document["operation"] == "STATUS":
+            assert read is not None
+            return read
+        sent.append(document)
+        return {"status": "REUSED_EXACT", "opening_asks": granted}
+
+    host = SimpleNamespace(workspace=Path("w"), timeout=120.0, goal="g", request=request)
+    chain = client._Chain(cast(Any, host), "first_use", float("inf"), receipt=lambda *_: None)
+    chain.person_questions = [{"code": "network.daily_updates"}] * questions
+
+    answer = client._asked(chain, {"kind": "FIRST_USE"}, {**_READ, "lifecycle": "QUEUED"})
+
+    opened = {"operation": "GOAL_OPEN", "goal_declaration": {"kind": "FIRST_USE"}}
+    assert sent == [{**opened, "opening_asks": True}] * questions
+    assert (answer or {}).get("lifecycle") == asked
+    ends = asked in {"RUNNING", "SUCCEEDED"}
+    assert chain.ended_to_ask is ends
+    if ends:
+        assert client.outcome_of(answer) == "PENDING" and client._at_wait_cap(answer)

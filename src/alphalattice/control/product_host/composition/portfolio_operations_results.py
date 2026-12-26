@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import date
 from functools import partial
 from typing import (
@@ -45,6 +46,8 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 )
 
 if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
     _PUBLISHED_ARTIFACTS,
@@ -73,6 +76,8 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             return {}
         task = self.workspace_session.task_control_registry.task(projection.task_id)
         assert self.review is not None
+        if self.workspace_manifest.purpose == "TRYOUT":
+            return self.review.task_subject(task)
 
         # Only this operation needs evidence review projection.
         from .evidence_review_projection import (  # lazy: on use
@@ -196,6 +201,8 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
                 "task_record_hash": current["task_record_hash"],
                 "refused_at": "TASK_CONTROL",
             }
+        if accepted and self._automation is not None:
+            self._automation.command_completed()  # no worker returns from a waiting Task's cancel
         projection = self.dispatcher.status(task_id)
         return {
             **task_status_body(projection),
@@ -636,10 +643,25 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         publication_hash: str,
         *,
         readback: dict[str, object] | None = None,
+        floor: Callable[[str, str], Floor | None] | None = None,
+        proved: bool = True,
     ) -> dict[str, object]:
         """Read the exact review origin, reusing a matching result verified in this request."""
-        body = read_review_update(self, task_id, publication_hash, readback=readback)
+        body = read_review_update(
+            self, task_id, publication_hash, readback=readback, floor=floor, proved=proved
+        )
         return cast(dict[str, object], body)
+
+    def _published_day(
+        self,
+        selector: BookSelector,
+        floor: Callable[[str, str], Floor | None] | None = None,
+    ) -> PublishedDay:
+        """A day as a page opens it: its update as published, no stage of it proved again."""
+        from .published_day import PublishedDay  # lazy: a page's own read of a day
+
+        read = partial(self._read_review_update, floor=floor, proved=False)
+        return PublishedDay(selector, self.review, read)
 
     def evidence_refresh(
         self, selector: BookSelector | None, *, caller: str = "HUMAN"

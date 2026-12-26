@@ -161,7 +161,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "DATA_ISSUE_CONFIRM": Command(
         "issue",
         "confirm",
-        "Records a data issue's chosen option; from the CLI only under a person's grant.",
+        "Records a data issue's option; for a company the book holds, on a person's yes or grant.",
         "data_issue_case_token",
     ),
     "DATA_ISSUE_DELEGATE": Command(
@@ -341,8 +341,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EVIDENCE_PREPARE": Command(
         "evidence",
         "run",
-        "Prepares a book's evidence packets as a Task: acquires, reads and seals sources; no "
-        "findings.",
+        "Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: "
+        "acquires, reads and seals sources; no findings.",
     ),
     "EVIDENCE_INSTALL": Command(
         "evidence",
@@ -360,6 +360,18 @@ GRAMMAR: Final[dict[str, Command]] = {
         "evidence",
         "refresh",
         "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
+    ),
+    "EVIDENCE_SEARCH": Command(
+        "evidence",
+        "search",
+        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase; "
+        "opens none.",
+    ),
+    "EVIDENCE_QUOTE": Command(
+        "evidence",
+        "quote",
+        "Opens filings a search found, or places a company on its list by a sentence its filing "
+        "holds letter for letter.",
     ),
     "EVIDENCE_SELECT": Command(
         "evidence",
@@ -773,7 +785,10 @@ GRAMMAR: Final[dict[str, Command]] = {
         collection=True,
     ),
     "DECISION_ANSWER": Command(
-        "decision", "answer", "Records the person's choice for a pending plugin activation."
+        "decision",
+        "answer",
+        "Records the person's answer to a question an agent asked or to a pending plugin "
+        "activation.",
     ),
     "PLAN": Command(
         "strategy-book",
@@ -816,6 +831,22 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Lists past studies, installed results, updates and CRO reviews, a page at a time.",
         collection=True,
     ),
+    "RECORD_LIST": Command(
+        "record",
+        "list",
+        "Lists everything done in the workspace, the last moved first and a page at a time: each "
+        "entry's id and title, what was asked, what it came to, what it taught, how it stands and "
+        "how many files it tried.",
+        collection=True,
+    ),
+    "RECORD_SHOW": Command(
+        "record",
+        "show",
+        "Shows one entry whole by its id, or the id's last eight characters: what it rests on, "
+        "what was not done, what it taught, what comes next, and where it stopped with the "
+        "request that goes on; with --export, its report as one page too.",
+        "record_id",
+    ),
     "EXPERIENCE_READ": Command(
         "experience",
         "list",
@@ -842,6 +873,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "workspace, as known at a time, each with its text, its trials' classes and any cited "
         "fact that no longer stands; until the retrieval models are installed, from its full-text "
         "half alone, naming the missing vector half and its install.",
+    ),
+    "EXPERIENCE_RESEARCH": Command(
+        "experience",
+        "research",
+        "Reads a goal's research whole, as known at a time: its question, what it taught, and each "
+        "strategy file or study tried for it, in order, with what it came to and the mark it had "
+        "to pass; without a goal, the tries made for none.",
     ),
     "EXPERIENCE_SQL": Command(
         "experience",
@@ -896,11 +934,30 @@ GRAMMAR: Final[dict[str, Command]] = {
         "task_id",
         internal_consumers=("client:first-use prepare", "workbench:live-activation"),
     ),
+    "STRATEGY_DEPLOY": Command(
+        "strategy",
+        "deploy",
+        "Asks the person one question about putting a strategy to work: what starts, what stops, "
+        "from which session and what the daily schedule does; their yes starts it.",
+        "strategy_name",
+    ),
+    "STRATEGY_DAYS": Command(
+        "strategy",
+        "days",
+        "Writes what a strategy's file is given on each day of a span to a folder of Parquet "
+        "files, for your own research; it ends a year before the last session.",
+    ),
+    "STRATEGY_JUDGE": Command(
+        "strategy",
+        "judge",
+        "Runs a checked strategy file over the past beside holding its own list and shows its "
+        "scorecard; the same bytes again show the result they had, and a stopped run goes on.",
+        "strategy_file",
+    ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
-        "Stops an installed research strategy running forward; its history stays readable; a "
-        "person's.",
+        "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
         "strategy_package_id",
     ),
     "RESEARCH_STRATEGY_INSTALL": Command(
@@ -978,7 +1035,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STORAGE_EVIDENCE_REBUILD": Command(
         "storage",
         "rebuild",
-        "Deprecated, removed in 0.3.0: refuses; the retrieval store keeps no evidence index.",
+        "Deprecated: refuses; the retrieval store keeps no evidence index.",
     ),
     "STORAGE_PIN": Command(
         "storage",
@@ -1137,6 +1194,8 @@ PRIMARY: Final[tuple[str, ...]] = (
     "analysis_answer",
     "review_answer",
     "review_note",
+    "filing_question",
+    "filing_quotes",
     "event",
     "committee_message",
 )
@@ -1144,6 +1203,11 @@ PRIMARY: Final[tuple[str, ...]] = (
 first it allows (a study's declaration as its YAML text)."""
 
 FLAGS: Final[dict[str, str]] = {
+    "strategy_chance": "chance",
+    "strategy_idea": "idea",
+    "strategy_label": "label",
+    "strategy_change": "change",
+    "strategy_considered": "considered",
     "agent_role": "role",
     "agent_session": "session-id",
     "analysis_context_hash": "context",
@@ -1205,6 +1269,8 @@ FLAGS: Final[dict[str, str]] = {
     "foundation_admission_hash": "admission",
     "goal_hash": "revision",
     "goal_reference_id": "reference",
+    "filing_quotes": "quotes",
+    "filing_search_id": "search",
     "goal_id": "goal",
     "handoff_hash": "handoff",
     "history_cursor": "cursor",
@@ -1212,6 +1278,12 @@ FLAGS: Final[dict[str, str]] = {
     "history_kind": "kind",
     "history_as_of": "as-of",
     "history_limit": "limit",
+    "record_id": "id",
+    "record_kind": "kind",
+    "record_state": "state",
+    "record_words": "words",
+    "record_export": "export",
+    "person_sentence": "sentence",
     "experience_hypothesis": "hypothesis",
     "experience_method": "method",
     "experience_workspace": "from-workspace",
@@ -1235,6 +1307,7 @@ FLAGS: Final[dict[str, str]] = {
     "network_enabled": "enabled",
     "decision_id": "decision",
     "decision_answer": "answer",
+    "strategy_replaced": "in-place-of",
     "evidence_documents_per_issuer": "per-issuer",
     "evidence_total_documents": "documents",
     "evidence_total_bytes": "bytes",
@@ -1254,6 +1327,7 @@ FLAGS: Final[dict[str, str]] = {
     "research_input_id": "input",
     "research_input_plan_hash": "plan",
     "result_hash": "result",
+    "tryout_ranking_hash": "tryout-ranking",
     "review_dossier_hash": "dossier",
     "review_policy_hash": "policy",
     "review_publication_hash": "review",
@@ -1424,6 +1498,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
+            ("tryout", "The five-minute trial in its own workspace."),
             ("task", "A Task, the work a command started: show it, wait on it, cancel it."),
             ("reflection", "The recorded digest of a closed question."),
             ("activity", "The activity feed, and a wait on a Task or a goal."),
@@ -1489,6 +1564,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("calibration", "The calibration of a package's Portfolio input."),
             ("portfolio-update", "A Portfolio update settling observed sessions."),
             ("automation", "The daily research update, on or off."),
+            ("record", "Everything done in the workspace, each by its id."),
             ("history", "Past studies, results, updates and reviews."),
             ("experience", "Trials, measures and conclusions from recorded research."),
         ),

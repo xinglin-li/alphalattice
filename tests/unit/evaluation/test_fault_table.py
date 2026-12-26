@@ -196,10 +196,19 @@ def test_the_fault_table_names_every_pair_once(old, new, code):
 
 @pytest.mark.proves("evaluation.a_fault_case_holds_only_when_its_road_ends_in_positions")
 @pytest.mark.parametrize(("stopped", "loops"), [(6, False), (1, True)], ids=["goes-on", "loops"])
-def test_a_command_printed_again_is_a_loop_only_while_no_other_task_is_named(stopped, loops):
-    """A first use whose Host dies at each of its Tasks is sent again after every one."""
+@pytest.mark.parametrize(
+    ("printed", "answered"),
+    [("activity wait --task {}", None), ("first-use prepare", "{}")],
+    ids=["by-a-command", "by-the-answer"],
+)
+def test_a_command_printed_again_is_a_loop_only_while_no_other_task_is_named(
+    printed, answered, stopped, loops
+):
+    """A first use whose Host dies at each of its Tasks is sent again after every one, whether a
+    command or only the answer names the Task."""
     repeats, met = Repeats(), []
     for turn in range(6):
         task = uuid.uuid5(uuid.NAMESPACE_OID, str(turn % stopped))
-        met += [repeats.loop(f"activity wait --task {task}"), repeats.loop("first-use prepare")]
+        named = answered and answered.format(task)
+        met += [repeats.loop(printed.format(task), named), repeats.loop("first-use prepare", None)]
     assert any(met) is loops

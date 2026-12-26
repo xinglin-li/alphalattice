@@ -116,6 +116,66 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "unsettled-in-the-session": [
                 {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"}
             ],
+            "unsettled-on-a-half-day": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2025-11-28", "phase": "in-session"}
+            ],
+            "unsettled-with-a-late-older-close": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "late-close",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-28",
+                    "known": "2026-07-31",
+                    "scale": 0.001,
+                },
+            ],
+            "unsettled-on-its-own-ex-day": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-29",
+                    "amount": 0.26,
+                    "known": "2026-07-30",
+                },
+            ],
+            # The day's own dividend stands beside its unsettled row, and settles at another amount.
+            "unsettled-on-its-own-ex-day-corrected": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-29",
+                    "amount": 0.21,
+                    "known": "2026-07-29",
+                    "restated": {"known": "2026-07-31", "amount": 0.26},
+                },
+            ],
+            "unsettled-on-its-own-ex-day-corrected-to-none": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-29",
+                    "amount": 0.21,
+                    "known": "2026-07-29",
+                    "restated": {"known": "2026-07-31", "amount": 0.0},
+                },
+            ],
+            "unsettled-with-an-older-dividend-corrected-too": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                *(
+                    {
+                        "kind": "dividend",
+                        "symbol": "AAPL",
+                        "ex": ex,
+                        "amount": 0.21,
+                        "known": ex,
+                        "restated": {"known": "2026-07-31", "amount": 0.26},
+                    }
+                    for ex in ("2026-07-21", "2026-07-29")
+                ),
+            ],
             "unsettled-with-an-ex-day": [
                 {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
                 {

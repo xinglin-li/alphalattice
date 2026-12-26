@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
+import exchange_calendars
 import numpy as np
 import pytest
 
@@ -83,3 +84,30 @@ def test_membership_clock_uses_observation_close_and_decision_deadline(
         decided_at=datetime.fromisoformat(decided),
         not_before=date(2026, 1, 1),  # A historical catch-up target grants no earlier knowledge.
     ) == date.fromisoformat(expected)
+
+
+@pytest.mark.proves("market_data_ops.membership_takes_its_observation_close_and_deadline")
+@pytest.mark.parametrize(
+    ("public_day", "accepted_at", "first_session"),
+    [
+        ("2026-11-27", "2026-11-27T17:59:00+00:00", "2026-11-27"),
+        ("2026-11-27", "2026-11-27T18:01:00+00:00", "2026-11-30"),
+        ("2026-11-27", None, "2026-11-30"),
+        ("2026-11-28", "2026-11-28T16:00:00+00:00", "2026-11-30"),
+        ("2026-12-31", None, "2027-01-04"),
+        ("1994-03-07", None, "1994-03-08"),
+    ],
+)
+def test_filing_membership_starts_when_its_filing_is_public(
+    public_day: str, accepted_at: str | None, first_session: str
+) -> None:
+    """Filing dates without a time take the next formation, even on an early close."""
+    from alphalattice.foundation.market_data_ops.sources.filings import filing_membership_clock
+
+    day = date.fromisoformat(public_day)
+    default = exchange_calendars.exchange_calendar.GLOBAL_DEFAULT_START.date()
+    assert (day < default) == (day.year == 1994)  # the owner holds a day the library's omits
+    assert filing_membership_clock(
+        day,
+        None if accepted_at is None else datetime.fromisoformat(accepted_at),
+    )[1] == date.fromisoformat(first_session)

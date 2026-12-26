@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,16 +49,33 @@ def person_question(code: str, *, operation: str | None = None) -> dict[str, Any
     }
 
 
-def offered_question(question: Mapping[str, Any], question_id: str) -> dict[str, Any]:
+def offered_question(
+    question: Mapping[str, Any],
+    question_id: str,
+    *,
+    on_the_page: bool = False,
+    goes_on: bool = False,
+) -> dict[str, Any]:
     """An offered question with the id the Host issued it under, which its own directions give
-    for the relay (`--question-id`), in each language."""
-    named = catalog_words()["person_question.named_by_id"]
+    for the relay (`--question-id`), in each language. With `on_the_page` the open Workbench
+    shows it, and its directions begin by sending the person there instead of asking it here;
+    an agent that `goes_on` meanwhile waits for no answer. The vendor kept with the question
+    is the Host's own."""
+    words = catalog_words()
+    named = words["person_question.named_by_id"]
+    said = "person_question.on_the_page_goes_on" if goes_on else "person_question.on_the_page"
+    page = [words[said]] if on_the_page else []
     return {
-        **question,
+        **{key: value for key, value in question.items() if key != "vendor"},
         "question_id": question_id,
+        **({"on_the_page": True} if on_the_page else {}),
         "way_on": {
             language: (" " if language == "en" else "").join(
-                (text, named[language].format(question_id=question_id))
+                (
+                    *(each[language].format(question_id=question_id) for each in page),
+                    text,
+                    named[language].format(question_id=question_id),
+                )
             )
             for language, text in question["way_on"].items()
         },
@@ -96,6 +113,8 @@ class AnalystReadLimit:
     minutes: int | None
     standing: bool = False
     """The question said its answer stands for later reviews in the workspace within its limits."""
+    yields: bool = False
+    """The answer granted this beside other things: a choice they made before stays as it is."""
 
     @classmethod
     def from_question(cls, question: Mapping[str, Any]) -> AnalystReadLimit:
@@ -129,6 +148,12 @@ class AnalystReadLimit:
         )
 
 
+DEPLOY_QUESTION = "strategy.deploy"
+"""Whether to put one strategy to work in place of what runs, on the terms its words state."""
+REPLACES: Final = "replace_"
+"""The choice of the running strategy that goes, before its name, where more than one runs."""
+HOST_WORDED = frozenset({ANALYST_READS_QUESTION, DEPLOY_QUESTION})
+"""The questions the Host words for each asking, around their registered words."""
 CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": ANALYST_READS_QUESTION}
 """Operations whose one question is a registered one: an uncoded relay of it can only be a
 retyped question, so it is refused with the code that carries the words."""
@@ -168,8 +193,8 @@ def relayed_question(operation: str, code: str | None, asked: str | None) -> tup
     """
     if code is not None:
         question = person_question(code, operation=operation)
-        if code == ANALYST_READS_QUESTION:
-            # Only the Host can match these sized words to the pending offer.
+        if code in HOST_WORDED:
+            # Only the Host can match these words to the pending offer.
             if asked is None:
                 raise ValueError("person_confirmation.question_missing")
             return asked, code
@@ -193,7 +218,7 @@ def asked_questions(operation: str, proposed: object) -> list[dict[str, Any]]:
         else {}
     )
     return [
-        by_code[code] if code == ANALYST_READS_QUESTION else person_question(code)
+        by_code[code] if code in HOST_WORDED else person_question(code)
         for code, entry in _catalog().items()
         if code in by_code and operation in entry["ask_operations"]
     ]

@@ -8,12 +8,11 @@ the existing advancement store until the Portfolio branch is ready to expose.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
-from functools import partial
 from pathlib import Path
 from sys import getsizeof
 from typing import Any, Literal, Protocol, Self, cast
@@ -23,7 +22,6 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.calendar import calendar_read_scope
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -109,8 +107,6 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.product_host.maintenance.data_update import (
     InputStatus,
     WorkspaceDataUpdateApplication,
-    carried_input_statuses,
-    carrying_input_status,
     owner_answer,
     read_workspace_inputs,
     score_source_identity,
@@ -190,7 +186,6 @@ from alphalattice.investment.portfolio_strategy_lab.publication.advancement_ledg
     AdvancementLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
-from alphalattice.kernel.resources import register_task_resource
 
 SCHEMA = DECISION_ADVANCEMENT_SCHEMA
 STAGES = (
@@ -425,6 +420,15 @@ class _DataStopped(Exception):
         self.result = result
 
 
+def _work_asked(asked: TaskInputEnvelope) -> dict[str, object]:
+    """A dated update's sealed plan without the time of asking and the three hashes that hold it:
+    the daily update and an agent planning one day a moment apart ask for the same work."""
+    plan = cast("dict[str, Any]", asked.payload["plan"])
+    data, request = plan["data_plan"], plan["data_plan"]["request"]
+    asking = {"content_hash": None, "request_hash": None, "requested_at": None}
+    return {**plan, "data_plan": {**data, "request": request | asking} | asking} | asking
+
+
 def _blocked_by(result: StageExecutionResult) -> _DataStopped:
     """A data step that did not finish, as the update's block: its code, fitted as a caught
     refusal's (`failure_code_from`), and the cause its owner saw beside it."""
@@ -567,9 +571,6 @@ class DecisionAdvancementApplication:
         # Each running Task's Feature steps as its current execution verified them, carried to
         # that execution's later stages in this process (task_control.carried).
         self._verified: dict[UUID, tuple[UUID, _VerifiedFeatures]] = {}
-        # One execution's input statuses as it read them, rechecked by their revisions in its later
-        # stages in this process; its resource lifetime's end, whatever ends it, releases them.
-        self._inputs: tuple[UUID, BoundedMemo[tuple[Path, object, bool], InputStatus]] | None = None
 
     def implementation(self) -> str:
         """Bind advancement rule syntax and its scoring, calibration and decision owner identities.
@@ -765,6 +766,10 @@ class DecisionAdvancementApplication:
             if undated and str(owned["target_session"]) < latest.isoformat():
                 owned["latest_session"] = latest.isoformat()
             return owned
+        # One whose place another strategy took decides no later session, as past its models' epoch,
+        # and only what it decided until then is entered and settled.
+        closes = self.updates.manifest.closes_after(package_id)
+        last = checkpoint.epoch_end if closes is None else min(checkpoint.epoch_end, closes)
         history = self.updates.store.decision_history(checkpoint.history_hash)
         previous = history[-1] if history else None
         book = checkpoint.initial_book if previous is None else previous.book
@@ -773,7 +778,7 @@ class DecisionAdvancementApplication:
         if previous is not None and target < previous.observed_through:
             raise ValueError("research_update.target_before_publication")
         settlement_end = max(
-            [checkpoint.epoch_end]
+            [last]
             + ([] if pending is None else [pending.schedule.holding_end_session])
             + (
                 []
@@ -781,12 +786,16 @@ class DecisionAdvancementApplication:
                 else [previous.active_entry.entry.schedule.holding_end_session]
             )
         )
+        if closes is not None:
+            if not self.updates.owes(package_id):
+                raise ValueError("portfolio_update.not_installed")
+            target = min(target, settlement_end) if undated else target
         if target < checkpoint.epoch_start or target > settlement_end:
             raise ValueError("research_update.model_epoch_unavailable")
         decisions = tuple(
             p.formation_session
             for p in planned_local_qa_schedule(first, target)
-            if first <= p.formation_session <= min(target, checkpoint.epoch_end)
+            if first <= p.formation_session <= min(target, last)
         )
         source_changed = previous is not None and (
             self.updates._load_plan(previous.plan_hash).source_hash != self._source_now()
@@ -827,9 +836,7 @@ class DecisionAdvancementApplication:
         historical: list[str] = []
         observation_checks: list[tuple[int, date, str, str]] = []
         for index, binding in enumerate(bindings):
-            authority = self.scoring.authority_for_formation(
-                binding, min(target, checkpoint.epoch_end)
-            )
+            authority = self.scoring.authority_for_formation(binding, min(target, last))
             existing = self._historical_scores(
                 package_id, authority.authority.model_set.recipe_hash
             )
@@ -841,11 +848,9 @@ class DecisionAdvancementApplication:
                 needed.update(
                     p.formation_session
                     for p in planned_local_qa_schedule(
-                        seed.formation_sessions[-1], min(target, checkpoint.epoch_end)
+                        seed.formation_sessions[-1], min(target, last)
                     )
-                    if seed.formation_sessions[-1]
-                    < p.formation_session
-                    <= min(target, checkpoint.epoch_end)
+                    if seed.formation_sessions[-1] < p.formation_session <= min(target, last)
                 )
             if any(
                 not (
@@ -928,16 +933,35 @@ class DecisionAdvancementApplication:
         self._save("decision-programs", plan)
         return self._plan_body(plan, False)
 
+    def unfinished(self) -> UUID | None:
+        """The newest update of any strategy that has not ended, by its Task: its plan is bound to
+        the workspace's strategies as they stand, so none of them changes until it ends."""
+        return next(
+            (
+                task.task_id
+                for task in reversed(self.session.task_control_registry.tasks())
+                if task.input.input_schema_id == SCHEMA
+                and task.lifecycle
+                in (
+                    TaskLifecycle.QUEUED,
+                    TaskLifecycle.RUNNING,
+                    TaskLifecycle.RECOVERY_REQUIRED,
+                    TaskLifecycle.DEFERRED,
+                )
+            ),
+            None,
+        )
+
     def _in_flight(self, tasks: list[TaskRecord], package_id: str) -> dict[str, object] | None:
-        """The unfinished update that owns the package's plan, named by its Task; a later date
-        waits for it to end."""
+        """The unfinished update that owns the package's plan, named by its Task, one its data stage
+        stopped with the stock list still its own included; a later date waits for it to end."""
         for task in tasks:
             if task.lifecycle in (
                 TaskLifecycle.QUEUED,
                 TaskLifecycle.RUNNING,
                 TaskLifecycle.RECOVERY_REQUIRED,
                 TaskLifecycle.DEFERRED,
-            ):
+            ) or self.data.holds_list(task):
                 prior = self._plan_of(task, current=False)
                 if prior.package_id == package_id:
                     if (
@@ -1030,6 +1054,29 @@ class DecisionAdvancementApplication:
         network = {"network": {"operation": "NETWORK_ACCESS"}}
         return body | {"next_requests": ways | network, "person_questions": asked}
 
+    def expected_minutes(self, sessions: int) -> int | None:
+        """About how long an update over that many sessions takes here, by the newest one that
+        finished without a stop: its inputs once, then each session's own share. None before one.
+        """
+        registry = self.session.task_control_registry
+        for task in reversed(registry.tasks()):
+            if (
+                task.input.input_schema_id != SCHEMA
+                or task.lifecycle is not TaskLifecycle.SUCCEEDED
+                or task.started_at is None
+            ):
+                continue
+            receipts = registry.stage_receipts(task.task_id)
+            ended = {receipt.stage_id: receipt.observed_at for receipt in receipts}
+            decided: int = len(task.input.payload["plan"]["decision_sessions"])
+            if any(r.status != "VERIFIED" for r in receipts) or not decided:
+                continue
+            inputs = (ended[STAGES[2]] - task.started_at).total_seconds()
+            each = (ended[STAGES[-1]] - ended[STAGES[2]]).total_seconds() / decided
+            minutes: float = (inputs + each * sessions) / 60
+            return max(1, math.ceil(minutes))
+        return None
+
     def _plan_of(self, task: TaskRecord, *, current: bool = True) -> DecisionAdvancementPlan:
         if task.task_kind != ADVANCEMENT_TASK_KIND or task.input.input_schema_id != SCHEMA:
             raise ValueError("research_update.task_kind_invalid")
@@ -1097,6 +1144,18 @@ class DecisionAdvancementApplication:
                 joined=duplicate.duplicate_active and not resumes,
                 expected_task_hash=active.record_hash if resumes else None,
             )
+        asked = _work_asked(envelope)
+
+        def underway(task: TaskRecord) -> bool:
+            return (
+                task.task_kind == envelope.task_kind
+                and task.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING)
+                and _work_asked(task.input) == asked
+            )
+
+        # Read before the plan's freshness: the one under way may already have moved the data.
+        if duplicate is None and (first := next(filter(underway, registry.tasks()), None)):
+            return CommandAdmission(first.task_id, first.lifecycle.value, joined=True)
         retained = (
             duplicate.record
             if duplicate is not None
@@ -1127,7 +1186,11 @@ class DecisionAdvancementApplication:
         ):
             raise ValueError("research_update.source_changed_before_admission")
         admitted = registry.admit(
-            input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
+            input_envelope=envelope,
+            goal=goal,
+            plan=workflow,
+            observed_at=self.clock(),
+            same_work=underway,
         )
         task = admitted.record
         return CommandAdmission(
@@ -1416,14 +1479,8 @@ class DecisionAdvancementApplication:
             refusal code.
         """
         plan, stage = self._plan_of(task), work_item.stage_id
-        if self._inputs is None or self._inputs[0] != execution.execution_id:
-            self._inputs = None  # carried only where the execution's lifetime can release it
-            release = partial(self._release_inputs, execution.execution_id)
-            if register_task_resource("carried_input_status", release, settle_on_success=release):
-                self._inputs = (execution.execution_id, carried_input_statuses())
-        carried = carrying_input_status(self._inputs[1]) if self._inputs else nullcontext()
         try:
-            with verified_lifecycle_admissions(), carried:
+            with verified_lifecycle_admissions():
                 self._cancel(task)
                 value = self._step(plan, stage)
                 if value is None:
@@ -1437,11 +1494,6 @@ class DecisionAdvancementApplication:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=failure_code_from(error)
             )
-
-    def _release_inputs(self, execution_id: UUID) -> None:
-        """End an execution's carried input statuses (`execute_stage`), as its lifetime ends."""
-        if self._inputs is not None and self._inputs[0] == execution_id:
-            self._inputs = None
 
     def _execute(
         self,
@@ -1975,11 +2027,17 @@ class DecisionAdvancementApplication:
         return manifest_fields_hash(self.updates.manifest, fields)
 
     def _score_plan(
-        self, plan: DecisionAdvancementPlan, day: date, source: str, binding_index: int = 0
+        self,
+        plan: DecisionAdvancementPlan,
+        day: date,
+        source: str,
+        binding_index: int = 0,
+        *,
+        fields: str | None = None,
     ) -> StrategyScorePlan:
         return StrategyScorePlan.create(
             workspace_id=self.updates.manifest.workspace_id,
-            workspace_manifest_hash=self._owner_fields(SCORE_PLAN_FIELDS),
+            workspace_manifest_hash=fields or self._owner_fields(SCORE_PLAN_FIELDS),
             binding=plan.bindings[binding_index],
             formation_session=day,
             source_identity_hash=source,
@@ -2308,9 +2366,13 @@ class DecisionAdvancementApplication:
                 verified_feature_plans=verified_feature_plans,
                 verified_feature_preparations=verified_feature_preparations,
             )
+            # Another strategy's start or stop moves the fields this update bound: a finished one
+            # is then read by those it ran with, as its own sealed step holds them.
+            stands = plan.workspace_manifest_hash == self._bound_fields()
             for (index, day), v, sp in zip(plan.requests, feature_steps, score_plans, strict=True):
+                fields = None if stands else sp.workspace_manifest_hash
                 if (
-                    sp != self._score_plan(plan, day, step.source_hash, index)
+                    sp != self._score_plan(plan, day, step.source_hash, index, fields=fields)
                     or v.plan_hash != plan.content_hash
                 ):
                     raise ValueError("research_update.features_binding_invalid")

@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:b0f30f81ca8c1f0c089d97292c15989b50e566011fae302a7d67f5262acec11e",
+   "successor": "blake3:96fd8a9da97819193e5828b9b04328c0e789d8bbdc99ca8e9bfefd0e71cf5e18",
+   "change": "one-day-one-update",
+   "reason": "A dated update asked twice for one day joins the one under way, and a calibration or a book update whose data moved in the queue ends by its code instead of an unknown error. Neither changes what an update computes: only who is answered by which Task, and how a stale one stops"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ad4b6e8ccd72907b0b0e558e8ef0186d83721f0741e03ea1978750a2b70ab08e",
+   "successor": "blake3:4af3162f61d00bd43587fe71f0b5c0c2633f976dd8a57c90a5540f9de0fe8c93",
+   "change": "one-day-one-update",
+   "reason": "A dated update asked twice for one day joins the one under way, and a calibration or a book update whose data moved in the queue ends by its code instead of an unknown error. Neither changes what an update computes: only who is answered by which Task, and how a stale one stops"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:294f843d361e093d3be4ba263fbcbf0ca831c3d3fde5dd7557074f3e96c51209",
+   "successor": "blake3:e93c2a78901c42052d1a1f0030484c63e5ad7673ae5478a3523ba46e91ecb86b",
+   "change": "one-day-one-update",
+   "reason": "A dated update asked twice for one day joins the one under way, and a calibration or a book update whose data moved in the queue ends by its code instead of an unknown error. Neither changes what an update computes: only who is answered by which Task, and how a stale one stops"
+  }
+ ]
+}

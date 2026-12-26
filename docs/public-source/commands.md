@@ -34,7 +34,7 @@ Counts refusals over the last days (30 by default), most frequent first.
 
 ### decision answer
 
-Records the person's choice for a pending plugin activation.
+Records the person's answer to a question an agent asked or to a pending plugin activation.
 
 - Required `--answer`, `--decision`.
 - Optional `--person-said`.
@@ -43,7 +43,7 @@ Records the person's choice for a pending plugin activation.
 
 Lists everything waiting on a person, each with the request that takes it.
 
-This command has no command-specific arguments.
+- Optional `--decision`, `--wait-seconds`.
 
 ### goal abandon
 
@@ -96,7 +96,7 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 Opens a goal from its declaration and binds this agent session to it; the Host mints a new goal's id, and a goal_id opens only an existing goal.
 
 - Required `--file`.
-- Optional `--reason`, `<goal>`.
+- Optional `--reason`, `--from-step`, `<goal>`, `--opening-asks`, `--sentence`.
 
 ### goal profile
 
@@ -600,18 +600,37 @@ Shows the strategy-preparation declaration schema and the completed Alpha and Ri
 
 This command has no command-specific arguments.
 
+### strategy days
+
+Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.
+
+- Required `--first-day`, `--last-day`.
+
 ### strategy deactivate
 
-Stops an installed research strategy running forward; its history stays readable; a person's.
+Stops the strategy that runs, or the one named; its history stays readable; a person's.
 
-- Required `<package>`.
-- Optional `--person-said`.
+- Optional `--person-said`, `<package>`.
+
+### strategy deploy
+
+Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.
+
+- Required `<strategy-name>`.
+- Optional `--dir`, `--person-said`, `--in-place-of`.
 
 ### strategy install
 
 Installs a prepared strategy as non-default research in this workspace; the running service serves its packages at once.
 
 - Required `--task`.
+
+### strategy judge
+
+Runs a checked strategy file over the past beside holding its own list and shows its scorecard; the same bytes again show the result they had, and a stopped run goes on.
+
+- Required `<strategy-file>`.
+- Optional `--changed-from`, `--chance`, `--change`, `--considered`, `--idea`, `--label`.
 
 ### strategy plan
 
@@ -673,7 +692,7 @@ Shows how the lead reads a review's Analyst bundles, the person's standing answe
 Writes or continues a specialist's complete bundle in its own directory; names its answer file.
 
 - Required `--role`, `--dir`.
-- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--task`, `--update-publication`, `--update`.
+- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--task`, `--tryout-ranking`, `--update-publication`, `--update`.
 
 ### bundle submit
 
@@ -759,6 +778,12 @@ Previews a book's evidence preparation: scope, sources and prerequisites; no Tas
 
 - Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--update-publication`, `--update`.
 
+### evidence quote
+
+Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.
+
+- Required `--file`, `--search`.
+
 ### evidence refresh
 
 Requests an evidence refresh; the product runs no model, so use `bundle prepare`.
@@ -767,9 +792,15 @@ Requests an evidence refresh; the product runs no model, so use `bundle prepare`
 
 ### evidence run
 
-Prepares a book's evidence packets as a Task: acquires, reads and seals sources; no findings.
+Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.
 
-- Optional `--as-of`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--preparation`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--update-publication`, `--update`.
+- Optional `--as-of`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--preparation`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--tryout-ranking`, `--update-publication`, `--update`.
+
+### evidence search
+
+Asks the SEC's own full-text search which filings of a list of companies hold a phrase; opens none.
+
+- Required `--file`.
 
 ### evidence select
 
@@ -789,7 +820,7 @@ Shows a book's Evidence and CRO state, from preparation to published review.
 Submits an Analyst's answer to a prepared packet; accepted findings publish as a Task.
 
 - Required `--file`, `--context`, `--task`.
-- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`.
+- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--tryout-ranking`, `--update-publication`, `--update`.
 
 ### evidence-consent set
 
@@ -924,6 +955,12 @@ Records a review's note on an ended trial or Task, or on a goal, with its verdic
 
 - Required `--file`, `--reviews`, `--verdict`.
 
+### experience research
+
+Reads a goal's research whole, as known at a time: its question, what it taught, and each strategy file or study tried for it, in order, with what it came to and the mark it had to pass; without a goal, the tries made for none.
+
+- Optional `--known-at`, `--goal`.
+
 ### experience sql
 
 Answers one read-only SELECT over the history's views and their macros, at most 1,000 rows, with no table, file, network or path past them in reach; anything else is refused by name.
@@ -964,7 +1001,7 @@ Shows an input capture Task and the input version it published.
 
 ### issue confirm
 
-Records a data issue's chosen option; from the CLI only under a person's grant.
+Records a data issue's option; for a company the book holds, on a person's yes or grant.
 
 - Required `<case>`, `--evidence-hash`, `--option-hash`, `--option`.
 - Optional `--grant`, `--person-said`.
@@ -1039,6 +1076,19 @@ Shows what a running preparation has so far: its universe, then a preliminary ma
 Shows the latest preparation Task, or the one named, and the inputs it published.
 
 - Optional `--task`.
+
+### record list
+
+Lists everything done in the workspace, the last moved first and a page at a time: each entry's id and title, what was asked, what it came to, what it taught, how it stands and how many files it tried.
+
+- Optional `--cursor`, `--limit`, `--kind`, `--state`, `--words`.
+
+### record show
+
+Shows one entry whole by its id, or the id's last eight characters: what it rests on, what was not done, what it taught, what comes next, and where it stopped with the request that goes on; with --export, its report as one page too.
+
+- Required `<id>`.
+- Optional `--export`.
 
 ### research-update plan
 
@@ -1165,7 +1215,7 @@ This command has no command-specific arguments.
 
 ### storage rebuild
 
-Deprecated, removed in 0.3.0: refuses; the retrieval store keeps no evidence index.
+Deprecated: refuses; the retrieval store keeps no evidence index.
 
 - Required `--index`.
 

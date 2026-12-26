@@ -218,6 +218,17 @@ class LayerContract:
 
     def _bindings(self, value: Any, module_inventory: frozenset[CodeType]) -> list[Any]:
         """Validate a concrete binding and project the inputs its selected callable can reach."""
+        if (
+            inspect.isbuiltin(value)
+            and value.__module__ is None
+            and (holder := value.__self__) is not None
+        ):
+            # A C type's own method names no module: it is its type's, as a NamedTuple's
+            # constructor holds the tuple's.
+            owner = holder if inspect.isclass(holder) else type(holder)
+            self.dependency(owner.__module__)
+            self.dependency(owner.__module__ + "." + owner.__qualname__)
+            return []
         name = (
             value.__name__
             if isinstance(value, ModuleType)

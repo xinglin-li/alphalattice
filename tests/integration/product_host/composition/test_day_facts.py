@@ -1,0 +1,415 @@
+"""The result since the first day held, ours against the S&P 500's over the same days."""
+
+import os
+import sys
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID
+
+import pytest
+
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.portfolio_inputs.benchmark import build_portfolio_benchmark_surface
+from alphalattice.control.product_host.composition import day_facts, portfolio_result_context
+from alphalattice.control.product_host.composition.day_facts import (
+    index_returns,
+    replayed_days,
+    result_beside_index,
+    why_no_positions,
+)
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.market_data_ops.storage import duckdb as market_store
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+TEST_SOURCE = "src/alphalattice/control/product_host/composition/day_facts.py"
+
+
+def _index_opens(workspace):
+    """The index fund's own last stored opens by session: what a reader checks the page with."""
+    market = MarketDataRepository(workspace)
+    reference = FeatureStateRepository(workspace, market_data=market).market_reference("SPY")
+    listing = reference["listing_id"]
+    bars = market.raw_bar_tables({listing: None})[listing].to_pylist()[-5:]
+    assert not [a for a in market.actions(listing) if a.effective_date >= bars[0]["session_date"]]
+    return {bar["session_date"]: bar["open"] for bar in bars}
+
+
+def _settled(sessions, returns):
+    """Settled days as an update's record lists them: each opens where the one before ended."""
+    days = zip(sessions, sessions[1:], sessions[2:], returns, strict=False)
+    return [
+        {
+            "formation_session": formed.isoformat(),
+            "entry_session": entered.isoformat(),
+            "holding_end_session": ended.isoformat(),
+            "net_simple_return": ours,
+        }
+        for formed, entered, ended, ours in days
+    ]
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_our_result_stands_against_the_index_over_the_same_settled_days(qualified):
+    """Both start at the first open held and are compounded to the last open settled, each day's
+    under the day it was held, as Record names it. A day the index holds no closing open for
+    counts for neither."""
+    opens = _index_opens(qualified)
+    days = list(opens)
+    unpriced = days[-1] + timedelta(days=40)
+    settled = _settled([*days, unpriced], (0.01, -0.02, 0.03, 0.5))
+    said = result_beside_index(settled, index_returns(qualified, settled))
+    index = [opens[day] / opens[days[1]] - 1 for day in days[1:]]
+    ours = [0.0, 0.01, 1.01 * 0.98 - 1, 1.01 * 0.98 * 1.03 - 1]
+    assert [point["date"] for point in said["line"]] == [day.isoformat() for day in days[:-1]]
+    assert [point["index"] for point in said["line"]] == pytest.approx(index, abs=1e-6)
+    assert [point["ours"] for point in said["line"]] == pytest.approx(ours, abs=1e-6)
+
+
+@pytest.mark.proves("product_host.todays_first_read_loads_only_what_it_shows")
+def test_the_index_is_read_from_its_own_prices_alone(qualified, monkeypatch):
+    """A page asks one fund's prices and no more: no feature input, whose read loads the
+    catalogue, no manifest of every company, and no evidence hashed. Its figures are the sealed
+    benchmark's own, to the bit."""
+    sessions = day_facts.index_sessions(qualified)[-12:]
+    settled = _settled(sessions, [0.0] * 10)
+    sealed = build_portfolio_benchmark_surface(
+        workspace=qualified, formation_sessions=sessions[:10]
+    )
+    asked = []
+    for owner, name in (
+        (FeatureStateRepository, "feature_source_inputs"),
+        (MarketDataRepository, "current_quality_filtered_research_manifest"),
+        (market_store, "identity_blake3"),
+    ):
+        real = getattr(owner, name)
+        monkeypatch.setattr(
+            owner, name, lambda *a, _r=real, _n=name, **k: asked.append(_n) or _r(*a, **k)
+        )
+    index = index_returns(qualified, settled)
+    assert list(index.values()) == list(sealed.simple_returns)
+    assert list(index) == [day.isoformat() for day in sessions[:10]]
+    assert asked == []
+
+
+@pytest.mark.proves("product_host.todays_first_read_loads_only_what_it_shows")
+def test_a_days_rows_load_no_study_runner():
+    """The rows of a day come from a module that saved books share; the runner of new studies,
+    half a second of imports, loads with the one read that asks it."""
+    owner = "alphalattice.control.product_host"
+    probe = (
+        f"import sys, {owner}.composition.portfolio_result_context, {owner}.composition.day_facts; "
+        f"print('{owner}.research_authoring.execution' in sys.modules)"
+    )
+    said = spawn.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "src")},
+        check=True,
+    )
+    assert said.stdout.strip() == "False"
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_a_first_day_has_no_result_and_asks_for_no_price(tmp_path):
+    assert index_returns(tmp_path / "no workspace", []) == {}
+    assert result_beside_index([], {}) is None
+
+
+def _operations(cost, tmp_path):
+    """One saved book, run at a cost a side."""
+    ledger = SimpleNamespace(
+        load_result=lambda name: SimpleNamespace(economic_ledger_hash=f"{name} economics"),
+        load_economics={"result economics": SimpleNamespace(cost_bps_per_side=cost)}.get,
+    )
+    manifests = {UUID(int=7): SimpleNamespace(result_hash="result", program_hash="program")}
+    return SimpleNamespace(
+        application=SimpleNamespace(
+            ledger=ledger, pipeline=SimpleNamespace(find_for_task=manifests.get)
+        ),
+        workspace_session=SimpleNamespace(workspace=tmp_path),
+    )
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+@pytest.mark.parametrize(
+    ("cost", "said"), [("5", 0.02), ("10.0", 0.01), ("7.5", None)], ids=["5", "10", "not kept"]
+)
+def test_a_days_result_is_read_at_its_own_books_cost(monkeypatch, tmp_path, cost, said):
+    """The record keeps two costs a side; a book run at another has no result to show."""
+    lanes = {"5": {"series": [0.02]}, "10": {"series": [0.01]}}
+    performance = {"source_book_task_id": str(UUID(int=7)), "cost_lanes": lanes}
+    monkeypatch.setattr(day_facts, "index_returns", lambda *_: "the index")
+    monkeypatch.setattr(day_facts, "result_beside_index", lambda days, index: (days[0], index))
+    answer = day_facts.day_result(_operations(cost, tmp_path), performance)
+    assert answer == (None if said is None else (said, "the index"))
+
+
+def _ends(session):
+    """The end of a holding: the session it ends on, and that session's open."""
+    return {"holding_end_session": session, "holding_end_open_at": f"{session}T14:30:00+00:00"}
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_the_first_result_comes_when_the_holding_entered_before_this_day_ends():
+    """The day's own holding brings it only where none was entered before. It is due once the
+    prices of that session are in, two hours after a whole session's close."""
+    schedule = _ends("2026-12-24")
+    first = {"schedule": schedule, "publication": {"active_entry": None}}
+    assert day_facts.first_result(first) == ("2026-12-24", datetime(2026, 12, 24, 23, tzinfo=UTC))
+    entered = {"active_entry": {"entry": {"schedule": _ends("2026-12-23")}}}
+    before = day_facts.first_result(first | {"publication": entered})
+    assert before == ("2026-12-23", datetime(2026, 12, 23, 23, tzinfo=UTC))
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_a_replays_last_two_sessions_have_not_ended():
+    """Each session's holding opens at the next one and ends at the one after."""
+    sessions = [date(2026, 12, day) for day in (17, 18, 21, 22)]
+    rows = [{"session": day.isoformat(), "net_simple_return": 0.01} for day in sessions]
+    assert replayed_days(rows, sessions) == _settled(sessions, (0.01, 0.01))
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_an_update_of_no_saved_book_has_no_result(tmp_path):
+    """A day is still told when its first result comes."""
+    settled = {"5": {"series": [{"net_simple_return": 0.01}]}}
+    readback = {
+        "realized_performance": {"source_book_task_id": None, "cost_lanes": settled},
+        "schedule": {"formation_session": "2026-12-22", **_ends("2026-12-24")},
+        "publication": {"active_entry": None, "pending_proposal": None},
+    }
+    said = day_facts.day_facts(_operations("5", tmp_path), readback, [])
+    none = {"sectors": {}, "listed": {}, "chosen": {}, "put_off": []}
+    due = {"first": "2026-12-24", "due": datetime(2026, 12, 24, 23, tzinfo=UTC)}
+    assert said == {"result": None, "picked": "2026-12-22"} | due | none
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_a_workspace_without_a_price_store_has_no_index(tmp_path):
+    """Nothing is made there either: a page that only reads leaves the folder as it was."""
+    settled = {
+        "formation_session": "2026-12-14",
+        "entry_session": "2026-12-15",
+        "holding_end_session": "2026-12-16",
+    }
+    assert day_facts.index_sessions(tmp_path) == ()
+    assert day_facts.index_returns(tmp_path, [settled]) == {}
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.proves("product_host.a_days_holdings_stand_beside_the_whole_list")
+def test_each_industry_says_its_part_of_the_list_the_book_chooses_from(monkeypatch, tmp_path):
+    """The list is the book's own on the session its weights were formed, by its companies, those
+    of no industry on record among them."""
+    known = {"a": "Energy", "b": "Technology", "c": "Technology", "d": ""}
+    asked = []
+    monkeypatch.setattr(
+        portfolio_result_context,
+        "saved_portfolio_sectors",
+        lambda **named: asked.append(named["session"]) or {"by_listing": known},
+    )
+    operations = _operations("5", tmp_path)
+    operations.workspace_manifest = "manifest"
+    operations.application.ledger.load_program = lambda name: name
+    readback = {
+        "realized_performance": {"source_book_task_id": str(UUID(int=7))},
+        "schedule": {"formation_session": "2026-12-18"},
+        "position_rows": [{"listing_id": listing, "name": listing.upper()} for listing in "ad"],
+    }
+    held, listed = day_facts.day_sectors(operations, readback)
+    assert (asked, held) == ([date(2026, 12, 18)], {"A": "Energy"})
+    assert listed == {"Energy": 25.0, "Technology": 50.0, "": 25.0}
+
+
+@pytest.mark.proves("product_host.a_day_says_what_its_entry_could_not_buy")
+def test_a_day_names_each_company_the_entry_before_could_not_buy():
+    """Only one planned, not held before and not bought; one held on and one sold are the day's
+    own. A record without a missed order opens nothing more."""
+    listings, tickers = tuple("abcd"), ("KDP", "HAS", "MPC", "BKR")
+    entered = {
+        "missed_executions": 2,
+        "target_weights": [0.00496, 0.02, 0.0, 0.004],
+        "pretrade_weights": [0.0, 0.01, 0.02, 0.0],
+        "entry": {"weights": [0.0, 0.02, 0.0, 0.0], "schedule": {"entry_session": "2026-12-23"}},
+    }
+    asked = []
+    operations = SimpleNamespace(
+        _research_history=lambda: SimpleNamespace(
+            checkpoint=lambda name: SimpleNamespace(
+                ordered_listing_ids=listings, listing_labels=tickers
+            )
+        ),
+        data_issues=SimpleNamespace(
+            left_out=lambda day: (
+                asked.append(day) or [{"why": "data.left_out.prices", "symbols": ["KDP", "GEN"]}]
+            )
+        ),
+    )
+    publication = {"active_entry": entered, "checkpoint_hash": "checkpoint"}
+    said = day_facts.day_put_off(operations, {"publication": publication})
+    assert [(row["listing_id"], row["name"], row["planned"], row["why"]) for row in said] == [
+        ("a", "KDP", "0.50%", "data.left_out.prices"),
+        ("d", "BKR", "0.40%", ""),
+    ]
+    assert {row["since"] for row in said} == {"2026-12-23"} and asked == [date(2026, 12, 23)]
+    for none in (None, entered | {"missed_executions": 0}):
+        whole = {"publication": publication | {"active_entry": none}}
+        assert day_facts.day_put_off(None, whole) == []
+
+
+AXIS = ("a", "b", "c", "d")
+
+
+def _chosen(*parts, position=3, **checkpoint):
+    """Why a day's positions changed, of a book two scores choose one of by turns in two parts:
+    `parts` holds each score's own (component, scores, the part due today, the other part)."""
+    rules = {"top_k": 1, "exit_rank": 2, "tranches": 2, "review_phase": 0}
+    components = tuple(SimpleNamespace(component_id=name) for name, *_ in parts)
+    held = {None: (0.0,) * 4} | {a: tuple(0.5 * (a == b) for b in AXIS) for a in AXIS}
+    sealed = SimpleNamespace(
+        recipe=SimpleNamespace(**rules, components=components),
+        ordered_listing_ids=AXIS,
+        selected_book=None,
+    )
+    vars(sealed).update(checkpoint)
+    proposal = {
+        "input": {
+            "components": [
+                {
+                    "ordered_listing_ids": list(scores),
+                    "scores": list(scores.values()),
+                    "decision_eligible": [listing != "d" for listing in scores],
+                }
+                for _, scores, _, _ in parts
+            ]
+        },
+        "book": {
+            "next_position": position,
+            "sleeves": [held[one] for _, _, due, other in parts for one in (other, due)],
+        },
+    }
+    history = SimpleNamespace(checkpoint={"sealed": sealed}.get)
+    readback = {
+        "publication": {"checkpoint_hash": "sealed", "pending_proposal": proposal},
+        "listing_labels": {listing: listing.upper() for listing in AXIS},
+    }
+    return day_facts.day_chosen(SimpleNamespace(_research_history=lambda: history), readback)
+
+
+@pytest.mark.proves("product_host.a_days_change_names_the_score_that_made_it")
+def test_a_change_names_the_score_and_the_rank_that_made_it():
+    """Only the part of the book due that day is chosen again: who enters it and who leaves it, by
+    the engine's own choice over the day's sealed scores."""
+    trend = ("TREND", {"a": 1.0, "b": 9.0, "c": 5.0, "d": 8.0}, "a", "c")
+    rebound = ("REBOUND", {"c": 9.0, "a": 7.0, "d": None}, "d", "c")
+    said = _chosen(trend, rebound)
+    assert said["rule"] == {"picks": 1, "leaves": 2, "parts": 2}
+    assert said["ranks"] == {
+        "B": {"in": ("TREND", 1)},
+        "A": {"out": ("TREND", 3)},
+        "C": {"in": ("REBOUND", 1)},
+        "D": {"out": ("REBOUND", None)},
+    }
+    holds = {"B": [("TREND", 1)], "C": [("TREND", 2), ("REBOUND", 1)]}
+    assert said["holds"] == holds, "what each score holds once the day is done"
+    kept = ("TREND", {"a": 5.0, "b": 9.0, "c": 1.0, "d": None}, "a", None)
+    assert _chosen(kept)["ranks"] == {}, "one still inside its limit stays"
+
+
+@pytest.mark.proves("product_host.a_days_change_names_the_score_that_made_it")
+def test_a_book_weighed_whole_and_a_day_without_a_proposal_name_no_score():
+    one = ("TREND", dict.fromkeys(AXIS, 1.0), "a", "c")
+    assert _chosen(one, selected_book="a whole one") == {}
+    assert day_facts.day_chosen(None, {"publication": {"pending_proposal": None}}) == {}
+
+
+def _update(task, *, brought=None, final=True, to=(), status="SUCCEEDED", code=None):
+    """An update as History lists it whole: a finished one by the day it brought, any other by the
+    sessions it was to decide on."""
+    return {
+        "task_id": task,
+        "status": status,
+        "failure_code": code,
+        "strategy_package_id": "TREND",
+        "positions_session": brought,
+        "final_delivery": None if brought is None else final,
+        "decision_sessions": list(to),
+    }
+
+
+DOUBT = "data.truth_review_required"
+FIRST = [
+    _update("first", brought="2026-12-23"),
+    _update("first", brought="2026-12-22", final=False),
+]
+HELD_UP = _update("held up", to=["2026-12-23"], status="BLOCKED", code=DOUBT)
+UNDER_WAY = _update("under way", to=["2026-12-23", "2026-12-24"], status="RUNNING")
+CAUGHT_UP = [
+    _update("caught up", brought="2026-12-28"),
+    _update("caught up", brought="2026-12-24", final=False),
+]
+
+
+@pytest.mark.proves("product_host.why_a_day_has_no_positions_follows_the_calendar")
+@pytest.mark.parametrize(
+    ("day", "updates", "why"),
+    [
+        ("2026-12-24", [HELD_UP, *FIRST], {"why": "stopped", "task": "held up", "code": DOUBT}),
+        (
+            "2026-12-24",
+            [HELD_UP | {"status": "RECOVERY_REQUIRED"}, *FIRST],
+            {"why": "stopped", "task": "held up", "code": DOUBT},
+        ),
+        ("2026-12-24", [HELD_UP], {"why": "stopped", "task": "held up", "code": DOUBT}),
+        (
+            "2026-12-24",
+            [HELD_UP | {"status": "CANCELLED"}, *FIRST],
+            {"why": "cancelled", "task": "held up", "code": DOUBT},
+        ),
+        (
+            "2026-12-24",
+            [UNDER_WAY, HELD_UP, *FIRST],
+            {"why": "running", "task": "under way", "code": None},
+        ),
+        ("2026-12-28", [UNDER_WAY], {"why": "running", "task": "under way", "code": None}),
+        ("2026-12-24", [*CAUGHT_UP, HELD_UP, *FIRST], {"why": "later", "at": "2026-12-28"}),
+        ("2026-12-21", [HELD_UP, *FIRST], {"why": "before", "at": "2026-12-23"}),
+        ("2026-12-22", FIRST, {"why": "before", "at": "2026-12-23"}),
+        ("2026-12-25", [HELD_UP, *FIRST], {"why": "closed"}),
+        ("2026-12-27", [HELD_UP, *FIRST], {"why": "closed"}),
+        ("2026-12-28", [HELD_UP, *FIRST], {"why": "waits", "package": "TREND"}),
+        ("2026-12-29", [HELD_UP, *FIRST], {"why": "ahead"}),
+        ("2026-12-23", FIRST, {"why": "another"}),
+        ("2026-12-24", [], {"why": "none"}),
+    ],
+    ids=[
+        "its update stopped",
+        "one that goes on only by a command",
+        "its update stopped and no day ever had any",
+        "its update was cancelled",
+        "a second one is under way",
+        "the second day of one under way",
+        "a later update made it up",
+        "before the first day",
+        "computed on the way to the first day",
+        "a holiday",
+        "a Sunday",
+        "today, not updated yet",
+        "a day to come",
+        "another update holds it",
+        "no day ever had any",
+    ],
+)
+def test_a_day_without_positions_says_why_by_the_calendar_and_the_updates(day, updates, why):
+    """Asked on Monday 28 December 2026, the first session after Christmas."""
+    assert why_no_positions(day, date(2026, 12, 28), updates) == why
+
+
+@pytest.mark.proves("product_host.why_a_day_has_no_positions_follows_the_calendar")
+def test_a_closed_day_before_the_next_session_is_closed_and_any_later_day_is_ahead():
+    """Asked on Thursday 24 December 2026: Christmas and the weekend stand before the next one."""
+    days = ("2026-12-25", "2026-12-27", "2026-12-28", "2030-12-25")
+    why = [why_no_positions(day, date(2026, 12, 24), FIRST)["why"] for day in days]
+    assert why == ["closed", "closed", "ahead", "ahead"]

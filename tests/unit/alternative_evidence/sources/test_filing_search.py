@@ -1,0 +1,299 @@
+"""The SEC's own full-text search, read strictly, page by page, for a list of companies."""
+
+import json
+from datetime import UTC, date, datetime
+from uuid import UUID
+
+import pytest
+
+from alphalattice.evidence.alternative_evidence.sources import filing_search as sec
+from alphalattice.evidence.alternative_evidence.sources.sec_edgar import require_official_url
+from tests._support.sec_full_text_search import Filed, SmallSec
+
+TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/sources/filing_search.py"
+FIRST, LAST = date(2026, 10, 1), date(2026, 12, 23)
+SAID = "We face a labor shortage in our plants."
+
+
+def cik(number: int) -> str:
+    return f"{number:010d}"
+
+
+def filed(number, company, text=SAID, *, form="10-Q", day=date(2026, 11, 2), kind="", beside=()):
+    return Filed(number, cik(company), f"COMPANY {company}", form, day, text, kind, beside)
+
+
+def question(**asked):
+    return sec.FilingQuestion(
+        **{"phrases": ("labor shortage",), "filed_from": FIRST, "filed_to": LAST, **asked}
+    )
+
+
+def begun(asked, companies):
+    return sec.FilingSearch(
+        search_id=UUID(int=7),
+        question=asked,
+        companies={cik(one): (f"T{one}",) for one in companies},
+        asked_at=datetime(2026, 12, 24, tzinfo=UTC),
+    )
+
+
+def run(source, search):
+    kept = []
+
+    def read(url, cap):
+        return source.get(url, maximum_bytes=cap)
+
+    try:
+        search = sec.advance(search, read, keep=kept.append, stop=lambda: False)
+    except (ValueError, RuntimeError) as error:
+        return (kept[-1] if kept else search), str(error)
+    return search, None
+
+
+@pytest.mark.proves("alternative_evidence.a_filing_search_answers_what_the_filings_say")
+def test_a_list_is_searched_and_every_company_is_accounted_for() -> None:
+    """Two phrases that find one filing name it once; an amendment is its own filing; a press
+    release counts only when asked; one that filed nothing is told from one that said nothing; a
+    joint filing is the listed company's, by its number and its own name."""
+    source = SmallSec(
+        filed(1, 1, SAID + " It is hard: difficulty hiring."),
+        filed(2, 1, form="10-Q/A", day=date(2026, 11, 9)),
+        filed(3, 2, "Nothing of the kind."),
+        filed(4, 3, form="8-K", kind="EX-99.1"),
+        filed(5, 9),
+        filed(6, 5, day=date(2026, 10, 5), beside=((cik(77), "PARENT (HOLDINGS) LLC"),)),
+    )
+    asked = question(phrases=("labor shortage", "difficulty hiring"), forms=("10-Q", "8-K"))
+    found, refusal = run(source, begun(asked, (1, 2, 3, 4, 5)))
+    assert refusal is None and found.done
+    assert [found.documents[a][n][0].form for a in found.filings for n in found.documents[a]] == [
+        "10-Q/A",
+        "10-Q",
+        "10-Q",
+    ]
+    [(joint, _)] = found.documents[source.filed[5].accession].values()
+    assert joint.filers == {cik(77): "PARENT (HOLDINGS) LLC", cik(5): "COMPANY 5"}
+    assert found.company(joint.filers) == cik(5)
+    [(document, phrases)] = found.documents[source.filed[0].accession].values()
+    assert document.filers == {cik(1): "COMPANY 1"}
+    assert phrases == ("labor shortage", "difficulty hiring")
+    # 16:00:49 in New York on 2 November is 21:00:49 UTC.
+    accepted = found.accepted[document.accession]
+    assert accepted == datetime(2026, 11, 2, 21, 0, 49, tzinfo=UTC)
+    assert found.filed.left == (cik(4),) and found.filed.exhausted
+    with_press, _ = run(source, begun(asked.model_copy(update={"press_releases": True}), (3,)))
+    assert len(with_press.filings) == 1
+    assert "body" not in source.counts(), "a search opens no filing"
+
+
+@pytest.mark.proves("alternative_evidence.a_first_time_is_judged_by_every_earlier_filing")
+def test_a_company_that_said_it_before_is_not_there_for_the_first_time() -> None:
+    """Three companies said it in an earlier filing, one only in the last of a crowd of them."""
+    crowd = [filed(100 + n, 1, day=date(2019, 1, 1 + n % 28)) for n in range(260)]
+    source = SmallSec(
+        *(filed(n, n) for n in (1, 2, 3, 4)),
+        *crowd,
+        filed(900, 2, day=date(2004, 5, 5)),
+        filed(901, 3, day=date(2026, 9, 30)),
+    )
+    found, refusal = run(source, begun(question(first_since=date(2001, 1, 1)), (1, 2, 3, 4)))
+    assert refusal is None
+    assert found.said_before.keys() == {cik(1), cik(2), cik(3)} and not found.unsettled
+    assert found.filings.keys() == {source.filed[3].accession}
+    # What says it now; who said it before, asked twice for the crowd; who filed before at all.
+    assert source.counts() == {"search": 4, "header": 1}
+    assert found.earlier.left == (cik(4),), "a first time says nothing of a first filing"
+
+
+@pytest.mark.proves("alternative_evidence.a_first_time_is_judged_by_every_earlier_filing")
+def test_an_earlier_press_release_counts_only_where_the_question_wants_them() -> None:
+    """One rule for both spans: a page of releases that do not count is turned, so the company
+    behind them that did say it in a filing's own text is still found."""
+    releases = [
+        filed(100 + n, 1, form="8-K", kind="EX-99.1", day=date(2019, 1, 1 + n % 28))
+        for n in range(130)
+    ]
+    source = SmallSec(
+        filed(1, 1, form="8-K"),
+        filed(2, 2, form="8-K"),
+        *releases,
+        filed(900, 2, form="8-K", day=date(2004, 5, 5)),
+    )
+    asked = question(forms=("8-K",), first_since=date(2001, 1, 1))
+    found, refusal = run(source, begun(asked, (1, 2)))
+    assert refusal is None and not found.unsettled
+    assert found.said_before.keys() == {cik(2)}
+    assert found.filings.keys() == {source.filed[0].accession}
+    # What says it now; the releases' page and the one behind it; who filed before at all.
+    assert source.counts() == {"search": 4, "header": 1}
+    wanted, _ = run(source, begun(asked.model_copy(update={"press_releases": True}), (1, 2)))
+    assert wanted.said_before.keys() == {cik(1), cik(2)}
+
+
+@pytest.mark.proves("alternative_evidence.a_first_time_is_judged_by_every_earlier_filing")
+def test_a_company_behind_more_releases_than_can_be_turned_is_not_settled() -> None:
+    """The SEC admits ten pages: the search stops there and says whom it did not settle."""
+    releases = [
+        filed(100 + n, 1, form="8-K", kind="EX-99.1", day=date(2019, 1, 1 + n % 28))
+        for n in range(sec.MAXIMUM_PAGES * sec.PAGE + 1)
+    ]
+    source = SmallSec(filed(1, 1, form="8-K"), *releases)
+    asked = question(forms=("8-K",), first_since=date(2001, 1, 1))
+    found, refusal = run(source, begun(asked, (1,)))
+    assert refusal is None and found.done
+    assert found.unsettled == {cik(1)} and not found.filings and not found.said_before
+    assert source.counts() == {"search": 1 + sec.MAXIMUM_PAGES}
+
+
+@pytest.mark.proves("alternative_evidence.a_stopped_filing_search_goes_on")
+def test_the_filings_to_date_are_worked_out_once(monkeypatch) -> None:
+    """Each header is kept as it comes, and none makes the search join its pages again."""
+    pages, joined = sec.FilingSearch.documents.fget, []
+    monkeypatch.setattr(
+        sec.FilingSearch, "documents", property(lambda one: joined.append(1) or pages(one))
+    )
+    counts = []
+    for number in (2, 60):
+        joined.clear()
+        source = SmallSec(*(filed(n, 1) for n in range(1, number + 1)))
+        found, _ = run(source, begun(question(), (1,)))
+        assert len(found.accepted) == number
+        counts.append(len(joined))
+    assert counts[0] == counts[1]
+
+
+@pytest.mark.proves("alternative_evidence.a_stopped_filing_search_goes_on")
+def test_a_stopped_search_goes_on_from_its_last_page() -> None:
+    """A search stopped at its third page reads that page next and no earlier one again."""
+    many = [filed(n, 1 + n % 7) for n in range(1, 251)]
+    whole = SmallSec(*many)
+    expected, _ = run(whole, begun(question(), range(1, 8)))
+    source = SmallSec(*many)
+    source.fail_at = {3}
+    stopped, refusal = run(source, begun(question(), range(1, 8)))
+    assert refusal == "alternative_evidence.sec_acquisition_failed" and not stopped.done
+    kept = sec.FilingSearch.model_validate_json(stopped.model_dump_json())
+    found, refusal = run(source, kept)
+    assert refusal is None and found == expected
+    assert source.asked[:2] + source.asked[3:] == whole.asked
+    assert len(found.filings) == 250 and len(found.accepted) == sec.MAXIMUM_FILINGS
+
+
+def _changed(body, change):
+    hit = body["hits"]["hits"][0]
+    if change == "another company":
+        hit["_source"] |= {"ciks": [cik(99)], "display_names": [f"OTHER  (CIK {cik(99)})"]}
+    elif change == "no names":
+        hit["_source"]["display_names"] = []
+    elif change == "a name without its number":
+        hit["_source"]["display_names"] = ["COMPANY 1"]
+    elif change == "a number without its name":
+        hit["_source"]["ciks"].append(cik(2))
+    elif change == "another form":
+        hit["_source"]["form"] = "S-1"
+    elif change == "another day":
+        hit["_source"]["file_date"] = "2020-01-01"
+    elif change == "no count":
+        del body["hits"]["total"]
+    elif change == "an address for a name":
+        hit["_id"] = hit["_source"]["adsh"] + ":../../x.htm"
+    elif change == "a list":
+        return []
+    elif change == "partial":
+        body["timed_out"] = True
+    return body
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "another company",
+        "no names",
+        "a name without its number",
+        "a number without its name",
+        "another form",
+        "another day",
+        "no count",
+        "an address for a name",
+        "a list",
+        "partial",
+        "a page of words",
+    ],
+)
+@pytest.mark.proves("alternative_evidence.a_changed_search_answer_is_refused_and_not_kept")
+def test_an_answer_in_another_form_is_refused_by_name_and_not_kept(change: str) -> None:
+    """The address is documented for no program: a page that is not what was asked is never used."""
+    source = SmallSec(filed(1, 1))
+    body = _changed(
+        source.search(sec.address(question(), (cik(1),), None, first=FIRST, last=LAST)), change
+    )
+    content = (
+        b"<html>Down for maintenance</html>" if "words" in change else json.dumps(body).encode()
+    )
+    source._answer = lambda _url: (content, "application/json")
+    stopped, refusal = run(source, begun(question(), (1,)))
+    named = "incomplete" if change == "partial" else "form_changed"
+    assert refusal == f"alternative_evidence.sec_search_{named}"
+    assert not stopped.pages
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://efts.sec.gov/LATEST/search-index?q=%22x%22",
+        "https://efts.sec.gov/LATEST/other?dateRange=custom",
+        "https://efts.sec.gov.example.com/LATEST/search-index",
+        "GOOD&ciks=1",
+        "GOOD#x",
+    ],
+)
+@pytest.mark.proves("alternative_evidence.only_the_searches_own_address_is_admitted")
+def test_the_official_client_admits_the_search_in_its_one_form(url: str) -> None:
+    """Control: the address this module writes passes, for a phrase with marks in it too."""
+    good = sec.address(
+        question(phrases=("workers' pay & benefits",)), (cik(1), cik(2)), "workers' pay & benefits",
+        first=FIRST, last=LAST, start=100,
+    )  # fmt: skip
+    require_official_url(good)
+    with pytest.raises(ValueError, match="non_official_url_rejected"):
+        require_official_url(url.replace("GOOD", good))
+
+
+@pytest.mark.proves("alternative_evidence.a_quoted_sentence_is_in_the_filing_letter_for_letter")
+def test_a_sentence_counts_only_letter_for_letter() -> None:
+    """The page's own words, across its tags and lines; a word changed or a hidden one does not."""
+    page = (
+        b"<html><head><style>labor shortage</style></head><body><ix:header>hidden words</ix:header>"
+        b"<div>Costs rose. We face a <b>labor</b>&#160;shortage in\n our plants &amp; stores.</div>"
+        b"<div>Sales grew.</div><p>Acme Inc. has filed under U.S. Customs rules on a labor "
+        b"shortage in the U.S. No date is set.</p><p>Risks:</p><p>&#8226; prices;</p>"
+        b"<p>&#8226;a labor shortage;</p><p>&#8226;a labor shortage;</p></body></html>"
+    )
+    text = sec.filing_text(page, html=True)
+    sentence, second, point = sec.sentences(text, ("labor shortage", "shortage in"), limit=5)
+    assert point == "\u2022a labor shortage;"
+    assert sentence == "We face a labor shortage in our plants & stores."
+    assert second.startswith("Acme Inc. has filed under U.S. Customs rules on a labor shortage in")
+    assert sec.holds(text, sentence) and sec.holds(text, "We face a labor\nshortage")
+    for wrong in ("We face a labour shortage", "hidden words", "We faced a labor shortage", " "):
+        assert not sec.holds(text, wrong)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"phrases": ('say "this"',)},
+        {"phrases": ("ab",)},
+        {"phrases": ("labor*",)},
+        {"phrases": ("Labor shortage", "labor shortage")},
+        {"filed_from": date(1999, 1, 1)},
+        {"filed_from": LAST, "filed_to": FIRST},
+        {"first_since": FIRST},
+    ],
+    ids=["quoted", "short", "wildcard", "twice", "before 2001", "backwards", "no time before"],
+)
+@pytest.mark.proves("alternative_evidence.a_filing_question_is_one_the_search_can_be_asked")
+def test_a_question_the_search_cannot_be_asked_is_refused(asked: dict) -> None:
+    with pytest.raises(ValueError, match="sec_search"):
+        question(**asked)

@@ -15,6 +15,7 @@ from alphalattice.capabilities.domain_contracts import spawn
 from devtools.pipeline import receipt, stage
 from devtools.pipeline.definition import DefinitionError
 from devtools.testing import sizes
+from tests._support.hang_guard import suite_bound
 from tests.structural.pytest_support import child_environment
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -189,6 +190,29 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             assert stage.undeclared_tree_readers(source, partial) == (reader,), input_
         for path in ("src/nested/implementation.py", "tools/start.js"):
             assert stage.declared_reach_holders({path}, source, reach) == (reader,)
+        gate_path = "tests/structural/test_gate.py"
+        gate_source = {
+            gate_path: "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
+            "def test_gate(tmp_path):\n    from pkg import owner\n    from release import cut\n"
+            '    (ROOT / "config" / "rows.json").read_text()\n'
+            '    (tmp_path / "config/made.json").write_text("")\n'
+            "    root = Path(__file__).resolve().parents[2]\n"
+            '    for name in ("sizes.json", "absent.json"):\n'
+            '        (tmp_path / name).write_bytes((root / "config" / name).read_bytes())\n'
+            "def test_param(ROOT):\n"
+            '    (ROOT / "config/made.json").write_text("")\n'
+        }
+        tree = ("src/pkg/__init__.py", "src/pkg/owner.py", "scripts/release/cut.py")
+        tree += ("config/rows.json", "config/sizes.json", "config/made.json", gate_path)
+        used = ("config/rows.json", "config/sizes.json")
+        used += ("scripts/release/cut.py", "src/pkg/owner.py")
+        row = {"pattern": f"{gate_path}::*", "inputs": ["config/*", "scripts/*", "src/pkg/*"]}
+        assert stage.undeclared_inputs(gate_source, tree, {"reach": [row]}) == ()
+        assert stage.undeclared_inputs(gate_source, tree, {"reach": [row | {"inputs": []}]}) == (
+            tuple(f"{gate_path}::*: {name}" for name in used)
+        )
+        one_node = {"pattern": f"{gate_path}::test_gate*", "inputs": []}
+        assert stage.undeclared_inputs(gate_source, tree, {"reach": [one_node]}) == ()
         assert stage.declared_reach_holders({"docs/guide.md"}, source, reach) == ()
         wheel_path = "tests/integration/local_application/test_wheel_runtime.py"
         wheel_node = f"{wheel_path}::test_the_console_entry_and_runtime_exceptions_are_explicit"
@@ -766,7 +790,7 @@ def test_control():
             [*argv, "--out", str(cost), "--required-tests", family],
             env=env,
             capture_output=True,
-            timeout=30,
+            timeout=suite_bound(request),
             creationflags=flags,
         )
         assert done.returncode == 0, done.stderr

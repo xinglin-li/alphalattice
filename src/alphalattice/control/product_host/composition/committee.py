@@ -27,7 +27,6 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import bundle_route_command
-from alphalattice.control.data_platform.data_decision_rule import KeptListing, KeptObservations
 from alphalattice.control.product_host.composition.committee_answer import (
     answer_replay,
     file_answer,
@@ -78,6 +77,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     PASSED,
     PASSED_SILENT,
     RELAY_WORD,
+    REPAIR_WORDS,
     ROUTE_END,
     ROUTE_STANCE,
     RULE_OWED,
@@ -114,19 +114,28 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.goals import is_first_use
+from alphalattice.interface.local_application.labels import by_name
+from alphalattice.interface.local_application.labels import label as installed_label
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
+from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.report_lines import (
+    HELD_RISK_LINE,
+    HELD_STANCE_LINES,
     RISK_LINE,
     STANCE_LINES,
+    fields_ask,
+    is_fields_ask,
     is_line_ask,
     line_ask,
     short_line,
     written_in,
 )
+from alphalattice.interface.local_application.review_page import Stance, Turn
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -198,11 +207,8 @@ class Floor:
     messages: list[dict[str, Any]]
     filed: frozenset[str]
     author_session: str | None = field(default=None, compare=False)
-    rule_cases: frozenset[str] = field(default=frozenset(), compare=False)
-    rule_audits: tuple[tuple[str, str], ...] = field(default=(), compare=False)
-    rule_held: frozenset[str] = field(default=frozenset(), compare=False)
-    rule_kept: tuple[KeptListing, ...] = field(default=(), compare=False)
-    rule_retained: tuple[KeptObservations, ...] = field(default=(), compare=False)
+    rules: tuple[dict[str, object], ...] = field(default=(), compare=False)
+    route: str | None = field(default=None, compare=False)
 
     def key(self, role: str) -> str:
         """Derive the member's key on this floor from the seed the Host keeps outside records."""
@@ -211,6 +217,11 @@ class Floor:
     def admits(self, role: str, key: str | None) -> bool:
         """Whether the key is this member's own."""
         return key is not None and hmac.compare_digest(key.encode(), self.key(role).encode())
+
+    @property
+    def one_pass(self) -> bool:
+        """Whether this floor was opened for a five-minute trial."""
+        return self.opened.get("one_pass") is True
 
     def stage(self, now: datetime) -> str:
         """STANCES, DEBATE once the stances are revealed, CLOSED after the verdict or time box."""
@@ -280,6 +291,8 @@ def settled(floor: Floor, now: datetime) -> bool:
     It has once every specialist used its turn (a CHALLENGE or REPLY) or passed it, and no
     challenge stands unruled; or once the discussion window has passed, whatever stands.
     """
+    if floor.one_pass:
+        return floor.stage(now) == "DEBATE"
     spoke = {m["role"] for m in floor.messages if m["kind"] in TURN}
     ruled = {m["reply_to"] for m in floor.messages if m["kind"] == "RULING"}
     open_ = [m for m in floor.messages if m["kind"] == "CHALLENGE" and m["id"] not in ruled]
@@ -360,6 +373,8 @@ def published_floor(store: GoalStore, task: str, publication_hash: str) -> Floor
 
 def delivery(floor: Floor) -> dict[str, Any]:
     """The floor's report: the date's delivery export under its review."""
+    if floor.one_pass:
+        return {"operation": "COMMITTEE_READ", "update_task_id": floor.opened["update_task_id"]}
     return {
         "operation": "EXPERIMENT_DELIVERY_EXPORT",
         **floor.opened["selector"],
@@ -495,6 +510,15 @@ def daily_answer(workspace: Path) -> dict[str, object]:
     }
 
 
+def standing_daily(workspace: Path, *, enabled: bool | None) -> dict[str, object] | None:
+    """The answer where the setting already is ``enabled``, from one read; None where it differs."""
+    answer = daily_answer(workspace)
+    if enabled is None or answer["committee_daily"] != ("ON" if enabled else "OFF"):
+        return None
+    answer.pop("message_id", None)  # it names the words the caller replaces
+    return answer
+
+
 def set_daily(workspace: Path, *, enabled: bool, relayed_by: str | None) -> dict[str, object]:
     """Atomically write the person's answer with the session that relayed it, then read it back.
 
@@ -611,7 +635,7 @@ def _date_goal(goals: Any) -> Any:
     """The Session's Goal a date's road counts toward, except for the first use."""
     with suppress(ValueError):
         goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
-        return None if goal is None or goal.declaration.kind == "FIRST_USE" else goal
+        return None if goal is None or is_first_use(goal.declaration.kind) else goal
     return None
 
 
@@ -777,12 +801,51 @@ def thread_of(store: GoalStore, thread: str) -> Floor | None:
         found[0],
         found[1:],
         frozenset(rows),
-        rule_cases=store.rule_cases(thread, entries),
-        rule_audits=store.rule_audits(thread, entries),
-        rule_held=store.rule_held(thread, entries),
-        rule_kept=store.rule_kept(thread, entries),
-        rule_retained=store.rule_retained(thread, entries),
+        rules=tuple(e for e in entries if e.get("decided_by") == "RULE"),
+        route=held.get("route"),
     )
+
+
+def _trial_materials(
+    readback: Mapping[str, Any],
+    evidence: Mapping[str, Any],
+    goal_id: UUID,
+) -> dict[str, Any]:
+    """Project the verified trial's holdings and Analyst findings into a floor."""
+    if readback["goal_id"] != str(goal_id):
+        raise ValueError("tryout.ranking_unreadable")
+    held = [
+        {
+            "alias": f"H{index}",
+            "listing_id": row["listing_id"],
+            "name": row["label"],
+            "weight": row["weight"],
+            "change": 0.0,
+            "scores": {},
+        }
+        for index, row in enumerate(readback["holdings"], 1)
+    ]
+    source = evidence["analysis_publication_hash"]
+    spoken = [
+        ("CRO.coverage", evidence["coverage"]),
+        *(
+            ("CRO.evidence", f"{', '.join(row['affected_entities'])}: {row['summary']}")
+            for row in evidence["findings"]
+        ),
+    ]
+    return {
+        "strategy_package_id": None,
+        "schedule": {"formation_session": readback["formation_date"]},
+        "holdings": held,
+        "tension_points": [],
+        "trial_coverage": evidence["coverage"],
+        "trial_read": evidence["read"],
+        "trial_analysis": source,
+        "facts": [
+            {"alias": f"S{index}", "question": question, "text": said, "source": source}
+            for index, (question, said) in enumerate(spoken, 1)
+        ],
+    }
 
 
 def open_floor(
@@ -794,49 +857,65 @@ def open_floor(
     session: tuple[str, str],
     now: datetime,
     agenda_limit: int = AGENDA_LIMIT,
+    one_pass: bool = False,
 ) -> Floor:
     """Open the update's floor in the lead's goal, or read the one already open.
 
     The floor is built before the store keeps its seed, so a floor that cannot be built leaves
     nothing behind.
     """
-    from alphalattice.interface.local_application.labels import (  # lazy: installed names
-        label as installed_label,
-    )
-
-    task, held = str(readback["task_id"]), holdings(readback)
-    if (capital := readback.get("declared_capital_usd")) is not None:
-        formation = date.fromisoformat(readback["schedule"]["formation_session"])
-        volume_session, volumes = held_adv20(
-            formation, [row["listing_id"] for row in held if row["weight"] > 0]
-        )
-        readback = {**readback, "liquidity": liquidity_read(capital, volume_session, volumes, held)}
-    label = installed_label(str(readback.get("strategy_package_id") or ""))
-    proposal = readback["publication"].get("pending_proposal") or {}
+    task = str(readback["task_id"])
     opened = {
         "update_task_id": task,
         "selector": dict(readback["review_selector"]),
         "member_sessions": True,
-        # The published review the floor argues on, which its report carries.
-        "review": {"review_publication_hash": standing.get("review_publication_hash")}
-        if (standing := readback.get("review_standing") or {}).get("status") == "REVIEWED"
-        else {},
-        "strategy_package_id": readback.get("strategy_package_id"),
-        "labels": readback.get("labels") or (asdict(label) if label else {}),
-        "schedule": proposal.get("schedule"),
         "stances_close_at": (now + timedelta(minutes=STANCE_MINUTES)).isoformat(),
-        "discussion_minutes": DISCUSSION_MINUTES,
+        **({"one_pass": True} if one_pass else {"discussion_minutes": DISCUSSION_MINUTES}),
         "closes_at": (now + timedelta(minutes=FLOOR_MINUTES)).isoformat(),
         "session": list(session),
-        "holdings": held,
-        "date_risk": readback.get("date_risk"),
-        "tension_points": tension_points(held, evidence, readback.get("date_risk"), readback),
-        "facts": facts(readback, evidence, held),
     }
-    opened.update(agenda(opened["tension_points"], held, agenda_limit))
-    if below := (opened.get("agenda") or {}).get("below"):
-        opened["below_findings"] = below_findings(opened["tension_points"], below, evidence, held)
+    if one_pass:
+        opened.update(_trial_materials(readback, evidence, goal_id))
+    else:
+        held = holdings(readback)
+        if (capital := readback.get("declared_capital_usd")) is not None:
+            formation = date.fromisoformat(readback["schedule"]["formation_session"])
+            volume_session, volumes = held_adv20(
+                formation, [row["listing_id"] for row in held if row["weight"] > 0]
+            )
+            readback = {
+                **readback,
+                "liquidity": liquidity_read(capital, volume_session, volumes, held),
+            }
+        label = installed_label(str(readback.get("strategy_package_id") or ""))
+        proposal = readback["publication"].get("pending_proposal") or {}
+        standing = readback.get("review_standing") or {}
+        points = tension_points(held, evidence, readback.get("date_risk"), readback)
+        opened.update(
+            review={"review_publication_hash": standing.get("review_publication_hash")}
+            if standing.get("status") == "REVIEWED"
+            else {},
+            strategy_package_id=readback.get("strategy_package_id"),
+            labels=readback.get("labels") or (asdict(label) if label else {}),
+            schedule=proposal.get("schedule"),
+            holdings=held,
+            date_risk=readback.get("date_risk"),
+            tension_points=points,
+            facts=facts(readback, evidence, held),
+        )
+        shown = agenda(points, held, agenda_limit)
+        opened.update(shown)
+        if below := (shown.get("agenda") or {}).get("below"):
+            opened["below_findings"] = below_findings(points, below, evidence, held)
     with store.lock:
+        if one_pass:
+            for entry in store.attributed(goal_id):
+                existing = entry.get("committee_open")
+                if isinstance(existing, Mapping) and existing.get("one_pass") is True:
+                    floor = floor_of(store, str(existing["update_task_id"]))
+                    if floor is None:
+                        raise ValueError("committee.not_open")
+                    return floor
         kept = store.committee(task, goal_id)
         assert kept is not None
         if floor_of(store, task) is None:
@@ -858,6 +937,7 @@ def operate(
     caller: str = "HUMAN",
     workspace: Path | None = None,
     first_use_ready: Callable[[], Goal | None] | None = None,
+    one_pass: bool = False,
 ) -> dict[str, object]:
     """Open, speak on or read an update's floor (`committee`), as the CLI answers it.
 
@@ -877,6 +957,7 @@ def operate(
             )
         return answer
     task, role = str(request.update_task_id), request.committee_role
+    found = None
     try:
         if request.operation == "COMMITTEE_SUBMIT":
             assert role is not None and request.committee_message is not None
@@ -927,8 +1008,10 @@ def operate(
                 session=session,
                 now=now,
                 agenda_limit=agenda_limit,
+                one_pass=one_pass,
             )
-            return _opened(floor, session, task, now, store.persons_words(floor.goal_id))
+            said = store.persons_words(floor.goal_id)
+            return _opened(floor, session, str(floor.opened["update_task_id"]), now, said)
         found = floor_of(store, task)
         if found is None:
             raise ValueError("committee.not_open")
@@ -939,11 +1022,16 @@ def operate(
         refused = {"status": "REFUSED", "failure_code": code, "refused": code, **explain(code)}
         if code == "committee.not_open":
             return refused | _elsewhere(store, request, now)
-        return refused | _corrected(store, request, code.rpartition(":")[2], now)
+        judged = error.floor if isinstance(error, _FloorRefused) else found
+        return refused | _corrected(judged, request, code.rpartition(":")[2], now)
     with suppress(ValueError, OSError):  # a time box's reveal reaches the Team page on read
         file_floor()
     read = state(found, role, request.committee_seen or 0, now)
-    offered = {"report": read["delivery"]} if read["stage"] == "CLOSED" else {}
+    offered = (
+        {"report": read["delivery"]}
+        if read["stage"] == "CLOSED" and (not found.one_pass or role is not None)
+        else {}
+    )
     member = {"committee_role": role, "committee_key": request.committee_key}
     if read["stage"] == "STANCES" and role is not None:
         step = _stance_step(found, member, now)
@@ -1126,7 +1214,11 @@ def _opened(
         "status": "COMMITTEE_OPEN",
         "stage": floor.stage(now),
         **(
-            {"pm_key": floor.key("PM"), "pm_route": pm_route(floor, said), **pm_citations(floor)}
+            {
+                "pm_key": floor.key("PM"),
+                **({} if floor.one_pass else {"pm_route": pm_route(floor, said)}),
+                **pm_citations(floor),
+            }
             if mine
             else {}
         ),
@@ -1143,9 +1235,19 @@ def _turn_open(floor: Floor, role: str | None, now: datetime) -> bool:
     """Whether this specialist may still take its turn: its turn not yet taken, and the
     discussion window, past which `_late` refuses it, still open. A specialist whose stance
     missed its window may still challenge or reply, and `settled` waits on its turn."""
+    if floor.one_pass:
+        return False
     kinds = {m["kind"] for m in floor.messages if m["role"] == role}
     open_ = role in ROLES[1:] and not kinds & TURN
     return open_ and not floor.discussion_over(now)
+
+
+class _FloorRefused(ValueError):
+    """A rule refusal holds the floor snapshot the submission inspected."""
+
+    def __init__(self, rule: str, floor: Floor) -> None:
+        super().__init__(f"committee.message_refused:{rule}")
+        self.floor = floor
 
 
 def submit(
@@ -1168,6 +1270,8 @@ def submit(
         floor = _admit_member(floor, role, key, provenance, same=same)
         if same is not None:
             return str(same["id"])
+        if floor.one_pass and message.kind not in {"STANCE", "VERDICT"}:
+            raise ValueError("committee.message_refused:ONE_PASS")
         stage, mine = floor.stage(now), [m for m in floor.messages if m["role"] == role]
         known = _known(floor)
         target = next((m for m in floor.messages if m["id"] == message.reply_to), None)
@@ -1175,8 +1279,6 @@ def submit(
         ruled = _ruled(floor, message)
         spoken = sum(m["kind"] not in {"STANCE", "PASS"} for m in mine)
         named = _aliases_named(message)
-        agenda_points = _agenda_points(floor, role, message)
-        typed = _holds_figure(ALIAS.sub("", message.text))
         for rule, broken in (
             ("ROLE", role not in senders),
             (stage, stage not in stages),
@@ -1190,14 +1292,11 @@ def submit(
             ("TARGET", any(t not in known for t in named)),
             ("SHAPE", misshapen(message)),
             ("REPLY_TO", answers is not None and (not fits or ruled is not None)),
-            ("UNRULED", _holds_verdict(floor, message, now)),
-            # A stance or reply keeps its author's prose, including figures.
-            ("NUMBER", message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and typed),
-            ("FACTS", _unsourced(floor, role, message)),
-            ("AGENDA", bool(_off_agenda(message, named, agenda_points))),
         ):
             if broken:
-                raise ValueError(f"committee.message_refused:{rule}")
+                raise _FloorRefused(rule, floor)
+        if content := _content_rule(floor, role, message, now, named):
+            raise _FloorRefused(content, floor)
         number = f"M{len(floor.messages) + 1}"
         entry = {
             "update_task_id": task,
@@ -1210,6 +1309,25 @@ def submit(
             floor.goal_id, {"committee_message": {**entry, **message.model_dump(mode="json")}}
         )
         return number
+
+
+def _content_rule(
+    floor: Floor, role: str, message: CommitteeMessage, now: datetime, named: Sequence[str]
+) -> str | None:
+    """The checks after shape and reply-to, also required of a whole repair."""
+    if _holds_verdict(floor, message, now):
+        return "UNRULED"
+    if message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and _holds_figure(
+        ALIAS.sub("", message.text)
+    ):
+        return "NUMBER"
+    if _unsourced(floor, role, message):
+        return "FACTS"
+    if _off_agenda(message, named, _agenda_points(floor, role, message)):
+        return "AGENDA"
+    if _unexplained(floor, role, message):
+        return "LINES"
+    return None
 
 
 def _turn_refused(mine: Sequence[dict[str, Any]], message: CommitteeMessage) -> bool:
@@ -1256,12 +1374,38 @@ def _agenda_points(floor: Floor, role: str | None, message: CommitteeMessage) ->
     return allowed
 
 
+def _member_fact_aliases(floor: Floor, role: str | None) -> list[str]:
+    """The fact and named absence aliases beside this member's questions."""
+    questions = QUESTIONS.get(role, {}) if role is not None else {}
+    return [f["alias"] for f in floor.opened.get("facts", ()) if f["question"] in questions]
+
+
 def _unsourced(floor: Floor, role: str, message: CommitteeMessage) -> bool:
     """A RESERVE that cites none of the floor's facts while the member's questions hold some."""
-    facts = floor.opened.get("facts") or ()
-    cited = {f["alias"] for f in facts} & set(ALIAS.findall(message.text))
-    asked = any(f["question"] in QUESTIONS.get(role, {}) for f in facts)
-    return "RESERVE" in message.positions.values() and asked and not cited
+    if "RESERVE" not in message.positions.values() or not _member_fact_aliases(floor, role):
+        return False
+    return not {f["alias"] for f in floor.opened.get("facts", ())}.intersection(
+        ALIAS.findall(message.text)
+    )
+
+
+def _unexplained(floor: Floor, role: str | None, message: CommitteeMessage) -> list[str]:
+    """The holdings the Review would show this message against without its reason: it wrote none,
+    nor did its member's stance, or the one it wrote names an alias. The trial asks for none."""
+    if floor.one_pass or role not in ROLES:
+        return []
+    sent = {"id": "", "role": role, **message.model_dump(mode="json")}
+    heard, known = replace(floor, messages=[*floor.messages, sent]), _known(floor)
+
+    def told(alias: str) -> bool:
+        line = _line_on(heard, sent, alias)
+        return bool(line) and "ALIAS" not in short_line(line, known)["flags"]
+
+    return [
+        alias
+        for alias, by in _held_positions(heard).items()
+        if by.get(role, ("", None)) in {("OBJECT", ""), ("CHALLENGE", "")} and not told(alias)
+    ]
 
 
 def _after_window_rows(
@@ -1372,7 +1516,8 @@ def _owed(
 ) -> dict[str, Any]:
     """For a verdict refused UNRULED, each ruling it owes as a template: once per unruled
     challenge and outcome, its words left to the PM. For a NUMBER refusal whose every typed
-    figure is a name the floor holds under an alias, the same message with those aliases."""
+    figure is a name the floor holds under an alias, the same message with those aliases. For an
+    objection without its reason, the same message with each line it owes left to its author."""
     message = request.committee_message
     if rule == "CLOSED" and floor is not None:
         return {"report": delivery(floor)}
@@ -1382,6 +1527,10 @@ def _owed(
         return _within_agenda(floor, request, message, member)
     if rule == "TARGET" and floor is not None and message is not None:
         return _aliased(floor, message, member)
+    if rule == "LINES" and floor is not None and message is not None:
+        blank = dict.fromkeys(_unexplained(floor, request.committee_role, message))
+        sent = message.model_dump(mode="json") | {"lines": {**message.lines, **blank}}
+        return {"corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}}
     renamed = _typed(floor, message)[1] if rule == "NUMBER" else None
     if message is not None and renamed and not _holds_figure(ALIAS.sub("", renamed)):
         sent = message.model_dump(mode="json") | {"text": renamed}
@@ -1554,8 +1703,13 @@ def _rule_words(
         if rule == "AGENDA" and floor is not None and message is not None
         else []
     )
-    subject = ", ".join(off) if rule == "AGENDA" else ", ".join(_typed(floor, message)[0])
+    if rule == "LINES" and floor is not None and message is not None:
+        off = _unexplained(floor, role, message)
+    facts = _member_fact_aliases(floor, role) if rule == "FACTS" and floor is not None else []
+    subject = ", ".join(off or facts or _typed(floor, message)[0])
     words: dict[str, Any] = {"detail": RULE_WORDS[rule].replace("{subject}", subject), "rule": rule}
+    if rule == "FACTS":
+        words |= {"fact_aliases": facts, "author_revision_fields": ["committee_message.text"]}
     if rule == "AGENDA":
         bounded = agenda_view(floor)["agenda"] if floor else {"aliases": [], "raised": []}
         points = [*bounded["aliases"], *bounded["raised"]]  # named in the words: no floor read
@@ -1564,6 +1718,8 @@ def _rule_words(
         words["off_agenda"] = off
         if not corrected:
             words["author_revision_fields"] = ["committee_message.text"]
+    if rule == "LINES":
+        words["author_revision_fields"] = [f"committee_message.lines.{alias}" for alias in off]
     if rule in {"NUMBER", "TARGET"} and floor is not None:  # what may be named, by alias
         words["aliases"] = sorted(_known(floor), key=lambda a: (a[0], int(a[1:] or 0)))
     return words
@@ -1574,55 +1730,87 @@ def _may_send(floor: Floor | None, rule: str, role: str | None, now: datetime) -
     if rule != "ROLE" or floor is None:
         return {}
     stage = floor.stage(now)
-    sends = [k for k, (who, at, _) in RULES.items() if role in who and stage in at]
+    sends = [
+        k
+        for k, (who, at, _) in RULES.items()
+        if role in who and stage in at and (not floor.one_pass or k in {"STANCE", "VERDICT"})
+    ]
     return {"may_send": sends, "detail": RULE_WORDS["ROLE"].replace("{subject}", ", ".join(sends))}
 
 
 def _corrected(
-    store: GoalStore, request: PortfolioResearchOperationRequest, rule: str, now: datetime
+    floor: Floor | None, request: PortfolioResearchOperationRequest, rule: str, now: datetime
 ) -> dict[str, Any]:
-    """A refused message's own rule in its words and, where only its shape is wrong, the same
-    message corrected: once for each message its kind may answer and each outcome it takes."""
+    """Answer the refusal from the same floor that judged it."""
     if rule not in RULE_WORDS:
         return {}
-    # A rule no field fixes: the member's own read of the floor, where its stage and aliases are.
     member = _read_fields(request, rule)
-    floor_read = {"floor": {"operation": "COMMITTEE_READ", **member}}
-    message, floor = request.committee_message, floor_of(store, str(request.update_task_id))
+    message = request.committee_message
     owed = _owed(floor, request, member, rule, now)
     words = _rule_words(floor, message, rule, "corrected" in owed, request.committee_role)
     words |= _may_send(floor, rule, request.committee_role, now)
+    if rule in {"SHAPE", "REPLY_TO"} and message is not None and floor is not None:
+        return (
+            words
+            | {"next_action": "REVISE_THE_MESSAGE"}
+            | _shape_repair(floor, message, member, rule, now)
+        )
+    if rule == "FACTS":
+        return words | {"next_action": "REVISE_THE_MESSAGE"}
     lead = {"MEMBER": "START_THE_MEMBER", "CLOSED": "EXPORT_THE_REPORT"}.get(
         rule, "SEND_THE_CORRECTED_MESSAGE" if "corrected" in owed else "READ_THE_FLOOR"
     )
-    words |= {"next_action": lead, "next_requests": floor_read | owed}
-    if (ruling := _ruled(floor, message)) is not None:
-        # The challenge is ruled already: the ruling stands, and no correction changes it.
-        return words | {"ruled_by": ruling["id"]}
-    if rule not in {"SHAPE", "REPLY_TO"} or message is None or floor is None:
-        return words
-    answers, sent = RULES[message.kind][2], message.model_dump(mode="json")
+    return words | {
+        "next_action": lead,
+        "next_requests": {"floor": {"operation": "COMMITTEE_READ", **member}, **owed},
+    }
+
+
+def _shape_repair(
+    floor: Floor, message: CommitteeMessage, member: dict[str, Any], rule: str, now: datetime
+) -> dict[str, Any]:
+    """The one whole message the floor and the author's words determine, else what is still the
+    author's: the message it answers, its outcome, or another rule its text breaks."""
+
+    def ends(repair: str, subject: str = "") -> dict[str, Any]:
+        ending = REPAIR_WORDS[repair].replace("{subject}", subject)
+        return {"detail": RULE_WORDS[rule].replace("{subject}", ending)}
+
+    if (ruling := _ruled(floor, message)) is not None:  # it stands, and no correction changes it
+        return ends("none") | {"ruled_by": ruling["id"]}
+    answers, outcomes = RULES[message.kind][2], OUTCOMES.get(message.kind)
     ruled = {m["reply_to"] for m in floor.messages if m["kind"] == "RULING"}
-    open_to = [
+    eligible = [
         m["id"]
         for m in floor.messages
         if answers in {"ANY", m["kind"], m.get("outcome")}
         and not (message.kind == "RULING" and m["id"] in ruled)
     ]
-    outcomes: list[str | None] = [*sorted(OUTCOMES.get(message.kind, ()))] or [None]
-    taken = [message.outcome] if message.outcome in outcomes else outcomes
-    answered: list[str | None] = [None] if answers is None else list(open_to)
-    request_of = {"operation": "COMMITTEE_SUBMIT", **member}
-    words["next_action"] = "SEND_THE_CORRECTED_MESSAGE"
-    words["next_requests"] = {
-        ":".join(("corrected", *(str(part) for part in (to, outcome) if part))): {
-            **request_of,
-            "committee_message": {**sent, "reply_to": to, "outcome": outcome},
-        }
-        for to in answered
-        for outcome in taken
+    if answers is not None and not eligible:
+        return ends("none")
+    sent = message.model_dump(mode="json")
+    if answers is None:
+        sent["reply_to"] = None
+    elif message.reply_to not in eligible:
+        sent["reply_to"] = eligible[0] if len(eligible) == 1 else None
+    if outcomes is None:
+        sent["outcome"] = None
+    missing = []
+    if answers is not None and sent["reply_to"] is None:
+        missing.append(f"reply_to: {', '.join(eligible)}")
+    if outcomes is not None and message.outcome not in outcomes:
+        missing.append(f"outcome: {', '.join(sorted(outcomes))}")
+    if missing:
+        return ends("choose", " / ".join(missing))
+    role = member["committee_role"]
+    if broken := _content_rule(floor, role, message, now, _aliases_named(message)):
+        return ends("revise", broken)
+    return ends("send") | {
+        "next_action": "SEND_THE_CORRECTED_MESSAGE",
+        "next_templates": {
+            "corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}
+        },
     }
-    return words
 
 
 def bundle_agent_type(role: str) -> str:
@@ -1667,7 +1855,8 @@ def state(floor: Floor, role: str | None, seen: int, now: datetime) -> dict[str,
     items = [m for m in floor.messages if m.get("outcome") == "FOR_THE_PERSON"]
     return {
         **summary,
-        **{k: floor.opened[k] for k in ("strategy_package_id", "schedule")},
+        **({} if floor.one_pass else {"strategy_package_id": floor.opened["strategy_package_id"]}),
+        "schedule": floor.opened["schedule"],
         **{k: floor.opened[k] for k in ("stances_close_at", "closes_at", "holdings")},
         "stances_close_at_reading": moment_text(floor.opened["stances_close_at"]),
         "closes_at_reading": moment_text(floor.opened["closes_at"]),
@@ -1716,6 +1905,22 @@ def state(floor: Floor, role: str | None, seen: int, now: datetime) -> dict[str,
         # Only others' messages advance it: a member's own may outnumber a stance still withheld.
         "seen": max([seen, *(int(m["id"][1:]) for m in visible if m["role"] != role)]),
         "delivery": delivery(floor),
+        **(
+            {
+                "coverage": floor.opened["trial_coverage"],
+                "tryout_review": {
+                    "analysis_publication_hash": floor.opened["trial_analysis"],
+                    "holdings": len(held),
+                    "units": 1,
+                    "analyst_bundles": 1,
+                    "floor_passes": int(any(m["kind"] == "VERDICT" for m in visible)),
+                    # A floor opened before the report said it has none.
+                    **({"read": said} if (said := floor.opened.get("trial_read")) else {}),
+                },
+            }
+            if floor.one_pass
+            else {}
+        ),
     }
 
 
@@ -1942,13 +2147,21 @@ def standing_messages(floor: Floor) -> dict[str, dict[str, str]]:
     return {m["id"]: held[m["id"]] for m in floor.messages if m["id"] in held}
 
 
-def other_objections(floor: Floor) -> list[dict[str, Any]]:
-    """The objections `_suggestions` words none of, in its items' shape, with what became of each.
+def _suggested_objections(floor: Floor) -> dict[str, dict[str, str]]:
+    """What the floor still holds or adopted, by the message that says it: `_suggestions` words
+    each."""
+    # An adopted challenge is the floor's objection to its targets: kept, never erased.
+    adopted = {m["reply_to"] for m in floor.messages if m.get("outcome") == "ADOPT"}
+    return standing_messages(floor) | {
+        m["id"]: dict.fromkeys(m["targets"], "OBJECT") for m in floor.messages if m["id"] in adopted
+    }
 
-    They are each challenge not adopted, and each objection on a point another member's challenge
-    settled. Such an objection names that challenge (`settled_by`): its point was adopted or handed
-    to the person, and its own member was not answered.
-    """
+
+def _unsuggested_objections(
+    floor: Floor,
+) -> list[tuple[str, str, list[str], dict[str, str]]]:
+    """The objections `_suggestions` words none of: the message, whether it is a challenge or a
+    position, its holdings and the challenge that settled its point (`other_objections`)."""
     said, ruled = {m["id"]: m for m in floor.messages}, ruled_messages(floor)
     settled: dict[tuple[str, str], dict[str, str]] = {}
     for message, point, position, by in _positions_taken(floor):
@@ -1964,11 +2177,20 @@ def other_objections(floor: Floor) -> list[dict[str, Any]]:
         for m in floor.messages
         if m["kind"] == "CHALLENGE" and ruled.get(m["id"]) != "ADOPT"
     ]
-    found += [
+    return found + [
         (message, "OBJECT", _suggested(floor, message, on, "OBJECT"), {"settled_by": by})
         for (message, by), on in settled.items()
     ]
-    held = floor.opened["holdings"]
+
+
+def other_objections(floor: Floor) -> list[dict[str, Any]]:
+    """The objections `_suggestions` words none of, in its items' shape, with what became of each.
+
+    They are each challenge not adopted, and each objection on a point another member's challenge
+    settled. Such an objection names that challenge (`settled_by`): its point was adopted or handed
+    to the person, and its own member was not answered.
+    """
+    said, held = {m["id"]: m for m in floor.messages}, floor.opened["holdings"]
     return [
         {
             "position": position,
@@ -1981,9 +2203,183 @@ def other_objections(floor: Floor) -> list[dict[str, Any]]:
             **_lines_on(floor, said[message], aliases),
             **settlement,
         }
-        for message, position, aliases, settlement in found
+        for message, position, aliases, settlement in _unsuggested_objections(floor)
         if aliases
     ]
+
+
+_WEIGHT: Final = ("SUPPORT", "RESERVE", "OBJECT", "CHALLENGE")
+"""What a member can hold of a holding, the mildest first."""
+
+
+def _held_positions(floor: Floor) -> dict[str, dict[str, tuple[str, str]]]:
+    """What each member holds of each holding, by alias and role, and the message that says so: its
+    objection as the filed record has it, else its last position on a point that asks about the
+    holding, neither on a holding those words set apart. Where it holds two, the stricter. What the
+    Review shows and which objection must give its reason are both read here."""
+    said = {m["id"]: m for m in floor.messages}
+    adopted = {m["reply_to"] for m in floor.messages if m.get("outcome") == "ADOPT"}
+    taken = [
+        (alias, position, message)
+        for message, point, position, _settled in _positions_taken(floor)
+        if position != "OBJECT"
+        for alias in _suggested(floor, message, {point: position}, position)
+    ]
+    taken += [
+        (alias, "CHALLENGE" if message in adopted else "OBJECT", message)
+        for message, on in _suggested_objections(floor).items()
+        for alias in _suggested(floor, message, on, "OBJECT")
+    ]
+    taken += [
+        (alias, position, message)
+        for message, position, aliases, _settlement in _unsuggested_objections(floor)
+        for alias in aliases
+    ]
+    held: dict[str, dict[str, tuple[str, str]]] = {}
+    for alias, position, message in taken:
+        mine = held.setdefault(alias, {})
+        role = said[message]["role"]
+        if role not in mine or _WEIGHT.index(position) > _WEIGHT.index(mine[role][0]):
+            mine[role] = (position, message)
+    return held
+
+
+def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
+    """What each member holds of each holding, by its ticker and in the members' order, with the
+    short line of the message that says so, how that message was ruled on, and the kind of the
+    point it was taken on, none where the message names the holding itself."""
+    said, held = {m["id"]: m for m in floor.messages}, _held_positions(floor)
+    ruled, points = ruled_messages(floor), {p["alias"]: p for p in floor.opened["tension_points"]}
+
+    def asked(message: Mapping[str, Any], position: str, alias: str) -> str:
+        on = [t for t, taken in message["positions"].items() if taken == position]
+        named = (points[t] for t in on or message["targets"] if t in points)
+        return next((str(p["kind"]) for p in named if alias in p["targets"]), "")
+
+    order = (*ROLES[1:], ROLES[0])  # the specialists, then the manager who weighs them
+    names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    return {
+        names[alias]: [
+            Stance(
+                role,
+                position,
+                " ".join(_line_on(floor, said[message], alias).split()),
+                ruled.get(message, ""),
+                asked(said[message], position, alias),
+            )
+            for role in order
+            if role in by
+            for position, message in (by[role],)
+        ]
+        for alias, by in held.items()
+        if alias in names
+    }
+
+
+def turns_on_holdings(floor: Floor) -> dict[str, list[Turn]]:
+    """What was said of each holding a member took a position on, by its ticker and in the order
+    it was said: each stance, each challenge under the message it presses, each reply and ruling
+    under the one it answers, and the verdict last."""
+    names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    return {
+        names[alias]: turns
+        for alias in _held_positions(floor)
+        if alias in names and (turns := _turns_on(floor, alias))
+    }
+
+
+def said_on(floor: Floor) -> list[dict[str, Any]]:
+    """Everything said on the floor in the order it was said: its `id`, who said it, what the
+    message was or ruled, the message it answers or presses (`of`), when, the whole of it in a
+    person's words with a number where it names a fact, and the facts so numbered."""
+    said = {m["id"] for m in floor.messages}
+
+    lines = []
+    for m in floor.messages:
+        words, facts = _with_its_facts(floor, m["text"])
+        kind = (m.get("outcome") if m["kind"] == "RULING" else None) or m["kind"]
+        pressed = (one for one in (m.get("reply_to"), *m["targets"]) if one in said)
+        line = {"id": m["id"], "member": m["role"], "kind": kind, "of": next(pressed, None)}
+        lines.append({**line, "at": m["at"], "words": words, "facts": facts})
+    return lines
+
+
+_FACTS_ALONE: Final = re.compile(r"\((S[0-9]{1,4}(?:(?:[ ,;]| and )+S[0-9]{1,4})*)\)", re.ASCII)
+"""A parenthesis that holds nothing but facts: what the words before it rest on."""
+_FACT_AT: Final = re.compile("\x01([0-9]+)\x01")
+
+
+def _with_its_facts(floor: Floor, text: str) -> tuple[list[str | int], list[str]]:
+    """A message in a person's words with a number in the place of each fact it names, and what
+    those facts say."""
+    facts: list[dict[str, Any]] = floor.opened.get("facts", [])
+    at = {f["alias"]: f"\x01{place}\x01" for place, f in enumerate(facts)}
+    marked = ALIAS.sub(lambda one: at.get(one[0], one[0]), _FACTS_ALONE.sub(r"\1", text))
+    parts = _FACT_AT.split(_for_a_person(floor, marked))
+    named = list(dict.fromkeys(parts[1::2]))
+    names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    return (
+        [named.index(part) + 1 if n % 2 else part for n, part in enumerate(parts) if part],
+        [
+            by_name(ALIAS.sub(lambda one: names.get(one[0], one[0]), facts[int(place)]["text"]))
+            for place in named
+        ],
+    )
+
+
+def _turns_on(floor: Floor, alias: str) -> list[Turn]:
+    known, found = _known(floor), dict[str, Turn]()
+    when = {m["id"]: datetime.fromisoformat(m["at"]) for m in floor.messages}
+    for m in floor.messages:
+        asked = [m["reply_to"]] if m.get("reply_to") else [t for t in m["targets"] if t in when]
+        under = next((one for one in asked if one in found), None)
+        sides = [
+            side
+            for point, side in m["positions"].items()
+            if alias in _suggested(floor, m["id"], {point: side}, side)
+        ]
+        names = alias in _holdings(floor, m["targets"])
+        if not (sides or names or m["kind"] == "VERDICT" or (m["kind"] == "RULING" and under)):
+            continue
+        line = _line_on(floor, m, alias)
+        found[m["id"]] = Turn(
+            id=m["id"],
+            member=m["role"],
+            kind=m["kind"],
+            at=m["at"],
+            under=under,
+            seconds=round((when[m["id"]] - when[under]).total_seconds()) if under else None,
+            position=max(sides, key=_WEIGHT.index, default=None),
+            outcome=m.get("outcome"),
+            words=short_line(line, known)["text"] if line else _about(floor, m["text"], alias),
+            whole=_for_a_person(floor, m["text"]),
+        )
+    return list(found.values())
+
+
+_CITED: Final = re.compile(r"\s*\((?=[^()]*\b[MST][0-9])[^()]*\)", re.ASCII)
+"""A parenthesis that names a fact, a point or a message: its place on the floor, not its words."""
+_SENTENCE: Final = re.compile(r"(?<=[.;!?])\s+(?=[A-Z])|\n+")
+
+
+def _about(floor: Floor, text: str, alias: str) -> str:
+    """The sentences of a message that name the holding, or a point about it alone."""
+    points = {p["alias"] for p in floor.opened["tension_points"] if p["targets"] == [alias]}
+    mine = {alias, *points}
+    said = (one for one in _SENTENCE.split(text) if mine & set(ALIAS.findall(one)))
+    return " ".join(_for_a_person(floor, one) for one in said)
+
+
+def _for_a_person(floor: Floor, text: str) -> str:
+    """A message without the floor's own references: a holding, a strategy and whatever else is
+    installed by its name, a message by its author, a point by the holdings it is about, and no
+    fact's number."""
+    names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    points = floor.opened["tension_points"]
+    called = names | {p["alias"]: ", ".join(names.get(t, "") for t in p["targets"]) for p in points}
+    called |= {m["id"]: m["role"] for m in floor.messages}
+    plain = ALIAS.sub(lambda found: called.get(found.group(0), ""), _CITED.sub("", text))
+    return by_name(re.sub(r"[ \t]+([.,;:])", r"\1", re.sub(r"[ \t]{2,}", " ", plain)).strip())
 
 
 def standing_dissents(floor: Floor) -> list[dict[str, Any]]:
@@ -2176,10 +2572,36 @@ def _suggested(floor: Floor, message: str, on: Mapping[str, str], position: str)
     return list(named)
 
 
+def _stance_line(floor: Floor, role: str | None, alias: str) -> str:
+    """The line a member's stance has on a holding it objects to there."""
+    return next(
+        (
+            str((m.get("lines") or {}).get(alias, ""))
+            for m in floor.messages
+            if (m["role"], m["kind"]) == (role, "STANCE")
+            and alias in _suggested(floor, m["id"], m["positions"], "OBJECT")
+        ),
+        "",
+    )
+
+
+def _line_on(floor: Floor, message: Mapping[str, Any], alias: str) -> str:
+    """The message's own line on a holding; one that presses its author's objection without a
+    line has the stance's."""
+    own = str((message.get("lines") or {}).get(alias, ""))
+    if own:
+        return own
+    presses = message["kind"] == "CHALLENGE" or alias in _suggested(
+        floor, message["id"], message["positions"], "OBJECT"
+    )
+    return _stance_line(floor, message["role"], alias) if presses else ""
+
+
 def _lines_on(floor: Floor, message: Mapping[str, Any], aliases: Sequence[str]) -> dict[str, Any]:
     """The short lines a message's author wrote on these holdings, as the report shows them."""
-    written, known = message.get("lines") or {}, _known(floor)
-    lines = {a: short_line(written[a], known)["text"] for a in aliases if a in written}
+    known = _known(floor)
+    written = {alias: _line_on(floor, message, alias) for alias in aliases}
+    lines = {a: short_line(line, known)["text"] for a, line in written.items() if line}
     return {"lines": lines} if lines else {}
 
 
@@ -2187,12 +2609,7 @@ def _suggestions(floor: Floor) -> list[tuple[Any, ...]]:
     """Each member's standing OBJECT, then SUPPORT, on holdings, as a suggestion: the holdings
     its point is about, or it names, that the member did not set apart (`_suggested`), who holds
     it and the message that says why."""
-    said, held = {m["id"]: m for m in floor.messages}, standing_messages(floor)
-    # An adopted challenge is the floor's objection to its targets: kept, never erased.
-    adopted = {m["reply_to"] for m in floor.messages if m.get("outcome") == "ADOPT"}
-    held |= {
-        m["id"]: dict.fromkeys(m["targets"], "OBJECT") for m in said.values() if m["id"] in adopted
-    }
+    said, held = {m["id"]: m for m in floor.messages}, _suggested_objections(floor)
     items: list[tuple[Any, ...]] = []
     for position in SUGGESTIONS:
         for message, positions in held.items():
@@ -2268,6 +2685,16 @@ def role_lines(
         floor = None
     if role not in {"ALPHA", "RISK", "DATA"} and (role != "CRO" or floor is None):
         return None
+    if floor is not None and floor.one_pass:
+        return [
+            "Five-minute trial: illustrative ranking and one Evidence unit.",
+            floor.opened["trial_coverage"],
+            *(
+                f"{row['alias']} {row['name']}: ranking weight {row['weight']:.2%}."
+                for row in floor.opened["holdings"]
+            ),
+            *_asked(role, floor),
+        ]
     held = floor.opened["holdings"] if floor else holdings(readback)
     publication = readback["publication"]
     table = [
@@ -2384,11 +2811,18 @@ def bundle_parts(
         lines = route(role, floor, now, directory, workspace=workspace, render=render, said=said)
     if lines is None:
         return view, None
-    # A bundle held from before the ask is read as it was written.
-    earlier = [line for line in lines if not is_line_ask(line)]
+    head = written_in(said)
+    if not held:
+        return view, (BundleRoute(lines, head=head),)
+    # A bundle held from before an ask is read as it was written: before the ask by field and
+    # with a member's earlier ask for lines, then before both and the language at the head.
+    now_held = {STANCE_LINES: HELD_STANCE_LINES, RISK_LINE: HELD_RISK_LINE}
+    asks = {line_ask(ask, said): line_ask(old, said) for ask, old in now_held.items()}
+    unasked = tuple(asks.get(line, line) for line in lines if not is_fields_ask(line))
+    earlier = [line for line in unasked if not is_line_ask(line)]
     for current, old in previous.items():
         earlier = [line.replace(current, old) for line in earlier]
-    return view, (BundleRoute(lines, tuple(earlier) if held else None, written_in(said)),)
+    return view, (BundleRoute(lines, ((BundleRoute(unasked, head=head),), tuple(earlier)), head),)
 
 
 def route(
@@ -2410,6 +2844,14 @@ def route(
     submit = [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[0].split())), *args, "--file"]
     message = (Path(directory) / "message.yaml").as_posix() if directory else "<message.yaml>"
     send = render([*submit, message])
+    if floor.one_pass:
+        return (
+            ROUTE_STANCE.format(
+                role=role, point="agenda" if "agenda" in floor.opened else "tension"
+            ),
+            f"Send your one STANCE with `{send}`. The trial's floor settles after the stances. "
+            "Return to your lead when the Host accepts your stance.",
+        )
     wait = render(
         [
             *entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())),
@@ -2436,6 +2878,13 @@ def route(
         line_ask(STANCE_LINES, said),
         ROUTE_END,
     )
+
+
+ANSWER_TOOL: Final = f"{tool_name('bundle submit')}("
+"""The server's tool that takes a review answer, as a bundle's route writes its call."""
+
+BY_TOOL: Final = "TOOL"
+"""The route of a member that hands its answer to that tool, as the Host records it."""
 
 
 def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
@@ -2522,9 +2971,15 @@ def review_route(
     reminder = ""
     if goal is not None:
         thread = thread_id(bundle_slot(directory))
+        # A reader whose session may only read can write no answer file. A bundle already routed
+        # keeps the way it gives.
+        reads_only = getattr(REQUEST_PROVENANCE.get(), "reads_only", False)
         with store.lock:
-            held = store.committee(thread, UUID(goal)) or {}
-        submit += ["--key", member_key(held["seed"], thread, role)]
+            held = store.committee(thread, UUID(goal), route=BY_TOOL if reads_only else None) or {}
+        key = member_key(held["seed"], thread, role)
+        if held.get("route") == BY_TOOL:
+            return _tool_route(role, folder, key, said)
+        submit += ["--key", key]
         reminder = (
             " The key is yours alone and admits only this bundle's answer; run no other command."
         )
@@ -2532,10 +2987,28 @@ def review_route(
         "## Your route",
         f"You submit your own answer: `{render(submit)}`.{reminder}",
         *((line_ask(RISK_LINE, said),) if role == "CRO" else ()),
+        *filter(None, (fields_ask(role, said),)),
         "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
         "those in the same answer file and run the same command again. ACCEPTED or DONE ends "
         "your work whatever the command's exit code, which follows the review's Task: return its "
         "receipt to your lead in one line.",
+    )
+
+
+def _tool_route(role: str, folder: Path, key: str, said: str | None) -> tuple[str, ...]:
+    """The route of a reader whose session may only read: the Host writes the answer it sends."""
+    given = json.dumps({"bundle_directory": folder.as_posix(), "committee_key": key})
+    return (
+        "## Your route",
+        "This session may only read, so this replaces the answer file and the submit command your "
+        "card names: write no file and run no command. Hand your whole JSON answer to the "
+        "`alphalattice` server's own tool, and the Host writes the file: "
+        f'`{ANSWER_TOOL}{given[:-1]}, "agent_answer": <your answer>}})`. The key is '
+        "yours alone and admits only this bundle's answer.",
+        *((line_ask(RISK_LINE, said),) if role == "CRO" else ()),
+        "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
+        "those and call the tool again with the whole answer. ACCEPTED or DONE ends your work: "
+        "return its receipt to your lead in one line.",
     )
 
 
@@ -2598,7 +3071,7 @@ def _admit_member(
             same["author_session"],
             floor.opened["session"][1],
         }:
-            raise ValueError("committee.message_refused:MEMBER")
+            raise _FloorRefused("MEMBER", floor)
         return replace(floor, author_session=same.get("author_session"))
     if rule is None and ended:
         rule = "ENDED"
@@ -2606,7 +3079,7 @@ def _admit_member(
     if rule is None and (key is None or not sender or (role == "PM" and sender != parent)):
         rule = "MEMBER"
     if rule is not None:
-        raise ValueError(f"committee.message_refused:{rule}")
+        raise _FloorRefused(rule, floor)
     return replace(floor, author_session=sender)
 
 
@@ -2804,4 +3277,4 @@ def _member(floor: Floor, role: str, stage: str) -> str:
     if "STANCE" not in said:
         return "NOT_ADDRESSED"
     # The PM has no discussion turn: it rules and gives the verdict.
-    return "IN" if said - {"STANCE"} or role == "PM" else "TURN_OPEN"
+    return "IN" if floor.one_pass or said - {"STANCE"} or role == "PM" else "TURN_OPEN"

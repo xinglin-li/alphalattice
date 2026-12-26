@@ -31,6 +31,24 @@ STOPPED = "stopped and owed a way on; a deferral has its own branch"
 
 REGISTER: dict[tuple[str, str, str], str] = {
     (
+        "control/product_host/composition/record_operations.py",
+        "_HELD_UP",
+        "BLOCKED,RECOVERY_REQUIRED",
+    ): "stopped until a command goes on with it, so the record says where, why and that command; "
+    "a cancelled Task was dropped and owes no way on, and a deferred one has its own time",
+    (
+        "control/product_host/composition/record_operations.py",
+        "_TASK_ENDS",
+        "CANCELLED,SUCCEEDED",
+    ): "ended: nothing works on its goal any more, which the record leaves open unless it moved "
+    "lately; a stopped Task is said to have stopped before this is asked",
+    (
+        "control/product_host/composition/research_experiment_projection.py",
+        "_STOPPED",
+        "BLOCKED,CANCELLED,RECOVERY_REQUIRED",
+    ): "a study that came to nothing stands in the record and not on the factor page, "
+    "which counts what is under way or put off",
+    (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication._resumable",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING,SUCCEEDED",
@@ -73,10 +91,22 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "deferred one too, whose run resumes it once due; a cancelling one is not pending",
     (
         "control/product_host/composition/decision_advancement.py",
+        "DecisionAdvancementApplication.unfinished",
+        "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
+    ): "a start waits for every update bound to the strategies' rows, one put off or owed its "
+    "recovery too, since each goes on with those rows; an ended or cancelling one holds none",
+    (
+        "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication._stopped.stops",
         "DEFERRED,RECOVERY_REQUIRED",
     ): "the stopped updates a rerun takes up as themselves, a deferral once due or one owed its "
     "recovery; only theirs can be an own move, and a blocked update keeps its own stop's way on",
+    (
+        "control/product_host/composition/decision_advancement.py",
+        "DecisionAdvancementApplication.admit.underway",
+        "QUEUED,RUNNING",
+    ): "the same day asked twice joins the update under way; one owed its recovery, deferred, "
+    "cancelling or ended does not do the day now, so a second asker is never answered by it",
     (
         "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication.admit",
@@ -88,6 +118,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "EvidenceReviewApplication._active_refresh_task.active",
         "QUEUED,RECOVERY_REQUIRED,RUNNING",
     ): "an evidence refresh still owed; evidence Tasks never defer, and a cancelling one is not",
+    (
+        "control/product_host/composition/evidence_review_application.py",
+        "EvidenceReviewApplication.prepare_tryout",
+        "QUEUED,RUNNING",
+    ): "the Goal's retained preparation is in flight only while queued or running; in every "
+    "other state its recorded Task still owns the trial's review",
     (
         "control/product_host/composition/evidence_review_resume.py",
         "_matching_task.active",
@@ -292,8 +328,20 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED,SUCCEEDED",
     ): ENDED,
     (
+        "control/product_host/composition/goals.py",
+        "GoalApplication._stopped_run_goal",
+        "BLOCKED,DEFERRED,REVIEW_PENDING",
+    ): "a goal's run stopped on the workspace's data, whose cases that goal's own session "
+    "decides; one that needs recovery owes no data decision",
+    (
         "control/product_host/data_preparation/remediation.py",
-        "WorkspaceDataIssueApplication.readback",
+        "stopped_days",
+        "BLOCKED,DEFERRED",
+    ): "a strategy's latest dated update that stopped or waits, whose ledger says what its rule "
+    "decided and the bound it passed; one that needs recovery has made no decision to say",
+    (
+        "control/product_host/data_preparation/remediation.py",
+        "WorkspaceDataIssueApplication._waiting_tasks",
         "BLOCKED,DEFERRED,REVIEW_PENDING",
     ): "a preparation or update waiting on a data decision or on time, which the data issues "
     "continue",
@@ -451,6 +499,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "A review Task can be read for reflection only once it succeeds or is cancelled. "
     "A blocked Task can still be resumed.",
     (
+        "control/product_host/composition/research_history.py",
+        "_ENDED",
+        "BLOCKED,CANCELLED,SUCCEEDED",
+    ): ENDED,
+    (
         "control/product_host/composition/research_update_automation.py",
         "_MOVING",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",
@@ -501,6 +554,7 @@ def test_only_the_data_owners_defer_and_no_transition_sets_review_pending() -> N
     assert deferring == [
         "control/product_host/composition/decision_advancement.py",  # its data stage's
         "control/product_host/data_preparation/application.py",
+        "control/product_host/data_preparation/tryout.py",
         "control/product_host/maintenance/data_update.py",
         "control/task_control/runner.py",  # maps the disposition to the Task's lifecycle
     ], deferring

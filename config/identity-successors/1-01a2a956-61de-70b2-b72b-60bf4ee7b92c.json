@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:892b1c464a78ec6dc83b47cb19f6cdebf5afab568842a0c5273bd294694c04ce",
+   "successor": "blake3:d89038fce6a6e4a4f3179b9109eee4f22edb5ef862007d2de4fc1695b8a89059",
+   "change": "An update settles a last day that was stored while its volume was still an estimate, and audits a changed older price itself",
+   "reason": "Source alone: the recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8b05ac2b9c5d37dfde68c00943e1454c631fde172be89116dca6274b041e0176",
+   "successor": "blake3:98a0e272c752a44338f3d5d6732a327f5aea640414a4242c6948d395df8ab0d4",
+   "change": "An update settles a last day that was stored while its volume was still an estimate, and audits a changed older price itself",
+   "reason": "Source alone: the recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:35e9a4b8c78aaeb5a682cb9fd2e928cbce6ec199e406c47b7a27f02ad58a3530",
+   "successor": "blake3:101e98dc93954592ae6e14ff0028817fa3419023b196acf1815d8c16d2ae2e4d",
+   "change": "An update settles a last day that was stored while its volume was still an estimate, and audits a changed older price itself",
+   "reason": "Source alone: the recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:7d8b1a253aebaa960d6d73b620fbc5e6b7a2689218fd15cd0c93c32fb0ced6f5",
+   "successor": "blake3:2a1430813307efc7ff82b8f2050a6f8222b427dffd92d65a38e396455473d91f",
+   "change": "An update settles a last day that was stored while its volume was still an estimate, and audits a changed older price itself",
+   "reason": "Source alone: the recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:4e20084979fcd00b3b24dec69774a64234051a0c63e978d83d68c2ddaf893206",
+   "successor": "blake3:77602b6bf95525aef719353316e6f7b3104c6463e926677c33f5f62eb2a46b1f",
+   "change": "An update settles a last day that was stored while its volume was still an estimate, and audits a changed older price itself",
+   "reason": "Source alone: the recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:84240af78b5d843683ddd5e6837b956f4945983e293107ea75075bb88e32e83e",
+   "successor": "blake3:e6e9ab14938695e32da838578b460f6644b3211ffed93196db318555898cfe8c",
+   "change": "An update settles a last day that was stored while its volume was still an estimate, and audits a changed older price itself",
+   "reason": "Source alone: the recorded research replays equal in every value"
+  }
+ ]
+}

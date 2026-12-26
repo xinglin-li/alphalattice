@@ -1,109 +1,29 @@
 /* This stylesheet comes last in the cascade so shared material wins over per-page values. */
 body[data-page] {
-  background: var(--surface-page);
+  background: var(--ground);
+}
+@media screen { /* a printed page runs on */
+html {
+    overflow: hidden;
+  }
 }
 /* Captions and ledes at one size, muted, with a reading line. */
 :is(.kv dt,.kv dd,.feature-row h3,.term-list dt) {
-  font-size: var(--style-body-size);
-  line-height: var(--style-body-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
 }
-/* A layer -- the glass under the words (`::after`), the host carrying only its outline and shadow -- where
-   the host holds a fixed menu or picker (a filter on the host would make it their frame): the detail, a
-   dialog, the drawer. A face -- the host's own fill, filter and inner light -- where it holds none and
-   fades in (a glass layer under a fading host frosts nothing until the fade ends): the menus and pickers,
-   the toast, the peek, the tooltips, the thread's new-posts pill, a warning on the page. Both wear the
-   ring (`::before`). Opaque controls (Settings) is the parameters' `opaque` mode: the overlay material. A
-   control on the canvas is never glass (the user, 2026-09-20); one floating over the words is a layer. */
+/* What floats over the page: a sheet with an edge and the one shadow. */
 [data-layer="detail"],
 dialog,
-html[data-nav=drawer] .window[data-side=open] .side {
-  --ground: var(--glass-fill);
-  border: 0;
-  background: transparent;
-  box-shadow: var(--glass-edge), var(--glass-shadow);
-  isolation: isolate; /* its glass behind its words -- a stacking context, not a containing block */
-}
-[data-layer="detail"]::after,
-dialog::after,
-html[data-nav=drawer] .window[data-side=open] .side::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--glass-glow), var(--glass-fill);
-  box-shadow: var(--glass-sheen); /* the rim's light seeping in, under the words */
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  pointer-events: none;
-}
 .menu,
 .toast,
 .object-peek,
 #tip,
 .chart-tooltip,
-#main .team-new-bar > .team-new-pill,
-body[data-page] .banner:is(.warning, .danger)[data-box] {
-  --ground: var(--glass-fill);
-  border: 0;
-  background: var(--glass-glow), var(--glass-fill);
-  box-shadow: var(--glass-sheen), var(--glass-edge), var(--glass-shadow);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  isolation: isolate;
-}
-#main .team-new-bar > .team-new-pill,
-body[data-page] .banner:is(.warning, .danger)[data-box] {
-  position: relative; /* the ring measures from it */
-}
-/* The ring: 1 px of light cut from the rim's gradient by a mask (a gradient border that keeps the radius) */
-[data-layer="detail"]::before,
-dialog::before,
-html[data-nav=drawer] .window[data-side=open] .side::before,
-.menu::before,
-.toast::before,
-.object-peek::before,
-#tip::before,
-.chart-tooltip::before,
-#main .team-new-bar > .team-new-pill::before,
-body[data-page] .banner:is(.warning, .danger)[data-box]::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: var(--layer-sticky);
-  padding: 1px;
-  border-radius: inherit;
-  background: var(--glass-rim);
-  -webkit-mask: var(--glass-rim-mask) content-box, var(--glass-rim-mask);
-  -webkit-mask-composite: xor;
-  mask: var(--glass-rim-mask) content-box exclude, var(--glass-rim-mask);
-  pointer-events: none;
-}
-body[data-page] :is([data-layer="detail"], dialog) .banner:is(.warning, .danger)[data-box] {
-  background: var(--glass-well);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-body[data-page] :is([data-layer="detail"], dialog) .banner:is(.warning, .danger)[data-box]::before {
-  content: none;
-}
-/* A control on the glass is a breath of tint, not an opaque chip, and a clear step darker under the pointer
-   (`glass-control-hover`: the controls' own hover is the tint's twin on the glass); opaque, it keeps its own */
-body:not(.opaque-controls)[data-page] :where([data-layer="detail"], dialog, .banner:is(.warning, .danger)) :is([data-control="action"], [data-control="quiet"]):not(:disabled, [aria-disabled=true]) { background: var(--glass-control); border-color: var(--glass-control-edge); }
-body:not(.opaque-controls)[data-page] :where([data-layer="detail"], dialog, .banner:is(.warning, .danger)) :is([data-control="action"], [data-control="quiet"]):not(:disabled, [aria-disabled=true]):hover { background: var(--glass-control-hover); }
-/* The research map's nodes are tinted like a control on the glass, never a white face on it (the user,
-   2026-09-24: 这几个白色的button在玻璃材质的时候有点出戏) */
-body:not(.opaque-controls) dialog .map-node { background: var(--glass-control); border-color: var(--glass-control-edge); box-shadow: none; }
-body:not(.opaque-controls) dialog .map-node:hover { background: var(--glass-control-hover); border-color: var(--edge-strong); }
-/* Every heading and every hero number in the display cut; captions a shade lighter than body ink. */
-body[data-page] #main :is(h1) {
-  letter-spacing: var(--style-large-title-tracking);
-}
-body[data-page] #main h2 {
-  font-size: var(--style-title-2-size);
-  line-height: var(--style-title-2-leading);
-  letter-spacing: var(--style-title-2-tracking);
+#main .team-new-bar > .team-new-pill {
+  border: 1px solid var(--line-strong);
+  background: var(--sheet);
+  box-shadow: var(--shadow-float);
 }
 /* An activity row is a sentence: the operation in ink, the caller after it in muted words. */
 .fv-log-entry > strong { font-weight: var(--weight-strong); }
@@ -121,14 +41,13 @@ body[data-page] #main h2 {
 /* Provenance: one disclosure for the exact references a surface would otherwise print inline. */
 .provenance {
   margin-top: var(--space-3);
-  border-top: 1px solid var(--edge-hair);
+  border-top: 1px solid var(--line);
   padding-top: var(--space-2);
-  font-size: var(--style-footnote-size);
-  line-height: var(--style-footnote-leading);
-  letter-spacing: var(--style-footnote-tracking);
+  font-size: var(--style-aside-size);
+  line-height: var(--style-aside-leading);
   color: var(--muted);
 }
-.provenance > summary { cursor: pointer; font-weight: var(--weight-label); color: var(--muted); }
+.provenance > summary { cursor: pointer; font-weight: var(--weight-body); color: var(--muted); }
 .provenance > summary:hover { color: var(--text); }
 .provenance .kv { margin-top: var(--space-2); }
 .provenance .mono { color: var(--text); }
@@ -144,9 +63,6 @@ details > *:not(summary) { animation: ui-crossfade var(--dur-2) var(--curve-move
 /* The holdings toolbar sits on the section's edge and keeps TY4's box step before its figure;
    a holdings row's opener is a quiet chevron and the listing mark is text, not a tile.
    (The figures rail keeps the card's inset by the rail's rule.) */
-.portfolio-detail-surface .holdings-toolbar { padding: var(--space-4) 0 var(--stack-box); }
-.holdings-table-area .icon-btn { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }
-.holdings-table-area .icon-btn:hover { color: var(--text); background: var(--ds-control-hover); }
 /* Dense rows at split width (tasks, saved records): the properties wrap under the title, as the
    activity rows do, instead of cutting the title. */
 @container reading-lane (width < 1080px) {
@@ -162,55 +78,58 @@ body[data-page][data-reading] :is(.tp-task, .object-row) > .list-row-props { ord
   padding: var(--space-2) 0 var(--space-05);
   box-shadow: none;
 }
-/* A link inside running text is a word in the link ink, not a control chassis. */
-body[data-page] .inline-link { color: var(--ink-link); font-weight: var(--weight-label); text-decoration: none; }
-body[data-page] .inline-link:hover { text-decoration: underline; text-underline-offset: var(--underline-offset); }
+/* A link inside running text is a word of the text under a line, not a control chassis; the line says it
+   is a link, since the ink no longer does (the approved picture, 2026-12-21). */
+body[data-page] .inline-link { color: var(--accent); font-weight: var(--weight-body); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: var(--underline-offset); }
+body[data-page] .inline-link:hover { text-decoration-color: currentColor; }
 /* A long status sentence stays on the icon's line and wraps inside it, instead of dropping under the icon */
-.prep-liveness > span { flex: 1 0 min(var(--width-xs), calc(100% - var(--icon-sm) - var(--space-2))); min-width: 0; }
+.prep-liveness > span { flex: 1 0 min(var(--width-xs), calc(100% - var(--icon-size) - var(--space-2))); min-width: 0; }
 .version-row .list-row-props { flex-wrap: wrap; }
-html body[data-page] #main :is(.object-header h1) { font-size: var(--style-large-title-size); font-weight: var(--weight-label); line-height: var(--style-large-title-leading); letter-spacing: var(--style-large-title-tracking); }
-html body[data-page] #main h2 { font-size: var(--style-title-2-size); font-weight: var(--weight-label); line-height: var(--style-title-2-leading); letter-spacing: var(--style-title-2-tracking); }
-html body[data-page] #main :is(.panel-head, .table-toolbar) h2 { font-size: var(--style-callout-size); line-height: var(--style-callout-leading); font-weight: var(--weight-label); letter-spacing: 0; color: var(--muted); }
-body[data-page] #main :is(.list-row strong, .card-list .list-row-main > strong, .team-exchange-line strong) { font-size: var(--style-headline-size); font-weight: var(--weight-label); line-height: var(--style-headline-leading); }
-body[data-page] #main :is(.lab-control-group h3, .feature-row h3) { font-size: var(--style-headline-size); font-weight: var(--weight-strong); line-height: var(--style-headline-leading); }
-body[data-page] #main .kv dt { font-size: var(--style-callout-size); font-weight: var(--weight-body); line-height: var(--style-callout-leading); color: var(--muted); }
-body[data-page] #main :is(.team-exchange-body > p, .prep-liveness, .prep-liveness > span, .lede, .kv dd) { font-size: var(--style-body-size); line-height: var(--style-body-leading); }
-body[data-page] #main :is(.banner p, .control-reason, .tp-caption, .caption, .stat-label) { font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
-body[data-page] #main :is(.sub-cell, .list-row time, .team-exchange-end time, .fv-log-by) { font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); }
+html body[data-page] #main :is(.object-header h1) { font-size: var(--style-name-size); font-weight: var(--weight-strong); line-height: var(--style-name-leading); }
+/* A section's label, the same on every page */
+html body[data-page] #main h2 { font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-strong); letter-spacing: 0; color: var(--text); }
+body[data-page] #main :is(.list-row strong, .card-list .list-row-main > strong) { font-size: var(--style-text-size); font-weight: var(--weight-body); line-height: var(--style-text-leading); }
+body[data-page] #main .team-exchange-line strong { font-size: var(--style-text-size); font-weight: var(--weight-body); line-height: var(--style-text-leading); }
+body[data-page] #main :is(.lab-control-group h3, .feature-row h3) { font-size: var(--style-text-size); font-weight: var(--weight-strong); line-height: var(--style-text-leading); }
+body[data-page] #main .kv dt { font-size: var(--style-text-size); font-weight: var(--weight-body); line-height: var(--style-text-leading); color: var(--muted); }
+body[data-page] #main :is(.team-exchange-body > p, .prep-liveness, .prep-liveness > span, .lede, .kv dd) { font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+body[data-page] #main :is(.banner p, .control-reason, .tp-caption, .caption, .stat-label) { font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+body[data-page] #main :is(.sub-cell, .team-exchange-end time, .fv-log-by) { font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+body[data-page] #main .list-row :is(time, .list-row-time, .list-row-ref) { font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-weight: var(--weight-body); color: var(--muted); }
 body[data-page][data-reading] .stat-strip.rail {
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--edge-hair);
+  border-bottom: 1px solid var(--line);
   border-radius: 0;
   padding: var(--space-1) 0 var(--space-5);
   gap: var(--space-5);
 }
 .stat-strip.rail > .stat { border-right: 0; padding-inline: 0; }
 .panel > .stat-strip.rail, body[data-page][data-reading] .panel > .stat-strip.rail { padding-inline: var(--space-6); }
-.separator { border: 0; border-top: 1px solid var(--edge-hair); margin: var(--space-6) 0; }
+.separator { border: 0; border-top: 1px solid var(--line); margin: var(--space-6) 0; }
 div.separator { display: flex; align-items: center; gap: var(--space-3); border: 0; }
-div.separator::before, div.separator::after { content: ''; flex: 1 1 auto; border-top: 1px solid var(--edge-hair); }
-div.separator > span { font-size: var(--style-callout-size); line-height: var(--style-callout-leading); color: var(--muted); }
+div.separator::before, div.separator::after { content: ''; flex: 1 1 auto; border-top: 1px solid var(--line); }
+div.separator > span { font-size: var(--style-text-size); line-height: var(--style-text-leading); color: var(--muted); }
 .tile {
   display: inline-grid;
   place-items: center;
   flex: none;
   width: var(--tile-size);
   height: var(--tile-size);
-  border-radius: var(--radius-block);
-  --tile-ink: var(--ink-link);
+  border-radius: var(--radius-control);
+  --tile-ink: var(--accent);
   color: var(--tile-ink);
   background: color-mix(in srgb, var(--tile-ink) var(--tint-wash), transparent);
 }
 .tile > .icon { width: var(--icon-size); height: var(--icon-size); }
-.stat-label > .stat-icon { display: inline-flex; width: var(--icon-sm); height: var(--icon-sm); margin-right: var(--space-2); vertical-align: middle; color: var(--muted); }
-.stat-label > .stat-icon > .icon { width: var(--icon-sm); height: var(--icon-sm); }
+.stat-label > .stat-icon { display: inline-flex; width: var(--icon-size); height: var(--icon-size); margin-right: var(--space-2); vertical-align: middle; color: var(--muted); }
+.stat-label > .stat-icon > .icon { width: var(--icon-size); height: var(--icon-size); }
 .title-line > .badge { white-space: nowrap; }
 /* The head's next step wraps inside its box; holding it to one line would make the whole page overflow. */
 .title-line > .state { max-width: 100%; }
 .title-line > .state > :not(.state-next) { white-space: nowrap; }
 .title-line > h1 { margin: 0; }
-.state { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); font-weight: var(--weight-label); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
+.state { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); font-weight: var(--weight-body); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
 .state > i, .row-dot > i { width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--tone); flex: none; }
 .state > :is(.state-time, .state-next) { color: var(--muted); font-weight: var(--weight-body); }
 :is(.state, .row-dot)[data-live=true] > i { animation: live-breathe var(--dur-pulse) ease-in-out infinite; }
@@ -219,4 +138,4 @@ div.separator > span { font-size: var(--style-callout-size); line-height: var(--
 .refusal > .grow > p { margin: var(--space-1) 0 0; }
 .refusal .refusal-next { color: var(--text); }
 .refusal .refusal-next .text-btn { padding: 0; min-height: 0; }
-body[data-page] #main :is(p,.lede,.caption):not(.stat *,.section-empty *,.flex,.table-note,.team-conversation *) { max-width: var(--measure-line); }
+body[data-page] #main :is(p,.lede,.caption):not(.stat *,.section-empty *,.flex,.table-note,.page-asked,.team-conversation *,.reader-body *,.sheet-foot,.card-foot,.sheet-body *) { max-width: var(--measure-line); }

@@ -1,0 +1,375 @@
+"""The factor rows and sectors a workspace held at an earlier moment.
+
+The store keeps each row's newest values. A row written since the moment is computed again from
+the prices and actions the machine's market history held then, under the receipt its own build
+recorded: the same source window, whose inputs must hash to the ones the receipt names. A row
+that cannot be given back so is refused by name; today's value never stands in for it. A row and
+its receipt carry the time their build began, so a build counts from the first record that shows
+it done (`builds`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from datetime import date
+from itertools import groupby
+from operator import itemgetter
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import numpy as np
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
+from alphalattice.foundation.feature_engine.panels.materialization_identity import (
+    feature_source_values_hash,
+)
+from alphalattice.foundation.feature_engine.producers.base_materializer import (
+    _REQUIRED_COLUMNS,
+    BaseFeatureMaterializer,
+)
+from alphalattice.foundation.feature_engine.producers.cross_section import (
+    SectorNeutralPanelMaterializer,
+)
+from alphalattice.foundation.feature_engine.producers.factors.catalog import (
+    default_extension_kernel_registry,
+)
+from alphalattice.foundation.feature_engine.producers.preprocessing.robust_cross_section import (
+    allows_missing_source_rows,
+)
+from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
+from alphalattice.foundation.feature_engine.runtime.service import (
+    catalog_reads_as_traded,
+    feature_source_frame,
+)
+from alphalattice.foundation.feature_engine.storage.repositories import (
+    FeatureSourceInputs,
+    FeatureStateRepository,
+)
+from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.kernel import storage
+
+if TYPE_CHECKING:
+    import pandas as pd
+    from numpy.typing import NDArray
+
+    from alphalattice.foundation.feature_engine.storage.contracts import FeatureSourceWindow
+
+type Written = Mapping[tuple[str, str], tuple[date, ...]]
+"""Sessions by listing and by the catalog part whose rows they are."""
+
+
+class Builds(NamedTuple):
+    """Each span of sessions a factor build wrote, with the build's times in microseconds."""
+
+    began: NDArray[np.int64]
+    published: NDArray[np.int64]
+    first: NDArray[np.datetime64]
+    last: NDArray[np.datetime64]
+
+
+def builds(connection: Any, now_us: int) -> Builds:
+    """The workspace's completed factor builds. One was published by the first data update to
+    complete, or the first panel to begin, after it began; one no record shows done counts as
+    published now."""
+    (updated,) = storage.first(
+        connection.execute(
+            "SELECT count(*) FROM information_schema.tables"
+            " WHERE table_name = 'workspace_data_update_receipt'"
+        )
+    )
+    updates = "SELECT published_at, true FROM workspace_data_update_receipt UNION ALL"
+    rows = connection.execute(
+        f"WITH done(ended, itself) AS ({updates if updated else ''}"
+        " SELECT observed_at, false FROM panel_materialization_receipt),"
+        " wrote AS (SELECT DISTINCT observed_at AS began, range_start, range_end"
+        " FROM feature_materialization_receipt WHERE work_status = 'COMPLETED'),"
+        " shown AS (SELECT began, epoch_us(min(ended)) AS published"
+        " FROM (SELECT DISTINCT began FROM wrote) LEFT JOIN done"
+        " ON ended > began OR (itself AND ended = began) GROUP BY began)"
+        " SELECT epoch_us(began) AS began, range_start, range_end,"
+        " greatest(epoch_us(began), coalesce(published, ?)) AS published"
+        " FROM wrote JOIN shown USING (began)",
+        [now_us],
+    ).fetchnumpy()
+    first, last = (rows[name].astype("datetime64[D]") for name in ("range_start", "range_end"))
+    return Builds(rows["began"], rows["published"], first, last)
+
+
+def written_since(
+    connection: Any,
+    *,
+    listing_ids: Collection[str],
+    known: Mapping[date, int],
+    made: Builds,
+    now_us: int,
+) -> dict[int, Written]:
+    """The stored rows of `known`'s sessions published after the moment each was known at, in
+    microseconds, by that moment."""
+    began, own = np.unique(made.began, return_index=True)
+    rows = connection.execute(
+        "SELECT asked.known_us, listing_id, catalog_hash, session_date FROM feature_daily_current"
+        " JOIN (SELECT unnest(?::DATE[]) AS session_date, unnest(?::BIGINT[]) AS known_us) asked"
+        " USING (session_date)"
+        " LEFT JOIN (SELECT unnest(?::BIGINT[]) AS began, unnest(?::BIGINT[]) AS published) build"
+        " ON build.began = epoch_us(updated_at)"
+        " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
+        " AND coalesce(published, greatest(epoch_us(updated_at), ?)) > asked.known_us"
+        " ORDER BY asked.known_us, listing_id, catalog_hash, session_date",
+        [
+            *(list(known), list(known.values())),
+            *(began.tolist(), made.published[own].tolist(), sorted(listing_ids), now_us),
+        ],
+    ).fetchnumpy()
+    sessions = rows["session_date"].astype("datetime64[D]").tolist()
+    names = ("known_us", "listing_id", "catalog_hash")
+    keys = zip(*(rows[name].tolist() for name in names), strict=True)
+    written: dict[int, dict[tuple[str, str], tuple[date, ...]]] = {}
+    for (known_us, *row), of_one in groupby(zip(keys, sessions, strict=True), key=itemgetter(0)):
+        written.setdefault(known_us, {})[row[0], row[1]] = tuple(day for _, day in of_one)
+    return {**written}
+
+
+class SectorsAt(NamedTuple):
+    """The sectors of the listings asked for, as classified at one moment."""
+
+    current: Mapping[str, str]
+    """Each listing's; empty where the change that replaced it kept none."""
+    changes: Sequence[SectorReclassification]
+
+    def history(self, listings: Collection[str]) -> SectorHistory:
+        """The sectors of these listings alone, by session.
+
+        Raises:
+            DataError: `strategy_days.sector_not_kept` names a listing whose sector then was not
+                kept.
+        """
+        own = {name: sector for name, sector in self.current.items() if name in listings}
+        if (
+            lost := min((name for name, sector in own.items() if not sector), default=None)
+        ) is not None:
+            raise DataError(
+                f"the sector listing {lost} had before its last change was not kept",
+                code="strategy_days.sector_not_kept",
+            )
+        changes = tuple(one for one in self.changes if one.listing_id in listings)
+        return SectorHistory("", own, changes)
+
+
+def sectors_at(
+    connection: Any, listings: Sequence[str], moments: Sequence[int]
+) -> dict[int, SectorsAt]:
+    """The sectors as the workspace had classified them by each moment, in microseconds. A change
+    learned later kept what stood before it; a name first classified later had no sector."""
+    asked = [sorted(set(moments)), list(listings)]
+    current: dict[int, dict[str, str]] = {us: {} for us in moments}
+    changes: dict[int, list[SectorReclassification]] = {us: [] for us in moments}
+    with market_snapshots.records(
+        connection,
+        "WITH known AS (SELECT unnest(?::BIGINT[]) AS us),"
+        " later AS (SELECT us, listing_id, arg_min(revision_kind, retrieved_at) AS kind,"
+        " arg_min(coalesce(prior_sector_name, ''), retrieved_at) AS prior"
+        " FROM sector_classification_revision JOIN known ON epoch_us(retrieved_at) > us"
+        " GROUP BY us, listing_id)"
+        " SELECT known.us, c.listing_id,"
+        " CASE WHEN l.kind IS NULL THEN c.sector_name ELSE l.prior END"
+        " FROM sector_classification_current c CROSS JOIN known"
+        " LEFT JOIN later l ON l.us = known.us AND l.listing_id = c.listing_id"
+        " WHERE c.listing_id IN (SELECT unnest(?::VARCHAR[]))"
+        " AND l.kind IS DISTINCT FROM 'INSERTED'",
+        asked,
+        tuple,
+    ) as rows:
+        for us, listing, sector in rows:
+            current[us][listing] = sector
+    with market_snapshots.records(
+        connection,
+        "SELECT us, listing_id, effective_session, prior_sector_name, sector_name"
+        " FROM (SELECT unnest(?::BIGINT[]) AS us) known"
+        " JOIN sector_classification_revision ON epoch_us(retrieved_at) <= us"
+        " WHERE effective_session IS NOT NULL AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
+        " ORDER BY us, effective_session, listing_id",
+        asked,
+        tuple,
+    ) as rows:
+        for us, *change in rows:
+            changes[us].append(SectorReclassification(*change))
+    return {us: SectorsAt(current[us], changes[us]) for us in current}
+
+
+def past_rows(
+    feature: FeatureStateRepository,
+    manifest: UniverseManifest,
+    written: Written,
+    *,
+    connection: Any,
+    market: tuple[Any, Mapping[str, str]],
+    closed_sessions: Callable[[date, date], Sequence[date]],
+    made: Builds,
+    moment_us: int,
+) -> Iterator[tuple[str, pd.DataFrame]]:
+    """Each listing's rows of `written` as they stood at the moment, by session, one column a
+    factor; a session with no row then is missing in every column.
+
+    Args:
+        feature: The workspace's factor store.
+        manifest: The list's manifest: its price basis and its market reference.
+        written: The rows to give back (`written_since`).
+        connection: The workspace's store, as `written_since` read it.
+        market: A cursor on the market history and its relations as held at the moment, the
+            market reference's among them.
+        closed_sessions: The exchange sessions between two dates closed by the moment.
+        made: The workspace's builds (`builds`).
+        moment_us: The moment, in microseconds.
+
+    Raises:
+        DataError: `feature.past_row_unavailable` names the row and what is no longer the same.
+    """
+    import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
+
+    past, kernels = (
+        _Past(feature, manifest, market, closed_sessions),
+        default_extension_kernel_registry(),
+    )
+    layer = feature._resolve_catalog_layer()
+    built = _receipts(connection, written, moment_us)
+    published = set(made.began[made.published <= moment_us].tolist())
+    for (listing, part_hash), sessions in written.items():
+        if part_hash not in layer.part_hashes:
+            raise _unavailable(listing, sessions[0], "its factor definitions")
+        part = layer.part(part_hash)
+        rows: dict[str, list[date]] = {}
+        absent: list[date] = []
+        receipts = built.get((listing, part_hash), ())
+        for session in sessions:
+            wrote = [one for one in receipts if one[2] <= session <= one[3]]
+            held = next((name for name, began, *_ in wrote if began in published), None)
+            if wrote and held is None:
+                raise _unavailable(listing, session, "their build", "was not known to be done then")
+            (absent if held is None else rows.setdefault(held, [])).append(session)
+        windows = feature.materialization_source_windows(
+            listing_id=listing,
+            catalog_hash=part_hash,
+            receipt_hashes=tuple(rows),
+            _connection=connection,
+        )
+        for held, days in rows.items():
+            own, reference = past.inputs(listing, windows[held][0], days[0])
+            block = BaseFeatureMaterializer(part, kernel_registry=kernels).materialize_listing(
+                listing_id=listing, projected_bars=own, market_bars=reference, sessions=days
+            )
+            yield listing, block.values.set_index("session_date")[list(part.factor_ids)]
+        if absent:
+            yield listing, pd.DataFrame(index=absent, columns=list(part.factor_ids), dtype=float)
+
+
+class _Past:
+    """What a build's windows read at the moment."""
+
+    def __init__(
+        self,
+        feature: FeatureStateRepository,
+        manifest: UniverseManifest,
+        market: tuple[Any, Mapping[str, str]],
+        closed_sessions: Callable[[date, date], Sequence[date]],
+    ) -> None:
+        catalog = feature._resolve_catalog_layer().catalog
+        self.repository, (self.cursor, self.tables) = feature._market_data, market
+        self.basis = manifest.profile.daily_price_basis
+        self.as_traded = catalog_reads_as_traded(catalog)
+        self.provider_series = catalog.reads_provider_series
+        policy = SectorNeutralPanelMaterializer(catalog).policy_hash
+        self.closed_sessions = closed_sessions if allows_missing_source_rows(policy) else None
+        self.reference_listing = MarketReference.spy(manifest).listing_id
+        self.references: dict[date, tuple[pd.DataFrame, str]] = {}
+
+    def inputs(
+        self, listing: str, window: FeatureSourceWindow, session: date
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """A window's own frame and the market's through its end, each proved by the window."""
+        reference = self.references.get(window.input_end)
+        if reference is None:
+            frame = self._frame(self.reference_listing, None, window.input_end)
+            values = feature_source_values_hash(frame, ("session_date", "provider_adjusted_close"))
+            reference = self.references[window.input_end] = (frame, values)
+        if reference[1] != window.market_input_hash:
+            raise _unavailable(listing, session, "the market reference's prices")
+        own = self._frame(listing, window.input_start, window.input_end)
+        if feature_source_values_hash(own, _REQUIRED_COLUMNS) != window.stock_input_hash:
+            raise _unavailable(listing, session, "its prices or corporate actions")
+        return own, reference[0]
+
+    def _frame(self, listing: str, start: date | None, end: date) -> pd.DataFrame:
+        """A listing's projected bars; with a `start`, its own window's on the exchange's
+        sessions, else the whole history as stored, as a build reads its market reference."""
+        bars = self.repository._raw_bar_tables(
+            self.cursor, {listing: start}, through=end, tables=self.tables
+        )[listing]
+        if not bars.num_rows:
+            raise _unavailable(listing, end, "its prices")
+        provider, actions = self.repository._provider_actions(self.cursor, (listing,), self.tables)[
+            listing
+        ]
+        adjusted = None
+        if self.provider_series:
+            adjusted = self.cursor.sql(
+                f"SELECT session_date, adjusted_close FROM {self.tables['adjusted']}"
+                " WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?"
+                " ORDER BY session_date",
+                params=[listing, provider, bars.column("session_date")[0].as_py(), end],
+            ).to_arrow_table()
+        sessions = None
+        if start is not None and self.closed_sessions is not None:
+            sessions = self.closed_sessions(start, bars.column("session_date")[-1].as_py())
+        return feature_source_frame(
+            FeatureSourceInputs(
+                listing_id=listing,
+                bars=bars,
+                actions=actions,
+                adjusted_close=adjusted,
+                daily_price_basis=self.basis,
+                allow_missing_adjusted=sessions is not None,
+                as_traded=self.as_traded and start is not None,
+                raw_hash="",
+                action_hash=self.repository._action_set_digest(listing, actions),
+            ),
+            sessions=sessions,
+        )
+
+
+def _receipts(
+    connection: Any, written: Written, moment_us: int
+) -> dict[tuple[str, str], list[tuple[str, int, date, date]]]:
+    """Each written listing's and part's completed builds begun by the moment, newest first, with
+    when each began and the sessions it wrote."""
+    listings, parts = (sorted(set(names)) for names in zip(*written, strict=True))
+    rows = connection.execute(
+        "SELECT listing_id, catalog_hash, receipt_hash, epoch_us(observed_at) AS began,"
+        " range_start, range_end"
+        " FROM feature_materialization_receipt"
+        " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
+        " AND catalog_hash IN (SELECT unnest(?::VARCHAR[])) AND work_status = 'COMPLETED'"
+        " AND epoch_us(observed_at) <= ?"
+        " ORDER BY listing_id, catalog_hash, observed_at DESC, receipt_hash",
+        [listings, parts, moment_us],
+    ).fetchnumpy()
+    first, last = (
+        rows[name].astype("datetime64[D]").tolist() for name in ("range_start", "range_end")
+    )
+    keys = zip(rows["listing_id"].tolist(), rows["catalog_hash"].tolist(), strict=True)
+    begun = zip(rows["receipt_hash"].tolist(), rows["began"].tolist(), first, last, strict=True)
+    return {
+        key: [build for _, build in of_one]
+        for key, of_one in groupby(zip(keys, begun, strict=True), key=itemgetter(0))
+    }
+
+
+def _unavailable(listing: str, session: date, what: str, how: str = "moved since") -> DataError:
+    return DataError(
+        f"{listing}'s factor values on {session.isoformat()} can no longer be given back as they"
+        f" stood: {what} {how}",
+        code="feature.past_row_unavailable",
+    )
+
+
+__all__ = ["Builds", "SectorsAt", "Written", "builds", "past_rows", "sectors_at", "written_since"]

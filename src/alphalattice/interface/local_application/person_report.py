@@ -1,30 +1,37 @@
 """A dated delivery's page as a person reads it: the answer on its first screen, in few words.
 
-The page is composed from the delivery's structured sections and holds no id, hash, enum or
-alias; the full record, closed, keeps every one of them at its end. It is one file that needs
-no script and no network, and it prints.
+What the first screen says is one plain value (`first_screen`), which the Workbench's Today
+draws too. The page is composed from the delivery's structured sections and holds no id, hash,
+enum or alias; the full record, closed, keeps every one of them at its end. It is one file that
+needs no script and no network, and it prints.
 """
 
 from __future__ import annotations
 
 import html
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
 
-from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
+from alphalattice.capabilities.domain_contracts.page_frame import (
+    TITLE_SLOT,
+    document_open_slot,
+    page_content,
+)
+from alphalattice.interface.local_application.labels import by_name
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 
 Language = Literal["en", "zh"]
 
 LARGEST: Final = 10
 """How many of the largest holdings, and of the largest changes, the first screen lists."""
-SHOWN: Final = 6
-"""The disputed holdings, and those to watch, a window shows; it counts the rest, one press away."""
+SHOWN: Final = {"watch": 8, "disputes": 6}
+"""The companies to watch, and those disputed, a window shows; the rest is one press away."""
 FIRST: Final = 3
 """The disputes a narrow window shows whole before its count."""
 
@@ -54,7 +61,11 @@ class Reading:
         language: The labels' language; an author's words stay as written.
         companies: Each ticker's recorded company name.
         before: Each ticker's share before the date, as it prints; empty when none compares.
+        carried: Each ticker the book held before the date, by the book's own rule: a share too
+            small to print is still held. The Workbench's counts read it; the page prints none.
         questions: Each committee question, by the alias its members call it.
+        scores: Each of the strategy's scores, by the alias a committee calls it, as the pages
+            name it (`trend`); empty for the only score of a strategy that names none.
         rulings: The ruling that answers each message: ADOPT, REJECT, FOR_THE_PERSON, or ANSWERED
             once the person did; a message no ruling answers is not named.
         objections: The objections the commentary suggests nothing for: a challenge not adopted,
@@ -64,6 +75,7 @@ class Reading:
         findings_left_out: The analyst receipt's count of findings past the limit by issuer.
         carried_findings: Earlier findings by their qualified handle, with their child unit.
         expired_children: Earlier units whose evidence window ended before the page was made.
+        put_off: Each company the entry before was to buy and could not (`day_put_off`).
         expired: Whether the review's evidence had expired when the page was made.
         open_passed: Whether the date's entry open had passed when the page was made.
     """
@@ -71,7 +83,9 @@ class Reading:
     language: Language = "en"
     companies: Mapping[str, str] = field(default_factory=dict)
     before: Mapping[str, str] = field(default_factory=dict)
+    carried: Collection[str] = ()
     questions: Mapping[str, Question] = field(default_factory=dict)
+    scores: Mapping[str, str] = field(default_factory=dict)
     rulings: Mapping[str, str] = field(default_factory=dict)
     objections: Sequence[Mapping[str, Any]] = ()
     filings: Mapping[str, str] = field(default_factory=dict)
@@ -81,41 +95,284 @@ class Reading:
     findings_left_out: Mapping[str, int] = field(default_factory=dict)
     expired_children: frozenset[str] = frozenset()
     carried_findings: Mapping[str, str] = field(default_factory=dict)
+    put_off: Sequence[Mapping[str, Any]] = ()
+
+
+Move = Literal["opened", "increased", "reduced", "exited", "kept"]
+
+
+def moved(*, held: bool, carried: bool | None, change: float) -> Move:
+    """What a date did to a holding: a change under `CHANGED` moved nothing a person reads.
+
+    Args:
+        held: Whether the book holds it on the date.
+        carried: Whether the book held it before; None when the date compares with no day.
+        change: Its change, in basis points of the book.
+    """
+    if not held:
+        return "exited"
+    if carried is None:
+        return "kept"
+    if not carried:
+        return "opened"
+    if abs(change) < CHANGED:
+        return "kept"
+    return "increased" if change > 0 else "reduced"
+
+
+def left_out_words(
+    rows: Iterable[Mapping[str, Any]], names: Mapping[str, str], language: Language
+) -> Iterator[tuple[str, tuple[str, ...]]]:
+    """The owner's sentences on the companies a data fault kept from being judged on a day, in a
+    page's words and names, each with its tickers."""
+    catalog, tongue = catalog_words(), "zh-CN" if language == "zh" else "en"
+    for row in rows:
+        companies = [names.get(ticker) or ticker for ticker in row["symbols"]]
+        words = catalog[row["message"]][tongue].format(
+            reason=catalog[row["why"]][tongue],
+            companies=("、" if language == "zh" else ", ").join(companies),
+        )
+        yield words, tuple(row["symbols"])
+
+
+def put_off_words(row: Mapping[str, Any], language: Language) -> str:
+    """Why the entry before could not buy a company, and since when, in a page's words."""
+    key = f"report.today.put_off.{row['why'].rpartition('.')[2] or 'none'}"
+    words = catalog_words()[key]["zh-CN" if language == "zh" else "en"]
+    return words.format(day=row["since"][5:])
+
+
+def day_counts(moves: Iterable[Move], *, compared: bool) -> dict[str, int]:
+    """How many a date holds and, where it compares with a day before, held then and what it did
+    to them."""
+    said = Counter(moves)
+    held = said.total() - said["exited"]
+    counts = {"held": held}
+    if compared:
+        before = held - said["opened"] + said["exited"]
+        counts |= {"before": before, "net": held - before}
+        counts |= {move: said[move] for move in ("opened", "increased", "reduced", "exited")}
+    return counts
 
 
 @dataclass(frozen=True)
-class _Row:
+class Holding:
     """One holding or exit: its shares before and now, as they print, and its change in basis
-    points; no share before when the date compares with none. A holding with no price on the
-    date names the session of the close it is held at, and one that left the book for want of a
-    price that of the close it left at."""
+    points; no share before when the date compares with none. `carried`: the book held it before,
+    however small its share prints. One with no price on the date names the session of the close it
+    is held at (`since`), and one that left the book for want of a price that of the close it left
+    at (`left`)."""
 
     ticker: str
     before: str | None
     now: str
     change: float
+    exit: bool = False
+    carried: bool = False
     since: str | None = None
     left: str | None = None
 
     @property
     def same(self) -> bool:
+        """Whether both shares print the same."""
         return self.before == self.now
 
     @property
     def held(self) -> float:
+        """The share now, in percent."""
         return float(self.now.rstrip("%"))
 
     @property
     def was(self) -> float:
+        """The share before, in percent; zero when none compares."""
         return float((self.before or NO_SHARE).rstrip("%"))
 
+    @property
+    def move(self) -> Move:
+        """What the date did to it (`moved`)."""
+        carried = None if self.before is None else self.carried
+        return moved(held=not self.exit, carried=carried, change=self.change)
 
-_FRAME: Final = re.compile(
-    r"<!doctype[^>]*>|</?(?:html|head|body)\b[^>]*>|<meta\b[^>]*>"
-    r"|<title\b.*?</title>|<style\b.*?</style>",
-    re.IGNORECASE | re.DOTALL,
-)
-"""What frames a document apart from its content."""
+
+@dataclass(frozen=True)
+class Watched:
+    """A company to watch: its holdings at issue, one for each share class, the largest first; and
+    the serious risks its filings gave it, the most severe first, as the review recorded them, none
+    where only a reviewer objects to it."""
+
+    tickers: tuple[str, ...]
+    risks: tuple[Mapping[str, Any], ...] = ()
+
+    @property
+    def ticker(self) -> str:
+        """The holding its row opens and is named by."""
+        return self.tickers[0]
+
+
+def is_serious(risk: Mapping[str, Any]) -> bool:
+    """Whether a risk makes its company one to watch: the review's own rule passes a low one
+    without a limit, and no other."""
+    return bool(risk["severity_if_true"] != "LOW")
+
+
+def _below_high(risk: Mapping[str, Any]) -> int:
+    return int(risk["severity_if_true"] != "HIGH")
+
+
+def risk_tickers(review: Mapping[str, Any], risk: Mapping[str, Any]) -> list[str]:
+    """The holdings a risk is on: a company's every share class, by the review's own list."""
+    listed = {i["entity_id"]: i.get("tickers") for i in review["dossier"].get("issuers", ())}
+    named = risk["affected_entities"]
+    return list(dict.fromkeys(t for one in named for t in listed.get(one) or (one,)))
+
+
+def companies_to_watch(
+    review: Mapping[str, Any] | None, disputed: Iterable[str], shares: Mapping[str, str]
+) -> tuple[Watched, ...]:
+    """The companies to watch, each once whatever share classes of it are held. Today, the review's
+    page and the report read this one set, so what one counts can be checked on another.
+
+    Args:
+        review: The sealed review; None when none is published.
+        disputed: The holdings, one just sold among them, a reviewer objects to.
+        shares: Each share now held, as it prints: a filing's risk is on what is held.
+
+    Returns:
+        Those a reviewer objects to, then those with a serious risk alone, each the largest first.
+    """
+    issuers = () if review is None else review["dossier"].get("issuers", ())
+    company = {ticker: i["entity_id"] for i in issuers for ticker in i.get("tickers") or ()}
+    at_issue: dict[str, set[str]] = {}
+    for ticker in disputed:
+        at_issue.setdefault(company.get(ticker, ticker), set()).add(ticker)
+    objected = set(at_issue)
+    risks: dict[str, list[Mapping[str, Any]]] = {}
+    if review is not None:
+        issues = filter(is_serious, review["receipt"]["submission"]["material_issues"])
+        for risk in sorted(issues, key=_below_high):
+            on: dict[str, set[str]] = {}
+            for ticker in shares.keys() & set(risk_tickers(review, risk)):
+                on.setdefault(company.get(ticker, ticker), set()).add(ticker)
+            for one, held in on.items():
+                at_issue.setdefault(one, set()).update(held)
+                risks.setdefault(one, []).append(risk)
+
+    def weight(ticker: str) -> float:
+        return float(shares.get(ticker, NO_SHARE).rstrip("%"))
+
+    found = {
+        one: Watched(
+            tuple(sorted(tickers, key=lambda t: (-weight(t), t))),
+            tuple(risks.get(one, ())),
+        )
+        for one, tickers in at_issue.items()
+    }
+
+    def place(one: str) -> tuple[bool, float, str]:
+        held = found[one]
+        return one not in objected, -sum(map(weight, held.tickers)), held.ticker
+
+    return tuple(found[one] for one in sorted(found, key=place))
+
+
+@dataclass(frozen=True)
+class FirstScreen:
+    """What a dated delivery says first, in plain words and figures, with no markup.
+
+    Attributes:
+        date: The holding day.
+        verdict: The answer's words: what the committee decided, else the review.
+        tone: Its tone: good, warn or bad.
+        late: Each thing that has passed and its words: its entry open, its review's evidence.
+        notices: What the reader is told of the review, a sentence each.
+        compared: The day the shares before are of, and that in words; None when none compares.
+        held: Every holding, the largest first.
+        exits: Every holding sold, the largest before first.
+        moved: Those whose share changed, the largest change first.
+        top: The `LARGEST` holdings' share together, now and before, as each prints.
+        watch: Each company with a serious risk, by its holdings at issue, and why, in the set's
+            order.
+        disputes: Each other company a reviewer objects to, the same way, the largest first.
+        whys: Why each marked holding is: the risk its company has, else the first reason a
+            reviewer gave against that holding itself.
+        lines: The same in the page's language: its author's own words where they are written in
+            it, else the filing they rest on, or nothing.
+        names: Each holding's name, by its ticker.
+        unpriced: What one with no price on the date is held at, or left the book at.
+        covered: The book's weight by what the review could do with it, in percent.
+        left_out: What was done with the companies a data fault kept from being judged on the day,
+            a sentence for each thing done and why, with their tickers.
+    """
+
+    date: str
+    verdict: str
+    tone: str
+    late: tuple[tuple[str, str], ...]
+    notices: tuple[str, ...]
+    compared: tuple[str, str] | None
+    held: tuple[Holding, ...]
+    exits: tuple[Holding, ...]
+    moved: tuple[Holding, ...]
+    top: tuple[str, str]
+    watch: tuple[tuple[tuple[str, ...], str], ...]
+    disputes: tuple[tuple[tuple[str, ...], str], ...]
+    whys: Mapping[str, str]
+    lines: Mapping[str, str]
+    names: Mapping[str, str]
+    unpriced: Mapping[str, str]
+    covered: tuple[tuple[str, float], ...]
+    left_out: tuple[tuple[str, tuple[str, ...]], ...]
+
+    @property
+    def marked(self) -> Set[str]:
+        """The holdings to watch or disputed."""
+        return {ticker for tickers, _ in (*self.watch, *self.disputes) for ticker in tickers}
+
+    def answer(self) -> dict[str, Any]:
+        """The value as the Workbench reads it: every figure it shows, computed here. A risk or an
+        objection on a company the date neither holds nor sold names no holding to open."""
+        moves = (row.move for row in (*self.held, *self.exits))
+        disputed = {ticker for tickers, _ in self.disputes for ticker in tickers}
+        top = {row.ticker for row in self.held[:LARGEST]}
+        marked, known = self.marked, {row.ticker for row in (*self.held, *self.exits)}
+        return {
+            "date": self.date,
+            "verdict": {"words": self.verdict, "tone": self.tone},
+            "late": [{"what": key, "words": words} for key, words in self.late],
+            "notices": list(self.notices),
+            "compared": {"session": self.compared[0], "words": self.compared[1]}
+            if self.compared
+            else None,
+            "counts": day_counts(moves, compared=self.compared is not None),
+            "top": {"count": LARGEST, "now": self.top[0], "before": self.top[1]},
+            "holdings": [
+                {
+                    "ticker": row.ticker,
+                    "name": self.names.get(row.ticker, ""),
+                    "before": row.before,
+                    "now": row.now,
+                    "was": row.was,
+                    "held": row.held,
+                    "points": round(row.change / 100, 4),
+                    "move": row.move,
+                    "top": row.ticker in top,
+                    "marked": row.ticker in marked,
+                    "disputed": row.ticker in disputed,
+                    "why": self.whys.get(row.ticker, ""),
+                    "line": self.lines.get(row.ticker, ""),
+                    "unpriced": self.unpriced.get(row.ticker, ""),
+                }
+                for row in (*self.held, *self.exits)
+            ],
+            "changes": [row.ticker for row in self.moved if self.compared],
+            "watch": [tickers[0] for tickers, _ in self.watch if tickers[0] in known],
+            "disputes": [tickers[0] for tickers, _ in self.disputes if tickers[0] in known],
+            "covered": [{"part": key, "share": share} for key, share in self.covered],
+            "left_out": [
+                {"words": words, "tickers": list(tickers)} for words, tickers in self.left_out
+            ],
+        }
+
 
 _LEAD_IN: Final = re.compile(
     r"^(?:(?:I|SUPPORT|OBJECT|RESERVE|on|to|and|[HT]\d+(?: \((?:[^()]|\([^()]*\))*\))?)[ ,]*)+:\s*"
@@ -138,6 +395,9 @@ _ROUTE_NOTICES: Final = {
     "MATERIAL_OBJECTION": "review_objected",
 }
 
+_UNREAD_FILING: Final = re.compile(r"\bRejected DOC-")
+"""The gap a review records for a filing it fetched and could not read."""
+
 _EDGE: Final = r"(?a:\b)"
 """Where an alias, a code or a position word ends: Chinese beside it is no part of it."""
 
@@ -153,8 +413,45 @@ _STANCE_ONLY: Final = re.compile(
 """What a sentence says when it only takes a stance on a holding: nothing is left without it."""
 
 _DIRECTIONS: Final = {"ADVERSE": "hurts", "MITIGATING": "helps", "MIXED": "mixed"}
-_SEVERITIES: Final = ("HIGH", "MODERATE", "LOW")
 _HOLDING: Final = re.compile(rf"{_EDGE}(H\d+) \(([A-Z][A-Z0-9.\-]*), [\d.]+%\)")
+_ASKED: Final = (
+    rf"{_EDGE}T\d+{_EDGE}"
+    rf"(?:\s*(?:(?:,|、|和|与|及|至|到|and|to|through)\s*)+{_EDGE}T\d+{_EDGE})*"
+)
+"""One of the committee's questions by its alias, or several in a row."""
+
+_POINTERS: Final = tuple(
+    re.compile(pointer, re.IGNORECASE)
+    for pointer in (
+        rf"\s*[(\uff08]{_ASKED}[)\uff09]",
+        rf"^(?:for|on|under|关于|对于|对|就)\s*{_ASKED}\s*[,:\uff0c\uff1a]\s*(?!T\d)",
+        rf"^{_ASKED}\s*[:\uff1a]\s*",
+        rf"\bon {_ASKED} (?=for\b)",
+        rf"\s+(?:on|under|about) {_ASKED}(?=[.;:]|$)",
+        r"(?<=[;,:] )OBJECT,\s*",
+    )
+)
+"""Where a sentence only points at a question, or repeats its stance: it is whole without."""
+
+_HOUSE: Final = re.compile(
+    rf"(?:\b[Tt]he )?{_EDGE}(?:RESERVE|ALPHA|RISK|CRO|PM){_EDGE}"
+    rf"|(?<!\bI )(?<!我){_EDGE}OBJECT{_EDGE}"
+    r"|\b(?:bundle|the floor|data platform)\b"
+)
+"""The committee's own terms: a sentence that needs one is about its procedure or its papers."""
+
+_LEANS: Final = re.compile(
+    rf"(?:That|This|Likewise|Similarly|Its (?:SUPPORT|OBJECT|RESERVE)){_EDGE}"
+    r"|.*\bat the same (?!time\b)|上述|同样|同理|[这该此](?!只|家|股|公司|持仓|标的)"
+)
+"""A sentence that points back at the one before it."""
+
+_SCORE: Final = re.compile(
+    rf"(\b[Tt]he )?{_EDGE}(C\d+){_EDGE}"
+    r"(\s*(?:(?:scores?|rank(?:s|ing)?|moves?|signals?|carry)\b|得分|分数|打分|评分|排名))?"
+)
+"""One of the strategy's scores by its alias, and what of it is said."""
+
 _CODES: Final = re.compile(rf"{_EDGE}(?:ISSUE|FIND|SPAN|DOC)-[A-Z0-9][A-Za-z0-9_\-]*:?\s?")
 _STANCES: Final = re.compile(
     rf"{_EDGE}(?:SUPPORT|OBJECT|RESERVE|ADOPT|REJECT|HIGH|MEDIUM|MODERATE|LOW|[A-Z]+(?:_[A-Z]+)+)"
@@ -166,14 +463,70 @@ _STANCES: Final = re.compile(
 class _Objection:
     """Who objects to a holding and what they ask (`reduce`, or `objects` for a challenge alone),
     why in their own short line or their first sentence that gives a reason, else the point they
-    object on, else nothing; all their sentences on it, and the ruling that answers it, or what
+    object on, else nothing; their sentences on it that stand without the committee's own terms;
+    the question they object on in the page's words, and the ruling that answers it, or what
     became of its point."""
 
     member: str
     asks: str
     why: str
     about: list[str]
+    on: str
     ruling: str
+
+
+def has_limits(review: Mapping[str, Any]) -> bool:
+    """Whether a review passes only with limits: its route says so, or a filing that exists went
+    unread. A company that filed nothing in the window is no limit."""
+    coverage = review["dossier"]["coverage"]
+    unread = coverage.get("unreached_ending_weight_coverage")
+    if unread is None:  # an older review did not part what it left unread from what filed nothing
+        unread = 1.0 - coverage["reviewed_ending_weight_coverage"]
+    return (
+        review["recommendation"]["route"] in {"ACCEPT_WITH_LIMITS", *_ROUTE_NOTICES}
+        or unread > 0
+        or any(_UNREAD_FILING.search(gap) for gap in coverage.get("missing_evidence", ()))
+    )
+
+
+def headline(
+    outcome: str | None, disputed: int, review: Mapping[str, Any] | None
+) -> tuple[str, dict[str, object], str]:
+    """A date's one word, the same in its report, on Today and on its review's page.
+
+    Args:
+        outcome: What its committee decided; None when none decided.
+        disputed: How many holdings a member objects to.
+        review: Its published review's recommendation and dossier; None when none is published.
+
+    Returns:
+        The message that says it, that message's slots, and its tone.
+    """
+    route = "" if review is None else str(review["recommendation"]["route"])
+    if outcome:
+        key = _OUTCOMES.get(outcome, "passed")
+        tone = {"declined": "bad", "yours": "warn"}.get(key, "good")
+        if tone == "good" and route in _ROUTE_NOTICES:
+            tone = "warn"
+        if disputed:
+            return f"{key}_disputed", {"count": disputed}, tone
+    elif review is None:
+        return "review_absent", {}, "warn"
+    else:
+        key, tone = _ROUTES.get(route, ("review_passed", "good"))
+    if key in {"passed", "review_passed"} and review is not None and has_limits(review):
+        key = "passed_limited"
+    return key, {}, tone
+
+
+def first_screen(snapshot: Mapping[str, Any], reading: Reading) -> FirstScreen:
+    """Compose what a dated delivery says first, once for its page and the Workbench's Today.
+
+    Args:
+        snapshot: The delivery, whole or its positions alone while its review is unfinished.
+        reading: The language, company names and committee's rulings it is read with.
+    """
+    return _Page(snapshot, reading).shown
 
 
 def person_page(snapshot: Mapping[str, Any], record: str, reading: Reading) -> str:
@@ -185,7 +538,7 @@ def person_page(snapshot: Mapping[str, Any], record: str, reading: Reading) -> s
         reading: The language, company names and filings the page is read with.
 
     Returns:
-        One self-contained HTML document.
+        One self-contained HTML document, its opening and title left to `page_frame`.
     """
     return _Page(snapshot, reading).document(record)
 
@@ -259,12 +612,18 @@ class _Page:
         }
         self.hindsight = self._hindsight()
         self.disputes = self._disputes()
-        self.risks = self._risks()
+        shares = {row.ticker: row.now for row in self.held}
+        self.watched = companies_to_watch(self.review, dict(self.disputes), shares)
+        self.shown = self._first_screen()
 
     # Words.
 
     def word(self, key: str, **slots: object) -> str:
-        return html.escape(self._words(key, self.chinese, **slots))
+        return html.escape(self.said(key, **slots))
+
+    def said(self, key: str, **slots: object) -> str:
+        """The page's own words, before they are markup."""
+        return self._words(key, self.chinese, **slots)
 
     @staticmethod
     def _words(key: str, chinese: bool, **slots: object) -> str:
@@ -279,17 +638,25 @@ class _Page:
 
     def plain(self, text: str) -> str:
         """An author's words with every alias as what it names, and no code."""
-        chinese = language_of(text) == "zh"
+        return html.escape(self._plain(text))
+
+    def _plain(self, text: str) -> str:
+        chinese, text = language_of(text) == "zh", by_name(text)
         text = _HOLDING.sub(lambda m: self._called(m[2]), _CODES.sub("", _without_facts(text)))
         text = self._named("H", text, lambda m: self._called(self.aliases.get(m[0], m[0])))
         text = self._named("T", text, lambda m: self._question(m[0], chinese))
-        text = self._named(
-            "M", text, lambda m: self._words(self.members.get(m[0], "earlier"), chinese)
+        text = _SCORE.sub(lambda m: self._score(m, chinese), text)
+        if self.reading.scores:
+            text = re.sub(r"\bcomponent (?=scores?\b)", "", text)
+            text = re.sub(r"\bcomponents\b", "scores", text)
+        text = re.sub(rf"\s*[(\uff08]{_EDGE}M\d+{_EDGE}[)\uff09]", "", text)
+        text = re.sub(
+            rf"(?:\b[Tt]he )?{_EDGE}(M\d+){_EDGE}", lambda m: self._member(m[1], chinese), text
         )
         text = _STANCES.sub(lambda m: m[0].replace("_", " ").lower(), text)
         text = re.sub(r"(\b[^().;:]{2,60}?) \(\1\)", r"\1", " ".join(text.split()))
         text = re.sub(r"\s+([,.;:)])", r"\1", text)
-        return html.escape(text[:1].upper() + text[1:])
+        return text[:1].upper() + text[1:]
 
     @staticmethod
     def _named(kind: str, text: str, word: Callable[[re.Match[str]], str]) -> str:
@@ -305,6 +672,24 @@ class _Page:
             return ("、" if chinese else ", ").join(self._called(t) for t in asked.holdings)
         return self._words(f"question.{asked.kind.lower()}", chinese)
 
+    def _member(self, message: str, chinese: bool) -> str:
+        """Who wrote a message, inside a sentence."""
+        member = self.members.get(message)
+        word = self._words(member or "earlier", chinese)
+        return word if chinese or member is None else f"the {word}"
+
+    def _score(self, found: re.Match[str], chinese: bool) -> str:
+        """One of the strategy's scores as the pages name it, with what is said of it."""
+        article, alias, noun = found[1] or "", found[2], found[3] or ""
+        known = self.reading.scores.get(alias)
+        if known is None:
+            return found[0]
+        name = self._words(f"score.{known}", chinese) if known else ""
+        if noun:
+            return f"{article}{name}{noun}" if name else f"{article}{noun.lstrip()}"
+        score = self._words("score.own", chinese)
+        return f"{name}{score}" if chinese else " ".join(filter(None, ("the", name, score)))
+
     def _called(self, ticker: str) -> str:
         return self.reading.companies.get(ticker) or ticker
 
@@ -313,15 +698,17 @@ class _Page:
 
     # Facts.
 
-    def _rows(self, table: str) -> Iterator[_Row]:
+    def _rows(self, table: str) -> Iterator[Holding]:
         for row in self.positions.get(table) or ():
             ticker, change = str(row["name"]), str(row["change"])
             moved = float(change) if re.fullmatch(r"[+-]?[\d.]+", change) else 0.0
-            yield _Row(
+            yield Holding(
                 ticker,
                 self.reading.before.get(ticker),
                 str(row["weight"]),
                 moved,
+                table == "exit_rows",
+                ticker in self.reading.carried,
                 row.get("no_price_since"),
                 row.get("left_at_close_of"),
             )
@@ -338,33 +725,29 @@ class _Page:
             if "point_ruling" in item:
                 ruling = f"point_{item['point_ruling']}"
             for alias, ticker in _HOLDING.findall(words["holdings"]):
-                why, about = self._reason(alias, ticker, str(item["text"]))
-                why = str(lines.get(alias) or why)
+                why, about, on = self._reason(alias, ticker, str(item["text"]))
+                why = self._alone(str(lines.get(alias) or "")) or why
                 member, others = words["member"].lower(), found.setdefault(ticker, [])
                 if (member, ruling) not in {(one.member, one.ruling) for one in others}:
-                    others.append(_Objection(member, asks, why, about, ruling))
+                    others.append(_Objection(member, asks, why, about, on, ruling))
         return sorted(found.items(), key=lambda one: (-self._now(one[0]), one[0]))
 
-    def _risks(self) -> list[Mapping[str, Any]]:
-        """The review's material issues, the most severe first, then the largest holding."""
-        if self.review is None:
-            return []
-        return sorted(
-            self.review["receipt"]["submission"]["material_issues"],
-            key=lambda issue: (
-                _SEVERITIES.index(issue["severity_if_true"]),
-                -max((self._now(t) for t in issue["affected_entities"]), default=0.0),
-            ),
-        )
+    def _objected(self, one: Watched) -> list[tuple[_Objection, list[str]]]:
+        """Who objects to a company, each with the holdings it is on: one line says what is on
+        several of them only where the member, the ruling and every word are the same."""
+        objected, found = dict(self.disputes), list[tuple[_Objection, list[str]]]()
+        for ticker in one.tickers:
+            for said in objected.get(ticker, ()):
+                same = next((on for known, on in found if known == said), None)
+                if same is None:
+                    found.append((said, [ticker]))
+                else:
+                    same.append(ticker)
+        return found
 
     def _now(self, ticker: str) -> float:
         row = self.by_ticker.get(ticker)
         return 0.0 if row is None else row.held
-
-    def _watched(self) -> list[Mapping[str, Any]]:
-        """The severe risks; when none is severe, the three that stand first."""
-        severe = [r for r in self.risks if r["severity_if_true"] == "HIGH"]
-        return severe or self.risks[:3]
 
     def _cited(self, handles: Sequence[str]) -> list[Mapping[str, Any]]:
         """The passages the named findings rest on."""
@@ -379,48 +762,102 @@ class _Page:
         ]
         return list({span["span_handle"]: span for span in spans}.values())
 
+    def _short(self, issue: Mapping[str, Any]) -> str:
+        """Why a risk is watched, in a line: the reviewer's own, else their first sentence."""
+        lines = (self.review or {}).get("lines") or {}  # as the reviewer wrote each issue's
+        short = lines.get(issue["issue_handle"]) or first_sentence(str(issue["causal_channel"]))
+        return self._plain(str(short))
+
+    def _in_this_language(self, words: str, handles: Sequence[str] = ()) -> str:
+        """An author's line where it is in the page's language, else the filing it rests on: a line
+        in another language is read whole, as written, where the holding is opened."""
+        if (language_of(words) == "zh") == self.chinese:
+            return words
+        spans = self._cited(handles) if handles else ()
+        named = [(s["document_type"], str(s["published_at"] or "")[:10]) for s in spans]
+        return self.said("rests_on", form=named[0][0], date=named[0][1]) if named else ""
+
+    def _first_screen(self) -> FirstScreen:
+        """What the first screen says, from the sections and the reading alone."""
+        verdict, tone = self._verdict()
+        objected = dict(self.disputes)
+        whys = {
+            ticker: self._short(one.risks[0])
+            if one.risks
+            else next((self._plain(o.why) for o in objected.get(ticker, ()) if o.why), "")
+            for one in self.watched
+            for ticker in one.tickers
+        }
+        lines = {
+            ticker: self._in_this_language(
+                whys[ticker], one.risks[0]["cited_finding_handles"] if one.risks else ()
+            )
+            for one in self.watched
+            for ticker in one.tickers
+        }
+        late = [("open_passed", self.reading.open_passed), ("expired", self.reading.expired)]
+        rows = (*self.held, *self.exits)
+        return FirstScreen(
+            date=self._date(),
+            verdict=verdict,
+            tone=tone,
+            late=tuple((key, self.said(key)) for key, passed in late if passed),
+            notices=tuple(self._notices()),
+            compared=self._compared(),
+            held=tuple(self.held),
+            exits=tuple(self.exits),
+            moved=tuple(self._moved()),
+            top=(self._top([row.held for row in self.held]), self._top([row.was for row in rows])),
+            watch=tuple((one.tickers, whys[one.ticker]) for one in self.watched if one.risks),
+            disputes=tuple(
+                (one.tickers, whys[one.ticker]) for one in self.watched if not one.risks
+            ),
+            whys=whys,
+            lines=lines,
+            names={ticker: self._called(ticker) for ticker in self.by_ticker},
+            unpriced={row.ticker: said for row in rows if (said := self._unpriced(row))},
+            covered=tuple(self._covered()),
+            left_out=tuple(self._left_out()),
+        )
+
+    @staticmethod
+    def _top(shares: list[float]) -> str:
+        return f"{sum(sorted(shares, reverse=True)[:LARGEST]):.1f}%"
+
     # Parts.
 
     def _verdict(self) -> tuple[str, str]:
         """The answer's words and its tone: what the committee decided, else the review."""
-        if self.outcome:
-            key = _OUTCOMES.get(self.outcome, "passed")
-            tone = {"declined": "bad", "yours": "warn"}.get(key, "good")
-            if self.disputes:
-                return self.word(f"{key}_disputed", count=len(self.disputes)), tone
-            return self.word(key), tone
-        if self.review is None:
-            return self.word("review_absent"), "warn"
-        route = self.review["recommendation"]["route"]
-        key, tone = _ROUTES.get(route, ("review_passed", "good"))
-        return self.word(key), tone
+        key, slots, tone = headline(self.outcome, len(self.disputes), self.review)
+        return self.said(key, **slots), tone
+
+    def _route(self) -> str:
+        """What the review asks for; nothing where none stands."""
+        return "" if self.review is None else str(self.review["recommendation"]["route"])
+
+    def _notices(self) -> list[str]:
+        """What the reader is told under the answer: what the review asked where the committee
+        passed the date, that it was made after the day opened, and that a volume may change."""
+        asked = _ROUTE_NOTICES.get(self._route()) if self.outcome else None
+        told = [self.said(asked)] if asked else []
+        return [*told, *self._made_later(), *self._provisional()]
 
     def _head(self) -> str:
-        words, tone = self._verdict()
+        shown = self.shown
         kept = [self.word("unchanged")] if self.disputes else []
-        late = [self.word("open_passed")] if self.reading.open_passed else []
-        late += [self.word("expired")] if self.reading.expired else []
-        notice = ""
-        if self.outcome and self.review is not None:
-            route = self.review["recommendation"]["route"]
-            if route in _ROUTE_NOTICES:
-                if tone == "good":
-                    tone = "warn"
-                notice = f'<p class="review-notice">{self.word(_ROUTE_NOTICES[route])}</p>'
+        notices = (f'<p class="review-notice">{html.escape(n)}</p>' for n in shown.notices)
         return (
-            f'<header><h1><i class="mark {tone}" aria-hidden="true"></i>{words}</h1>'
+            f'<header><h1><i class="mark {shown.tone}" aria-hidden="true"></i>'
+            f"{html.escape(shown.verdict)}</h1>"
             + "".join(f'<span class="tag">{t}</span>' for t in kept)
-            + "".join(f'<span class="tag late">{t}</span>' for t in late)
-            + f"<time>{self.word('day', date=self._date())}</time>{notice}{self._made_later()}"
-            f"{self._provisional()}</header>"
+            + "".join(f'<span class="tag late">{html.escape(t)}</span>' for _, t in shown.late)
+            + f"<time>{self.word('day', date=shown.date)}</time>{''.join(notices)}</header>"
         )
 
-    def _provisional(self) -> str:
+    def _provisional(self) -> list[str]:
         """That the source had not settled the last session's volume when the book was formed."""
         data = self.positions.get("provisional_data")
-        if data is None:
-            return ""
-        return f'<p class="review-notice">{self.word("provisional", date=data["session"])}</p>'
+        return [] if data is None else [self.said("provisional", date=data["session"])]
 
     def _hindsight(self) -> tuple[datetime, datetime] | None:
         """The day's open and the review's cutoff, when the cutoff came after it; None where a
@@ -439,35 +876,36 @@ class _Page:
         """Whether a passage's filing could not be known when its day opened."""
         return self.hindsight is not None and self.available[handle] > self.hindsight[0]
 
-    def _made_later(self) -> str:
+    def _made_later(self) -> list[str]:
         """That the review was made after its day opened, and how many findings rest on filings
         that came after it: nothing here was known to who held the positions from the open."""
         if self.hindsight is None or self.review is None:
-            return ""
+            return []
         opened, cutoff = self.hindsight
         shown = [f for f in self.review["dossier"]["findings"] if f["affected_entities"]]
         later = sum(any(map(self._came_later, _citations(f))) for f in shown)
         key = {0: "later_none", 1: "later_one"}.get(later, "later_some")
         counted = self._words(key, self.chinese, count=later, total=len(shown))
         if cutoff.date() == opened.date():
-            words = self.word("reviewed_after_open", counted=counted)
-        else:
-            words = self.word("reviewed_after_day", date=cutoff.date(), counted=counted)
-        return f'<p class="review-notice">{words}</p>'
+            return [self.said("reviewed_after_open", counted=counted)]
+        return [self.said("reviewed_after_day", date=cutoff.date(), counted=counted)]
 
     def _date(self) -> str:
         return str((self.positions.get("schedule") or {}).get("entry_session", ""))
 
     def _book(self) -> str:
-        """How many it holds and what its largest weigh together, and the mark beside a holding to
-        watch or in dispute."""
-        marked = self.disputes or any(risk["affected_entities"] for risk in self._watched())
-        key = f'<span><i class="key pin"></i>{self.word("marked")}</span>' if marked else ""
-        top = sum(row.held for row in self.held[:LARGEST])
-        return (
-            f'<section class="book"><p><b>{self.word("count", count=len(self.held))}</b>'
-            f"<span>{self.word('top')} <b>{top:.1f}%</b></span>{key}</p></section>"
-        )
+        """The book's figures: how many it holds, what its largest weigh together and how much
+        of it the review could check."""
+        figures = [
+            (self.word("all"), str(len(self.shown.held))),
+            (self.word("top"), self.shown.top[0]),
+            *(
+                (self.word(key), "&lt;0.01%" if share < 0.01 else f"{share:g}%")
+                for key, share in self.shown.covered
+            ),
+        ]
+        cells = "".join(f"<span>{label} <b>{value}</b></span>" for label, value in figures)
+        return f'<section class="book">{cells}</section>'
 
     def _share(self, ticker: str) -> str:
         row = self.by_ticker.get(ticker)
@@ -478,7 +916,29 @@ class _Page:
             return f'<span class="share"><b>{now}</b> {before}</span>'
         return f'<span class="share">{before} → <b>{now}</b></span>'
 
-    def _shares(self, row: _Row) -> tuple[str, str]:
+    def _company(self, tickers: Sequence[str]) -> str:
+        """A company by its largest holding's name, with the code of each at issue."""
+        known, codes = self.reading.companies.get(tickers[0]), html.escape(", ".join(tickers))
+        if not known:
+            return f'<b class="co">{codes}</b>'
+        return f'<b class="co">{html.escape(known)}</b> <small>{codes}</small>'
+
+    def _held_of(self, tickers: Sequence[str]) -> list[Holding]:
+        return [row for ticker in tickers if (row := self.by_ticker.get(ticker)) is not None]
+
+    @staticmethod
+    def _together(rows: Sequence[Holding]) -> str:
+        """What several holdings of one company weigh together now."""
+        return f"{sum(row.held for row in rows):.2f}%"
+
+    def _company_share(self, tickers: Sequence[str]) -> str:
+        """A company's share: its one holding's, before and now, or what several weigh together."""
+        rows = self._held_of(tickers)
+        if len(rows) < 2:
+            return self._share(rows[0].ticker) if rows else ""
+        return f'<span class="share"><b>{self._together(rows)}</b></span>'
+
+    def _shares(self, row: Holding) -> tuple[str, str]:
         """A row's share before, that it is new or that it is unchanged, and now, or that it
         was sold; nothing before when the date compares with none."""
         before = row.before or ""
@@ -488,7 +948,7 @@ class _Page:
             before = self.word("new")
         if row.left:
             return before, self.word("left")
-        return before, self.word("sold") if row in self.exits else row.now
+        return before, self.word("exited") if row.exit else row.now
 
     def _filing(self, span: Mapping[str, Any]) -> str:
         """A passage's filing, as a link where its address is recorded, and that it came after
@@ -501,60 +961,131 @@ class _Page:
             later = f' <span class="tag late">{self.word(key)}</span>'
         if address is None:
             return f'<span class="filing">{words}</span>{later}'
-        return f'<a class="filing" href="{html.escape(address, quote=True)}">{words}</a>{later}'
+        way = f'href="{html.escape(address, quote=True)}" target="_blank" rel="noreferrer"'
+        return f'<a class="filing" {way}>{words}</a>{later}'
 
-    def _risk(self, issue: Mapping[str, Any], fold: str) -> str:
-        tickers, spans = issue["affected_entities"], self._cited(issue["cited_finding_handles"])
-        lines = (self.review or {}).get("lines") or {}  # as the reviewer wrote each issue's
-        first = _first(str(issue["causal_channel"]))
-        short = str(lines.get(issue["issue_handle"]) or first)
+    def _risk(self, one: Watched, why: str, fold: str) -> str:
+        """A company with a serious risk: its share, why, each risk whole, and who objects to it."""
+        said = self._objected(one)
+        spans = self._cited([h for risk in one.risks for h in risk["cited_finding_handles"]])
         # Only the paragraph's own first sentence, whole, is put away once the paragraph is read.
-        again = " again" if short == first else ""
+        first = first_sentence(str(one.risks[0]["causal_channel"]))
+        again = " again" if why == self._plain(first) else ""
         # One filing stands beside a risk: a later one, where the risk rests on any.
         spans.sort(key=lambda span: not self._came_later(span["span_handle"]))
         filings = list(dict.fromkeys(self._filing(span) for span in spans))
         return (
             f"<li{fold}><details><summary>"
-            f'<span class="who">{", ".join(self.name(t) for t in tickers)}</span>'
-            f"{self._share(tickers[0]) if tickers else ''}"
-            f'<span class="why{again}">{self.plain(short)}</span></summary>'
-            f"<p>{self.plain(str(issue['causal_channel']))}</p>"
-            f"<p><b>{self.word('next')}</b> {self.plain(str(issue['recommendation']))}</p>"
-            f"</details>{filings[0] if filings else ''}</li>"
+            f'<span class="who">{self._company(one.tickers)}</span>'
+            + (f'<span class="ruled">{self.word("disputes")}</span>' if said else "")
+            + self._company_share(one.tickers)
+            + f'<span class="why{again}">{html.escape(why)}</span></summary>'
+            + "".join(
+                f"<p>{self.plain(str(risk['causal_channel']))}</p>"
+                f"<p><b>{self.word('next')}</b> {self.plain(str(risk['recommendation']))}</p>"
+                for risk in one.risks
+            )
+            + "".join(
+                f"<p><b>{self.word(f'member.{o.member}')}</b> {self._on(one, on)}"
+                f"{self.word(o.asks)} {self._ruled(o)} "
+                f"{' '.join(filter(None, (self.plain(o.why), self._opened(o))))}</p>"
+                for o, on in said
+            )
+            + f"</details>{filings[0] if filings else ''}</li>"
         )
 
-    def _dispute(self, ticker: str, said: Sequence[_Objection], fold: str) -> str:
-        """A disputed holding: its share, and who objects to it, why and how that was ruled: said
+    def _dispute(self, company: Watched, fold: str) -> str:
+        """A disputed company: its share, and who objects to it, why and how that was ruled: said
         once where every objection ended alike, else on each member's own line. `fold` marks one a
         window keeps behind its count."""
-        row = self.by_ticker.get(ticker)
-        held = "" if row is None else self._shares(row)[1]
-        ruled = [
-            f'<span class="ruled">{self.word(f"ruling.{o.ruling.lower()}")}</span>' for o in said
-        ]
+        rows, said = self._held_of(company.tickers), self._objected(company)
+        held = self._shares(rows[0])[1] if len(rows) == 1 else self._together(rows) if rows else ""
+        ruled = [self._ruled(o) for o, _ in said]
         alike = len(set(ruled)) == 1
         return (
-            f'<li{fold}><details><summary><span class="who">{self.name(ticker)}</span>'
+            f'<li{fold}><details><summary><span class="who">{self._company(company.tickers)}</span>'
             f'{ruled[0] if alike else ""}<span class="share"><b>{held}</b></span>'
             + "".join(
                 f'<span class="why one"><em>{self.word(f"member.{one.member}")}</em> '
-                f"<i>{self.word(one.asks)}</i> {'' if alike else ruling + ' '}"
-                f"{self.plain(one.why)}</span>"
-                for one, ruling in zip(said, ruled, strict=True)
+                f"{self._on(company, on)}<i>{self.word(one.asks)}</i> "
+                f"{'' if alike else ruling + ' '}{self.plain(one.why)}</span>"
+                for (one, on), ruling in zip(said, ruled, strict=True)
             )
             + "</summary>"
             + "".join(
-                f"<p><b>{self.word(f'member.{one.member}')}</b> {'' if alike else ruling + ' '}"
-                f"{' '.join(map(self.plain, one.about)) or self.word(one.asks)}</p>"
-                for one, ruling in zip(said, ruled, strict=True)
+                f"<p><b>{self.word(f'member.{one.member}')}</b> {self._on(company, on)}"
+                f"{'' if alike else ruling + ' '}{words}</p>"
+                for (one, on), ruling in zip(said, ruled, strict=True)
+                if (words := self._opened(one))
             )
             + "</details></li>"
         )
 
-    def _reason(self, alias: str, ticker: str, text: str) -> tuple[str, list[str]]:
-        """Why a member objects to a holding, and their sentences on it: those naming it or the
-        question on it alone, else those naming a question it is among and no other holding, else
-        all when they name nothing at all.
+    @staticmethod
+    def _on(company: Watched, tickers: Sequence[str]) -> str:
+        """The holdings an objection is on, where its company has more than one at issue."""
+        if len(company.tickers) == 1:
+            return ""
+        return f"<small>{html.escape(', '.join(tickers))}</small> "
+
+    def _ruled(self, one: _Objection) -> str:
+        return f'<span class="ruled">{self.word(f"ruling.{one.ruling.lower()}")}</span>'
+
+    def _opened(self, one: _Objection) -> str:
+        """What an objection opens under its reason: the question it stands on and its member's
+        words, less the sentence the reason already is."""
+        rest = one.about[1:] if one.why and one.about[:1] == [one.why] else one.about
+        said = (self._question_first(one) + self._spoken(rest)).rstrip()
+        return said or ("" if one.why else self.word(one.asks))
+
+    def _spoken(self, sentences: Iterable[str]) -> str:
+        """Sentences in a row; a Chinese one takes no space after it."""
+        return re.sub(r"(?<=[\u3002\uff01\uff1f]) ", "", " ".join(map(self.plain, sentences)))
+
+    def _question_first(self, one: _Objection) -> str:
+        """The question an objection stands on, said once before its member's words; nothing when
+        those words, or the reason, are the question."""
+        if not one.on or one.on in (one.why, *one.about):
+            return ""
+        return f'<span class="on">{html.escape(one.on)}{"。" if self.chinese else "."}</span> '
+
+    def _alone(self, sentence: str) -> str:
+        """A member's sentence as it stands outside the committee: one that only points at a
+        question loses the pointer, and a question on one holding's review is that holding. One
+        about any other question, a stance's name or a score the page has no name for is the full
+        record's, and nothing here."""
+        said = _LEAD_IN.sub("", sentence)
+        for pointer in _POINTERS:
+            said = pointer.sub("", said)
+        questions = self.reading.questions
+        companies = {
+            alias
+            for alias, asked in questions.items()
+            if asked.kind == "HELD_WITH_ADVERSE_EVIDENCE" and len(asked.holdings) == 1
+        }
+        named = {alias for alias in _aliases(said) if alias[0] == "T"}
+        scores = {m[2] for m in _SCORE.finditer(said)}
+        # A ticker may be spelled as a seat is: `PM` alone is the company, where one is held.
+        house = {m[0] for m in _HOUSE.finditer(_HOLDING.sub("", said))} - self.by_ticker.keys()
+        unsaid = named - companies or scores - self.reading.scores.keys()
+        return "" if unsaid or house else said
+
+    def _standing(self, about: Sequence[str]) -> list[str]:
+        """The sentences that stand outside the committee; one that points back at the sentence
+        before it stands only behind that one."""
+        shown, follows = list[str](), False
+        for sentence in about:
+            said = self._alone(sentence)
+            follows = bool(said) and (follows or not _LEANS.match(said))
+            if follows:
+                shown.append(said)
+        return shown
+
+    def _reason(self, alias: str, ticker: str, text: str) -> tuple[str, list[str], str]:
+        """Why a member objects to a holding, their sentences on it, and the question they object
+        on: the sentences naming it or the question on it alone, else those naming a question it
+        is among and no other holding, else all when they name nothing at all. Those that cannot
+        stand outside the committee are left to the full record.
 
         The reason is the first of them that says more than the stance and the holding. Without
         one it is the point objected on, in the page's words: the one a stance names, else the
@@ -566,15 +1097,18 @@ class _Page:
         near = self._naming({alias, *alone}, ticker, sentences)
         far = self._naming(set(asked), ticker, sentences, shared=True)
         about = near or far or ([] if any(map(_aliases, sentences)) else sentences)
-        for sentence in (*near, *far) or about:
-            if _objects(sentence) and self._gives_a_reason(sentence, ticker):
-                return _LEAD_IN.sub("", sentence), about
         objected = {a for s in sentences if _objects(s) for a in _aliases(s)}
         points = [q for q in asked if q in objected] or (asked if len(asked) == 1 else [])
-        why = " · ".join(self._point(self.reading.questions[q].kind) for q in points)
-        if why or not any(self._gives_a_reason(s, ticker) for s in about):
-            about = [why] if why else []
-        return why, about
+        on = " · ".join(self._point(self.reading.questions[q].kind) for q in points)
+        shown = self._standing(about)
+        if not any(self._gives_a_reason(said, ticker) for said in shown):
+            shown = [on] if on else []
+        for sentence in (*near, *far) or about:
+            said = self._alone(sentence)
+            whole = said and _objects(sentence) and not _LEANS.match(said)
+            if whole and self._gives_a_reason(said, ticker):
+                return said, shown, on
+        return on, shown, on
 
     def _naming(
         self, names: Set[str], ticker: str, sentences: Iterable[str], *, shared: bool = False
@@ -604,20 +1138,30 @@ class _Page:
     def _answers(self) -> str:
         shown = ""
         if self.review is not None:
+            risky = [one for one in self.watched if one.risks]
             watch = [
-                self._risk(issue, ' class="over"' if at >= SHOWN else "")
-                for at, issue in enumerate(self._watched())
+                self._risk(
+                    one,
+                    why,
+                    ' class="over"' if at >= SHOWN["watch"] else "",
+                )
+                for at, (one, (_, why)) in enumerate(zip(risky, self.shown.watch, strict=True))
             ]
             shown += self._column("watch", watch, len(watch))
         if self.outcome:  # an open committee has not said whether anyone disputes
             disputes = [
                 self._dispute(
-                    *one,
-                    ' class="fold over"' if at >= SHOWN else ' class="fold"' if at >= FIRST else "",
+                    one,
+                    ' class="fold over"'
+                    if at >= SHOWN["disputes"]
+                    else ' class="fold"'
+                    if at >= FIRST
+                    else "",
                 )
-                for at, one in enumerate(self.disputes)
+                for at, one in enumerate(one for one in self.watched if not one.risks)
             ]
-            shown += self._column("disputes", disputes, FIRST)
+            if disputes or not self.disputes:  # else each stands under what to watch, marked so
+                shown += self._column("disputes", disputes, FIRST)
         return f'<div class="two answers">{shown}</div>' if shown else ""
 
     def _column(self, key: str, rows: Sequence[str], first: int) -> str:
@@ -625,7 +1169,7 @@ class _Page:
         since the page runs no script: past `SHOWN` on any window, past `first` on a narrow one."""
         box, more = "", ""
         name = "rest" if key == "disputes" else "rest-watch"
-        for shown, mark in ((first, ""), (SHOWN, ' class="over"')):
+        for shown, mark in ((first, ""), (SHOWN[key], ' class="over"')):
             if len(rows) > shown:
                 box = f'<input type="checkbox" id="{name}"{mark}>'
                 count = self.word("more", count=len(rows) - shown)
@@ -634,32 +1178,39 @@ class _Page:
         column = f"<h2>{self.word(key)}</h2>{box}<ul>{listed}</ul>{more}"
         return f'<section class="{key}">{column}</section>'
 
-    def _table(self, rows: Sequence[_Row], label: str) -> str:
+    def _table(self, rows: Sequence[Holding], label: str) -> str:
         """Holdings by row: the company, its share before and now."""
-        dates = (self._compared(), self.word("day", date=self._date()[5:]))
+        compared = self.shown.compared
+        before = html.escape(compared[1]) if compared else ""
+        dates = (before, self.word("day", date=self.shown.date[5:]))
         heads = "".join(f"<th scope=col>{date}</th>" for date in dates if date)
         return (
-            f"<table><caption>{label}</caption><thead><tr><th scope=col>{self.word('company')}</th>"
-            f"{heads}</tr></thead>"
-            f"<tbody>{''.join(self._line(row) for row in rows)}</tbody></table>"
+            f'<section class="card"><table><caption>{label}</caption><thead><tr>'
+            f"<th scope=col>{self.word('company')}</th>{heads}</tr></thead>"
+            f"<tbody>{''.join(self._line(row) for row in rows)}</tbody></table></section>"
         )
 
-    def _compared(self) -> str:
-        """The date the shares before are of, named for what it is; empty when none compares."""
+    def _compared(self) -> tuple[str, str] | None:
+        """The day the shares before are of, and that day named for what it is; None when none
+        compares."""
         rows = (*self.positions.get("position_rows", ()), *self.positions.get("exit_rows", ()))
         if not self.reading.before or not rows:
-            return ""
+            return None
         session = str(rows[0]["change_reference"]["prior_session"])[5:]
         observed = self.positions.get("basis") == "OBSERVED_RESEARCH_ENTRY"
-        return self.word("before_open" if observed else "last_close", date=session)
+        return session, self.said("before_open" if observed else "last_close", date=session)
 
-    def _line(self, row: _Row) -> str:
+    def _unpriced(self, row: Holding) -> str:
+        """What a holding with no price on the date is held at, or left the book at."""
+        if row.left:
+            return self.said("left_book", date=row.left[5:])
+        return self.said("no_price", date=row.since[5:]) if row.since else ""
+
+    def _line(self, row: Holding) -> str:
         """One holding: its shares, and since when it has no price."""
         before, now = self._shares(row)
-        note = self.word("no_price", date=row.since[5:]) if row.since else ""
-        if row.left:
-            note = self.word("left_book", date=row.left[5:])
-        priced = f"<br><small>{note}</small>" if note else ""
+        note = self.shown.unpriced.get(row.ticker)
+        priced = f"<br><small>{html.escape(note)}</small>" if note else ""
         return (
             f"<tr><th scope=row>{self.name(row.ticker)}{priced}</th>"
             + (f"<td>{before}</td>" if self.reading.before else "")
@@ -667,12 +1218,12 @@ class _Page:
         )
 
     def _largest(self) -> str:
-        moved = self._moved()
+        held, moved = self.shown.held, self.shown.moved
         changes = self._table(moved[:LARGEST], self.word("changes")) if moved else ""
-        largest = self._table(self.held[:LARGEST], self.word("largest"))
+        largest = self._table(held[:LARGEST], self.word("largest"))
         return f'<div class="two">{largest}{changes}</div>'
 
-    def _moved(self) -> list[_Row]:
+    def _moved(self) -> list[Holding]:
         """The holdings whose share changed, the largest change first."""
         return sorted(
             (row for row in self.by_ticker.values() if abs(row.change) >= CHANGED),
@@ -706,23 +1257,29 @@ class _Page:
         ]
         return [part for part in parts if part[1] > 0]
 
-    def _coverage(self) -> str:
-        parts = self._covered()
-        if not parts:
-            return ""
-        return (
-            f'<section class="cover"><b>{self.word("review")}</b><p>'
-            + "".join(
-                f"<span>{self.word(key)} "
-                f"<b>{'&lt;0.01' if share < 0.01 else f'{share:g}'}%</b></span>"
-                for key, share in parts
-            )
-            + "</p></section>"
-        )
-
     def _everything(self) -> str:
         exits = self._table(self.exits, self.word("exits")) if self.exits else ""
-        return f'<section class="all">{self._table(self.held, self.word("all"))}{exits}</section>'
+        held = self._table(self.held, self.word("all"))
+        return f'<section class="all">{held}{exits}{self._put_off()}</section>'
+
+    def _put_off(self) -> str:
+        """The companies the entry before was to buy and could not, each with the share it was to
+        have and why: the day before names them among its holdings, and this one does not."""
+        rows = self.reading.put_off
+        if not rows:
+            return ""
+        heads = (self.word("company"), self.word("put_off.planned"), self.word("put_off.bought"))
+        body = "".join(
+            f"<tr><th scope=row>{self.name(row['name'])}<br><small>"
+            f"{html.escape(put_off_words(row, self.reading.language))}</small></th>"
+            f"<td>{row['planned']}</td><td><b>{self.word('put_off.none')}</b></td></tr>"
+            for row in rows
+        )
+        return (
+            f'<section class="card"><table><caption>{self.word("put_off")}</caption><thead><tr>'
+            f"{''.join(f'<th scope=col>{head}</th>' for head in heads)}</tr></thead>"
+            f"<tbody>{body}</tbody></table></section>"
+        )
 
     def _findings(self) -> str:
         """Each reviewed company with what its filings say, then those with nothing to say."""
@@ -773,11 +1330,26 @@ class _Page:
             )
             if names
         ) + "".join(detail)
+        rest += self._uncounted(dossier.get("issuers", ()))
         return (
             f'<section class="companies"><h2>{self.word("companies")}</h2>'
             f'<div class="cards">{cards}</div>'
             f'<div class="rest">{rest}</div></section>'
         )
+
+    def _uncounted(self, issuers: Iterable[Mapping[str, Any]]) -> str:
+        """The companies read with no record of the passages missing from some filing, in one line;
+        the line alone where that is every company read, as in a review made before the count."""
+        read = [v for v in issuers if str(v.get("review_state")).startswith("EXECUTED_")]
+        found = [
+            v["entity_id"]
+            for v in read
+            if v.get("missing_passages") is None or v.get("filings_uncounted")
+        ]
+        if not found:
+            return ""
+        names = html.escape(self._names(sorted(found))) if len(found) < len(read) else ""
+        return f"<p><b>{self.word('passages_unrecorded')}</b> {names}</p>"
 
     def _reading_label(self, entity: str, state: str | None) -> str:
         share = self.reading.passage_share.get(entity)
@@ -795,6 +1367,13 @@ class _Page:
             and share < 1
         ):
             notes.append(self._reading_label(entity, "EXECUTED_WITH_FINDINGS"))
+        for issuer in self.review["dossier"].get("issuers", ()) if self.review else ():
+            if issuer["entity_id"] == entity and (missing := issuer.get("missing_passages")):
+                key = "passage_missing" if missing == 1 else "passages_missing"
+                notes.append(self.word(key, count=missing))
+                if uncounted := issuer.get("filings_uncounted"):
+                    key = "filing_uncounted" if uncounted == 1 else "filings_uncounted"
+                    notes.append(self.word(key, count=uncounted))
         if removed := self.reading.findings_left_out.get(entity):
             key = "finding_left_out" if removed == 1 else "findings_left_out"
             notes.append(self.word(key, count=removed))
@@ -842,41 +1421,39 @@ class _Page:
             + "</li>"
         )
 
-    def _data(self) -> str:
-        """What the Host's rule decided about the data: its words, once, with the names."""
-        decided: dict[str, list[str]] = {}
-        for row in (self.snapshot.get("data_decisions") or {}).get("decided") or ():
-            decided.setdefault(str(row["caveat"]), []).append(str(row["symbol"]))
+    def _schedule(self) -> str:
+        """What the daily schedule tells the person once, in this report."""
         return "".join(
-            f"<p>{html.escape(self._said(caveat))} <b>{html.escape(self._names(names))}</b></p>"
-            for caveat, names in decided.items()
+            f"<p>{self.word(name, **slots)}</p>"
+            for name, slots in (self.snapshot.get("schedule_notices") or {}).items()
         )
 
-    def _said(self, sentence: str) -> str:
-        """The product's own sentence in the page's language."""
-        token = ANSWER_LANGUAGE.set(self.reading.language)
-        try:
-            return str(worded(sentence))
-        finally:
-            ANSWER_LANGUAGE.reset(token)
+    def _data(self) -> str:
+        """The companies a data fault kept from being chosen, in the owner's one sentence; what a
+        rule settled stands in the page's record alone."""
+        return "".join(f"<p>{html.escape(words)}</p>" for words, _ in self.shown.left_out)
+
+    def _left_out(self) -> Iterator[tuple[str, tuple[str, ...]]]:
+        """Each of the owner's sentences on them in the page's words and names, with its tickers."""
+        rows = self.snapshot.get("left_out") or ()
+        return left_out_words(rows, self.reading.companies, self.reading.language)
 
     def document(self, record: str) -> str:
         language = "zh-CN" if self.reading.language == "zh" else "en"
         return (
-            f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
+            f'{document_open_slot(language)}<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>{self.word('title', date=self._date())}</title>"
-            f"<style>{_STYLE}</style></head><body><main>"
+            f"{TITLE_SLOT}{self.word('title', date=self._date())}</title>"
+            f"<style>{STYLE}</style></head><body><main>"
             + self._head()
             + self._answers()
             + self._book()
-            + self._coverage()
             + self._largest()
             + self._everything()
             + self._findings()
-            + f"<footer>{self._data()}<p>{self.word('claim')}</p></footer></main>"
+            + f"<footer>{self._schedule()}{self._data()}<p>{self.word('claim')}</p></footer></main>"
             f'<details class="record"><summary>{self.word("record")}</summary>'
-            f'<div lang="en">{_body(record)}</div></details>'
+            f'<div lang="en">{whole_record(record)}</div></details>'
             "</body></html>"
         )
 
@@ -892,15 +1469,18 @@ def _market_time(value: object) -> datetime | None:
     return datetime.fromisoformat(str(value)).astimezone(MARKET) if value else None
 
 
-def _body(document: str) -> str:
+def whole_record(document: str) -> str:
     """A whole document's content: all it says, without its head or its own page frame."""
-    return re.sub(r"(</?)main\b", r"\1div", _FRAME.sub("", document))
+    return re.sub(r"(</?)main\b", r"\1div", page_content(document))
 
 
 def _sentences(text: str) -> list[str]:
-    """A text's sentences; a full stop inside a number or an abbreviation ends none."""
+    """A text's sentences; a full stop inside a number or an abbreviation ends none, and a Chinese
+    one ends its sentence with no space after it."""
     parts = re.split(
-        r"(?<=[.!?\u3002\uff01\uff1f])(?<!\b[A-Z]\.)(?<!Inc\.)(?<!Corp\.)(?<!Co\.)\s+", text.strip()
+        r"(?<=[\u3002\uff01\uff1f])\s*"
+        r"|(?<=[.!?])(?<!\b[A-Z]\.)(?<!Inc\.)(?<!Corp\.)(?<!Co\.)\s+",
+        text.strip(),
     )
     return [part for part in parts if part] or [text]
 
@@ -916,13 +1496,14 @@ def _objects(sentence: str) -> bool:
     return not stances or "OBJECT" in stances
 
 
-def _first(text: str) -> str:
+def first_sentence(text: str) -> str:
+    """A text's first sentence, where its author wrote no short line."""
     return _sentences(text)[0]
 
 
 def _without_facts(text: str) -> str:
     """The text without a fact's alias and the words the floor set beside it, however nested."""
-    record = "记录" if language_of(text) == "zh" else "the record"
+    record = "材料" if language_of(text) == "zh" else "the record"
     out, at = [], 0
     for found in re.finditer(rf"{_EDGE}S\d+ \(", text):
         if found.start() < at:
@@ -934,471 +1515,198 @@ def _without_facts(text: str) -> str:
         out.append(text[at : found.start()] + record)
         at = end
     text = re.sub(rf"{_EDGE}S\d+{_EDGE}", record, "".join(out) + text[at:])
-    if record == "记录":
-        text = re.sub(r"记录(?:[\u3001\uff0c, 和与及]+记录)+", record, text)
-        return re.sub(r" ?[(\uff08]记录[)\uff09]", "", text)
+    if record == "材料":
+        text = re.sub(r"材料(?:[\u3001\uff0c, 和与及]+材料)+", record, text)
+        return re.sub(r" ?[(\uff08]材料[)\uff09]", "", text).replace("材料的", "材料里的")
     text = re.sub(r"the record(?:,? (?:and )?the record)+", "the records", text)
     return re.sub(r" ?\(the records?\)", "", text)
 
 
-_STYLE: Final = """
+_DARK: Final = """
+ --sheet:#1d1e1e;--ground:#262727;--text:#f1f2ee;--muted:#a9adab;--accent:#4299e0;
+ --line:#343636;--line-strong:#4a4d4d;--chosen:rgba(255,255,255,.1);
+ --rise:#41b88a;--fall:#ec6a6a;--warning:#dd9a42
+"""
+STYLE: Final = """
+/* The Workbench's own values, by its own names (its `design/parameters.json`): a page saved from
+   it stands alone, so it carries them. */
 :root{
  color-scheme:light dark;
- --ground:#f0efec;--ground-light:#f6f5f3;--paper:#fdfcfb;
- --ink:#252725;--body:#494b46;--muted:#696b66;--soft:#7b7e77;--line:#34372d1f;--hair:#34372d12;
- --amber:#a4570c;--up:#227560;--down:#a44f38;--wash:#36342609;
- --edge:inset 0 1px 0 #fffffff0,0 0 0 1px #27291912,0 1px 3px #362e1c0b,0 8px 28px #32281c0b;
- --light:linear-gradient(170deg,#fff,#fdfcfb 70%);
- --gap:clamp(28px,5vw,70px);--pad:clamp(24px,4.15vw,58px)
+ --sheet:#ffffff;--ground:#f7f7f7;--text:#161616;--muted:#6f6f6f;--accent:#2272b4;
+ --line:#ebebeb;--line-strong:#cbcbcb;--chosen:rgba(34,114,180,.16);
+ --rise:#117a58;--fall:#c43636;--warning:#975a0c;
+ --font-ui:"Inter","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI",
+  "Noto Sans CJK SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei",Arial,
+  sans-serif;
+ --over:color-mix(in srgb,var(--chosen) 50%,transparent);--pad:32px;--card:24px
 }
-@media screen and (prefers-color-scheme:dark){
- :root{
- --ground:#161715;--ground-light:#1a1b19;--paper:#232422;
- --ink:#f1f1ed;--body:#cecec6;--muted:#b0b0a8;--soft:#979b94;--line:#fffff020;--hair:#fffff010;
- --amber:#f2b762;--up:#79c6aa;--down:#e99b82;--wash:#ffffee09;
- --edge:inset 0 1px 0 #ffffff12,inset 0 0 0 1px #ffffff05,0 0 0 1px #0004,0 2px 4px #0003,0 12px
-  36px #0003;
- --light:radial-gradient(ellipse 86% 74% at 8% -6%,#353632 0,transparent 75%),
-  linear-gradient(140deg,#262724,#232422 75%)
- }
-}
+/* The reader's system chooses, unless the page around a framed report says (`data-theme`). */
+:root[data-theme=light]{color-scheme:light}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]){DARK}}
+@media screen{:root[data-theme=dark]{color-scheme:dark;DARK}}
 *{box-sizing:border-box}
-body{margin:0;padding:clamp(12px,1.65vw,26px);font:400 15px/1.55 -apple-system,BlinkMacSystemFont,
- "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",Arial,
- sans-serif;color:var(--ink);background:linear-gradient(150deg,var(--ground-light),var(--ground))
- fixed;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
-main{max-width:1176px;margin:auto;padding:35px var(--pad) 42px;background-color:var(--paper);
- background-image:var(--light);background-repeat:no-repeat;background-size:100% 1040px;
- box-shadow:var(--edge);border-radius:20px;display:grid;grid-template-columns:minmax(0,1fr) auto;
- column-gap:18px}
-main>*{grid-column:1/-1;min-width:0}
-/* The review's groups do not stand in every report. */
-main>.two:not(.answers){grid-row:7}
-main>.all{grid-row:8}
-main>.companies{grid-row:9}
-main>footer{grid-row:10}
-.two:not(.answers)>table:only-child{grid-column:1/-1}
-.co,.who,th[scope=row],.rest>div,footer{min-width:0;max-width:100%;overflow-wrap:anywhere}
-th br+small{white-space:normal}
+body{margin:0;padding:24px 16px;font:400 13px/20px var(--font-ui);color:var(--text);
+ background:var(--ground);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+main,.record{max-width:1240px;margin:auto}
+main{padding:24px var(--pad) 32px;background:var(--sheet);border:1px solid var(--line);
+ border-radius:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+/* In the Workbench the page stands on its sheet: at its side padding, under its bar. */
+@media screen{
+ [data-framed]{--pad:var(--sheet-pad)!important}
+ [data-framed] body{padding:0;background:none}
+ [data-framed] :is(main,.record){max-width:none;margin:0}
+ [data-framed] main{padding-top:8px;background:none;border:0}
+ [data-framed]::-webkit-scrollbar{width:10px}
+ [data-framed]::-webkit-scrollbar-button{display:none}
+ [data-framed]::-webkit-scrollbar-track{margin-block:14px;background:transparent}
+ [data-framed]::-webkit-scrollbar-thumb{border:solid transparent;border-width:0 4px 0 0;
+  border-radius:6px;background:color-mix(in srgb,var(--muted) 28%,transparent) padding-box}
+ [data-framed]::-webkit-scrollbar-thumb:hover{
+  background-color:color-mix(in srgb,var(--muted) 65%,transparent)}
+}
+main>*{min-width:0}
 p,h1,h2,h3,ul,blockquote{margin:0;padding:0}
 ul{list-style:none}
-b,h1,h2,h3,strong,th{font-weight:600}
-small{font-size:12px;font-weight:450;color:var(--muted);letter-spacing:.015em;white-space:nowrap}
-a{color:var(--body);text-decoration-color:var(--line);text-underline-offset:4px}
-a:hover{color:var(--ink);text-decoration-color:currentColor}
-:focus-visible{outline:2px solid var(--amber);outline-offset:4px;border-radius:5px}
-header{grid-row:1;display:flex;align-items:center;gap:6px 17px;flex-wrap:wrap}
-h1{letter-spacing:-.036em;font-size:clamp(26px,2.7vw,34px);font-weight:600;display:flex;
- align-items:center;gap:14px;line-height:1.32;text-wrap:balance}
-:lang(zh) h1{font-weight:500;letter-spacing:-.02em}
-.mark{display:inline-grid;place-content:center;flex:none;width:.83em;height:.83em;
- position:relative;border:1.7px solid currentColor;border-radius:50%;color:var(--up)}
-.mark::after{content:"";width:.335em;height:.165em;border:solid currentColor;border-width:0 0 2px
- 2px;transform:translateY(-.045em) rotate(-45deg)}
-.mark.warn{color:var(--amber)}.mark.bad{color:var(--down)}
-.mark.warn::after{width:2px;height:.44em;box-sizing:border-box;border:solid currentColor;
- border-width:.28em 0 .08em;transform:none}
-.mark.bad::before,.mark.bad::after{content:"";position:absolute;inset:0;margin:auto;width:.48em;
- height:0;border:0;border-top:2px solid currentColor;transform:rotate(45deg)}
-.mark.bad::after{transform:rotate(-45deg)}
-.tag,time{font-size:14px;color:var(--muted);font-weight:440}
-header .tag+.tag{border-left:1px solid var(--line);padding-left:16px;line-height:1.15}
-header .tag,header time{white-space:nowrap}
-header .review-notice{flex:0 0 100%;min-width:0;margin:5px 0 0;color:var(--body);font-size:14px;
- line-height:1.55;overflow-wrap:anywhere;text-wrap:pretty}
-header .review-notice+.review-notice{margin-top:-3px}
-.tag.late{font-style:normal;font-weight:520;color:var(--amber);white-space:nowrap}
-.filing+.tag.late{display:inline-block;vertical-align:baseline;font-size:13px;margin-inline:6px 0}
-time{margin-left:auto;letter-spacing:.012em}
-.two,.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--gap);
- align-items:start}
-.answers{grid-row:3;margin-top:24px;border-top:1px solid var(--line);padding-top:24px}
-h2,caption,.cover>b{font-size:18px;letter-spacing:-.018em;line-height:1.45}
-.answers h2{margin-bottom:12px;font-weight:550;display:flex;align-items:center;gap:10px}
-.key.pin,.answers h2::before{content:"";display:inline-block;flex:none;width:10px;height:10px;
- border-radius:50%;background:radial-gradient(circle at 32% 20%,#fff2bb 0,#ffbd48 34%,#c47112 77%,
- #99500b);box-shadow:0 0 0 2px #d589201c,0 0 10px #d78e2321,inset 0 0 0 1px #fff2}
-.key.pin{width:8px;height:8px;margin:0 7px 1px 0}
+h1,h2,h3,b,strong,th,caption{font-size:13px;line-height:20px;font-weight:600}
+small,time,.tag,.ruled,.filing,footer{font-size:12px;line-height:20px;font-weight:400;
+ color:var(--muted)}
+small,time,.tag,.share{white-space:nowrap}
+.co,.who,th[scope=row],.why,p,li,blockquote{min-width:0;overflow-wrap:anywhere}
+a,a.filing{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 summary{list-style:none;cursor:pointer}
 summary::-webkit-details-marker{display:none}
-.answers summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 9px;position:relative;
- padding:8px 22px 8px 0}
-.answers summary::after,article summary::after,.record>summary::after{content:"";
- display:inline-block;width:6px;height:6px;color:var(--soft);border:solid currentColor;
- border-width:1.4px 1.4px 0 0;
+
+/* The answer. */
+header{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+h1{font-size:18px;line-height:24px;display:flex;align-items:center;gap:8px}
+time{margin-left:auto}
+.tag.late,.mixed{color:var(--warning)}
+.helps{color:var(--rise)}
+.hurts{color:var(--fall)}
+header .review-notice{flex:0 0 100%;color:var(--muted)}
+.mark{flex:none;width:16px;height:16px;display:grid;place-content:center;border:1.5px solid;
+ border-radius:50%;color:var(--accent)}
+.mark::after{content:"";width:6px;height:3px;border:solid;border-width:0 0 1.5px 1.5px;
+ transform:translateY(-1px) rotate(-45deg)}
+.mark.warn{color:var(--warning)}
+.mark.warn::after{width:1.5px;height:7px;border-width:4px 0 1.5px;transform:none}
+.mark.bad{color:var(--fall)}
+.mark.bad::after{width:7px;height:0;border-width:1.5px 0 0;transform:none}
+
+/* Cards, two to a row. */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.two>:only-child{grid-column:1/-1}
+.card,.answers>section,.companies{border:1px solid var(--line);border-radius:8px;
+ padding:16px var(--card)}
+.answers li{margin-inline:calc(-1*var(--card));padding:8px var(--card);
+ border-top:1px solid var(--line)}
+h2+ul,input+ul{margin-top:12px}
+.answers li:last-child{padding-bottom:0}
+.answers .none{color:var(--muted)}
+.answers summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;position:relative;
+ padding-right:24px}
+.answers summary::after,article summary::after,.record>summary::after{content:"";flex:none;
+ display:inline-block;width:6px;height:6px;border:solid var(--muted);border-width:1.5px 1.5px 0 0;
  transform:rotate(45deg)}
-.answers summary::after{position:absolute;right:4px;top:17px}
-details[open]>summary::after{transform:rotate(135deg);color:var(--ink)}
-.answers li{position:relative;isolation:isolate}
-@media screen{.answers li:has(details[open])+li{margin-top:9px}}
-.answers li::before{content:"";position:absolute;inset:3px 0;z-index:-1;border-radius:5px;
- pointer-events:none}
-.answers li:has(summary:hover)::before,.answers li:has(details[open])::before{
- background:var(--wash);box-shadow:0 0 0 5px var(--wash)}
-.who,.co{min-width:0}
-.who b{font-weight:510;font-size:16px;letter-spacing:-.017em}
-.co+small{margin-left:3px}
-.share{white-space:nowrap;margin-left:auto;color:var(--muted)}
-.share b{color:var(--ink);font-weight:525}
-.why{flex:1 0 100%;font-size:14px;color:var(--body);line-height:1.55}
-.answers p{margin-top:7px;font-size:14px;color:var(--body);line-height:1.6;overflow-wrap:anywhere}
-.answers p:last-child{padding-bottom:12px}
-.answers p b{font-weight:550;color:var(--ink);margin-right:5px}
-.answers section.watch li{padding-bottom:9px}
-.answers section.watch li+li{margin-top:8px}
-.answers section.watch summary{padding-bottom:0}
-@media screen{
- .answers section.watch summary:has(>.who+.share){display:grid;grid-template-columns:minmax(0,
-  1fr) auto}
- .answers section.watch .why{grid-column:1/-1}
-}
-.filing{display:inline-flex;align-items:center;gap:8px;min-height:26px;font-size:13px;
- color:var(--muted);text-decoration:none}
-a.filing::after{content:"↗";font:14px/1 "Segoe UI Symbol",sans-serif}
-a.filing:hover{color:var(--amber)}
-.ruled{font-size:13px;color:var(--muted)}
-:lang(zh) .answers summary .why{font-size:15px}
-:lang(zh) .answers h2{font-weight:500}
-main .answers section:where(.disputes) summary{min-height:46px;padding-block:10px}
+.answers summary::after{position:absolute;right:4px;top:7px}
+details[open]>summary::after{transform:rotate(135deg)}
+.share{margin-left:auto;color:var(--muted)}
+.share b{color:var(--text)}
+.why{flex:1 0 100%}
+.why em,.why i,.same{font-style:normal}
+.why em,.why i,.on{color:var(--muted)}
+.answers p{margin-top:8px}
+.answers p b{margin-right:4px}
 .answers details[open] .again{display:none}
-@media screen and (min-width:1100px){
- main .answers section:where(.disputes) .who{flex:1}
- main .answers section:where(.disputes) .share{min-width:76px;text-align:right}
-}
-@media screen and (min-width:961px){
- html:lang(en) main .answers section:where(.disputes) li{padding-bottom:12px}
- html:lang(en) .answers section.watch li{padding-bottom:4px}
-}
-main .answers section:where(.disputes) summary::after{top:19px}
-@media screen and (min-width:741px){article h3{position:sticky;top:24px}}
-main .answers section:where(.disputes) details:not([open]) .why{display:none}
-.why em,.why i{font-style:normal;color:var(--amber);font-weight:500}
 .answers input,.answers label{display:none}
-.answers .none{padding:9px 0;line-height:1.55;color:var(--muted)}
-.answers h2:has(~ul>.none:only-child)::before{background:transparent;box-shadow:inset 0 0 0 1.5px
- var(--soft)}
-/* A single checkbox and the count labels already belong to each list. */
 @media screen{
- main:not(:has(.cover)) .book{grid-column:1/-1;margin-bottom:16px}
- .answers>section{position:relative;min-width:0}
- .answers>section:only-child{grid-column:1/-1}
- .answers>section:only-child li{max-width:78ch}
- .answers>section:has(>ul>li.none:only-child){display:flex;align-items:baseline;gap:15px}
- .answers>section:has(>ul>li.none:only-child) h2{margin:0}
- .answers>section>ul>li.none:only-child{padding:0}
+ .answers li:has(summary:hover){background:var(--over)}
+ main .answers .disputes details:not([open]) .why{display:none}
+ .answers section{position:relative}
  .answers input{position:absolute;bottom:0;left:0;width:1px;height:1px;opacity:0;margin:0}
- .answers label{cursor:pointer;align-items:center;gap:10px;width:max-content;min-height:40px;
-   margin-top:4px;padding-inline:8px;margin-left:-8px;border-radius:7px;font-size:14px;
-    font-weight:500;color:var(--body)}
- .answers label::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0
-  1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
- .answers label:hover,.answers input:focus-visible~label{color:var(--ink);background:var(--wash)}
- .answers input:focus-visible~label{outline:2px solid var(--amber);outline-offset:2px}
+ .answers label{cursor:pointer;margin-top:8px;color:var(--accent)}
+ .answers input:focus-visible~label{outline:2px solid var(--accent);outline-offset:2px}
  .answers input.over:not(:checked){display:block}
  .answers input.over:not(:checked)~ul>li.over{display:none}
- .answers input.over:not(:checked)~label.over{display:inline-flex}
-}
-@media screen{
- /* One empty side is a quiet note beside the populated list's heading. */
- .answers:has(.none):has(details)>section{grid-column:1/-1;grid-row:1}
- .answers:has(.none):has(details)>section:has(.none){justify-self:end;z-index:1;gap:10px}
- .answers:has(.none):has(details)>section:has(.none) h2{font-size:14px;font-weight:400;
-  line-height:1.85;letter-spacing:0;color:var(--muted)}
- .answers:has(.none)>section:has(details)>h2{padding-right:46%}
- .answers:has(.none) .why{max-width:82ch}
-}
-@media screen and (min-width:961px){
- /* No lone seventh row behind a count on a wide sheet. */
- .answers section:has(>ul>li:nth-child(7):last-child)>input.over:not(:checked),
- .answers section:has(>ul>li:nth-child(7):last-child)>input.over:not(:checked)~label.over{
-  display:none}
- .answers section:has(>ul>li:nth-child(7):last-child)>input.over:not(:checked)~ul>li.over{
-  display:list-item}
+ .answers input.over:not(:checked)~label.over{display:block}
 }
 @media screen and (max-width:960px){
  /* Three rows of each list, then its narrow count. */
  .answers input:not(:checked){display:block}
  .answers input:not(:checked)~ul>li.fold{display:none}
- .answers input:not(:checked)~label:not(.over){display:inline-flex}
+ .answers input:not(:checked)~label:not(.over){display:block}
  .answers input.over:not(:checked)~label:not(.over)~label.over{display:none}
- .answers label{min-height:44px}
 }
-.book{grid-row:5;grid-column:1;align-self:center}
-.cover{grid-row:5;grid-column:2;align-self:center;display:flex;align-items:baseline;gap:15px}
-.book,.cover{margin-top:20px;margin-bottom:16px}
-.book p,.cover p{display:flex;gap:5px 18px;flex-wrap:wrap;align-items:baseline;color:var(--muted);
- font-size:13px}
-.book b,.cover p b{color:var(--ink);font-size:15px;font-weight:520}
-.book p>b{font-size:19px;font-weight:580}
-.cover>b{font-size:15px}
+
+/* The figures, a cell each. */
+.book{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.book span{flex:1 1 0;min-width:112px;padding:8px 16px;font-size:12px;line-height:20px;
+ color:var(--muted);box-shadow:-1px 0 var(--line);white-space:nowrap}
+.book b{display:block;font-size:18px;line-height:24px;color:var(--text)}
+
+/* Holdings. */
 table{border-spacing:0;border-collapse:collapse;width:100%;text-align:right}
-caption{text-align:left;font-weight:600;padding-bottom:12px}
-th,td{padding:8px 0;font-weight:400;vertical-align:baseline}
-thead th{font-size:13px;color:var(--muted);padding:0 0 9px;vertical-align:bottom;
- word-break:keep-all}
+caption{text-align:left;padding-bottom:8px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:baseline}
 th:first-child{text-align:left}
-td,th:not(:first-child){white-space:nowrap;padding-left:16px;width:1%}
-td{color:var(--muted)}td b{font-weight:550;color:var(--ink)}
-th .co{font-weight:480;letter-spacing:-.012em}
-tbody tr:hover{background:var(--wash)}
-.same{font-style:normal}
-.all,.companies,footer{border-top:1px solid var(--line);padding-top:28px;margin-top:35px}
-.all table+table{margin-top:36px}
-.all tr:nth-child(5n):not(:last-child){border-bottom:1px solid var(--hair)}
-.companies h2,.all caption{font-size:22px}
-.companies h2{margin-bottom:20px}
-article{padding:18px 0;border-top:1px solid var(--line);min-width:0}
-h3{font-size:16px;display:flex;align-items:baseline;gap:5px;flex-wrap:wrap}
-article li{margin-top:11px;color:var(--body);line-height:1.62;overflow-wrap:anywhere}
-article .tag{margin-right:5px;font-weight:520}
-.mixed{color:var(--amber)}.helps{color:var(--up)}.hurts{color:var(--down)}
-article summary{color:var(--muted);font-size:14px;padding:5px 0}
-article summary::after{margin:0 0 2px 8px}
-blockquote{padding:14px 17px;background:var(--wash);border-left:2px solid var(--line);
- font:16px/1.6 Georgia,serif;white-space:pre-line;overflow-wrap:anywhere}
-.rest p,footer,.none{font-size:14px;color:var(--muted)}
-.rest p{margin-top:15px}.rest p b{color:var(--body)}
-.record{max-width:1176px;margin:14px auto 30px;padding:0 var(--pad);overflow-wrap:anywhere}
-.record>summary{display:flex;align-items:center;gap:9px;width:max-content;min-height:40px;
- font-size:14px;color:var(--muted)}
-.record>summary:hover{color:var(--ink)}
-.record table{display:block;overflow:auto}.record pre{white-space:pre-wrap}
-/* Long-form reading */
-.cards{display:block}
-article{display:grid;grid-template-columns:minmax(210px,29%) minmax(0,1fr);gap:var(--gap);
- padding-block:27px}
-article h3{align-self:start;font-size:17px;line-height:1.45}
-article h3 .share{flex-basis:100%;font-size:15px;margin-left:0;font-weight:425}
-article li{margin-top:20px}
-article li:first-child{margin:0}
-article summary{display:flex;align-items:center;width:max-content;gap:1px;margin-top:5px;
- padding-block:4px}
-article summary:hover{color:var(--ink)}
-article .filing{margin:2px 0 10px}
-article blockquote+blockquote{margin-top:12px}
-.rest{border-top:1px solid var(--line);padding-top:12px;line-height:1.8;display:grid;
- grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--gap)}
-.rest>p{grid-column:1/-1}
-.rest>p>b:first-child{display:block;font-size:15px;margin-bottom:5px}
-.rest>p+div,.rest>p+div+div{margin-top:15px}
-.rest>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;padding:5px 0;
- border-top:1px solid var(--hair)}
-.rest .co{font-size:14px;font-weight:500;color:var(--body)}
-.rest>div>p{margin:0 0 0 auto;font-size:13px}
+td,th:not(:first-child){width:1%;white-space:nowrap;padding-left:24px}
+tbody th,td b,tbody .co{font-weight:400}
+td{color:var(--muted)}
+td b{color:var(--text)}
+tbody tr:last-child>*{border-bottom:0}
 @media screen{
- .all thead th{position:sticky;top:0;z-index:1;background:var(--paper);padding-block:10px;
-  box-shadow:0 1px var(--line)}
- .all th:not(:first-child),.all td{min-width:154px}
- .all td{padding-block:10px}
- .all .same{font-size:13px}
- .two:not(.answers){border-top:1px solid var(--line);padding-top:20px}
- .two:not(.answers) td{font-size:15px}
- .two:not(.answers) th{overflow-wrap:anywhere}
- .two:not(.answers) tbody .co{font-size:15px}
- .two:not(.answers) thead th:not(:first-child){min-width:98px}
- .two:not(.answers) tbody tr:nth-child(5)>*{border-bottom:1px solid var(--line);
-  padding-bottom:15px}
- .two:not(.answers) tbody tr:nth-child(6)>*{padding-top:15px}
- .answers p+p{margin-top:4px}
- .answers p{margin-right:15px}
- main .answers section:where(.disputes) details[open] .why{padding-top:5px}
- main .answers section:where(.disputes) details[open] summary{padding-bottom:0}
- main .answers section:where(.disputes) li:has(details[open]){padding-bottom:0}
- .answers section.watch li:has(details[open]){margin-bottom:10px}
- .answers p b,article .tag{white-space:nowrap}
+ tbody tr:hover{background:var(--over)}
+ .all th:not(:first-child),.all td{min-width:152px}
 }
-@media screen and (min-width:961px){
- main:lang(en) .two:not(.answers) th:not(:first-child){min-width:84px;white-space:normal;
-  line-height:1.36;vertical-align:bottom;text-wrap:balance}
- main:lang(en) .two:not(.answers) td{min-width:84px}
-}
-@media screen and (max-width:1099px){
- :root{--gap:38px;--pad:32px}
- main .answers section:where(.disputes) .ruled{order:1;flex-basis:100%}
- main .answers section:where(.disputes) .why{order:2}
- main .answers section:where(.disputes) summary{gap:0 6px;padding:5px 16px 5px 0}
- main .answers section:where(.disputes) summary::after{top:14px}
- main .answers section:where(.disputes) .who b{font-size:15px}
- html:lang(en) main .answers section:where(.disputes) li{padding-bottom:2px}
- .two:not(.answers) thead th:not(:first-child){min-width:86px;white-space:normal;line-height:1.35;
-  vertical-align:bottom}
- .two:not(.answers) th:not(:first-child),.two:not(.answers) td{padding-left:12px}
- .book p,.cover p{column-gap:12px}
-}
-@media screen and (max-width:960px){
- :root{--gap:29px;--pad:26px}
- main{padding-block:28px}
- header{gap:6px 12px}
- header .tag+.tag{padding-left:11px}
- .book,.cover{grid-column:1/-1;justify-self:start;margin:0}.cover{grid-row:6}
- .book{margin-top:20px}
- .cover{margin:7px 0 16px}
- .two:not(.answers){grid-template-columns:1fr;row-gap:36px}
- .two:not(.answers) th:not(:first-child),.two:not(.answers) td,.all th:not(:first-child),.all td{
-  min-width:135px}
- .answers h2{margin-bottom:9px}
- .answers .who b{font-size:15px}
- .answers summary{column-gap:4px;padding-right:17px}
- .answers .share{font-size:14px}
- .answers .why{font-size:14px}
- main .answers section:where(.disputes) .ruled{font-size:12px}
- article{grid-template-columns:minmax(175px,28%) minmax(0,1fr)}
-}
-@media screen and (max-width:800px){
- body{padding:9px}
- :root{--pad:23px;--gap:22px}
- .tag,time{font-size:13px}
- main .answers section:where(.disputes) summary{padding-block:8px}
- main .answers section:where(.disputes) summary::after{top:16px}
- .answers section.watch .why{font-size:14px}
- .answers section.watch li{padding-bottom:7px}
- .answers .who{max-width:100%}
-}
+.all{display:grid;gap:24px}
+
+/* What the filings say, a company to a row. */
+article{display:grid;grid-template-columns:minmax(200px,28%) minmax(0,1fr);gap:8px 24px;
+ margin-inline:calc(-1*var(--card));padding:12px var(--card);border-top:1px solid var(--line)}
+.companies h2{margin-bottom:12px}
+article h3 .share{display:block;margin:0;font-weight:400}
+article li+li{margin-top:12px}
+article .tag{margin-right:4px}
+article summary{color:var(--accent);width:max-content;display:flex;align-items:center;gap:8px}
+blockquote{margin:4px 0;padding-left:12px;border-left:2px solid var(--line-strong);
+ white-space:pre-line}
+.rest{margin-inline:calc(-1*var(--card));padding:12px var(--card) 0;
+ border-top:1px solid var(--line)}
+.rest>*+*{margin-top:8px}
+.rest .co{font-weight:400}
+.rest>div>p{color:var(--muted)}
+.record{padding:8px var(--pad) 32px;overflow-wrap:anywhere}
+.record>summary{display:flex;align-items:center;gap:8px;width:max-content;color:var(--muted)}
+.record table{display:block;overflow:auto;text-align:left}
+.record pre{white-space:pre-wrap}
 @media screen and (max-width:740px){
- :root{--pad:21px}
- main{padding-block:24px;border-radius:16px;grid-template-columns:minmax(0,1fr)}
- header h1{flex-basis:100%;margin-bottom:4px;gap:10px}
- header:not(:has(.tag)) h1{flex-basis:auto;margin-bottom:0}
- .answers{grid-template-columns:1fr;row-gap:16px}
- .answers:not(:has(.none)) section+section{border-top:1px solid var(--line);padding-top:16px}
- main .answers section:where(.disputes) .ruled{flex-basis:auto;order:0}
- main .answers section:where(.disputes) summary{align-items:baseline;gap:2px 10px;min-height:43px}
- .answers .why,.answers section.watch .why{font-size:15px}
- .answers summary{column-gap:10px}
- .answers section.watch li+li{margin-top:5px}
- .answers section.watch li{padding-bottom:6px}
- .all th:not(:first-child),.all td,.two:not(.answers) th:not(:first-child),.two:not(.answers) td{
-  min-width:105px;padding-left:10px}
- thead th{white-space:normal!important;line-height:1.4;vertical-align:bottom;text-wrap:balance}
- .cover{flex-wrap:wrap;gap:4px 10px}
- .cover p{font-size:13px}
- article{grid-template-columns:minmax(0,1fr);gap:12px;padding-block:21px}
- .rest{grid-template-columns:minmax(0,1fr)}
- .rest>p+div+div{margin-top:0}
- article h3 .share{flex-basis:auto;margin-left:auto}
- .companies h2,.all caption{font-size:20px}
- .all,.companies,footer{margin-top:27px;padding-top:21px}
-}
-@media screen and (max-width:560px){
- body{padding:6px}
- :root{--pad:16px}
- main{padding-block:20px}
- h1{font-size:24px}
- header{gap:5px 9px}
- header .tag+.tag{padding-left:9px}
- header .tag,time{font-size:12px}
- header .review-notice{font-size:13px}
- /* A date that has no room beside the title or its tags starts its own line. */
- header:not(:has(.tag)) time,header:has(.tag.late+.tag.late) time,
- html:lang(en) header:has(.tag.late) time{flex-basis:100%;margin-left:0}
- .filing+.tag.late{margin-inline-start:3px;font-size:12px}
- .answers{margin-top:18px;padding-top:16px}
- .book{margin-top:16px}
- .answers h2{margin-bottom:6px;font-size:17px}
- main .answers section:where(.disputes) .ruled{order:1;flex-basis:100%}
- main .answers section:where(.disputes) summary{gap:0 5px}
- .answers summary,main .answers section:where(.disputes) summary{column-gap:5px;
-  padding-right:19px}
- .answers .share{font-size:14px}
- .answers section.watch .why,.answers p{font-size:14px}
- .answers section.watch .share{letter-spacing:-.018em}
- .answers .who b{font-size:15px}
- .answers .who small{font-size:11px}
- .answers p{margin-right:1px}
- .filing{min-height:35px}
- .book p,.cover p{gap:5px 12px}
- .all th:not(:first-child),.all td,.two:not(.answers) th:not(:first-child),.two:not(.answers) td{
-  min-width:72px;padding-left:7px}
- .two:not(.answers) th:not(:first-child),.all th:not(:first-child){max-width:83px}
- thead th{font-size:12px}
- .two:not(.answers) td,.two:not(.answers) tbody .co,.all tbody .co,.all td{font-size:14px}
- td .same{font-size:12px}
- tbody .co{overflow-wrap:anywhere}
- tbody small{font-size:11px}
- article h3 .share{flex-basis:100%;margin:0}
- article h3{font-size:16px;gap:3px}
- article li{font-size:14px}blockquote{padding:12px;font-size:15px}
- .rest p{overflow-wrap:anywhere}
-}
-@media screen and (max-width:440px){
- html:lang(en) .two:not(.answers) th:not(:first-child),html:lang(en) .all th:not(:first-child){
-  min-width:69px;max-width:72px}
- html:lang(en) .all td:not(:last-child),html:lang(en) .two:not(.answers) td:not(:last-child){
-  font-size:13px}
- .answers .co+small{margin-left:2px}
- article details summary{padding-block:7px}
+ :root{--pad:16px;--card:16px}
+ body{padding:8px}
+ .two,article{grid-template-columns:minmax(0,1fr)}
+ time{margin-left:0}
+ .book span{flex-basis:50%}
+ .all th:not(:first-child),.all td{min-width:0}
+ td,th:not(:first-child){padding-left:8px}
+ thead th{white-space:normal!important;vertical-align:bottom}
 }
 @page{size:auto;margin:15mm 14mm}
 @media print{
- :root{color-scheme:light;--ink:#171815;--body:#2c2d2a;--muted:#4a4d49;--paper:#fff;--gap:9mm}
- body{background:white;padding:0;font-size:10pt;line-height:1.42;orphans:3;widows:3}
- main{display:flex;flex-direction:column;margin:auto;max-width:none;background:white;
-  box-shadow:none;border-radius:0;padding:0}
- main>*{display:block}
- header{order:-4;display:flex;break-after:avoid;gap:4pt 9pt}
- .answers{display:contents}
- .answers>section.watch{order:-1;margin-top:12pt;border-top:1px solid var(--line);padding-top:8pt}
- .answers>section+section{order:1;break-before:page}
- .answers>section+section:has(.none){break-before:auto}
- main .answers section:where(.disputes) h2{margin-top:0}
- main>.two:not(.answers),.all,.companies,footer{order:2}
- .cover{order:0}
- .book{break-after:avoid}
- main .answers section:where(.disputes) li{padding-block:6pt}
- .answers summary+*{break-before:avoid}
- .book,.cover{margin:10pt 0;align-self:auto}
- .cover{display:flex}
- .cover b,.book b,.cover p b,.book p>b{font-size:11pt}
- .tag,time,.book p,.cover p,.filing,.ruled,small,.filing+.tag.late{font-size:9pt}
- header .review-notice{font-size:10pt;break-inside:avoid;break-after:avoid}
- h1{font-size:20pt}
- h2,.all caption,.companies h2{font-size:14pt}
- h2,h3,caption,thead,summary{break-after:avoid}
- .answers summary,main .answers section:where(.disputes) summary{min-height:0;padding:2pt 0}
- .answers h2{margin:9pt 0 4pt}
- .answers .who b,.answers .share,h3,.who b{font-size:11pt}
- .answers li,.answers section.watch li{padding:6pt 0;border-bottom:.5pt solid #ddd;
-  break-inside:avoid}
- .answers section.watch li+li{margin-top:0}
- .answers summary::after,article summary::after,.answers li::before{display:none}
- .answers .why,.answers p,.answers p:last-child{font-size:9.5pt!important;padding:0;
-  margin-top:2pt}
- main .answers section:where(.disputes) details:not([open]) .why{display:block}
+ :root{color-scheme:light;--card:0px}
+ body{padding:0;background:none}
+ main,.two,.all{display:block;padding:0;border:0;max-width:none}
+ main>*+*,.two>*+*,.all>*+*{margin-top:14pt}
+ .card,.answers>section,.companies{border:0;padding:0}
+ h1,h2,h3,caption,thead,summary{break-after:avoid}
+ li,tr,blockquote,.book{break-inside:avoid}
  .answers details::details-content,article details::details-content{content-visibility:visible;
   display:block}
  @supports selector(::details-content){.answers .again{display:none}}
- .answers details{break-inside:avoid}
- .two:not(.answers){display:block;break-before:page}
- main:not(:has(.answers details))>.two:not(.answers){break-before:auto}
- .two table{break-inside:avoid}
- table+table{margin-top:18pt}
- th,td{padding:3pt 0;font-size:10pt}
- thead th{padding-bottom:4pt;font-size:9pt;border-bottom:.5pt solid #adada7}
- tbody tr{break-inside:avoid;border-bottom:.45pt solid #e1e2de}
- caption{font-size:13pt;padding-bottom:6pt}
- .all,.companies{margin:0;padding:0;border:none;break-before:page}
- .all td,.all tbody th{padding-block:2pt}
- .all table+table{break-inside:avoid}
- .all table+table{margin-top:16pt}
- .companies h2{margin-bottom:8pt}
- .cards,article,article h3{display:block}
- article{padding:10pt 0}
- article h3 .share{font-size:10pt;margin-left:12pt}
- article li{font-size:10pt;line-height:1.43;margin-top:8pt;break-inside:avoid}
- article li:first-child{margin-top:4pt}
+ .answers summary::after,article summary::after{display:none}
+ .answers summary{padding-right:0}
  article details:not([open]) summary,article details:not([open]) blockquote{display:none}
- article details:has(+details),article details:not([open])::details-content{display:inline}
- article details[open]{display:block}
- article summary{font-size:10pt}
- article blockquote{font-size:10pt;padding:5pt 9pt}
- .filing,article .filing{margin:0 7pt 0 0;min-height:0;color:#454640;display:inline-block;
-  white-space:nowrap;text-decoration:none}
- a.filing::after{display:none}
- .rest p,.rest .co,footer,.rest>p>b:first-child{font-size:9pt}
- .rest p{line-height:1.5;break-inside:avoid}
- .rest>*{break-inside:avoid}
- .rest>div{padding:1pt 0}
  .record:not([open]){display:none}
- .mark,.answers h2::before,.key.pin{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .mark{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
-"""
+""".replace("DARK", _DARK)

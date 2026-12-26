@@ -5,21 +5,23 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     apply_data_root_option,
     hand_on_launch,
+    manifest_workspace_id,
     project_data_root,
-    recorded_data_root,
+    recorded_workspace,
     resolve_playpen_root,
     resolve_workspace_data_root,
+    restored_and_unopened,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, declare, override
@@ -46,6 +48,7 @@ def serve(arguments: list[str]) -> int:
     return serve_profile(
         arguments,
         require_log_schema=_require_data_root_log_schema,
+        refuse_copied_workspace=workspace_copied_from,
         install_storage_driver=_install_storage_driver,
     )
 
@@ -87,15 +90,47 @@ def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -
     return answer
 
 
-def plugin(workspace: Path, verb: str, name: str) -> dict[str, object]:
-    """Write (`new`) or verify (`verify`) a workspace plugin, with no Host and no confirmation."""
+def plugin(
+    workspace: Path, command: tuple[str, str], name: str, **chosen: str
+) -> dict[str, object]:
+    """Write or check a workspace's own code, with no Host and no confirmation: a plugin
+    (`plugin new`, `plugin verify`) or a strategy (`strategy new`, `strategy check`)."""
+    if command[0] == "strategy":
+        from alphalattice.control.task_control.strategy_authoring import (  # lazy: its call
+            check_strategy,
+            new_strategy,
+        )
+        from alphalattice.foundation.feature_engine.catalog.contracts import (  # lazy: as above
+            FeatureCatalog,
+        )
+
+        from .research_workspace import named_workspace_id  # lazy: as above
+
+        _bound_module(new_strategy.__module__)
+        if named_workspace_id(workspace) is None:
+            return {
+                "status": "FAILED",
+                "strategy": name,
+                "failed": {
+                    "code": "strategy_new.workspace_absent",
+                    "what": "This folder has no research workspace manifest",
+                    "change": "If it contains files, move them to a safe location first.",
+                },
+                "next_action": "SERVE_A_RESEARCH_WORKSPACE",
+            }
+        factors = {each.factor_id: each.formula for each in FeatureCatalog.load().factors}
+        if command[1] == "new":
+            return dict(new_strategy(workspace, name, factors, **chosen))
+        return dict(check_strategy(workspace, name, factors))
     from alphalattice.control.product_host.plugins.authoring import (  # lazy: a plugin call only
         new_plugin,
         verify_plugin,
     )
 
     _bound_module(new_plugin.__module__)
-    answer: dict[str, object] = (new_plugin if verb == "new" else verify_plugin)(workspace, name)
+    answer: dict[str, object] = (new_plugin if command[1] == "new" else verify_plugin)(
+        workspace, name
+    )
     return answer
 
 
@@ -109,9 +144,52 @@ def _install_storage_driver() -> None:
 
 
 def _bound_module(*names: str) -> None:
-    from alphalattice.interface.local_application.cli_profile import note_loaded  # lazy: full CLI
+    """Name them for the full CLI's profile. A thin command never loaded it, so it records none."""
+    profile = sys.modules.get("alphalattice.interface.local_application.cli_profile")
+    if profile is not None:
+        profile.note_loaded(*names)
 
-    note_loaded(*names)
+
+def _open_tryout_workspace(
+    cwd: Path, requested: Path | None, *, bind: Callable[[Path], object]
+) -> Path:
+    """Open the selected workspace with the same data-root binding as serve."""
+    from alphalattice.interface.local_application.failure_codes import (  # lazy: tryout command
+        LocalResearchClientError,
+        public_failure,
+    )
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: tryout command
+        NativeBridgeError,
+        session_project,
+    )
+
+    from .research_workspace import (  # lazy: the trial command selects a sealed workspace
+        initialize_research_workspace,
+        read_research_workspace_manifest,
+        select_tryout_workspace,
+    )
+
+    cwd = cwd.resolve()
+    try:
+        project = session_project(cwd, None)
+    except NativeBridgeError:
+        project = cwd.parent.parent if cwd.parent.name == "workspaces" else cwd
+    if requested is not None:
+        requested = Path(os.path.abspath(cwd / requested))
+    try:
+        workspace = select_tryout_workspace(project, requested)
+        bind(workspace)
+        initialize_research_workspace(workspace, purpose="TRYOUT")
+        if read_research_workspace_manifest(workspace).purpose != "TRYOUT":
+            raise ValueError("tryout.first_use_workspace")
+    except WorkspaceDataRootRefusal:
+        raise
+    except (OSError, ValueError, RuntimeError) as error:
+        code = public_failure(error, "research_workspace.manifest_unreadable")
+        if code == "tryout.first_use_workspace":
+            raise LocalResearchClientError("tryout.first_use_workspace") from error
+        raise WorkspaceDataRootRefusal(code) from error
+    return workspace
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -155,9 +233,72 @@ def _require_data_root_log_schema(root: Path) -> None:
             ) from error
 
 
-def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
-    """Bind the same root for the caller, endpoint lookup and the Host it starts."""
-    recorded = recorded_data_root(workspace)
+def workspace_copied_from(
+    workspace: Path, root: Path, *, starts: bool = True, identity: str | None = None
+) -> Path | None:
+    """The workspace that `workspace` is a copied folder of: the folder this data root's log last
+    saw its id open in, when that is another folder, still there and still holding the id. None
+    for the workspace itself under any spelling, and for a renamed, moved or restored one.
+
+    A command that `starts` a Host is refused in a copy, and where the log cannot say. A caller
+    that read the manifest passes the `identity` it names, so a command reads it once."""
+    identity = identity or manifest_workspace_id(workspace)
+    if identity is None or restored_and_unopened(workspace):
+        return None
+    import sqlite3  # lazy: a command that names a workspace
+
+    from alphalattice.foundation.data_layer.root import last_opened_folder  # lazy: Host log
+
+    _bound_module(last_opened_folder.__module__)
+    try:
+        folder = last_opened_folder(root, identity)
+    except sqlite3.Error as error:
+        if not starts:
+            return None
+        with suppress(sqlite3.Error):
+            _require_data_root_log_schema(root)  # another release's log has its own refusal
+        raise WorkspaceDataRootRefusal(
+            "data_layer.log_unavailable",
+            detail=f"the log at {root} did not open ({error}); restore it from its last backup",
+            next_action="RESTORE_THE_DATA_ROOT_FROM_ITS_LAST_BACKUP",
+        ) from error
+    if folder is None:
+        return None
+    original = Path(folder)
+    try:
+        if original.samefile(workspace) or manifest_workspace_id(original) != identity:
+            return None
+    except OSError:  # its folder, or the drive that held it, is gone
+        return None
+    if starts:
+        raise WorkspaceDataRootRefusal(
+            "research_workspace.copy_of_an_open_workspace", copied=(workspace.resolve(), original)
+        )
+    return original
+
+
+def _bind_workspace_data_root(
+    workspace: Path,
+    for_first_use: bool = False,
+    *,
+    named: bool,
+    copy: Literal["refuse", "read", "take"] = "refuse",
+) -> Path | None:
+    """Bind the same root for the caller, endpoint lookup and the Host it starts. A root that
+    differs from the recorded one is refused, `named` by the command or only inherited; one a
+    restored folder inherits gives way until the folder's first open.
+
+    A copied folder is refused before a relocation is written or a Host looked up. A command that
+    only reads one is given the workspace it was copied from, and writes nothing in the copy: a
+    moved root is bound for the read alone. One that takes the copy over, on the person's yes,
+    binds it as any workspace."""
+
+    def copied_from(root: Path) -> Path | None:
+        if copy == "take":
+            return None
+        return workspace_copied_from(workspace, root, starts=copy == "refuse", identity=identity)
+
+    recorded, identity = recorded_workspace(workspace, for_first_use=for_first_use)
     environ = process_config().public
     if recorded is None and os.name == "nt" and DATA_ROOT_ENV not in environ:
         # The normal root read stays on the thin client path.
@@ -169,14 +310,16 @@ def _bind_workspace_data_root(workspace: Path, *, require_matching_override: boo
         if session is not None and session[0] == "codex":
             local = project_data_root(workspace, Path.cwd())
             if local is not None:
+                original = copied_from(local)
                 declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}), native=True)
-                return
+                return original
     chosen, relocate = resolve_workspace_data_root(
-        recorded, require_matching_override=require_matching_override
+        recorded, require_matching_override=named or not restored_and_unopened(workspace)
     )
+    original = copied_from(chosen)
     if recorded is None:
-        return
-    if relocate:
+        return original
+    if relocate and original is None:
         from .research_workspace import relocate_workspace_data_root  # lazy: only relocation writes
 
         _bound_module(relocate_workspace_data_root.__module__)
@@ -190,15 +333,19 @@ def _bind_workspace_data_root(workspace: Path, *, require_matching_override: boo
             print(notice.format(before=before, after=after), file=sys.stderr)  # noqa: TID251
     if process_config().public.get(DATA_ROOT_ENV) != str(chosen):
         declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(chosen)}), native=True)
+    return original
 
 
 @contextmanager
 def workspace_read_binding(workspace: Path) -> Iterator[None]:
     """Carry a workspace's root into one read and its Host launch without relocating it."""
-    recorded = recorded_data_root(workspace)
-    root, relocate = resolve_workspace_data_root(recorded, require_matching_override=False)
+    recorded, identity = recorded_workspace(workspace)
+    root, relocate = resolve_workspace_data_root(
+        recorded, require_matching_override=not restored_and_unopened(workspace)
+    )
     if relocate:
         raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    workspace_copied_from(workspace, root, identity=identity)
     with override(Change("workspace-data-root", {DATA_ROOT_ENV: str(root)})):
         yield
 
@@ -215,9 +362,7 @@ def _run(argv: list[str] | None) -> int:
         return refuse_usage(str(error))
     hand_on_launch()
     process_config()
-    bind_data_root = partial(
-        _bind_workspace_data_root, require_matching_override=len(arguments) != len(line)
-    )
+    bind_data_root = partial(_bind_workspace_data_root, named=len(arguments) != len(line))
     try:
         if argv is None:
             try:
@@ -243,6 +388,7 @@ def _run(argv: list[str] | None) -> int:
                     sandbox=sandbox,
                     plugin=plugin,
                     bind_data_root=bind_data_root,
+                    open_tryout_workspace=partial(_open_tryout_workspace, bind=bind_data_root),
                     original_line=line,
                 )
             )
@@ -310,7 +456,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.16",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.0",
                         ]
                     ),
                     "interpreter": sys.executable

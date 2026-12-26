@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:b41915827387e2f5d414c5205b20d8e4a924384130247a657d072c88c24f6ccb",
+   "successor": "blake3:f50b036f32d7ca788e23b68f5dce5133602491f651c07ff9058c6691d7705905",
+   "change": "A question to the filings searches them by a sentence, and a finished work is found by its ID",
+   "reason": "The pages of 0.3.0, the search of filings by a sentence, the record read outside the log, the first use's steps through the server and every finished work found by its ID, joined: each member's own replay read all equal, and no rule of a holding, a model or a day changes"
+  }
+ ]
+}

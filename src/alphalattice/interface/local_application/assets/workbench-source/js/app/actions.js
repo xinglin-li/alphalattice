@@ -11,7 +11,7 @@ Object.assign(ACTIONS, {
   'focus-toggle': () => Inspect.toggleFocus(),
   'proof-open': (key) => Inspect.openLens(key),
   'proof-close': () => Inspect.closeLens(true),
-  context: () => Window.toggleWorkspace(), // the popover (Window.bind adds the window's own)
+  context: () => navigate('settings', {row: 'settingsWorkspace'}), // the workspace is named on Settings
   'research-map': () => Inspect.researchMap(),
   'tools-menu': toolsMenu,
   'tab-more': (key) => tabMore(key), // a tab strip's More (2026-09-22)
@@ -36,8 +36,6 @@ Object.assign(ACTIONS, {
   'lobby-more': (v) => Lobby.more(v), // a group's rows past its first, in place
   'lobby-clear': (v) => Lobby.clearAll(v),
   'experience-settings': experienceSettings,
-  'side-toggle': () => Window.toggleSide(),
-  'side-group': (key) => Window.toggleGroup(key),
   'inspector-close': () => Window.closeInspector(true),
   facts: () => Inspect.openFacts('', ['facts', '']),
   record: () => Inspect.openRecord(['record', '']),
@@ -50,10 +48,73 @@ Object.assign(ACTIONS, {
 
 /* Element-attribute handlers (change events on inputs named by a data attribute). */
 // One dispatch seam for clicks and automation; no design simulation in product mode.
-const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'side-toggle', 'side-group', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holding-page-prev', 'holding-page-next', 'holding-sort', 'portfolio-tab', 'session-prev', 'session-next', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
+const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holdings-marked', 'holdings-risk', 'holding-sort', 'portfolio-tab', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
 const PRODUCT_ACTIONS = {
     'copy-text':(text)=>copyText(text),
     'copy-link':()=>copyLink(),
+    'card':value=>Board.press(value),
+    'table-sort':value=>DataTable.sort(value),
+    'table-menu':()=>DataTable.openMenu(app.pressed),
+    'table-part':value=>DataTable.openPart(value),
+    'table-untick':id=>DataTable.untick(id),
+    'table-column':value=>DataTable.column(value),
+    'table-page':value=>DataTable.turn(value),
+    'table-eye':value=>DataTable.eye(value),
+    'panel-step':by=>Panel.step(by),
+    'panel-part':key=>Panel.choose(key),
+    'record-side':value=>LiveRecord.side(value),
+    'step-open':key=>LiveSteps.open(key),
+    'step-fold':key=>LiveSteps.fold(key),
+    'step-shut':word=>LiveSteps.shut(word),
+    'step-side':key=>LiveSteps.side(key),
+    'step-whole':key=>LiveSteps.wholly(key),
+    'step-timed':()=>LiveSteps.timeline(),
+    'record-day':value=>LiveRecord.day(value),
+    'reader-open':key=>Reader.open(key),
+    'panel-fold':key=>Panel.fold(key,app.pressed),
+    'company-span':key=>LiveCompany.span(key),
+    'company-every':()=>LiveCompany.every(),
+    'quote-unfold':()=>Board.unfold(app.pressed),
+    'plot-whole':()=>Chart.whole(app.pressed),
+    'day-report-print':()=>DayReport.print(),
+    'day-report-export':what=>DayReport.exported(what),
+    'day-report-again':()=>DayReport.again(),
+    'day-report-review':()=>DayReport.review(),
+    'day-report-parts':()=>DayReport.parts(),
+    'day-report-ready':()=>LiveActivity.openReport(),
+    'today-again':()=>Data.todayAgain(),
+    'today-day':date=>LiveToday.go(date),
+    'today-kind':kind=>LiveToday.kind(kind),
+    'today-level':level=>LiveToday.level(level),
+    'today-sector':sector=>LiveToday.sector(sector),
+    'researches-again':()=>Researches.again(),
+    'research-choose':goal=>LiveTries.choose(goal),
+    'tries-show':kind=>LiveTries.show(kind),
+    'tries-draws':key=>LiveTries.draws(key),
+    'try-whole':trial=>LiveTries.whole(trial),
+    'tries-open':value=>LiveTries.lead(value),
+    'factors-show':kind=>LiveFactors.show(kind),
+    'factors-open':value=>LiveFactors.lead(value),
+    'factor-study':study=>LiveFactors.choose(study),
+    'tries-compare':keys=>LiveBeside.open(keys, LiveTries.goal()),
+    'beside-base':key=>LiveBeside.base(key),
+    'beside-add':key=>LiveBeside.add(key),
+    'beside-drop':key=>LiveBeside.drop(key),
+    'beside-draws':key=>LiveBeside.draws(key),
+    'strategies-again':()=>LiveStrategies.again(),
+    'strategy-span':key=>LiveStrategies.span(key),
+    'strategy-by':key=>LiveStrategies.by(key),
+    'strategy-choose':key=>LiveStrategies.choose(key),
+    'strategies-compare':keys=>navigate('alpha-compare',{kind:'strategies',chosen:keys}), // the ticked ones, the first the one the others are read against
+    'record-kind':kind=>LiveRecord.kind(kind),
+    'record-state':state=>LiveRecord.state(state),
+    'verdict-reach':kind=>LiveVerdict.reach(kind),
+    'verdict-topic':key=>LiveVerdict.topic(key),
+    'verdict-read':key=>LiveVerdict.read(key),
+    'prices-again':()=>LivePrices.again(),
+    'verdict-day':value=>LiveVerdict.choose(value),
+    'verdict-desk':way=>LiveVerdict.desk(way),
+    'verdict-again':()=>LiveVerdict.again(),
     'goal-list':()=>LiveGoals.list(),
     'goal-new':()=>LiveGoals.edit(true),
     'goal-edit':()=>LiveGoals.edit(),
@@ -80,6 +141,9 @@ const PRODUCT_ACTIONS = {
     'goal-reference-retry':id=>LiveGoals.openReference(id, {retry:true}),
     'goal-continue':i=>LiveGoals.continueFrom(i),
     'goal-more':cursor=>LiveGoals.more(cursor),
+    'ranking-order':value=>LiveRanking.order(value),
+    'ranking-whole':key=>LiveRanking.whole(key), // all of a long part of a model
+    'ranking-again':()=>LiveRanking.again(),
     'model-open':id=>LiveModels.open(id), // a model's review packet
     'models-list':()=>LiveModels.list(),
     'models-refresh':()=>LiveModels.refresh(),
@@ -91,12 +155,15 @@ const PRODUCT_ACTIONS = {
     'plugins-refresh':()=>LivePlugins.refresh(),
     'plugin-run':()=>LivePlugins.run(),
     'plugin-answer':value=>LivePlugins.answer(value),
+    'question-answer':value=>LiveViews.answerQuestion(value), // the person's click on an agent's question
+    'question-told':()=>LiveViews.questionTold(),
     'feature-research-open':key=>LiveFeatureResearch.open(key), // a formula factor's review packet
     'feature-research-list':()=>LiveFeatureResearch.list(),
     'feature-research-refresh':()=>LiveFeatureResearch.refresh(),
     'feature-research-page':v=>LiveFeatureResearch.turn(v), // the Host's page of the listing
     'feature-research-confirm':value=>LiveFeatureResearch.confirm(value), // a person's activation or deactivation, as the Host offers it
     'feature-research-commit':()=>LiveFeatureResearch.commit(),
+    'workspace-answer':value=>LiveWorkspace.answer(value),
     'workspace-preview':kind=>LiveWorkspace.preview(kind),
     'workspace-issue':key=>LiveWorkspace.preview('issue',key),
     'workspace-delegate':key=>LiveWorkspace.preview('delegate',key),
@@ -104,8 +171,6 @@ const PRODUCT_ACTIONS = {
     'workspace-continue':key=>LiveWorkspace.preview('continue',key),
     'workspace-resume-cleanup':key=>LiveWorkspace.preview('resume-cleanup',key),
     'workspace-delete-missing':key=>LiveWorkspace.preview('delete-missing',key),
-    'workspace-backups-page':way=>LiveWorkspace.turnBackups(way), // the kept generations' pages
-    'workspace-input':key=>LiveWorkspace.selectInput(key),
     'workspace-task':key=>LiveWorkspace.task(key),
     'workspace-more':key=>LiveWorkspace.more(key),
     'workspace-issue-open':token=>LiveWorkspace.openIssue(token), // F2: a data issue's own page
@@ -175,7 +240,7 @@ const PRODUCT_ACTIONS = {
     'review-finding-more':v=>LiveReview.findingMore(v),
     'review-name-risk':v=>LiveReview.nameRisk(v),
     'upgrade-acknowledge':()=>Settings.acknowledge(), 'upgrade-read':()=>Settings.readUpgrade(true), // R1: the upgrade overview, acknowledged by a person
-    'storage-cap-set':(value)=>Settings.setStorageCap(value), 'cpu-budget-set':(value)=>Settings.setBudget(value), 'tasks-waiting-set':(value)=>Settings.setWaiting(value), 'tasks-running-set':(value)=>Settings.setRunning(value), 'studies-verify-all':()=>Settings.verifyAll(), // the operator's CPU budget (Settings, Workspace) // the CRO's turn names a risk citing a finding's alias (contract 10.7)
+    'storage-cap-set':(value)=>Settings.setStorageCap(value), // the CRO's turn names a risk citing a finding's alias (contract 10.7)
     'review-run-page':v=>LiveReview.runPage(v), // the evidence pages' Runs lists
     'review-runs-all':()=>LiveReview.runsAll(), // the Overview's Activity past its latest three (E1)
     'review-packet-page':v=>LiveReview.packetPage(v), // the Review page's packet groups (a wide book)
@@ -263,7 +328,6 @@ const PRODUCT_ACTIONS = {
     'research-replan-shared': () => LiveResearch.replanShared(),
     'research-shared-dismiss': () => LiveResearch.dismissShared(),
     'activity-follow': (key) => LiveActivity.follow(key),
-    'activity-follow-again': () => LiveActivity.followAgain(),
     'activity-pin': () => LiveActivity.pin(),
     'team-open': (session) => LiveTeam.open(session),
     'team-select': (session) => LiveTeam.select(session),
@@ -302,8 +366,8 @@ const PRODUCT_ACTIONS = {
     'research-work-dismiss': () => LiveResearch.dismissWork(),
     'research-work-refresh': () => LiveResearch.readWork(),
     'research-guide-foundations': () => LiveResearch.guideRead(true),
-    workspace: () => Window.toggleWorkspace(),
-    'workspace-how': (view) => LiveViews.workspaceDialog(view === 'choose' ? 'choose' : view),
+    workspace: () => navigate('settings', {row: 'settingsWorkspace'}),
+    'workspace-how': (view) => LiveViews.workspaceDialog(view),
     'export-html': () => Data.exportStudy('html'),
     'export-json': () => Data.exportStudy('json'),
     'export-series': () => Data.exportStudy('json'),
@@ -316,11 +380,12 @@ const PRODUCT_ACTIONS = {
 const NAVIGATION_ACTIONS = new Set([
   'go', 'detail-back', 'facts', 'facts-open', 'record', 'proof-open', 'peek-open', 'inspector-tab',
   'goal-list', 'goal-open', 'goal-evidence', 'goal-reference-retry', 'goal-continue', 'model-open', 'models-list', 'feature-research-open', 'feature-research-list',
-  'workspace-input', 'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
+  'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
   'study-catalog', 'study-open', 'alpha-compare-open', 'study-foundations', 'study-foundation-open', 'study-factor-detail', 'study-risk-links', 'study-alpha-draft', 'study-portfolio-draft', 'study-foundation-draft',
-  'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
+  'day-report-review', 'day-report-parts', 'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
+  'verdict-day', 'verdict-desk',
   'tasks', 'task', 'task-result', 'task-page', 'task-scene', 'task-update-scene', 'task-review-scene', 'feature-definitions', 'feature-open-plan', 'activity-open',
-  'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'session-prev', 'session-next', 'exact',
+  'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'exact',
   'research-inspect-shared', 'research-continue', 'research-portfolio-redraft',
 ]);
 function dispatchAction(name, value) {
@@ -329,17 +394,18 @@ function dispatchAction(name, value) {
     if (Window.openedBy(name, value)) return Promise.resolve(Window.closeDetail()); // law 149: the press that opened the detail in view closes it
     const action = PRODUCT_ACTIONS[name] || (READ_ACTIONS.has(name) ? ACTIONS[name] : null);
     // a press inside an open detail that opens another object in it keeps the level it left (LS5; Window.trailAfter)
-    const mark = name === 'detail-back' ? null : Window.trailMark();
+    const mark = ['detail-back', 'panel-step'].includes(name) ? null : Window.trailMark(); // the row above or below is no level down
     if (action) return Promise.resolve(action(value)).then((r) => { if (mark) Window.trailAfter(mark); return r; }).catch((error) => notify(error.message));
     return showInfo(t('This action is not offered here'), t('This operation is not part of the workbench; no simulated state was created.'));
   } catch (error) { notify(error.message); }
 }
 
 const Events = (() => {
+  let todayTo = ''; // where a press of Today is on its way to
   function onClick(e) {
     const b = e.target.closest('[data-action]');
     if (!b && !e.target.closest('a, button, input, select, textarea, label, summary, .menu')) { // the row opens the object wherever it is clicked
-      const main = e.target.closest('[data-row]')?.querySelector(':scope > .list-row-main:is(a, button)') || e.target.closest('tbody > tr')?.querySelector('[data-row-press]'); // law 149: a table row is one press too
+      const main = e.target.closest('[data-row]')?.querySelector(':scope > .list-row-main:is(a, button)') || e.target.closest('tbody > tr')?.querySelector('[data-row-press], .table-open'); // law 149: a table row is one press too
       if (main) { main.focus({preventScroll: true}); return main.click(); }
       // an exchange of the thread is read where it is pressed -- the innermost, a reply its own -- but a press that ends a selection of its words reads nothing
       const read = e.target.closest('[data-read]');
@@ -353,10 +419,16 @@ const Events = (() => {
       Window.notePress(b); // inside an open detail or not: a level down, or a new detail
       e.preventDefault(); dispatchAction(b.dataset.action, b.dataset.value); return;
     }
-    if (e.target.closest('a[href^="#page="]')) { if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.(); closeDialog(); }
+    const link = e.target.closest('a[href^="#page="]');
+    if (link) {
+      if (link.dataset.entry === 'overview') { LiveActivity.comeBack(); link.href = Window.entryUrlOf('overview'); todayTo = link.hash === location.hash ? '' : link.hash; } // the address drawn before kept the pause
+      else if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
+      closeDialog();
+    }
   }
   function onInput(e) {
     if(e.target.id==='storageCap')return Settings.editStorageCap(e.target.value);
+    if(e.target.dataset.tableLook!==undefined)return DataTable.look(e.target.dataset.tableLook,e.target.value);
     if(e.target.dataset.featureField)return LiveFeatures.edit(e.target.dataset.featureField,e.target.value);
     if (e.target.matches?.('[data-picker-search-input]')) return Picker.filter(e.target);
     if (e.target.dataset.lobbyQuery!==undefined)return Lobby.query(e.target.dataset.lobbyQuery, e.target.value); // a lobby's search (law 136)
@@ -373,7 +445,7 @@ const Events = (() => {
     if (e.target.id==='spanQuery') return LiveReview.spanQuery(e.target.value); // the passages' search field
     if (e.target.dataset.continueLimit!==undefined) return LiveReview.continueLimit(e.target.dataset.continueLimit, e.target.value); // a declared limit of a continuation
     if ((e.target.id==='yamlEditor' || e.target.dataset.researchField!==undefined)) return LiveResearch.edit(e);
-    const handler = ['holdingsQuery', 'observationRange'].includes(e.target.id) ? ON_INPUT[e.target.id] : null;
+    const handler = ['observationRange'].includes(e.target.id) ? ON_INPUT[e.target.id] : null;
     if (handler) handler(e);
     if (e.target.id === 'quickInput') Inspect.drawCommands();
   }
@@ -387,10 +459,13 @@ const Events = (() => {
   function onChange(e) {
     if (['reviewBook', 'reviewSavedPublication', 'reviewPreparedTask', 'studyAlphaComparisonTask', 'holdingsSession', 'compareSelect', 'workspaceInputFamily'].includes(e.target.id) && typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
     if(e.target.id==='featureSelection')return LiveFeatures.select(e.target.value);
+    if(e.target.dataset?.tableTick!==undefined)return DataTable.tick(e.target.dataset.tableTick,e.target.value,e.target.checked);
     if (e.target.dataset?.filterName) { const name = e.target.dataset.filterName, v = Array.isArray(e.target.value) ? e.target.value.join(',') : e.target.value; return (name.startsWith('evidence-') ? LiveReview : Lobby).setFilter(name + ':' + v); }
     if (e.target.id==='workspaceInputFamily')return LiveWorkspace.changed('family',e.target.value);
     if (e.target.dataset.workspaceOption)return LiveWorkspace.changed(e.target.dataset.workspaceOption,e.target.value);
     const el = e.target;
+    if (el.id==='todayDate')return LiveToday.go(el.value);
+    if (el.id==='verdictDay')return LiveVerdict.choose(el.value);
     if (el.id==='studyDecision')return LiveStudy.chooseDecision(el.value);
     if (el.id==='studyHandoffInput')return LiveStudy.target(el.value);
     if (el.id==='studyAlphaComparisonLeft')return LiveStudy.alphaComparisonCandidate('leftCandidate',el.value);
@@ -407,21 +482,8 @@ const Events = (() => {
     if (['guideStudy','guideDecision','guideInput','guideFoundation','guideAlpha','guideCandidate'].includes(el.id)) return LiveResearch.guideChange(el.id,el.value);
     const handler = ['holdingsSession', 'compareSelect'].includes(el.id) ? ON_CHANGE[el.id] : null;
     if (handler) handler(e);
-    if (el.id === 'opaqueControls') {
-      document.body.classList.toggle('opaque-controls', el.checked);
-      savePreference('opaqueControls', el.checked);
-    }
     if (el.id === 'focusSetting' && el.checked !== Inspect.focus) Inspect.toggleFocus();
-    if (el.id === 'wideScrollbars') {
-      document.body.classList.toggle('wide-scrollbars', el.checked);
-      savePreference('wideScrollbars', el.checked);
-    }
-    if (el.id === 'reduceFocusEffects') {
-      document.body.classList.toggle('reduced-focus', el.checked);
-      savePreference('reduceFocusEffects', el.checked);
-    }
-    if (['opaqueControls', 'wideScrollbars', 'reduceFocusEffects'].includes(el.id)) patchMain();
-    if (el.id === 'taskNotices') LiveActivity.setNotices(el.checked);
+    if (el.id === 'taskNotices') void LiveActivity.setNotices(el.checked);
     if (el.id === 'networkAccess') Settings.setNetwork(el.checked); // the workspace's network control (CLI-15): the owner answers in the row
     if (el.id === 'usageReading') Settings.setUsage(el.checked);
     if (el.id === 'researchUpdate') Settings.setUpdate(el.checked); // the daily research update, for the strategies that run forward
@@ -437,11 +499,6 @@ const Events = (() => {
       e.preventDefault();
       if (Inspect.quickOpenActive()) closeDialog();
       else Inspect.openQuick();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === '\\' && !dialog.open) { // the side
-      e.preventDefault();
-      Window.toggleSide();
       return;
     }
     if (!dialog.open && Window.hotkeys(e)) return;
@@ -465,8 +522,6 @@ const Events = (() => {
     }
   }
   function bind() {
-    document.addEventListener('pointerdown', (e) => { if (e.target?.id === 'holdingsSession') Portfolio.rememberSessionPlace(true); }, true);
-    document.addEventListener('focusin', (e) => { if (e.target?.id === 'holdingsSession') Portfolio.rememberSessionPlace(); }, true);
     document.addEventListener('click', onClick);
     Inspect.bindHover(); // hover cards on object links
     // a row's right-click opens its ··· at the pointer; elsewhere the browser's own menu
@@ -498,6 +553,13 @@ const Events = (() => {
       }
     });
     document.addEventListener('input', onInput);
+    document.addEventListener('pointerdown', Chart.grab, {passive: true});
+    document.addEventListener('pointermove', Chart.trace, {passive: true});
+    document.addEventListener('pointerup', Chart.drop, {passive: true});
+    document.addEventListener('focusin', Chart.focused);
+    document.addEventListener('pointerdown', Reader.grab, {passive: true});
+    document.addEventListener('pointermove', Reader.drag, {passive: true});
+    document.addEventListener('pointerup', Reader.drop, {passive: true});
     document.addEventListener('change', onChange);
     // a code editor's numbers and painted copy keep its scroll (the scroll does not bubble: captured once here)
     document.addEventListener('scroll', (e) => { if (e.target instanceof Element && e.target.matches('.code-editor > textarea')) CodeEditor.scroll(e.target); }, true);
@@ -520,7 +582,9 @@ const Events = (() => {
       }
     }, true);
     window.addEventListener('hashchange', () => {
-      if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
+      const byToday = todayTo && location.hash === todayTo; // the press brought the following back, and its own move leaves it so
+      todayTo = '';
+      if (!byToday && typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
       Data.beginNavigation();
       stampEntry();
       hideToast();
@@ -529,8 +593,8 @@ const Events = (() => {
       LiveWorkspace.dismissConfirmation();
       if (app.page==='lab')LiveResearch.followRoute();
       const q = hashParams();
-      if (['portfolio', 'compare'].includes(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || (app.page==='portfolio' && (q.get('performance')==='forward' ? 'forward' : 'historical') !== Data.performanceMode()))) {
-        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, q.get('performance')==='forward' ? 'forward' : 'historical');
+      if (DATA_PAGES.has(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || (q.get('performance')==='forward' ? 'forward' : 'historical') !== Data.performanceMode() || (q.get('forward_update') || '') !== Data.portfolioUpdate())) {
+        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, q.get('performance')==='forward' ? 'forward' : 'historical', null, q.get('forward_update') || '');
         return;
       }
       if (app.page === 'compare' && ((q.get('compare') || '') !== (app.compareOther || '') || !Data.comparisonShown())) {
@@ -540,7 +604,7 @@ const Events = (() => {
       render();
       // A place the reader has been (Back/Forward) is restored by the page's surface memory;
       // only a page reached for the first time starts at the top.
-      if (!Places.get(Places.key())) scrollTo({top: 0, behavior: 'instant'});
+      if (!Places.get(Places.key())) laneTo();
     });
     const dialog = $('#dialog');
     dialog.addEventListener('cancel', (e) => { if (dialog.dataset.leaving) return; e.preventDefault(); closeDialog(true); }); // Escape leaves the way the close glyph does

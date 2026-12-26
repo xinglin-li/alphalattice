@@ -16,6 +16,7 @@ from alphalattice.control.product_host.research_authoring.feature_research impor
     ResearchFeatureDefinitions,
 )
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
+from alphalattice.foundation.feature_engine.catalog.papers import cited_answer
 from alphalattice.foundation.feature_engine.catalog.service import FeatureCatalogCrudError
 from alphalattice.interface.local_application.failure_codes import public_failure
 
@@ -126,7 +127,9 @@ def _feature_catalog(
         if request.operation == "FEATURE_CATALOG_CONTROLS":
             assert request.input_binding_hash is not None
             return {
-                **definitions.controls(request.input_binding_hash, request.feature_plan_hash),
+                **cited_answer(
+                    definitions.controls(request.input_binding_hash, request.feature_plan_hash)
+                ),
                 # trial controls precede the factor build.
                 **operations.experiments.prerequisites_of(
                     "FEATURE_TRIAL", binding_hash=request.input_binding_hash
@@ -136,9 +139,9 @@ def _feature_catalog(
             assert request.feature_document is not None
             with operations.workspace_session.mutation_gate.hold():
                 plan = definitions.plan(request.feature_document)
-            return _with_trial(definitions.readback(plan.plan_hash))
+            return _with_trial(cited_answer(definitions.readback(plan.plan_hash)))
         assert request.feature_plan_hash is not None
-        return _with_trial(definitions.readback(request.feature_plan_hash))
+        return _with_trial(cited_answer(definitions.readback(request.feature_plan_hash)))
     except ValidationError as error:
         return invalid_plan_document(error, request, operations.experiments.manifest)
     except FeatureCatalogCrudError as error:

@@ -7,7 +7,9 @@ to a Desk does not change this module; only adding a whole new Desk kind does.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from alphalattice.control.product_host.research_authoring.authority import (
     InstalledResearchSnapshot,
@@ -29,14 +31,45 @@ from alphalattice.foundation.factor_research.experiments.verification import (
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import trial_history
-from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     DeskEvidenceVerifier,
     DeskExperimentCompiler,
     DeskExperimentExecutor,
+    DeskProgramCompilation,
     ResearchAuthorityResolver,
+    ResearchExperimentEnvelope,
+    ResolvedResearchAuthority,
 )
+
+
+class _RiskCompiler:
+    """The Risk Desk's compiler, built when a document is compiled.
+
+    Every workflow installs it. One that only reads a sealed study back compiles nothing, and the
+    estimators the compiler installs load scikit-learn, seconds in a Host that just started.
+    """
+
+    kind = RISK_EXPERIMENT_KIND
+
+    def compile_desk_program(
+        self,
+        *,
+        envelope: ResearchExperimentEnvelope,
+        document: Mapping[str, Any],
+        authority: ResolvedResearchAuthority,
+    ) -> DeskProgramCompilation:
+        from alphalattice.investment.risk_research.experiments.compiler import (  # lazy: a compile
+            RiskExperimentCompiler,
+        )
+
+        return RiskExperimentCompiler().compile_desk_program(
+            envelope=envelope, document=document, authority=authority
+        )
 
 
 def installed_desk_compilers(
@@ -59,11 +92,7 @@ def installed_desk_compilers(
     from artifacts, and the executor must validate against the same instance or
     the sealed Program and the run could disagree about what was installed.
     """
-    from alphalattice.investment.risk_research.experiments.compiler import (  # lazy: a Risk compile
-        RiskExperimentCompiler,
-    )
-
-    compilers: list[DeskExperimentCompiler] = [RiskExperimentCompiler()]
+    compilers: list[DeskExperimentCompiler] = [_RiskCompiler()]
     if factor_inventory:
         compilers.append(FactorExperimentCompiler(factor_inventory))
     if alpha_compiler is not None:

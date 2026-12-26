@@ -18,7 +18,7 @@ run('workbench_routes', async () => {
     };
     const c=localizedContext(lang,{realData:true,body});let patches=0;c.patchMain=()=>{patches++;};await connect(c);
     const p=c.probe, bookSite=['Portfolio','book'].includes(site);
-    if(bookSite){await p.Data.openPortfolio(ID,site==='book'?date:null);await p.LiveActivation.ensure(p.Data.subject());}
+    if(bookSite){await p.Data.openPortfolio(ID,site==='book'?date:null,'performance');await p.LiveActivation.ensure(p.Data.subject());}
     else {c.setRoute('#page=settings');await p.Settings.rereadUpdate();}
     await p.LiveActivity.refresh();await settle();
     const address=c.location.hash, sealed=p.Data.raw(), beforeTasks=JSON.stringify(p.Data.tasks()), oldPatches=patches;
@@ -29,7 +29,7 @@ run('workbench_routes', async () => {
     if(bookSite){assert.ok(markup().includes('deactivate')&&!markup().includes('data-value="activate"'),'the external activation replaces the offered action');assert.equal(p.Data.raw().standing.activation,'ACTIVE');assert.equal(p.Data.raw().series,sealed.series,'sealed result not replaced');assert.equal(p.Data.raw().holdings,sealed.holdings);}
     else {assert.equal(p.Settings.dailyUpdate().value.runs_forward[0].strategy_package_id,pkg);assert.notEqual(markup(),inactiveMarkup,'Settings repaints the running strategy');}
     const unscheduledMarkup=markup();scheduled=true;await p.LiveActivity.refresh();await settle();
-    if(!bookSite){assert.ok(p.Settings.dailyUpdate().value.next_due_at&&p.Settings.dailyUpdate().value.status==='ENABLED_SERVICE_LIFETIME','external schedule repaints');assert.notEqual(markup(),unscheduledMarkup);assert.ok(markup().includes(vm.runInContext("t('next {t}', {t: whenText('2026-08-05T22:00:00Z')})",c)),'visible next run reads the owner date in '+lang);}
+    if(!bookSite){assert.ok(p.Settings.dailyUpdate().value.next_due_at&&p.Settings.dailyUpdate().value.status==='ENABLED_SERVICE_LIFETIME','external schedule repaints');assert.notEqual(markup(),unscheduledMarkup);assert.ok(markup().includes(vm.runInContext("(({month,day,hh,mm})=>`${pad2(month)}-${pad2(day)} ${hh}:${mm}`)(instantParts('2026-08-05T22:00:00Z'))",c)),'visible next run reads the owner date in '+lang);}
     failed=true;await p.LiveActivity.refresh();await settle();
     if(!bookSite){assert.equal(p.Settings.dailyUpdate().value.status,'AUTOMATION_CHECK_FAILED');assert.equal(p.Settings.dailyUpdate().value.runs_forward[0].latest_update.lifecycle,'BLOCKED');assert.ok(markup().includes(vm.runInContext("t('Its last check failed')",c)),'visible daily standing reads the changed owner state in '+lang);}
     active=false;scheduled=false;failed=false;await p.LiveActivity.refresh();await settle();
@@ -56,7 +56,7 @@ run('workbench_routes', async () => {
     let subject={task_id:'book-a',source_kind:'INSTALLED_RESULT',strategy_package_id:'A'},releaseA,releaseB,reads=0,standingReads=0;
     D.ready=true;D.subject=()=>subject;D.refreshStanding=async()=>{standingReads++;return true;};
     D.read=async endpoint=>{reads++;if(reads===1)return new Promise(resolve=>{releaseA=()=>resolve({activation:{status:'INACTIVE'}});});if(reads===2)return new Promise(resolve=>{releaseB=()=>resolve({activation:{status:'ACTIVE',book_task_id:'book-b'}});});return {activation:{status:'ACTIVE',book_task_id:'book-b'}};};
-    c.probe.app.page='portfolio';c.patchMain=()=>{};
+    c.probe.app.page='performance';c.patchMain=()=>{};
     const old=A.observe();await settle();await A.observe();assert.equal(reads,1,'cadence joins an unfinished observation');
     subject={task_id:'book-b',source_kind:'INSTALLED_RESULT',strategy_package_id:'B'};const newer=A.ensure(subject,true);await settle();releaseA();await old;
     assert.equal(standingReads,0,'superseded controls cannot read or clear the new book Standing');
@@ -67,13 +67,13 @@ run('workbench_routes', async () => {
     let subject={task_id:'book-a',source_kind:'INSTALLED_RESULT',strategy_package_id:'A'},release;
     D.ready=true;D.subject=()=>subject;D.refreshStanding=async()=>true;
     D.read=async endpoint=>endpoint.endsWith('=A')?{activation:{status:'ACTIVE',book_task_id:'book-a',next_requests:{deactivate:{operation:'STRATEGY_DEACTIVATE',strategy_package_id:'A'}}}}:new Promise(resolve=>{release=()=>resolve({activation:{status:'INACTIVE',next_requests:{activate:{operation:'STRATEGY_ACTIVATE',task_id:'book-b'}}}});});
-    c.probe.app.page='portfolio';c.patchMain=()=>{};await A.ensure(subject);
+    c.probe.app.page='performance';c.patchMain=()=>{};await A.ensure(subject);
     subject={task_id:'book-b',source_kind:'INSTALLED_RESULT',strategy_package_id:'B'};const pending=A.observe();await settle();
     assert.equal(String(A.panel(subject)),'','B has no activation or Stop offer until its own controls arrive');
     release();await pending;assert.ok(String(A.panel(subject)).includes('data-value="activate"'));
   });
   const base=makeContext();
-  const aliases={advanced:'settings',welcome:'overview','team-members':'team',issues:'data'};
+  const aliases={advanced:'settings',welcome:'overview','team-members':'team'};
   for(const route of Object.keys(base.probe.ROUTES)) await check('route '+route,()=>{
     const c=makeContext({hash:'#page='+route});c.probe.readRoute();
     assert.equal(c.probe.app.page,aliases[route]||route);assert.ok(c.probe.ROUTES[c.probe.app.page]);
@@ -89,7 +89,7 @@ run('workbench_routes', async () => {
   for(const [page,fn] of Object.entries(base.probe.PAGES))await check('registered PAGES '+page,()=>{
     assert.equal(typeof fn,'function',page+' has a page function');assert.ok(base.probe.ROUTES[page],page+' has a route');counts.registered_pages++;
   });
-  for(const name of ['LiveGoals','LiveModels','LiveFeatureResearch','LiveTeam','LiveWorkspace','LiveReview','LiveStudy'])for(const page of base.probe[name].pages)await check('registered provider '+name+'/'+page,()=>{
+  for(const name of ['LiveGoals','LiveModels','LiveFeatureResearch','LiveTeam','LiveWorkspace','LiveReview','LiveVerdict','LiveStudy'])for(const page of base.probe[name].pages)await check('registered provider '+name+'/'+page,()=>{
     assert.ok(base.probe.ROUTES[page],name+' page has a route');assert.equal(typeof (name==='LiveTeam'?base.probe[name].section:base.probe[name].page),'function',name+' has its production page function');
   });
   // All declared object addresses are checked from their source table, independently of an individual fixture.
@@ -101,10 +101,10 @@ run('workbench_routes', async () => {
     counts.object_addresses++;
   });
   for(const [list,set] of Object.entries(base.probe.PAGE_TABS)) if(set.param) for(const from of set.tabs) for(const to of set.tabs) await check('tabs '+from+' -> '+to,()=>{
-    const values=list==='goals'?[H,ID]:[list==='books'?JSON.stringify({task_id:ID,result_hash:H,portfolio_session:'2026-08-03'}):ID];
+    const values=list==='goals'?[H,ID]:[ID];
     for(const value of values){
       const c=makeContext({hash:'#'+new URLSearchParams({page:from,[set.param]:value})});c.probe.readRoute();
-      if(list==='team-sessions'){assert(!String(c.probe.Window.pageTabs()).includes('data-value="team-committee"'));c.probe.LiveActivity.absorbPage({workspace_id:'qa',disposition:'TAIL',epoch:'floor',cursor:'floor:1',head:1,more:false,unavailable:0,tasks:{},items:[{ordinal:1,observation_id:'floor-row',schema_kind:'ExternalActivityObserved',availability:'AVAILABLE',occurred_at:'2026-08-03T12:00:00Z',payload:{event_kind:'NATIVE_COORDINATION_MESSAGE',producer_id:'committee-fixture',producer_session:value,producer_sequence:1,summary:'Fixture floor row',subject:{native_session_id:value,native_agent_id:value,role:'research_lead',message_kind:'stance',input_channel:'PRODUCT_COMMITTEE',reference:ID}}}]});assert(c.probe.LiveTeam.hasCommittee());}
+      if(list==='team-sessions'){assert.equal(String(c.probe.Window.pageTabs()).includes('data-value="team-committee"'),from==='team-committee','a session without a committee lists that tab only while it is read');c.probe.LiveActivity.absorbPage({workspace_id:'qa',disposition:'TAIL',epoch:'floor',cursor:'floor:1',head:1,more:false,unavailable:0,tasks:{},items:[{ordinal:1,observation_id:'floor-row',schema_kind:'ExternalActivityObserved',availability:'AVAILABLE',occurred_at:'2026-08-03T12:00:00Z',payload:{event_kind:'NATIVE_COORDINATION_MESSAGE',producer_id:'committee-fixture',producer_session:value,producer_sequence:1,summary:'Fixture floor row',subject:{native_session_id:value,native_agent_id:value,role:'research_lead',message_kind:'stance',input_channel:'PRODUCT_COMMITTEE',reference:ID}}}]});assert(c.probe.LiveTeam.hasCommittee());}
       const tabs=String(c.probe.Window.pageTabs());assert.ok(tabs.includes('page-tabs'),'addressed folders have tabs');
       for(const destination of set.tabs)assert.ok(tabs.includes('data-value="'+destination+'"'),'offered tab '+destination);
       c.probe.ACTIONS.go(to);assert.equal(q(c).get(set.param),value,'tab keeps exact object param');assert.equal(q(c).get('page'),to);
@@ -116,9 +116,20 @@ run('workbench_routes', async () => {
     assert.equal(q(c).get('goal'),value);assert.ok(!q(c).has('case'),'legacy key is canonical before tabs render');
     assert.ok(String(c.probe.Window.pageTabs()).includes('data-value="'+to+'"'));c.probe.ACTIONS.go(to);assert.equal(q(c).get('goal'),value);nonempty(c.probe.LiveViews.page(),to);counts.object_tab_pairs++;
   });
-  for(const from of base.probe.PAGE_TABS.books.tabs)for(const to of base.probe.PAGE_TABS.books.tabs)await check('review context tabs '+from+' -> '+to,async()=>{
+  const DESK=['evidence','evidence-stream','evidence-reading','handoff','report'],deskOf=page=>['evidence','evidence-stream'].includes(page)?{desk:'1'}:{};
+  for(const from of DESK)for(const to of DESK)await check('review desk '+from+' -> '+to,async()=>{
     const selector=JSON.stringify({result_hash:H}),extra={review_selector:selector,review_publication:H,prepared_task:ID,prepared_unit:'fixture-unit'};
-    const c=makeContext({hash:'#'+new URLSearchParams({page:from,...extra}),body:reviewBody()});c.probe.readRoute();c.probe.LiveReview.ensure();await settle();nonempty(c.probe.LiveViews.page(),from);c.probe.ACTIONS.go(to);for(const [key,value] of Object.entries(extra))assert.equal(q(c).get(key),value,'review tabs keep '+key);counts.object_tab_pairs++;
+    const c=makeContext({hash:'#'+new URLSearchParams({page:from,...deskOf(from),...extra}),body:reviewBody()});c.probe.readRoute();c.probe.LiveReview.ensure();await settle();nonempty(c.probe.LiveViews.page(),from);c.probe.LiveReview.step(to);
+    assert.equal(q(c).get('page'),to);assert.equal(q(c).get('desk'),deskOf(to).desk||null,'a step stays on the desk');for(const [key,value] of Object.entries(extra))assert.equal(q(c).get(key),value,'review tabs keep '+key);counts.object_tab_pairs++;
+  });
+  const LEGACY={review_item:'AAPL',prepared_task:ID,work:ID,view_entity_id:'AAPL',view_topic:'LIQUIDITY',view_last_days:'30',review_lists:JSON.stringify({checks:{query:'AAPL',page:0}})};
+  for(const page of ['evidence','evidence-stream'])for(const [key,value] of [...Object.entries(LEGACY),['prepared_unit','u01']])await check('a saved '+page+' address naming '+key+' opens where it always did',async()=>{
+    const selector=JSON.stringify({result_hash:H}),c=makeContext({hash:'#'+new URLSearchParams({page,review_selector:selector,...(key==='prepared_unit'?{prepared_task:ID}:{}),[key]:value}),body:reviewBody()}),asked=path=>c.records.requests.some(p=>p.startsWith(path));
+    c.probe.readRoute();nonempty(c.probe.LiveViews.page(),page);c.probe.LiveReview.ensure();await settle();
+    assert.equal(c.probe.app.page,page);assert.equal(q(c).get('desk'),'1');assert.equal(q(c).get(key),value,'the object stays in its address');assert.equal(c.records.pushes.length,0,'the old address is replaced, not stepped over');
+    assert.ok(asked('/api/evidence-cro?')&&!asked('/api/workbench/review?'),'the desk reads it, and no page that cannot show it');
+    c.setRoute(c.probe.routeUrl(page,{desk:''}));c.probe.readRoute();assert.ok(c.probe.LiveVerdict.shows(),'the way up from it is the review');for(const name of [...Object.keys(LEGACY),'prepared_unit'])assert.equal(q(c).get(name),null,name);
+    assert.equal(q(c).get('review_selector'),selector);counts.object_tab_pairs++;
   });
   for(const from of base.probe.PAGE_TABS['team-sessions'].tabs)for(const to of base.probe.PAGE_TABS['team-sessions'].tabs)await check('Team context tabs '+from+' -> '+to,()=>{
     const extra={team:ID,actor:'fixture-actor',event:H},c=makeContext({hash:'#'+new URLSearchParams({page:from,...extra})});c.probe.readRoute();nonempty(c.probe.LiveViews.page(),from);c.probe.ACTIONS.go(to);for(const [key,value] of Object.entries(extra))assert.equal(q(c).get(key),value,'Team tabs keep '+key);counts.object_tab_pairs++;
@@ -149,10 +160,10 @@ run('workbench_routes', async () => {
     const x={feature_plan_hash:H,factor_id:'fixture_factor',formula:'fixture formula',state:'NOT_ACTIVE',trials:[],declaration:{formula:'fixture formula',specification:{formula_ref:'fixture-reference',family:'fixture',window_sessions:1,lag_sessions:1}},contract:{status:'PASSED',goldens:[]},identity:{adds:'fixture',moves:[]},active_panel:{admitted:false,reason:'feature_extensions.not_active'},activation_effect:'ADD'};
     const c=makeContext({hash:'#page=feature-research',body:endpoint=>endpoint.includes('feature_factor_id=')?x:{factors:[x],page:1,page_count:1,total:1}});c.probe.readRoute();c.probe.LiveFeatureResearch.ensure();await settle();offered(c.probe.LiveViews.page(),'feature-research-open',H+':fixture_factor');resetHistory(c);await press(c,'feature-research-open',H+':fixture_factor');c.probe.LiveFeatureResearch.ensure();await settle();assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('feature'),H+':fixture_factor');nonempty(c.probe.LiveViews.page(),'offered Feature review');counts.offered_rows++;
   });
-  const ordinaryKinds={factor:'factor.screening-development',alpha:'alpha.model-development',risk:'risk.covariance-development','alpha-compare':'alpha.model-development'};
+  const ordinaryKinds={risk:'risk.covariance-development','alpha-compare':'alpha.model-development'};
   for(const [page,kind] of Object.entries(ordinaryKinds))await check('offered study row '+page,async()=>{
     const row={task_id:ID,kind,lifecycle:'SUCCEEDED',target_recipe_id:'TARGET',model_parameters:{},factor_ids:[],input_id:'fixture-input',input_binding_hash:H};
-    const c=makeContext({hash:'#page='+page,catalog:[row],body:studyBody(kind,'EXPERIMENT_BLOCKED')});c.probe.readRoute();offered(c.probe.LiveViews.page(),'study-open',ID);resetHistory(c);await press(c,'study-open',ID);assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('study'),ID);assert.equal(c.probe.app.page,page);nonempty(c.probe.LiveViews.page(),'offered study '+page);counts.offered_rows++;
+    const c=makeContext({hash:'#page='+page+(page==='alpha-compare'?'&kind=models':''),catalog:[row],body:studyBody(kind,'EXPERIMENT_BLOCKED')});c.probe.readRoute();offered(c.probe.LiveViews.page(),'study-open',ID);resetHistory(c);await press(c,'study-open',ID);assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('study'),ID);assert.equal(c.probe.app.page,page);nonempty(c.probe.LiveViews.page(),'offered study '+page);counts.offered_rows++;
   });
   await check('offered Foundation row',async()=>{
     const a={admission_hash:H,factor_task_id:ID,input_id:'fixture-input',input_binding_hash:H,curation_receipt_hash:H,foundation:{foundation_hash:H,ordered_factor_ids:[],limitations:[],execution_outcome:{market_as_of:'2026-08-03'}}};
@@ -162,22 +173,29 @@ run('workbench_routes', async () => {
     const item={schema_kind:'ExternalActivityObserved',observation_id:H,ordinal:1,occurred_at:new Date().toISOString(),availability:'AVAILABLE',authority:'ACTOR_DECLARED',source_id:'fixture',source_sequence:1,payload:{event_kind:'NATIVE_COORDINATION_MESSAGE',producer_id:'fixture',producer_session:H,summary:'Routing fixture assignment',subject:{native_session_id:ID,native_agent_id:'fixture-pm',role:'research_lead',input_channel:'ACTOR_DECLARED',message_kind:'assignment'}}};
     const c=makeContext({hash:'#page=team-sessions',body:{items:[item],epoch:'fixture',more:false}});c.probe.readRoute();c.probe.LiveViews.page();await settle();resetHistory(c);followAnchor(c,c.probe.LiveViews.page(),p=>p.get('page')==='team'&&p.get('team')===ID);await settle();assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('team'),ID);nonempty(c.probe.LiveViews.page(),'offered Team');counts.offered_rows++;
   });
-  await check('offered Books review row',async()=>{
-    const selector={result_hash:H},entry={id:'result:'+H,kind:'INSTALLED_RESULT',name:'Fixture book',words:'Fixture book',raw:{book:selector,book_summary:{state:'NOT_READ'}}};
-    const c=makeContext({hash:'#page=books',body:reviewBody(),historyRows:[entry]});
+  await check('the old list of books opens the review, and the day picker of its sources offers each update, never a saved result',async()=>{
+    const selector={update_task_id:ID,update_publication_hash:H},saved={id:'result:'+H,kind:'INSTALLED_RESULT',name:'Fixture book',words:'Fixture book',raw:{entry_id:'result:'+H,book:{result_hash:H}}};
+    const entry={id:'update:'+ID,kind:'CONTINUOUS_UPDATE',name:'Fixture update',words:'Fixture update',raw:{entry_id:'update:'+ID,kind:'CONTINUOUS_UPDATE',final_delivery:true,positions_session:'2026-08-03',book:selector}};
+    const none={status:'NOT_REVIEWED',selector:null},answer=endpoint=>endpoint.startsWith('/api/workbench/review?')?{...none,selector:endpoint.includes('update_task_id')?selector:null}:reviewBody();
+    const c=makeContext({hash:'#page=books',body:answer,historyRows:[saved,entry]}),asked=path=>c.records.requests.filter(p=>p.startsWith(path));
     c.queueMicrotask=fn=>Promise.resolve().then(fn); // let any collection hydration actually start
-    c.probe.readRoute();const markup=String(c.probe.LiveViews.page());await settle();
-    const fullReads=()=>c.records.requests.filter(p=>p.startsWith('/api/evidence-cro?'));
-    assert.equal(fullReads().length,0,'Books discovers its rows without full evidence/CRO reads');
-    const href=[...markup.matchAll(/<a\b[^>]*href="([^"]*)"/g)].map(m=>decode(m[1])).find(h=>new URLSearchParams(h.slice(1)).get('review_selector')===JSON.stringify(selector));
-    assert.ok(href,'Books offers exact review selector');c.history.pushState({alpha:1},'',href);c.probe.readRoute();c.probe.LiveReview.ensure();await settle();
-    assert.equal(fullReads().length,1,'choosing one Books row verifies that exact selector once');
-    assert.equal(new URLSearchParams(fullReads()[0].split('?')[1]).get('result_hash'),H);
-    assert.equal(q(c).get('review_selector'),JSON.stringify(selector));assert.equal(c.probe.app.page,'evidence');nonempty(c.probe.LiveViews.page(),'offered Review');counts.offered_rows++;
+    c.probe.readRoute();c.probe.LiveViews.page();await settle();
+    assert.equal(c.probe.app.page,'evidence');assert.equal(q(c).get('page'),'evidence');
+    c.probe.navigate('evidence-stream');c.probe.LiveViews.page();await settle();const markup=String(c.probe.LiveViews.page());
+    const options=[...markup.matchAll(/data-action="picker-choose" data-value="([^"]*)"/g)].map(m=>decode(m[1]));
+    assert.deepEqual(options.map(o=>JSON.parse(o).review_selector),[JSON.stringify(selector)],'the picker offers the update by its exact selector');
+    c.probe.LiveVerdict.choose(options[0]);await settle();c.probe.LiveViews.page();await settle();
+    assert.equal(q(c).get('review_selector'),JSON.stringify(selector));
+    assert.equal(asked('/api/workbench/review?').filter(p=>p.includes('update_task_id='+ID)).length,1,'choosing one day reads that exact update once');
+    assert.equal(asked('/api/evidence-cro?').length,0,'a review page reads no working projection');
+    offered(c.probe.LiveViews.page(),'verdict-desk','again');c.probe.LiveVerdict.desk('again');c.probe.LiveReview.ensure();await settle();
+    assert.equal(q(c).get('desk'),'1');assert.equal(q(c).get('review_selector'),JSON.stringify(selector));
+    assert.equal(asked('/api/evidence-cro?').length,1,'the desk verifies the book it was opened with, once');nonempty(c.probe.LiveViews.page(),'the desk');counts.offered_rows++;
   });
-  for(const page of ['portfolio','compare','history'])await check('offered Portfolio row '+page,async()=>{
+  // The holdings are of the strategy that runs: with none they name what to say to the agent (workbench_today.cjs), and the saved ones are offered here.
+  for(const page of ['compare','history'])await check('offered Portfolio row '+page,async()=>{
     const raw={entry_id:'experiment:'+ID,task_id:ID,kind:'portfolio.policy-development',status:'SUCCEEDED',recorded_at:new Date().toISOString(),input_id:'fixture-input',input_binding_hash:H,book:{experiment_task_id:ID,experiment_receipt_hash:H,portfolio_session:'2026-08-03'}};
-    const c=makeContext({hash:'#page='+page,realData:true,rawHistory:[raw],body:portfolioBody()});await connect(c);offered(c.probe.LiveViews.page(),'history-open',raw.entry_id);resetHistory(c);await press(c,'history-open',raw.entry_id);assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('book'),ID);assert.equal(c.probe.app.page,page==='compare'?'compare':'portfolio');assert.ok(c.probe.Data.ready,c.probe.Data.error);nonempty(c.probe.LiveViews.page(),'offered Portfolio '+page);counts.offered_rows++;
+    const c=makeContext({hash:'#page='+page,realData:true,rawHistory:[raw],body:url=>url.startsWith('/api/workbench/today')?{status:'NO_BOOK',date:null}:portfolioBody()});await connect(c);c.probe.LiveViews.page();await settle();offered(c.probe.LiveViews.page(),'history-open',raw.entry_id);resetHistory(c);await press(c,'history-open',raw.entry_id);assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('book'),ID);assert.equal(c.probe.app.page,page==='compare'?'compare':'portfolio');assert.ok(c.probe.Data.ready,c.probe.Data.error);nonempty(c.probe.LiveViews.page(),'offered Portfolio '+page);counts.offered_rows++;
   });
   await check('Portfolio exact saved selections',async()=>{
     const dates=['2024-08-05','2024-08-12'], books=['book-b','book-c'];
@@ -218,7 +236,8 @@ run('workbench_routes', async () => {
   // discover installed books and authored studies through the real Data
   // collection, with failures and unrelated records as negative controls. No per-book
   // read is needed to list them; pressing a row reads its exact owner Task/date once.
-  for(const lang of ['en','zh']) for(const page of ['portfolio','compare']) await check('Portfolio eligible collection '+page+'/'+lang,async()=>{
+  for(const lang of ['en','zh']) await check('Portfolio eligible collection compare/'+lang,async()=>{
+    const page='compare';
     const kinds=['portfolio.policy-development','INSTALLED_RESULT','portfolio.policy-development','INSTALLED_RESULT','CRO_REVIEW','unknown-future-kind'];
     const rawHistory=kinds.map((kind,i)=>({entry_id:'portfolio-entry-'+i,task_id:'portfolio-task-'+i,kind,status:i===2||i===3?'FAILED':'SUCCEEDED',recorded_at:new Date().toISOString(),input_id:'fixture-input',input_binding_hash:H,book:{portfolio_session:'2026-08-0'+(i+1),...(kind==='INSTALLED_RESULT'?{result_hash:H,strategy_package_id:'RETURN_G6_MU_ONLY'}:{experiment_receipt_hash:H})}}));
     const body=url=>{
@@ -227,12 +246,10 @@ run('workbench_routes', async () => {
       return {...portfolioBody(),subject:{...portfolioBody().subject,task_id:entry.task_id,session:entry.book.portfolio_session,source_kind:entry.kind==='INSTALLED_RESULT'?'INSTALLED_RESULT':'DEVELOPMENT_RESULT',result_hash:H}};
     };
     const c=localizedContext(lang,{hash:'#page='+page,realData:true,rawHistory,body});await connect(c);
-    const eligible=c.probe.Data.portfolioEntries(), markup=String(c.probe.LiveViews.page());
+    c.probe.LiveViews.page();await settle();const eligible=c.probe.Data.portfolioEntries(), markup=String(c.probe.LiveViews.page());
     assert.equal(eligible.length,2,'successful installed and authored kinds are the owner collection');
     const offeredIds=markupNodes(markup).filter(x=>x.attrs['data-action']==='history-open').map(x=>x.attrs['data-value']).sort();
     assert.deepEqual(offeredIds,Array.from(eligible,x=>x.entry_id).sort(),'every eligible object and no failed/unrelated object is offered');
-    const tabs=String(c.probe.Window.pageTabs()), portfolioTab=/<button\b[^>]*data-value="portfolio"[^>]*>([\s\S]*?)<\/button>/.exec(tabs);
-    assert.ok(portfolioTab && portfolioTab[1].includes('>2<'),'existing Portfolio tab counts the same collection in '+lang);
     assert.equal(c.records.requests.filter(url=>url.startsWith('/api/workbench/portfolio?')).length,0,'listing reads no individual book');
     for(const entry of eligible){
       c.setRoute('#page='+page);resetHistory(c);const before=c.records.requests.length;
@@ -294,7 +311,7 @@ run('workbench_routes', async () => {
     {task_id:'failed',kind:'alpha.model-development',lifecycle:'FAILED',target_recipe_id:'TARGET',model_parameters:{}},
   ];
   await check('Compare collection offered rows',()=>{
-    const c=makeContext({hash:'#page=alpha-compare',catalog});c.probe.readRoute();const markup=String(c.probe.LiveViews.page());
+    const c=makeContext({hash:'#page=alpha-compare&kind=models',catalog});c.probe.readRoute();const markup=String(c.probe.LiveViews.page());
     assert.ok(markup.includes('data-value="eligible"'));for(const row of catalog.slice(1))assert.ok(!markup.includes('data-value="'+row.task_id+'"'),'Compare does not offer '+row.task_id);
   });
   for(const shape of ['development','lifecycle','qualification'])for(const status of ['EXPERIMENT_PUBLISHED','EXPERIMENT_SUMMARY','EXPERIMENT_BLOCKED'])await check('Compare '+shape+'/'+status,async()=>{
@@ -319,7 +336,7 @@ run('workbench_routes', async () => {
   for(let documentNumber=0;documentNumber<2;documentNumber++)await check('recovery VM '+documentNumber,()=>{
     const c=makeContext({hash:failedHash});c.probe.readRoute();c.probe.renderFailure(new Error('fixture persistent failure'),'route class');
     const card=String(c.main.innerHTML);assert.ok(card.includes('data-action="page-reload"'));assert.ok(card.includes('page=overview'),'explicit Home recovery');
-    assert.ok(/Reload retries this page/.test(card));assert.ok(!/second failure|drawn twice/.test(card),'no promise based on lost memory');
+    assert.ok(/Reload the page/.test(card));assert.ok(!/second failure|drawn twice/.test(card),'no promise based on lost memory');
     c.probe.ACTIONS['page-reload']();assert.equal(c.records.reloads,1);assert.equal(c.location.hash,failedHash);
     c.probe.ACTIONS.go('overview');assert.equal(c.probe.app.page,'overview');assert.equal(q(c).get('page'),'overview');counts.recovery_documents++;
   });
@@ -658,16 +675,16 @@ run('workbench_routes', async () => {
   });
   for(const departure of ['abort','page'])await check('Storage backup collection retries after '+departure,async()=>{
     const old=lifetimeGate(),exact='/api/workspace/backup';let backups=0,shared=0;
-    const fresh={backup_root:'fixture-backup-fresh',generations:[],refusals:[]};
+    const kept=place=>({backup_root:place,generations:[{generation_hash:H,created_at:'2026-08-03T12:00:00Z',reason:'REQUEST'}],refusals:[]}),fresh=kept('fixture-fresh');
     const c=lifecycleContext({hash:'#page=storage',body:url=>{if(url===exact)return ++backups===1?old.promise:fresh;if(url.startsWith('/api/workspace/storage'))throw Error('local_web.service_unreachable');return {};}}),p=c.probe,read=p.Data.read;
     p.Data.readShared=(url,...args)=>{if(url===exact)shared++;return read(url,...args);};
     await p.LiveWorkspace.refresh('storage');p.LiveWorkspace.page();await settle();assert.equal(backups,1);
     if(departure==='page'){
-      p.navigate('overview');old.resolve({backup_root:'fixture-backup-stale',generations:[],refusals:[]});await settle();p.navigate('storage');
+      p.navigate('overview');old.resolve(kept('fixture-stale'));await settle();p.navigate('storage');
     }else {old.reject(readCancelled());await settle();}
     p.LiveWorkspace.page();await settle();const markup=String(p.LiveWorkspace.page());
     assert.equal(backups,2,'an unfinished backup read never poisons the next read');assert.equal(shared,0,'the backup collection is a scoped page read');
-    assert.ok(markup.includes('fixture-backup-fresh')&&!markup.includes('fixture-backup-stale')&&!markup.includes('Read cancelled'),'the retried owner collection replaces no facts with a cancellation');
+    assert.ok(markup.includes('fixture-fresh')&&!markup.includes('fixture-stale')&&!markup.includes('Read cancelled'),'the retried owner collection replaces no facts with a cancellation');
     assert.deepEqual(c.records.requests.filter(url=>url===exact),[exact,exact]);assert.equal(p.app.page,'storage');
     counts.read_lifetimes=(counts.read_lifetimes||0)+1;
   });
@@ -741,7 +758,7 @@ run('workbench_routes', async () => {
     await p.LiveReview.open(selector,'','evidence');
     const fullReads=()=>c.records.requests.filter(url=>url.startsWith('/api/evidence-cro?'));
     assert.equal(fullReads().length,1);
-    p.navigate('overview');p.navigate('evidence',{review_selector:JSON.stringify(selector)});
+    p.navigate('overview');p.navigate('evidence',{review_selector:JSON.stringify(selector),desk:'1'});
     p.LiveReview.ensure();await settle();
     assert.equal(fullReads().length,2,'the same exact book is re-opened after its earlier page visit ended');
     assert.equal(p.LiveReview.facts().busy,'');assert.equal(q(c).get('review_selector'),JSON.stringify(selector));

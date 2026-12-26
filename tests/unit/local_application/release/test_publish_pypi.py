@@ -10,7 +10,7 @@ import pytest
 from scripts.release import publish_pypi as publish
 
 TEST_SOURCE = "scripts/release/publish_pypi.py"
-VERSION = "0.2.16"
+VERSION = "0.3.0"
 
 
 @pytest.mark.proves("local_application.pypi_publish_verifies_the_approved_release")
@@ -22,7 +22,7 @@ VERSION = "0.2.16"
         ("release", {"draft": True}, "release_not_published"),
         ("event", {"action": "created"}, "release_not_published"),
         ("release", {"prerelease": True}, "release_not_final"),
-        ("release", {"tag_name": "v0.2.16rc1"}, "release_not_final"),
+        ("release", {"tag_name": "v0.3.0rc1"}, "release_not_final"),
         ("release", {"tag_name": "v0.2.15.01"}, "release_not_final"),
         ("release", {"tag_name": "v0.2.15.1.2"}, "release_not_final"),
         ("release", {"tag_name": "v0.2.15."}, "release_not_final"),

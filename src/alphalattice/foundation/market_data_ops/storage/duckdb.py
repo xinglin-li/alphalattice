@@ -1302,10 +1302,13 @@ def _stored_history(saved: Sequence[pa.RecordBatch]) -> AdjustedHistory:
 
 
 def _implied_factors(
-    actions: Iterable[CorporateActionEvent], bars: _BarColumns
+    actions: Iterable[CorporateActionEvent],
+    bars: _BarColumns,
+    held: Iterable[CorporateActionEvent] = (),
 ) -> dict[date, float]:
     """Each cash dividend's implied adjustment factor, by its ex-date: one minus its amount (a
-    day's dividends together) over the raw close of the session before it, where held."""
+    day's dividends together) over the raw close of the session before it, where held. A day
+    whose ``held`` dividend moved has the factor from the one to the other."""
     paid: dict[date, float] = {}
     for action in actions:
         if action.action_kind == "CASH_DIVIDEND" and action.cash_amount:
@@ -1315,6 +1318,9 @@ def _implied_factors(
         at = int(np.searchsorted(bars.sessions, np.datetime64(day, "D")))
         if at:
             factors[day] = 1.0 - amount / float(bars.closes[at - 1])
+    for day, carried in (_implied_factors(held, bars) if held else {}).items():
+        if carried != factors.get(day):
+            factors[day] = factors.get(day, 1.0) / carried
     return factors
 
 
@@ -1341,6 +1347,17 @@ closed, and the source has settled it since. Any other correction is `provider_f
 PROVISIONAL: Final = "PROVISIONAL_VOLUME_ESTIMATED"
 """A provider attempt's outcome for one session whose bar was built from the session's regular
 hours and its proved close, its volume estimated, since the source had not settled it."""
+
+
+@dataclass(frozen=True, slots=True)
+class RawMarket:
+    """What the market held of some listings at one moment: their bars, their actions and the
+    revision both were read at."""
+
+    bars: Mapping[str, pa.Table]
+    actions: Mapping[str, tuple[CorporateActionEvent, ...]]
+    revision: str
+    """The journal's count of their corrections and the newest one's time, as one identity."""
 
 
 class MarketDataRepository(WorkspaceRepository):
@@ -4602,13 +4619,13 @@ class MarketDataRepository(WorkspaceRepository):
         excluded_listing_ids: tuple[str, ...],
         observed_at: datetime,
     ) -> tuple[str, ...]:
-        """Reuse durable successful listing units across an authorization boundary.
+        """Reuse durable successful listing units across an authorization or membership boundary.
 
-        A listing-scoped full-history authorization changes the maintenance
-        execution identity, but it does not invalidate successful rolling units
-        from the same manifest, as-of session, and policy generation.  Preserve
-        their exact change documents so downstream feature invalidation still
-        sees the verified prefix; authorized listings always remain pending.
+        A listing-scoped full-history authorization, or a day's list left without some of its
+        candidates, changes the maintenance execution identity, but it does not invalidate
+        successful rolling units of the same listing from the same as-of session and policy
+        generation.  Preserve their exact change documents so downstream feature invalidation
+        still sees the verified prefix; authorized listings always remain pending.
         """
         if source_maintenance_id == target_maintenance_id:
             return ()
@@ -4620,7 +4637,7 @@ class MarketDataRepository(WorkspaceRepository):
                 source = storage.first(
                     connection.execute(
                         """
-                SELECT research_manifest_id, research_manifest_revision, as_of_session
+                SELECT as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
                         [source_maintenance_id],
@@ -4631,7 +4648,7 @@ class MarketDataRepository(WorkspaceRepository):
                 target = storage.first(
                     connection.execute(
                         """
-                SELECT research_manifest_id, research_manifest_revision, as_of_session
+                SELECT as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
                         [target_maintenance_id],
@@ -4650,6 +4667,7 @@ class MarketDataRepository(WorkspaceRepository):
                     WHERE source.maintenance_id = ? AND source.state = 'UPDATED'
                       AND source.change_json IS NOT NULL AND target.maintenance_id = ?
                       AND target.listing_id = source.listing_id AND target.state = 'PENDING'
+                      AND target.symbol = source.symbol
                       AND NOT EXISTS (
                           SELECT 1 FROM (SELECT unnest(?::VARCHAR[]) AS id) AS excluded
                           WHERE excluded.id = target.listing_id
@@ -5663,9 +5681,15 @@ class MarketDataRepository(WorkspaceRepository):
                 ],
             )
 
-    def provisional_bars(self, listing_ids: Sequence[str]) -> dict[str, date]:
+    def provisional_bars(
+        self,
+        listing_ids: Sequence[str],
+        *,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> dict[str, date]:
         """The listings whose stored bar of a session is still the provisional one, by session."""
-        with self._connect(read_only=True) as connection:
+        opened = nullcontext(_connection) if _connection else self._connect(read_only=True)
+        with opened as connection:
             rows = connection.execute(
                 "SELECT p.listing_id, p.range_start FROM provider_attempt AS p"
                 " JOIN raw_daily_bar_current AS b ON b.listing_id = p.listing_id"
@@ -6520,9 +6544,14 @@ class MarketDataRepository(WorkspaceRepository):
         renewed_by_scope: dict[str, dict[int, str]] = {}
         stages: list[pa.Table] = []
         revisions: list[ProviderAdjustedSeriesRevision] = []
-        for refresh, points, scope, key, held in zip(
-            refreshes, ordered, scopes, keys, helds, strict=True
-        ):
+
+        def reconcile(
+            refresh: _AdjustedRefresh,
+            points: tuple[ProviderAdjustedClosePoint, ...],
+            scope: str,
+            key: tuple[str, str],
+            held: dict[int, str],
+        ) -> None:
             listing_id, provider = key
             scope_start, scope_end = refresh.scope_start, refresh.scope_end
             full_history = refresh.full_history
@@ -6550,13 +6579,12 @@ class MarketDataRepository(WorkspaceRepository):
                 raise ValueError("full provider adjusted series changed its historical session set")
             # A row its source settled since is no evidence of the series' scale: the rest is
             # compared, and the settled close is written as a new session's.
-            held_closes, implied = prior, refresh.implied
+            held_closes = prior
             if refresh.settled is not None:
                 held_closes = prior.take(prior.sessions != np.datetime64(refresh.settled, "D"))
-                implied = {day: value for day, value in implied.items() if day != refresh.settled}
             factor = (
-                tail_rescale(held_closes, observed, refresh.tolerance, implied)
-                if held_closes and not full_history and implied
+                tail_rescale(held_closes, observed, refresh.tolerance, refresh.implied)
+                if held_closes and not full_history and refresh.implied
                 else None
             )
             append_scale = (
@@ -6608,7 +6636,7 @@ class MarketDataRepository(WorkspaceRepository):
                 + int(np.count_nonzero(prior.closes[old_at] != observed.closes[new_at]))
             )
             if full_history:
-                forgotten += [(scope, year) for year in prior_years]
+                forgotten.extend((scope, year) for year in prior_years)
             session_set_changed = bool(prior or held) and not np.array_equal(
                 prior.sessions, next_values.sessions
             )
@@ -6646,11 +6674,11 @@ class MarketDataRepository(WorkspaceRepository):
             # written year's fact it does not renew ends.
             renewed = closed_years(next_years, scope_end)
             renewed_by_scope[scope] = renewed
-            forgotten += [
+            forgotten.extend(
                 (scope, int(year))
                 for year in np.unique(pc.year(pa.array(observed.sessions, pa.date32())).to_numpy())
                 if year in facts.get(scope, {}) and year not in renewed
-            ]
+            )
             revision = ProviderAdjustedSeriesRevision(
                 receipt_hash="",
                 listing_id=listing_id,
@@ -6672,6 +6700,17 @@ class MarketDataRepository(WorkspaceRepository):
             if prior_hash != next_hash:
                 revisions.append(revision)
             made_all.append((revision, made))
+
+        insufficient: list[tuple[str, ActionAuditScopeInsufficient]] = []
+        for each in zip(refreshes, ordered, scopes, keys, helds, strict=True):
+            try:
+                reconcile(*each)
+            except ActionAuditScopeInsufficient as error:  # the others may name themselves too
+                insufficient.append((each[0].listing_id, error))
+        if insufficient:  # refused before the series' first write
+            refusal = insufficient[0][1]
+            refusal.listings = tuple(listing for listing, _error in insufficient)
+            raise refusal
         if stages:
             connection.register("provider_adjusted_close_stage", pa.concat_tables(stages))
             # Only a changed or new close is written, and journaled: one the provider sent again
@@ -7185,9 +7224,10 @@ class MarketDataRepository(WorkspaceRepository):
 
         Missing current actions are ``RETRACTED`` only inside each declared scope; adjusted closes
         stay audit evidence. Each read runs once for all the observations' listings, and each
-        receipt is the one its observation alone gets. A refusal refuses the call: the caller
-        rolls back and applies each observation alone. ``_connection`` is the caller's open
-        transaction, which the caller commits.
+        receipt is the one its observation alone gets. A refusal refuses the call, and an
+        ``ActionAuditScopeInsufficient`` names every listing it is for: the caller rolls back
+        and applies those alone. ``_connection`` is the caller's open transaction, which the
+        caller commits.
         """
         self._assert_manifest_scope(manifest, [item.listing_id for item in observations])
         if len({item.listing_id for item in observations}) != len(observations):
@@ -7265,7 +7305,9 @@ class MarketDataRepository(WorkspaceRepository):
                             receipt=receipt_for,
                             tolerance=item.adjusted_tolerance,
                             actions={action.effective_date for action in item.actions},
-                            implied=_implied_factors(item.actions, bars[listing]),
+                            implied=_implied_factors(
+                                item.actions, bars[listing], item.settled_actions
+                            ),
                             append_scale=item.append_scale if not any(count.values()) else None,
                             settled=item.settled_session,
                         )
@@ -8994,6 +9036,41 @@ class MarketDataRepository(WorkspaceRepository):
         with self.market_reads(_connection, listings=scope) as (connection, tables):
             read = self._provider_actions(connection, scope, tables)
         return {listing_id: actions for listing_id, (_provider, actions) in read.items()}
+
+    def raw_market(self, listing_ids: Sequence[str], *, first: date, through: date) -> RawMarket:
+        """``raw_bar_tables`` and ``actions_by_listing`` from one snapshot, with its revision, so
+        a refresh between the two can never pair one revision's bars with another's actions.
+
+        Args:
+            listing_ids: Durable listing identities; each answers, empty without rows.
+            first: The first session of the bars.
+            through: The last session of the bars and of what the revision counts.
+
+        Raises:
+            ValueError: A listing has no provider mapping, as ``actions`` refuses it.
+        """
+        scope = list(listing_ids)
+        with self.market_reads(listings=scope) as (connection, tables):
+            bars = self._raw_bar_tables(
+                connection, dict.fromkeys(scope, first), through=through, tables=tables
+            )
+            read = self._provider_actions(connection, scope, tables)
+            held = "listing_id IN (SELECT unnest(?))"
+            corrections = storage.first(
+                connection.execute(
+                    f"SELECT b.told, b.newest, a.told, a.newest FROM (SELECT count(*) AS told,"
+                    f" max(observed_at) AS newest FROM {tables['bar_revisions']}"
+                    f" WHERE {held} AND session_date <= ?) b, (SELECT count(*) AS told,"
+                    f" max(observed_at) AS newest FROM {tables['action_revisions']}"
+                    f" WHERE {held} AND effective_date <= ?) a",
+                    [scope, through, scope, through],
+                )
+            )
+        return RawMarket(
+            bars,
+            {listing: actions for listing, (_provider, actions) in read.items()},
+            _canonical_hash([str(value) for value in corrections]),
+        )
 
     @staticmethod
     def _provider_actions(

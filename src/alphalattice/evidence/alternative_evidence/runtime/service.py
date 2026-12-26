@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
+from alphalattice.evidence.live_evidence.online_sources import FilingText
 from alphalattice.foundation.data_layer import history as data_history
 from alphalattice.foundation.data_layer import knowledge
 from alphalattice.protocols.actor_execution import ActorKind, AgentExecutionBinding
@@ -1145,7 +1146,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
 
         self.canonicalization_document_count += len(source_set.documents)
 
-        def known_canonical(document: AcquiredEvidenceDocument) -> bytes | None:
+        def known_canonical(document: AcquiredEvidenceDocument) -> FilingText | None:
             # The canonical text a sealed document set proves for these exact
             # bytes under the current binding, read through the library's
             # verified revision; the source bytes themselves were resolved

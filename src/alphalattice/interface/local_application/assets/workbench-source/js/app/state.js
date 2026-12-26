@@ -2,6 +2,9 @@
  * evidence and review engines keep their own stores (see engines/) and are read through views. */
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+/* The page scrolls inside its panel (`#lane`), never the window: the one reader and the one writer of its place. */
+const lanePlace = () => { const lane = $('#lane'); return {x: lane?.scrollLeft || 0, y: lane?.scrollTop || 0}; };
+const laneTo = ({x = 0, y = 0} = {}) => $('#lane')?.scrollTo?.({left: x, top: y, behavior: 'instant'});
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 /* Interaction registries: data-action → handler, and element id → input/change handler. */
@@ -14,17 +17,20 @@ const THEME_ALIASES = {silver: 'light', titanium: 'light', emerald: 'light', rub
 
 /* Page id → [primary section label, page title, primary navigation group] */
 const ROUTES = {
-  overview: ['Home', 'Home', 'overview'],
+  overview: ['workbench.nav.overview', 'workbench.nav.overview', 'overview'],
   data: ['Data & Workspace', 'Data maintenance', 'data'],
-  issues: ['Data & Workspace', 'Data issues', 'data'],
-  inputs: ['Data & Workspace', 'Research inputs', 'data'],
-  storage: ['Data & Workspace', 'Storage & retention', 'data'],
+  issues: ['Data & Workspace', 'workbench.page.data_issues', 'data'],
+  inputs: ['Data & Workspace', 'workbench.page.inputs_title', 'data'],
+  storage: ['Data & Workspace', 'workbench.page.storage', 'settings'],
+  strategies: ['Portfolio', 'workbench.nav.strategies', 'portfolio'], // a card a strategy
   lab: ['Research Lab', 'New experiment', 'lab'],
   factor: ['Research Lab', 'Factor screening', 'lab'],
   foundation: ['Research Lab', 'Research Foundation', 'lab'],
   alpha: ['Research Lab', 'Alpha modeling', 'lab'],
   risk: ['Research Lab', 'Risk modeling', 'lab'], // the user, 2026-09-24: 应该叫risk modeling (as Alpha modeling)
-  portfolio: ['Portfolio', 'Portfolio study', 'portfolio'],
+  portfolio: ['Portfolio', 'workbench.page.holdings_holdings', 'portfolio'],
+  performance: ['Portfolio', 'workbench.page.holdings_performance', 'portfolio'],
+  'portfolio-studies': ['Portfolio', 'workbench.page.portfolio_studies', 'portfolio'],
   compare: ['Portfolio', 'Compare', 'portfolio'],
   'alpha-compare': ['Research Lab', 'Compare', 'lab'],
   models: ['Research Lab', 'Models', 'lab'],
@@ -37,12 +43,13 @@ const ROUTES = {
   'goal-results': ['Goals', 'Results', 'goals'],
   cases: ['Goals', 'Goals', 'goals'], // the research case page's old addresses open their goal
   books: ['Evidence & CRO', 'Books', 'evidence'],
-  evidence: ['Evidence & CRO', 'Overview', 'evidence'],
-  'evidence-stream': ['Evidence & CRO', 'Sources', 'evidence'],
+  evidence: ['Evidence & CRO', 'workbench.page.evidence', 'evidence'],
+  'evidence-stream': ['Evidence & CRO', 'workbench.page.evidence_stream', 'evidence'],
   'evidence-reading': ['Evidence & CRO', 'Reading', 'evidence'], // the reading workbench
   report: ['Evidence & CRO', 'Report & delivery', 'evidence'],
   handoff: ['Evidence & CRO', 'Review', 'evidence'], // the page's one word
-  history: ['History', 'History', 'history'],
+  requests: ['History', 'History', 'history'], // what was asked, one list
+  history: ['History', 'workbench.page.history', 'history'], // every saved record
   team: ['Team', 'Conversation', 'team'],
   'team-committee': ['Team', 'Committee', 'team'],
   'team-participants': ['Team', 'Participants', 'team'],
@@ -50,20 +57,20 @@ const ROUTES = {
   'team-evidence': ['Team', 'Product record', 'team'],
   'team-sessions': ['Team', 'Sessions', 'team'],
   tasks: ['Tasks', 'Tasks', 'history'],
-  advanced: ['Advanced', 'Governance & validation', 'advanced'],
+  advanced: ['Advanced', 'Governance & validation', 'sliders'],
   settings: ['Settings', 'Settings', 'settings'],
-  upgrade: ['Settings', 'Upgrade', 'settings'], // R1: what the installed code changed; reached from Home's decision and the workspace popover
+  upgrade: ['Settings', 'workbench.page.settings_version', 'settings'], // R1: what the installed code changed; reached from Home's decision and the workspace popover
   kit: ['Settings', 'Component workshop', 'kit'],
 };
 /* Routes a reader never meets in the navigation or Quick Open. */
-const HIDDEN_ROUTES = new Set(['kit', 'features', 'upgrade', 'cases']); // features: a composer needs its input, so it opens from the Lab, a Task or an address
+const HIDDEN_ROUTES = new Set(['kit', 'features', 'upgrade', 'cases', 'books']); // features: a composer needs its input, so it opens from the Lab, a Task or an address
 
 /* Reading profile per page: interior typography and rhythm only; the outer frame is shared. */
 const READING_ROLES = {
   overview: 'operations', data: 'operations', issues: 'operations', inputs: 'operations', storage: 'operations',
-  lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', risk: 'analysis', portfolio: 'analysis', compare: 'analysis',
+  strategies: 'analysis', lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', risk: 'analysis', portfolio: 'analysis', performance: 'analysis', compare: 'analysis', 'portfolio-studies': 'analysis',
   'alpha-compare': 'analysis', models: 'analysis', 'feature-research': 'analysis', goals: 'analysis', goal: 'analysis', 'goal-conversation': 'analysis', 'goal-results': 'analysis', cases: 'analysis', books: 'analysis', features: 'analysis',
-  evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', history: 'analysis', handoff: 'analysis',
+  evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', requests: 'analysis', history: 'analysis', handoff: 'analysis',
   tasks: 'operations', advanced: 'operations', settings: 'operations', upgrade: 'operations',
 };
 const readingRole = () => READING_ROLES[app.page] || 'operations';
@@ -73,7 +80,7 @@ const readingRole = () => READING_ROLES[app.page] || 'operations';
 
 
 /* Pages that read back a saved object; they keep their own input and book. */
-const SAVED_VIEWS = new Set(['factor', 'foundation', 'alpha', 'risk', 'portfolio', 'compare', 'evidence', 'report']);
+const SAVED_VIEWS = new Set(['factor', 'foundation', 'alpha', 'risk', 'portfolio', 'performance', 'compare', 'evidence', 'report']);
 
 const app = {
   page: 'overview',
@@ -81,12 +88,9 @@ const app = {
   workspace: Data.workspace(),
   empty: false,
   input: '',
-  data: Data.clocks().data,
-  feature: Data.clocks().feature,
   session: '',
   book: '',
   analysis: '',
-  tab: 'holdings',
   mode: 'yaml',
   chart: 'indexed',
   plan: null,
@@ -97,8 +101,6 @@ const app = {
   historyQuery: '',
   historyKind: 'all',
   historySort: 'source',
-  holdingsQuery: '',
-  holdingsPage: 0,
   compareOther: '',
   issuesDecision: null,
   cleared: false,
@@ -108,9 +110,7 @@ const app = {
   freeze: false,
   labTask: null,
   labTaskYaml: null,
-  holdingFocus: null,
   listContext: null,
-  holdingsSort: 'listing-asc',
   reviewTab: 'scope',
   reviewItem: 'mapping',
 };
@@ -148,11 +148,10 @@ function input() {
 const viewBook = () => Data.subject()?.task_id || '';
 const viewSession = () => Data.subject()?.session || '';
 const openTaskCount = () => Data.actionableTasks().length;
-const runningTaskCount = () => Data.tasks().filter((x) => stateMoving(x.lifecycle)).length;
 
 function currentContext() {
   if (LiveStudy.pages.has(app.page))return {page:app.page,workspace:Data.workspace(),study:LiveStudy.context(),claim:'SAVED_RESEARCH_NOT_CURRENT_AUTHORITY'};
-  if (LiveReview.pages.has(app.page)) return {page:app.page,workspace:Data.workspace(),review:LiveReview.context(),claim:'EVIDENCE_AND_REVIEW_NOT_TRADE_AUTHORITY'};
+  if (LiveReview.pages.has(app.page)) return {page:app.page,workspace:Data.workspace(),review:(LiveVerdict.shows() ? LiveVerdict : LiveReview).context(),claim:'EVIDENCE_AND_REVIEW_NOT_TRADE_AUTHORITY'};
   if (app.page==='lab') return {page:app.page,workspace:Data.workspace(),declaration:LiveResearch.context(),claim:'DECLARATION_AND_PREVIEW_NOT_EXECUTION'};
   return {page: app.page, workspace: Data.workspace(), subject: Data.subject(), claim: Data.notice()};
 }

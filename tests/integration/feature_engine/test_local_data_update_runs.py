@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 from contextlib import closing
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
@@ -13,27 +14,42 @@ from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
 from uuid import UUID
 
 import pyarrow as pa
 import pytest
 
+from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
 from alphalattice.control.data_platform.task_telemetry import TaskTelemetry
 from alphalattice.control.guanyin.data.workspace_maintenance import maintenance_words
+from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.composition.research_workspace import (
+    publish_research_workspace_manifest,
+)
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
+    read_data_head,
+    read_workspace_inputs,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
 )
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
+from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     ProviderAdjustedSeriesRevision,
+)
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
@@ -42,6 +58,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_filename
 from tests._support import development_universe, sufficient_universe
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.scheduled_workspaces import BOOK
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
@@ -282,6 +299,21 @@ def test_failed_price_history_keeps_source_facts_without_admitting_rows(tmp_path
     }
     assert market.raw_bar_tables({"listing-aapl": None})["listing-aapl"] == before
     assert market.manifest_raw_through(manifest) == date(2026, 7, 30)
+
+
+def _is_the_readbacks_head(service):
+    """The data head says what the whole readback says, and nothing where that one is refused."""
+    head = service.operations.data_update.published_state()
+    readback = _json(service, "/api/data-update")
+    named = ("receipt", "task_id", "task_lifecycle", "plan_hash")
+    assert {key: head[key] for key in named} == {key: readback[key] for key in named}
+    if readback["inputs"] is None:
+        assert head["inputs"] is None
+        return
+    assert head["manifest"].revision_sha256 == head["inputs"]["manifest_revision"]
+    inputs = dict(head["inputs"])
+    assert inputs.pop("data_revision_hash") is None, "no update published this data"
+    assert inputs == {key: readback["inputs"][key] for key in inputs}
 
 
 @pytest.mark.parametrize("source_unavailable", (False, True))
@@ -914,21 +946,33 @@ def test_raw_move_review_reopens_and_resumes_the_same_data_task(qualified, tmp_p
         assert effect["receipt_hash"] == decision["receipt_hash"]
 
 
-@pytest.mark.parametrize("payers", [1, 2])
+@pytest.mark.parametrize(
+    ("authority", "payers"),
+    [
+        pytest.param("session", 1, id="1"),
+        pytest.param("session", 2, id="2"),
+        pytest.param("schedule", 1, id="schedule-1"),
+        pytest.param("schedule", 2, id="schedule-2"),
+        pytest.param("schedule", 0, id="schedule-answered-meanwhile"),
+        pytest.param("own", 1, id="own-1"),
+    ],
+)
 def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
-    quarantine_scale_seed, tmp_path, monkeypatch, capsys, payers
+    quarantine_scale_seed, tmp_path, monkeypatch, capsys, authority, payers
 ):
-    """requirement: under the shipped rule a session's ordinary day needs no
-    person: its re-raised move holds the rule's decision and a payer's audit is approved; past
-    the audits' own bound (two payers of sixty names) the day stops for the person."""
+    """Under the shipped rule a day that a session, a person or a schedule ran asks nobody: its
+    re-raised move holds, a payer's audit is approved, and past the audits' bound it stops. A choice
+    the person saved while the rule decided stands."""
     from alphalattice.interface.local_application.cli import main as client_main
 
     # One jump that persists: re-acquired a day later it is the same move.
     workspace, boot = _quarantine_review_workspace(
-        quarantine_scale_seed, tmp_path, monkeypatch, anomaly="level_shift"
+        quarantine_scale_seed, tmp_path, monkeypatch, anomaly="level_shift", ruled=True
     )
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "daily-lead")
-    from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+    if authority == "session":
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "daily-lead")
+    else:
+        monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     from alphalattice.foundation.market_data_ops.storage.duckdb import (
         ActionAuditScopeInsufficient,
     )
@@ -957,60 +1001,88 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
         assert code in {0, 3}, answer
         return answer["data"]
 
+    def ledgers(live):
+        tasks = live.session.task_control_registry.tasks()
+        goals = live.operations.goals.store.goal_ids()
+        assert bool(goals) == (authority == "session")
+        return goals or [task.task_id for task in tasks]
+
     def ruled_entries(live, operation):
-        goals = live.operations.goals.store
         return [
             e
-            for goal in goals.goal_ids()
-            for e in goals.attributed(goal)
+            for ledger in ledgers(live)
+            for e in live.operations.goals.store.attributed(ledger)
             if e.get("operation") == operation and e.get("decided_by") == "RULE"
         ]
 
+    def run(live):
+        plan = cli("data-update", "plan")["plan_hash"]
+        if authority == "schedule":
+            return _run_by_schedule(live, monkeypatch, plan)
+        return cli("data-update", "run", "--plan", plan)
+
+    decided, tokens = GoalApplication.data_rule, []
+
+    def answered_meanwhile(self, task_id):
+        decide = decided(self, task_id)
+
+        def ruling(case, *rest):
+            answer = decide(case, *rest)
+            if not tokens:
+                tokens.append(_confirm_quarantine(live)[0]["case_token"])
+            return answer
+
+        vars(ruling).update(vars(decide) if decide else {})
+        return decide and ruling
+
+    if not payers:
+        monkeypatch.setattr(GoalApplication, "data_rule", answered_meanwhile)
     for at in (NOW, NOW + timedelta(days=1)):
         with boot(at) as live:
-            admitted = cli("data-update", "run", "--plan", cli("data-update", "plan")["plan_hash"])
+            admitted = run(live)
             live.dispatcher.drain_for_tests(timeout=180)
-            status = _json(live, "/api/status?task_id=" + admitted["task_id"])
-            if at > NOW and payers > 1:
-                # Two audits of sixty names exceed the audits' 2%: the refusal is recorded, and
-                # the stop is the person's confirm.
-                assert status["latest_failure_code"] == "data.full_history_audit_approval_required"
-                refused = ruled_entries(live, "FULL_HISTORY_AUDIT")
-                assert [(e["status"], len(e["listing_ids"])) for e in refused] == [
-                    ("ESCALATED", 2)
-                ], refused
+            if not payers:
+                kept = live.operations.data_issues.panel.feature_input_resolution(tokens[0])
+                receipt = kept["receipt"]
+                assert receipt["actor_submission"]["actor_kind"] == "HUMAN", kept
+                assert receipt["submission"]["proposal"]["option_id"] == "recoverable_quarantine"
+                assert not kept["effect"]["failure_reasons"] and "prior_decisions" not in kept
                 return
+            status = _json(live, "/api/status?task_id=" + admitted["task_id"])
             assert status["lifecycle"] == "SUCCEEDED", status["latest_failure_code"]
             assert (
                 len(live.session.task_control_registry.tasks()) == (at.date() - NOW.date()).days + 1
             )
             ruled = _json(live, "/api/workspace/data-issues")
+            assert all(row["settled_by_rule"] for row in ruled["recorded_decisions"])
+            assert ruled["left_out"] == [], "a kept move changed nobody's result"
             assert ruled["issues"] == [], ruled["issues"]
             disclosed = ruled["decided_by_rule"]
             assert disclosed["rules"] == [
                 {"rule_hash": DataDecisionRule().rule_hash, "source": "SHIPPED_DEFAULT"}
             ], disclosed
-            # The move folds into one row, held on day 2; the approved audit is beside it.
+            # The move folds into one row, held on day 2; the day's audits are beside it.
             assert sorted(
                 (row["symbol"], row["option_id"], row.get("held", False))
                 for row in disclosed["decided"]
             ) == [
                 (QUARANTINE_SYMBOLS[0], "retain_isolated_raw_move_with_caveat", at > NOW),
-                *[(paying[0], "full_history_audit", False)] * (at > NOW),
+                *[(symbol, "full_history_audit", False) for symbol in paying if at > NOW],
             ], disclosed
-            assert disclosed["bounds"]["audits"]["count"] == (at > NOW), disclosed
+            audits = payers * (at > NOW)
+            assert disclosed["bounds"]["audits"] == {"count": audits}, disclosed
             assert disclosed["bounds"]["cases"]["held"] == (at > NOW), disclosed
             # A held case counts toward no bound: day 1's decision counts, day 2's re-raise holds.
             held, left = int(at > NOW), disclosed["effective_population"]
             names = f"{left} of {disclosed['source_population']}"
             en = (
                 "Data issues decided by the shipped default rule: 1 decided within 10 cases and 2% "
-                f"of names, {held} held from an earlier decision; full-history audits: {held} "
-                f"within 2% of names. {names} names remain in the research population."
+                f"of names, {held} held from an earlier decision; full-history audits: {audits}. "
+                f"{names} names remain in the research population."
             )
             zh = (
                 "由内置默认规则决定的数据问题：1 个在 10 个案例与 2% 名称的上限内决定，"  # noqa: RUF001
-                f"{held} 个沿用先前的决定；全历史审计：{held} 个，在 2% 名称的上限内。"  # noqa: RUF001
+                f"{held} 个沿用先前的决定；全历史审计：{audits} 个。"  # noqa: RUF001
                 f"研究样本保留 {left}/{disclosed['source_population']} 个名称。"
             )
             page = read_in_chinese([disclosed["words"]], missing="Node is required", required=True)
@@ -1019,15 +1091,12 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
             ANSWER_LANGUAGE.reset(language)
             assert [disclosed["words"], page["read"][0], said] == [en, zh, zh], page
             assert disclosed["bounds"]["cases"]["listings"] == 1, disclosed
-            ruled_cases, goals = (
-                ruled_entries(live, "DATA_ISSUE_CONFIRM"),
-                live.operations.goals.store,
-            )
+            ruled_cases, decided_in = ruled_entries(live, "DATA_ISSUE_CONFIRM"), ledgers(live)
     # Day 2 re-raised the same move over a longer window, a new case that held the rule's
     # decision on its anomaly and counted toward no bound.
     assert [e["status"] for e in ruled_cases] == ["DECIDED_BY_RULE", "HELD_BY_RULE"], ruled_cases
     assert ruled_cases[1]["case_count"] == 0, ruled_cases
-    # The rule approved the payer's full-history audit in line: its whole history was fetched.
+    # The payer's whole history was read in line.
     payer_calls = [
         (a, b)
         for kind, symbol, a, b in boot.provider.calls
@@ -1035,8 +1104,8 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
     ]
     assert any((b - a).days > 400 for a, b in payer_calls[1:]), payer_calls
     # A damaged Goal record is named beside the rule's decisions, never a crash of the read.
-    for goal in goals.goal_ids():
-        folder = workspace / "artifacts" / "product-host" / "goals" / "attribution" / str(goal)
+    for ledger in decided_in:
+        folder = workspace / "artifacts" / "product-host" / "goals" / "attribution" / str(ledger)
         (folder / "99999999.json").write_text("{", encoding="utf-8")
     with boot(at) as live:
         damaged = _json(live, "/api/workspace/data-issues")["decided_by_rule"]
@@ -1048,12 +1117,134 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
     ], damaged
 
 
-def _quarantine_review_workspace(seed, tmp_path, monkeypatch, *, anomaly="single_session"):
-    """Double one day's prices or keep the jump as a standing level shift."""
+@pytest.mark.private_data  # it updates its copy's market data
+@pytest.mark.proves("data_platform.a_few_bad_prices_never_stop_a_day")
+def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_comes_back(
+    quarantine_scale_seed, tmp_path, monkeypatch
+):
+    """A dividend above a quarter of the close, on a day a listing set aside is asked again: the
+    rule sets the member aside and the day ends with no question, no other member fetched twice; on
+    the next clean day both come in by themselves. Nightly: three days over sixty names."""
+    listings = (*QUARANTINE_LISTINGS, development_universe.Listing("NEWA", "SP500", "Technology"))
+    workspace, bad = tmp_path / "candidate-day", QUARANTINE_SYMBOLS[0]
+    admitted(shutil.copytree(quarantine_scale_seed, workspace))
+    binding, clock = bind_existing_data_workspace(workspace), [NOW]
+    provider = development_universe.DevelopmentProvider(
+        sessions=development_universe.calendar_sessions(),
+        listings=listings,
+        row_cap=sufficient_universe.ROW_CAP * 2,
+    )
+    sector_of, daily_of = provider.fetch_current_sector, provider.fetch_daily
+
+    def sector(*, provider_symbol):
+        if provider_symbol == "NEWA" and clock[0] == NOW:
+            raise ProviderFetchError("sector.missing_current_sector", "none yet", retryable=False)
+        return sector_of(provider_symbol=provider_symbol)
+
+    def daily(symbols, **window):
+        rows = dict(daily_of(symbols, **window))
+        if bad in rows and clock[0] == NOW + timedelta(days=1):
+            rows[bad] = [dict(row) for row in rows[bad]]
+            rows[bad][-1]["cash_dividend"] = 0.6 * rows[bad][-1]["close"]
+        return rows
+
+    monkeypatch.setattr(provider, "fetch_current_sector", sector)
+    monkeypatch.setattr(provider, "fetch_daily", daily)
+    market = MarketDataRepository(workspace)
+
+    def boot():
+        return LocalPortfolioWebSession(
+            workspace=workspace,
+            workspace_manifest=binding,
+            resolver=_Resolver(_resolved()),
+            data_provider=provider,
+            data_source_loader=partial(development_universe.source_loader, listings=listings),
+            clock=lambda: clock[0],
+        )
+
+    def ended(live, started):
+        live.dispatcher.drain_for_tests(timeout=300)
+        return _json(live, "/api/status?task_id=" + started["task_id"])
+
+    def members():
+        return market.current_quality_filtered_research_manifest(
+            market_profile_id="us-current-index-research"
+        )
+
+    def decided(live):
+        """The rule's rows: the listings whose whole history was read, and the others."""
+        issues = _json(live, "/api/workspace/data-issues")
+        assert issues["issues"] == []
+        rows = issues["decided_by_rule"]["decided"]
+        audits = {row["symbol"] for row in rows if row["option_id"] == "full_history_audit"}
+        return audits, [row for row in rows if row["option_id"] != "full_history_audit"]
+
+    with boot() as live:  # the person takes the entrant, whose Sector no source has yet
+        live.operations.data_update._readiness(market).refresh_sources_if_due(observed_at=NOW)
+        plan = _json(live, "/api/data-update/plan", method="POST", payload={})
+        request = {"update_plan_hash": plan["plan_hash"]}
+        _json(live, "/api/data-update/confirm", method="POST", payload=request)
+        status = ended(live, _json(live, "/api/data-update/run", method="POST", payload=request))
+        assert status["lifecycle"] == "SUCCEEDED", status
+        # This source's prices are not the seed's, so its first day restates every member.
+        restated, others = decided(live)
+        assert (restated, others) == (set(QUARANTINE_SYMBOLS), [])
+    assert members().listing_for_symbol("NEWA") is None
+
+    for day, aside, fetched_twice in ((1, True, 1), (2, False, 0)):
+        clock[0] = NOW + timedelta(days=day)
+        provider.calls.clear()
+        with boot() as live:
+            plan = _json(live, "/api/data-update/plan", method="POST", payload={})
+            assert plan["status"] == "PLANNED" and plan["candidate_recheck"], plan
+            status = ended(live, _run_by_schedule(live, monkeypatch, plan["plan_hash"]))
+            assert status["lifecycle"] == "SUCCEEDED", status
+            audits, (row,) = decided(live)
+            assert audits == restated, "a later day read a whole history again"
+            through = _json(live, "/api/data-update")["inputs"]["panel_through"]
+        assert through == (NOW.date() + timedelta(days=day)).isoformat()
+        assert (row["symbol"], row["option_id"]) == (bad, "recoverable_quarantine")
+        assert row["caveat"].startswith(
+            "Its source's newest price or payment does not fit its history"
+            if aside
+            else "The earlier quarantine is no longer active"
+        )
+        manifest = members()
+        assert (manifest.listing_for_symbol("NEWA") is None) == aside
+        assert manifest.listing_for_symbol(bad) is not None  # set aside, it is a member still
+        panel = PanelStateRepository(market.database, market_data=market)
+        held = panel.active_listing_quarantines(
+            manifest.revision_sha256, include_profile_history=True
+        )
+        assert len(held) == (2 if aside else 0)
+        asked = Counter(symbol for kind, symbol, *_ in provider.calls if kind == "daily")
+        assert sum(count > 1 for count in asked.values()) == fetched_twice, asked
+
+
+def _run_by_schedule(live, monkeypatch, plan):
+    """Run a planned update as the person's daily schedule runs its own day."""
+    automation = live.operations.automation
+    monkeypatch.setattr(automation, "installed", (BOOK,))
+    monkeypatch.setattr(automation, "execute", lambda _: {"status": "NOTHING_DUE"})
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    update = PortfolioResearchOperationRequest(operation="DATA_UPDATE_RUN", update_plan_hash=plan)
+    monkeypatch.setattr(automation, "execute", lambda _: live.operations.execute(update))
+    with automation._lock:
+        return automation._run(BOOK, {"update_plan_hash": plan}, automation.settings())
+
+
+def _quarantine_review_workspace(
+    seed, tmp_path, monkeypatch, *, anomaly="single_session", ruled=False
+):
+    """Double one day's prices or keep the jump as a standing level shift; unless `ruled`, the
+    workspace configures no rule, so each case asks for a choice."""
 
     workspace = tmp_path / "quarantine-workspace"
     admitted(shutil.copytree(seed, workspace))
     manifest = bind_existing_data_workspace(workspace)
+    if not ruled:
+        manifest = manifest.with_bindings(data_decision_rule=DataDecisionRule(max_cases=0))
+        publish_research_workspace_manifest(workspace, manifest)
     provider = development_universe.DevelopmentProvider(
         sessions=development_universe.calendar_sessions(),
         listings=QUARANTINE_LISTINGS,
@@ -1092,15 +1283,9 @@ def _quarantine_review_workspace(seed, tmp_path, monkeypatch, *, anomaly="single
     return workspace, boot
 
 
-def _decide_quarantine(live, plan):
-    """Plan, run to the review stop, confirm ``recoverable_quarantine`` on the page's route."""
-
-    request = {"update_plan_hash": plan["plan_hash"]}
-    admitted, status = run_update_to_status(live, request, timeout=180)
-    assert status["lifecycle"] == "BLOCKED", status
-    assert status["latest_failure_code"] == "data.truth_review_required", status
-    issue = _json(live, "/api/workspace/data-issues")["issues"][0]
-    case = issue["case"]
+def _confirm_quarantine(live):
+    """The person sets the first open case's stock aside on the page's own route."""
+    case = _json(live, "/api/workspace/data-issues")["issues"][0]["case"]
     option = next(v for v in case["options"] if v["option_id"] == "recoverable_quarantine")
     choice = {
         "data_issue_case_token": case["case_token"],
@@ -1110,6 +1295,17 @@ def _decide_quarantine(live, plan):
     }
     decision = _json(live, "/api/workspace/data-issues/confirm", method="POST", payload=choice)
     assert decision["status"] == "CONFIRMED_PENDING_REVALIDATION"
+    return case, decision
+
+
+def _decide_quarantine(live, plan):
+    """Plan, run to the review stop, confirm ``recoverable_quarantine`` on the page's route."""
+
+    request = {"update_plan_hash": plan["plan_hash"]}
+    admitted, status = run_update_to_status(live, request, timeout=180)
+    assert status["lifecycle"] == "BLOCKED", status
+    assert status["latest_failure_code"] == "data.truth_review_required", status
+    case, decision = _confirm_quarantine(live)
     continuation = decision["continuations"][0]
     assert continuation["task_id"] == admitted["task_id"]
     # The stop is explained on the page's own route, by its stable code.
@@ -1156,7 +1352,6 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
 ):
     """A standing quarantine is continued across an unchanged anomaly and not otherwise."""
 
-    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
     from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 
     day_one, day_two_clock = NOW, NOW + timedelta(days=1)
@@ -1270,6 +1465,9 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
             assert current == ()
             assert payload["safe_summary"]["quality_governance"]["admitted_listing_count"] == 60
             return
+        # The one thing a person hears of it: the company is no part of the choice.
+        told = [(row["done"], row["symbols"]) for row in issues["left_out"]]
+        assert told == [("LEFT_OUT", [QUARANTINE_SYMBOLS[0]])]
         # Continued: a new quarantine over the new evidence, chained to the
         # original decision, due again a day later; no new decision recorded.
         assert len(current) == 1 and current[0].listing_id == listing_id
@@ -1323,7 +1521,6 @@ def test_quarantine_decision_keeps_nominal_membership_and_continues_the_same_tas
         FeaturePanelReader,
         FeaturePanelReadRequest,
     )
-    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 
     workspace, boot = _quarantine_review_workspace(quarantine_scale_seed, tmp_path, monkeypatch)
     market = MarketDataRepository(workspace)
@@ -1382,7 +1579,6 @@ def test_missing_quality_scope_refuses_publication_and_child_evidence_still_refu
     """Missing quality scope refuses publication and child evidence still refuses."""
 
     from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
-    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
     from alphalattice.foundation.market_data_ops.sources.manifest import (
         build_quality_filtered_research_manifest,
     )
@@ -1470,8 +1666,7 @@ def test_plan_and_binding_refusals_preserve_portfolio(qualified, tmp_path):
         with pytest.raises(RuntimeError, match="writer_already_owned"):
             bind_existing_data_workspace(workspace)
         readback = _json(service, "/api/data-update")
-        context = _json(service, "/api/session?context=1")["research_context"]
-        assert context["data_update"] == readback
+        assert "data_update" not in _json(service, "/api/session?context=1")["research_context"]
         assert readback["status"] == "NO_UPDATE_PUBLICATION" and readback["inputs"] is not None
         plan = _json(service, "/api/data-update/plan", method="POST", payload={})
         market = MarketDataRepository(workspace)
@@ -1759,6 +1954,69 @@ def test_a_failed_backup_stops_the_next_update_by_name_and_its_rerun_resumes(
         final = _json(service, f"/api/status?task_id={sent['task_id']}")
         assert final["lifecycle"] == "SUCCEEDED", final
         assert list((tmp_path / "backups").rglob("generations/*.json"))
+    finally:
+        service.stop()
+
+
+@pytest.mark.proves("product_host.an_overtaken_data_update_gives_way_to_a_newer_plan")
+@pytest.mark.parametrize("left_stuck", [False, True], ids=["waiting", "left-by-an-earlier-build"])
+def test_a_data_update_overtaken_in_the_queue_ends_by_name_and_holds_back_nothing(
+    qualified, tmp_path, monkeypatch, left_stuck
+):
+    """The daily update moved the data while this one waited its turn: it stops at once with its
+    own words and offers no recovery that could only fail again. One an earlier build left owing
+    its recovery never answers a newer plan: that plan's run takes its place in one write."""
+    workspace = tmp_path / "workspace"
+    shutil.copytree(qualified, workspace)
+    manifest = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, manifest.workspace_id)
+    monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
+    service = data_update_session(workspace, manifest)
+    service.start()
+
+    def state(task_id: object) -> tuple[str, str | None]:
+        read = _json(service, f"/api/status?task_id={task_id}")
+        return read["lifecycle"], read.get("failure_code")
+
+    def update_again() -> str:
+        planned = _json(service, "/api/data-update/plan", method="POST", payload={})
+        run = {"update_plan_hash": planned["plan_hash"]}
+        sent = _json(service, "/api/data-update/run", method="POST", payload=run)
+        service.dispatcher.drain_for_tests()
+        assert sent["task_id"] != str(waiting) and state(sent["task_id"])[0] == "SUCCEEDED", sent
+        return str(sent["task_id"])
+
+    try:
+        app = service.operations.data_update
+        app.plan()
+        waiting = app.admit(app.last_plan).task_id
+        market = MarketDataRepository(workspace)
+        payload = market.readiness.load("us-current-index-research").__dict__.copy()
+        payload["observed_at"] = payload.pop("updated_at")
+        market.readiness.save(**{**payload, "last_checked_at": NOW})
+        if left_stuck:
+            stale = Mock(side_effect=ValueError("workspace_data_update.stale_plan"))
+            with monkeypatch.context() as earlier:
+                earlier.setattr(app, "execute_step", stale)
+                with pytest.raises(ValueError, match="stale_plan"):
+                    app.execute(waiting)
+            assert state(waiting)[0] == "RECOVERY_REQUIRED"
+            newer = update_again()
+            assert state(waiting)[0] == "CANCELLED"
+            with held().reading() as log:
+                told = log.execute(
+                    "SELECT details_json FROM workspace_task_event"
+                    " WHERE task_id = ? AND kind = 'task.superseded'",
+                    [str(waiting)],
+                ).fetchall()
+            assert [json.loads(row[0]) for row in told] == [{"by": newer}]
+            return
+        app.execute(waiting)
+        assert state(waiting) == ("BLOCKED", "workspace_data_update.stale_plan")
+        view: Any = service.operations.recovery_view(waiting)
+        ways = {way["action"]: way["available"] for way in view["actions"]}
+        assert ways == {"CANCEL": True, "RECOVER": False, "REPLAN": True}
+        update_again()
     finally:
         service.stop()
 
@@ -2202,6 +2460,15 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
             / "artifacts/feature-panel/chunks"
             / f"{blake3_filename(panel['chunks'][0]['chunk_hash'])}.parquet"
         )
+        _is_the_readbacks_head(service)
+        # The revision is read only while a publication's own session and Panel are current.
+        published = read_workspace_inputs(workspace, manifest.data_update)
+        for told, revision in (
+            (published, published.data_revision_hash),
+            (published.model_copy(update={"data_through": date(2020, 1, 2)}), None),
+        ):
+            _, head = read_data_head(workspace, manifest.data_update, published=told)
+            assert head["data_revision_hash"] == revision
         held = chunk.with_suffix(".held")
         chunk.rename(held)
         try:
@@ -2217,6 +2484,7 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
                 _json(service, "/api/data-update")["current_input_failure"]
                 == missing["failure_code"]
             )
+            _is_the_readbacks_head(service)
         finally:
             held.rename(chunk)
         market = MarketDataRepository(workspace)
@@ -2234,6 +2502,7 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
         app.plan()
         app.admit(app.last_plan)
         assert app.provider.calls == []
+        _is_the_readbacks_head(service)
         # An onboarding no update's approved change owns: an ordinary update is never named.
         market.readiness.save(**{**state, "status": "ONBOARDING_IN_PROGRESS"})
         waits = app.plan(fresh=True)

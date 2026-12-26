@@ -2,12 +2,13 @@
 
 Prepare each offered member bundle and start the agent named by its answer's
 `agent_type` in Codex `spawn_agent` or as `subagent_type` in Claude Code `Agent`.
-Give that agent its own bundle. If the named agent is unavailable, report its
-name and stop at the checkpoint. The lead speaks only for the PM.
+Give that agent its own bundle. If the named agent is unavailable, make the
+answer's `next_command` call; without one, report its name and stop at the checkpoint. The lead speaks only for the PM.
 
 A refused committee message answers `committee.message_refused:<RULE>` with the rule's words in
 `detail`, its `next_action` and, where only the message's shape or a typed name is wrong, the same
-message corrected under `next_requests.corrected`: send that as it stands. Otherwise fix the field
+message corrected: send that as it stands. SHAPE and REPLY_TO offer it under
+`next_templates.corrected`, the other rules under `next_requests.corrected`. Otherwise fix the field
 the rule names and send again. A member's key is in its own bundle; the PM's is the open's `pm_key`.
 
 Before writing, read the floor with `committee show`. Check every `T<n>` alias in the message text against `agenda.aliases` and `agenda.raised`, including aliases used in a range.
@@ -29,7 +30,7 @@ digit. `--seen` takes a message's number: the answer's `seen`, so message M7 is 
 | REPLY_TO | The named message cannot be answered by this kind. | A RULING answers an unruled challenge: `reply_to: M5` where M5 is a CHALLENGE. |
 | SHAPE | `reply_to` or `outcome` on a kind that does not take it, or missing where required. | A CHALLENGE drops `reply_to`; a RULING carries `reply_to: M5` and `outcome: ADOPT`; a VERDICT carries `outcome: PROCEED_WITH_NOTES` and no `reply_to`. |
 | UNRULED | The verdict came while a challenge stands unruled. | Send the offered `kind: RULING`, `reply_to: M5`, `outcome: REJECT` with your words, then the VERDICT. |
-| FACTS | A RESERVE cites none of the floor's facts for this member's questions. | `positions: {T2: RESERVE}` with text that cites `S3`. |
+| FACTS | A RESERVE cites none of the floor's facts for this member's questions. The refusal's `fact_aliases` lists them. | `positions: {T2: RESERVE}` with `S3` written in the message's own `text`. |
 | NUMBER | A digit typed outside an alias. | `text: H3 carries the most of T1's risk.`, not `AAPL carries 12% of the risk.` |
 | AGENDA | Positions keyed outside the agenda, or by a fact alias; a text naming a below-line point is the author's to revise, and `agenda_points` lists the points it may name. | `positions: {T1: SUPPORT}` or `{H3: OBJECT}`, never `{S2: SUPPORT}`: an S alias is cited in the text. The PM may raise one below-line point through a REPLY's positions. |
 | MEMBER | A member's submit came without its key, or from another session. | Run the command under Your route in the bundle's README.md as it stands: it carries `--key` and the key. A lead starts the member with its bundle instead. |

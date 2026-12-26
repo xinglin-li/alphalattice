@@ -3,11 +3,10 @@
 body {
   margin: 0;
   min-height: var(--vh);
-  background: var(--surface-page);
+  background: var(--ground);
   color: var(--text);
-  font: var(--style-body-size)/var(--style-body-leading) var(--font-ui);
+  font: var(--style-text-size)/var(--style-text-leading) var(--font-ui);
   -webkit-font-smoothing: antialiased;
-  font-variant-numeric: tabular-nums;
   font-weight: var(--weight-body);
   text-rendering: optimizeLegibility;
   letter-spacing: 0;
@@ -41,35 +40,26 @@ p {
   text-wrap: pretty;
 }
 h4 {
-  font-size: var(--style-footnote-size);
-  line-height: var(--style-footnote-leading);
-  letter-spacing: var(--style-footnote-tracking);
+  font-size: var(--style-aside-size);
+  line-height: var(--style-aside-leading);
   font-weight: var(--weight-strong);
 }
 dl {
   margin: 0;
 }
 h2 {
-  font-size: var(--style-title-2-size);
-  line-height: var(--style-title-2-leading);
-  letter-spacing: var(--style-title-2-tracking);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
 }
 h3 {
-  font-size: var(--style-headline-size);
-  line-height: var(--style-headline-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
 }
 /* Native scrolling, never a JS replacement or a hidden scrolling surface. */
 * {
   box-sizing: border-box;
-  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  scrollbar-color: var(--line-strong) var(--scroll-track);
   scrollbar-width: thin;
-}
-body.wide-scrollbars,
-body.wide-scrollbars * {
-  scrollbar-width: auto;
-}
-body h1 {
-  letter-spacing: var(--style-large-title-tracking);
 }
 body h2,
 body h3 {
@@ -79,8 +69,8 @@ body h3 {
    One authoritative presentation layer. Approved palette definitions stay upstream.
    No changes to identities, review decisions, inputs, receipts or task execution. */
 body[data-page] :is(.lede) {
-  font-size: var(--style-body-size);
-  line-height: var(--style-prose-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
   max-width: var(--ds-prose-measure);
   color: var(--muted);
   letter-spacing: 0;
@@ -89,11 +79,11 @@ body[data-page] strong {
   font-weight: var(--weight-strong);
 }
 /* Animation primitives referenced by the sections below. */
-@keyframes dialog-in {from{transform:scale(.98);box-shadow:none}to{transform:none}} /* Only the dialog's parts fade; fading the glass host prevents its backdrop from frosting. */
+@keyframes dialog-in {from{transform:scale(.98);box-shadow:none}to{transform:none}}
 @keyframes quick-in {from{transform:translateY(-4px);box-shadow:none}to{transform:none}}
 @keyframes pop-in {from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
 @keyframes content-settle {from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@keyframes ui-event-arrival {from{background:var(--fill-selected)}to{background:transparent}}
+@keyframes ui-event-arrival {from{background:var(--chosen)}to{background:transparent}}
 @keyframes dialog-out {to{transform:scale(.98);box-shadow:none}}
 @keyframes quick-out {to{transform:translateY(-4px);box-shadow:none}}
 @keyframes pop-out {to{opacity:0;transform:scale(.96)}}

@@ -42,8 +42,11 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     runtime_json,
     workspace_in_project,
 )
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspacePurpose as WorkspacePurpose,
+)
 from alphalattice.interface.local_application import cli_invocation
-from alphalattice.interface.local_application.cli_invocation import command_prefix
+from alphalattice.interface.local_application.cli_invocation import CLI_CALL, command_prefix
 from alphalattice.interface.local_application.cli_refused import refused as refused
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.request_offers import (
@@ -251,6 +254,14 @@ not. The Host records them beside what the request did, so a result outlives its
 and a goal holds what was done for it."""
 
 ANALYST_DISPATCH_HEADER: Final = "X-Alphalattice-Analyst-Dispatch"
+READS_ONLY_HEADER: Final = "X-Alphalattice-Session-Reads-Only"
+"""Declares that the sending session's sandbox may only read, on a request that writes a review's
+bundles: only the command knows the session's own Codex home."""
+
+LEAD_STEP_HEADER: Final = "X-Alphalattice-Lead-Step"
+"""Declares that nobody was asked to approve this request: the server sends it for a first use's
+lead, and the Host takes it only under the open goal whose yes covers it. It takes nothing a
+request without it is refused."""
 
 LANGUAGE_HEADER: Final = "X-Alphalattice-Language"
 """The language a command words its answer in (`--lang`), for what the Host itself writes for the
@@ -325,7 +336,11 @@ class RequestProvenance:
     delegation: str | None = None
     relayed: bool = False
     analyst_dispatch: bool = False
+    reads_only: bool = False
+    lead_step: bool = False
     analyst_read_limit: AnalystReadLimit | None = None
+    answers: str | None = None
+    """The asked question, by its id, whose answer this request carries to its owner."""
 
     def subject(self) -> dict[str, str]:
         """The references an activity row records for this request."""
@@ -366,8 +381,13 @@ def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
         session=session,
         goal_id=goal,
         analyst_dispatch=headers.get(ANALYST_DISPATCH_HEADER) == "1",
+        reads_only=headers.get(READS_ONLY_HEADER) == "1",
+        lead_step=headers.get(LEAD_STEP_HEADER) == "1",
     )
 
+
+LEAD_STEP: ContextVar[Mapping[str, str] | None] = ContextVar("alphalattice_lead_step", default=None)
+"""The lead's step the server is running as this command (`LEAD_STEP_HEADER`); else none."""
 
 REQUEST_PROVENANCE: ContextVar[RequestProvenance | None] = ContextVar(
     "alphalattice_request_provenance", default=None
@@ -402,17 +422,25 @@ REQUEST_LANGUAGE: ContextVar[Literal["en", "zh"]] = ContextVar(
 )
 """The language of the command whose request the Host's boundary is running: set by `web.py` from
 `LANGUAGE_HEADER` around one external request's handler, read where the Host writes a page."""
+BROWSER_LANGUAGE: ContextVar[Literal["en", "zh"] | None] = ContextVar(
+    "browser_display_language", default=None
+)
+"""The Workbench viewer's preference, which applies only to presentation."""
 
 BOUND_WORKSPACE: ContextVar[Path | None] = ContextVar("alphalattice_bound_workspace", default=None)
 """The workspace this command's agent session is bound to (`session bind`), resolved; None when
 it is bound to none. Set by `cli.main`; a printed command for this workspace leaves
 `--workspace` out (`entry`), since the session's next command finds it the same way."""
 
-WORKSPACE_FROM: ContextVar[Literal["OPTION", "BINDING", "BUNDLE"]] = ContextVar(
+type WorkspaceSource = Literal["OPTION", "BINDING", "BUNDLE", "TRYOUT"]
+
+
+WORKSPACE_PURPOSE_HEADER: Final = "X-Alphalattice-Workspace-Purpose"
+
+WORKSPACE_FROM: ContextVar[WorkspaceSource] = ContextVar(
     "alphalattice_workspace_from", default="OPTION"
 )
-"""How this command's workspace was chosen, which every answer's `context` names: named
-by `--workspace`, or the session's binding."""
+"""How the command chose its workspace, as the answer's `context` records."""
 
 WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
 WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
@@ -656,6 +684,7 @@ NETWORK_WORK: Final = frozenset(
         "RESEARCH_UPDATE_RUN",
         "STRATEGY_ACTIVATE",
         "STRATEGY_ACTIVATE_RUN",
+        "STRATEGY_DEPLOY",
         "WORKSPACE_PREPARE_CONFIRM",
     }
 )
@@ -1050,6 +1079,34 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "CHANGE_THE_PLUGIN_THEN_VERIFY_AGAIN",
             "plugin_verify.check_failed",
         ),
+    ),
+    # A strategy's file and its check, the same way.
+    (
+        "strategy_new.exists:",
+        ClientRefusal(
+            "INVALID_INPUT", "NAME_ANOTHER_STRATEGY_OR_EDIT_ITS_FILE", "strategy_new.exists"
+        ),
+    ),
+    (
+        "strategy_new.name_invalid:",
+        ClientRefusal("INVALID_INPUT", "NAME_THE_STRATEGY_AGAIN", "strategy_new.name_invalid"),
+    ),
+    (
+        "strategy_new.outside_workspace:",
+        ClientRefusal(
+            "REFUSED", "REPLACE_THE_LINKED_STRATEGIES_FOLDER", "strategy_new.outside_workspace"
+        ),
+    ),
+    (
+        "strategy_new.workspace_absent",
+        ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "strategy.workspace_absent"),
+    ),
+    *(
+        (
+            prefix,
+            ClientRefusal("REFUSED", "CHANGE_THE_FILE_THEN_CHECK_AGAIN", "strategy_check.failed"),
+        )
+        for prefix in ("strategy_check.", "strategy_file.", "task_control.strategy_")
     ),
     # A model's scaffold and contract (EX): each refusal says the way on (OP12).
     (
@@ -1632,8 +1689,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "CHOOSE_UNUSED_OUTPUT_PATH",
-            "The output cannot replace this file; only a saved refusal without an admitted "
-            "Task can be replaced. Choose an unused writable path.",
+            "local_client.output_path_unusable",
         ),
     ),
     ("local_client.review_answers_missing", _ANSWERS_MISSING),
@@ -1769,13 +1825,8 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         "local_client.first_use_completed",
         ClientRefusal(
             "REFUSED",
-            "PLAN_THE_DAILY_UPDATE",
-            "This project's first use is complete and its strategy runs forward in the "
-            "`workspace` named here, so a sentence for a later date is that workspace's daily "
-            "update, never a second first use; nothing was opened. Run `next_command`, or send "
-            "the offered `plan` in that same workspace: it plans the update for the sentence's "
-            "date. If the person asks for separate new research instead, ask them in one line "
-            "and, on their yes, run the same command again with --new-research.",
+            "GO_ON_IN_THE_NAMED_WORKSPACE",
+            "first_use.completed.go_on",
         ),
     ),
     (
@@ -1827,7 +1878,12 @@ def client_refusal(code: str) -> ClientRefusal:
             "The Host already received this answer from another copy of the workspace. "
             "Return the first submission's receipt to your lead.",
         )
-    if code in {"agent_bundle.not_prepared", "workspace_backup.generation_before_blake3"}:
+    if code in {
+        "agent_bundle.not_prepared",
+        "workspace_backup.generation_before_blake3",
+        "tryout.first_use_workspace",
+        "tryout.not_first_use",
+    }:
         words = refusal_words(code)
         return ClientRefusal("REFUSED", words["next_action"], words["detail"])
     if code in {HOST_RESIDENT_INVALID, "observation.question_scope_invalid"}:
@@ -1905,10 +1961,13 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "PORTFOLIO_READBACK",
         "REPORT",
         "RESEARCH_HISTORY",
+        "RECORD_LIST",
+        "RECORD_SHOW",
         "EXPERIENCE_READ",
         "EXPERIENCE_BRIEF",
         "EXPERIENCE_CLASS",
         "EXPERIENCE_RECALL",
+        "EXPERIENCE_RESEARCH",
         "EXPERIENCE_SQL",
         "RESEARCH_INPUTS",
         "RESEARCH_INPUT_READBACK",
@@ -2203,6 +2262,10 @@ def envelope(
     Returns:
         The answer with status, failure, next requests, and timing beside data.
     """
+    call = CLI_CALL.get()
+    if call is not None and call.workspace_purpose is not None:
+        context = extra.get("context", {})
+        extra["context"] = {**context, "purpose": call.workspace_purpose}
     owner = body or {}
     if detail is None and operation == "GOAL_SUBMIT" and owner.get("status") == "INCOMPLETE":
         detail = next(
@@ -2337,31 +2400,40 @@ def worded(detail: str | None) -> str | None:
 
 def _chinese(detail: str) -> str:
     """Read a sentence or subject part through the same Chinese keys."""
+    if (registered := catalog_words().get(detail)) is not None:
+        return registered["zh-CN"]
     table = _zh()
     if detail in table:
         return table[detail]
     # A filled sentence reads through its template, as the page does.
-    for template, words in _zh_templates():
+    for template, slots, words in _zh_templates():
         found = template.fullmatch(detail)
         if found is not None:
             # Each slot in its turn, as the page fills them (a second slot read English).
-            for part in found.groups():
+            for slot, part in zip(slots, found.groups(), strict=True):
                 subject = "\uff1b".join(_chinese(need) for need in part.split("; "))
-                words = words.replace("{subject}", subject, 1)
+                words = words.replace(slot, subject, 1)
             return words
     return detail
 
 
+_FILLED_BY_NAME: Final = ("data.issues.decided_by_rule",)
+"""The registered sentences an answer carries filled whose slots have names of their own. Each is
+listed, as the page lists them (`i18n.js`): "{n} running" would match any sentence that ends so."""
+
+
 @functools.cache
-def _zh_templates() -> tuple[tuple[re.Pattern[str], str], ...]:
-    """Registered and legacy subject templates, one group per slot."""
-    return tuple(
-        (re.compile(re.escape(key).replace(re.escape("{subject}"), "(.+?)")), value)
-        for key, value in (
-            dict(_zh()) | {k: v["zh-CN"] for k, v in catalog_words().items()}
-        ).items()
-        if "{subject}" in key
-    )
+def _zh_templates() -> tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...]:
+    """Registered and legacy subject templates, one group per slot, with the slots in order."""
+    registered = catalog_words()
+    named = {registered[code]["en"] for code in _FILLED_BY_NAME}
+    templates = []
+    for key, value in (dict(_zh()) | {k: v["zh-CN"] for k, v in registered.items()}).items():
+        slot = r"\{\w+\}" if key in named else r"\{subject\}"
+        if slots := tuple(re.findall(slot, key)):
+            fixed = map(re.escape, re.split(slot, key))
+            templates.append((re.compile("(.+?)".join(fixed)), slots, value))
+    return tuple(templates)
 
 
 def schema_request(operation: str | None = None) -> dict[str, str]:
@@ -2919,6 +2991,7 @@ def with_read_commands(body: dict[str, Any], prefix: tuple[str, ...]) -> dict[st
 
 __all__ = [
     "ANSWER_LANGUAGE",
+    "BROWSER_LANGUAGE",
     "CLIENT_HEADER",
     "EXIT_CODES",
     "INSTANCE_HEADER",

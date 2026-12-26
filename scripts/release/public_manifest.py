@@ -186,20 +186,16 @@ RULES = [
             "tests/integration/testing/test_ui_qa_conditions.py",
             "tests/integration/product_host/test_ui_qa_launch_session.py",
             "tests/integration/product_host/test_ui_goal_composer.py",
-            "tests/integration/portfolio_strategy_lab/test_workbench_portfolio_provenance.py",
             "tests/integration/task_control/test_workbench_recovery_stack.py",
-            "tests/integration/portfolio_strategy_lab/test_workbench_home_recent.py",
             "tests/integration/portfolio_strategy_lab/test_workbench_hover_witness.py",
             "tests/integration/portfolio_strategy_lab/test_workbench_pointer_and_copy.py",
             "tests/integration/testing/test_workbench_review_publication.py",
             "tests/integration/testing/test_workbench_shared_readers.py",
             "tests/portfolio_strategy_lab/workbench_dom.cjs",
             "tests/portfolio_strategy_lab/workbench_handoffs.cjs",
-            "tests/portfolio_strategy_lab/workbench_home_recent.cjs",
             "tests/portfolio_strategy_lab/workbench_hover_witness.cjs",
             "tests/portfolio_strategy_lab/workbench_minor_ui.cjs",
             "tests/portfolio_strategy_lab/workbench_pointer_and_copy.cjs",
-            "tests/portfolio_strategy_lab/workbench_portfolio_provenance.cjs",
             "tests/portfolio_strategy_lab/workbench_recovery_stack.cjs",
             "tests/portfolio_strategy_lab/workbench_review_publication.cjs",
             "tests/portfolio_strategy_lab/workbench_shared_readers.cjs",
@@ -337,9 +333,6 @@ RULES = [
                 "needs the private UI QA kit"
             ),
             "tests/portfolio_strategy_lab/workbench_handoffs.cjs": "needs the private UI QA kit",
-            "tests/portfolio_strategy_lab/workbench_home_recent.cjs": (
-                "reads the private UI QA pinned-browser runtime for native disclosure"
-            ),
             "tests/portfolio_strategy_lab/workbench_hover_witness.cjs": (
                 "requires the private UI QA painted-ink and hover witness checks"
             ),
@@ -365,20 +358,11 @@ RULES = [
             "tests/integration/product_host/test_ui_goal_composer.py": (
                 "requires the private UI QA browser and kit from its embedded Node.js program"
             ),
-            "tests/integration/portfolio_strategy_lab/test_workbench_portfolio_provenance.py": (
-                "runs the private Portfolio provenance harness and UI QA page census"
-            ),
             "tests/integration/task_control/test_workbench_recovery_stack.py": (
                 "runs the private recovery-stack harness and UI QA stack census"
             ),
-            "tests/portfolio_strategy_lab/workbench_portfolio_provenance.cjs": (
-                "reads the private UI QA page census and pinned-browser runtime"
-            ),
             "tests/portfolio_strategy_lab/workbench_recovery_stack.cjs": (
                 "requires the private UI QA stack census and pinned-browser runtime"
-            ),
-            "tests/integration/portfolio_strategy_lab/test_workbench_home_recent.py": (
-                "runs the private Home disclosure harness and pinned-browser runtime"
             ),
             "tests/integration/portfolio_strategy_lab/test_workbench_hover_witness.py": (
                 "runs the private UI QA painted-ink and hover witness harness"
@@ -508,23 +492,24 @@ RULES = [
             "docs/images/first-use-codex-dark.png",
             "docs/images/committee-codex-light.png",
             "docs/images/committee-codex-dark.png",
-            "docs/assets/readme/report-1280.png",
-            "docs/assets/readme/report-1280-zh.png",
-            "docs/assets/readme/home-1280.png",
-            "docs/assets/readme/home-900.png",
-            "docs/assets/readme/research-1280.png",
-            "docs/assets/readme/activity-1280.png",
-            "docs/assets/readme/sentence-to-result.gif",
-            "docs/assets/readme/cover-en-dark.png",
-            "docs/assets/readme/cover-en-light.png",
-            "docs/assets/readme/cover-zh-dark.png",
-            "docs/assets/readme/cover-zh-light.png",
+            "docs/assets/readme/cover-en-dark.webp",
+            "docs/assets/readme/cover-en-light.webp",
+            "docs/assets/readme/cover-zh-dark.webp",
+            "docs/assets/readme/cover-zh-light.webp",
+            "docs/assets/readme/overview-en-dark.webp",
+            "docs/assets/readme/overview-en-light.webp",
+            "docs/assets/readme/overview-zh-dark.webp",
+            "docs/assets/readme/overview-zh-light.webp",
+            "docs/assets/readme/firm-en-dark.svg",
+            "docs/assets/readme/firm-en-light.svg",
+            "docs/assets/readme/firm-zh-dark.svg",
+            "docs/assets/readme/firm-zh-light.svg",
             "docs/assets/readme/lockup-dark.svg",
             "docs/assets/readme/lockup-light.svg",
-            "docs/assets/readme/report-en-dark.png",
-            "docs/assets/readme/report-en-light.png",
-            "docs/assets/readme/report-zh-dark.png",
-            "docs/assets/readme/report-zh-light.png",
+            "docs/assets/readme/report-en-dark.webp",
+            "docs/assets/readme/report-en-light.webp",
+            "docs/assets/readme/report-zh-dark.webp",
+            "docs/assets/readme/report-zh-light.webp",
         ],
         "reason": (
             "Non-Python product resources, Local Web source/build assets and "

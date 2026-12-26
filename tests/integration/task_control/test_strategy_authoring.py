@@ -1,0 +1,229 @@
+"""The files a strategy starts from, and the check that asks each day twice.
+
+integration: the check's own child is a real process; here each file runs in this one, and the
+commands' whole road is one test of its own.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Self
+
+import numpy as np
+import pytest
+
+from alphalattice.control.task_control.strategy_authoring import (
+    CHECKED,
+    STARTS,
+    check_strategy,
+    new_strategy,
+    sample_days,
+)
+from alphalattice.control.task_control.strategy_day import Day, DayTable
+from alphalattice.control.task_control.strategy_file import (
+    checked_shares,
+    kept,
+    read_strategy,
+)
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.investment.portfolio_strategy_lab.policies.buffered_equal_weight import (
+    whole_book_hysteresis_selection,
+)
+
+TEST_SOURCE = "src/alphalattice/control/task_control/strategy_authoring.py"
+GUIDE = "docs/public-source/extending.md"
+FACTORS = {each.factor_id: each.formula for each in FeatureCatalog.load().factors}
+
+
+class Here:
+    """A strategy's child that runs its file in this process, for a file this test wrote."""
+
+    start_seconds, days_seconds, peak_bytes, memory_held = 1.0, 0.012, 70_000_000, True
+
+    def __init__(self, source: bytes, scratch: Path) -> None:
+        del scratch
+        self._file: dict[str, Any] = {}
+        exec(compile(source, "strategy", "exec"), self._file)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._file.clear()
+
+    def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
+        line, _, block = day.message(1, held).partition(b"\n")
+        answer = self._file["positions"](Day(json.loads(line), bytearray(block)))
+        return [(str(name), float(share)) for name, share in answer.items()]
+
+
+def _check(workspace: Path, name: str) -> dict[str, Any]:
+    return check_strategy(workspace, name, FACTORS, child=Here)
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+@pytest.mark.parametrize(
+    ("start", "held", "cash"), [("hold-the-list", 100, 0.0), ("momentum", 35, 0.5)]
+)
+def test_each_file_to_start_from_passes_its_check(
+    tmp_path: Path, start: str, held: int, cash: float
+) -> None:
+    """The written file is checked as it stands, and its exact bytes are what is kept. The last
+    made-up month is rougher than its year, so momentum leaves half in cash."""
+    written = new_strategy(tmp_path, "mine", FACTORS, start=start)
+    answer = _check(tmp_path, "mine")
+
+    assert answer["status"] == "PASSED", answer
+    assert answer["sample"] == {"days": 12, "names_held": held, "cash": cash, "days_cut": 0}
+    # An agent that follows each answer to the letter goes on from the file to its scorecard.
+    assert written["next_action"] == "WRITE_POSITIONS_THEN_STRATEGY_CHECK"
+    assert answer["next_action"] == "JUDGE_IT_ON_ITS_PAST"
+    assert "`strategy check mine`" in written["next"]
+    assert "`strategy judge mine`" in answer["next"]
+    source = (tmp_path / written["file"]).read_bytes()
+    assert kept(tmp_path / CHECKED, answer["hash"]).source == source
+    with pytest.raises(ValueError, match=r"strategy_new\.exists:mine"):
+        new_strategy(tmp_path, "mine", FACTORS, start=start)
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+def test_the_guides_own_example_passes_its_check(tmp_path: Path) -> None:
+    """The strategy the public guide shows runs as printed."""
+    guide = (Path(__file__).parents[3] / GUIDE).read_text(encoding="utf-8")
+    example = guide.partition("## A strategy of your own")[2].partition("```python\n")[2]
+    (tmp_path / "strategies").mkdir()
+    (tmp_path / "strategies" / "calm.py").write_text(example.partition("```")[0], "utf-8")
+
+    answer = _check(tmp_path, "calm")
+
+    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 30), answer
+
+
+@pytest.mark.proves("task_control.a_part_may_be_left_alone_when_a_name_leaves_the_list")
+def test_a_file_that_leaves_its_part_alone_passes_its_check(tmp_path: Path) -> None:
+    """It buys the whole list once. Each third made-up day a name it holds leaves that list, and
+    what it holds is still its answer."""
+    top = STARTS["hold-the-list"].partition("def positions")[0]
+    path = tmp_path / "strategies" / "still.py"
+    path.parent.mkdir()
+    body = "def positions(day):\n    return day.held if len(day.held) else "
+    path.write_text(top + body + "dict.fromkeys(day.names, 0.01)\n", encoding="utf-8")
+
+    answer = _check(tmp_path, "still")
+
+    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 100), answer
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+@pytest.mark.parametrize(("parts", "days"), [(3, 12), (21, 22)], ids=["three", "one-a-month"])
+def test_each_part_is_asked_with_what_that_part_holds(
+    tmp_path: Path, parts: int, days: int
+) -> None:
+    """A day's answer is what its own part holds when that part is due again. However many the
+    parts, each has its turn, and the first is asked again."""
+    given: list[list[str]] = []
+
+    class Watched(Here):
+        def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
+            given.append(sorted(held))
+            return super().shares(day, held)
+
+    path = tmp_path / "strategies" / "mine.py"
+    path.parent.mkdir()
+    top = STARTS["momentum"].partition("HOLD")[0].replace("parts = 3", f"parts = {parts}")
+    path.write_text(top + "def positions(day):\n    return {day.names[50 + day.date.day]: 0.01}\n")
+
+    assert check_strategy(tmp_path, "mine", FACTORS, child=Watched)["status"] == "PASSED"
+
+    said = [[day.names[50 + day.day.day]] for day in sample_days(FACTORS, days)]
+    assert given[:days] == [[]] * parts + said[: days - parts]
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+@pytest.mark.parametrize(("parts", "days", "cut"), [(2, 12, 6), (21, 22, 11)])
+def test_a_name_the_other_parts_already_fill_is_cut_in_the_sample(
+    tmp_path: Path, parts: int, days: int, cut: int
+) -> None:
+    """Each part puts all it has in one name that may be half the book: of 21, the first ten fill
+    it and part of the eleventh, and every later first turn is cut."""
+    path = tmp_path / "strategies" / "mine.py"
+    path.parent.mkdir()
+    top = STARTS["momentum"].partition("HOLD")[0].replace("parts = 3", f"parts = {parts}")
+    top = top.replace("largest_name = 0.06", "largest_name = 0.5")
+    path.write_text(top + "def positions(day):\n    return {'NAME050': 1.0}\n")
+
+    sample = _check(tmp_path, "mine")["sample"]
+
+    assert (sample["days"], sample["days_cut"]) == (days, cut)
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+def test_the_momentum_file_picks_as_half_of_the_shipped_strategy_does() -> None:
+    """Ranked by the same numbers, with what it held, it names the 35 the shipped half names."""
+    child = Here(STARTS["momentum"].encode(), Path())
+    rise = list(FACTORS).index("mom_252_21")
+    rng, held = np.random.default_rng(3), dict[str, float]()
+    for day in sample_days(FACTORS):
+        day.factors[:, rise] = np.round(rng.normal(size=100), 1)  # ties, settled by name
+        before = np.array([held.get(name, 0.0) for name in day.names])
+        shipped = whole_book_hysteresis_selection(
+            scores=day.factors[:, rise],
+            decision_eligible=np.ones(100, dtype=np.bool_),
+            ordered_listing_ids=day.names,
+            previous_target_weights=before if held else None,
+            top_k=35,
+            exit_rank=70,
+        )
+        held = checked_shares(child.shares(day, held), day.names, held)
+        assert set(held) == {day.names[place] for place in shipped}
+        assert set(held.values()) <= {1 / 35, 0.5 / 35} and len(set(held.values())) == 1
+
+
+@pytest.mark.proves("task_control.a_strategy_that_remembers_is_found")
+@pytest.mark.parametrize(
+    ("kept_between", "day"),
+    [
+        pytest.param("seen.append(1); n = len(seen)", 0, id="a-count"),
+        pytest.param("seen.append(day.date); n = 1 + (min(seen) < day.date)", 1, id="a-first-day"),
+        pytest.param("n = int(np.random.default_rng().integers(1, 99))", 0, id="a-chance-draw"),
+    ],
+)
+def test_a_file_that_keeps_something_between_days_is_refused(
+    tmp_path: Path, kept_between: str, day: int
+) -> None:
+    """Asked the same days in the other order and afresh, it answers one differently: the first
+    such day is named, and its bytes are not kept."""
+    top = STARTS["hold-the-list"].partition("def positions")[0]
+    body = f"import numpy as np\nseen = []\n\ndef positions(day):\n    {kept_between}\n"
+    path = tmp_path / "strategies" / "mine.py"
+    path.parent.mkdir()
+    path.write_text(top + body + "    return {day.names[n]: 0.05}\n", encoding="utf-8")
+
+    failed = _check(tmp_path, "mine")["failed"]
+
+    assert failed["code"] == "strategy_check.remembers"
+    # a chance draw may answer a day twice alike, so any later day may be the first that differs
+    named = (
+        sample_days(FACTORS)[day:] if "random" in kept_between else sample_days(FACTORS)[day:][:1]
+    )
+    assert any(f"asked for {one.day.isoformat()}" in failed["what"] for one in named)
+    assert "keep nothing" in failed["change"]
+    assert not (tmp_path / CHECKED).exists()
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+def test_the_made_up_days_hold_what_trips_a_file() -> None:
+    """Names come and go, values and a sector are missing, and one name is young."""
+    days = sample_days(FACTORS)
+    everyone = {name for day in days for name in day.names}
+
+    assert len(days) == 12 and {len(day.names) for day in days} == {100}
+    assert len(everyone) == 103
+    assert all(np.isnan(day.factors).any() and None in day.sectors for day in days)
+    assert all(np.isnan(day.returns).any() for day in days)
+    volatility = days[0].factor_ids.index("vol_63")
+    assert np.nanmin(np.stack([day.factors[:, volatility] for day in days])) > 0
+    assert {read_strategy(text.encode()).universe for text in STARTS.values()} == {LIST}

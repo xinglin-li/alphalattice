@@ -1898,10 +1898,10 @@
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/panels/reader.py::_VALUES_VERIFIED"
       ],
-      "definition_line": 23,
-      "key": "whole Parquet byte SHA-256",
-      "dependency_coverage": "Partial: row_hash_factor_ids validator argument omitted from set key",
-      "invalidation_rule": "new file bytes; process end",
+      "definition_line": 31,
+      "key": "the body's catalog seal or settled file version, the row claim (schema, binding, year, part, row count, factors) and the chunk hash",
+      "dependency_coverage": "Every argument the check compares",
+      "invalidation_rule": "another body seal or file version; a full proof reads a writer's claim back",
       "size_bound": "unbounded",
       "bound_scope": "unbounded",
       "eviction": "none",
@@ -1911,7 +1911,7 @@
         "path_expression": "In-memory _VALUES_VERIFIED in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches successful panel row-value proofs by whole-file byte hash, checking changed bytes again and rebuilding after LRU eviction or capacity reconfiguration."
+      "description": "Keeps each Panel body this process proved to hold its rows and chunk hash, by its writer or by reading it back; changed bytes are proved again."
     },
     "src/alphalattice/foundation/feature_engine/panels/artifacts.py::PanelCompositionSession.__init__.self._identity_by_session::panel-composition-identity-cross-section-indexes": {
       "owner": "alphalattice.foundation.feature_engine",
@@ -3202,7 +3202,7 @@
         "src/alphalattice/control/product_host/composition/research_experiments.py::ResearchExperimentApplication._ledger_path"
       ],
       "definition_line": 3112,
-      "key": "Task UUID + recorded/current; entry record/fingerprint/implementation",
+      "key": "Task UUID + recorded/current; entry record/fingerprint/implementation; for a trained model its Task UUID, the identity of every record read and its code",
       "dependency_coverage": "Entry dependencies revalidated; trust-boundary reads full",
       "invalidation_rule": "invalid fingerprint/currentness read rejects/removes",
       "size_bound": "unbounded",
@@ -4454,25 +4454,177 @@
       },
       "description": "Keeps verified Evidence bodies scoped to the file proof that admitted them."
     },
-    "src/alphalattice/control/product_host/maintenance/data_update.py::<module>._CARRIED_INPUTS::task-execution-input-statuses": {
+    "src/alphalattice/control/product_host/maintenance/data_update.py::<module>._KEPT_INPUTS::workspace-input-statuses": {
       "owner": "alphalattice.control.product_host",
       "defined_by": [
-        "src/alphalattice/control/product_host/maintenance/data_update.py::_CARRIED_INPUTS"
+        "src/alphalattice/control/product_host/maintenance/data_update.py::_KEPT_INPUTS"
       ],
-      "definition_line": 164,
-      "key": "confined workspace root, data update binding and transition flag",
+      "definition_line": 165,
+      "key": "confined workspace root and data update binding",
       "dependency_coverage": "Each later read rechecks the held status by its recorded revisions (InputStatus.recheck) and reads it whole when one moved",
-      "invalidation_rule": "a moved readiness record, data revision, active Panel or readiness input; the end of the Task execution's resource lifetime",
+      "invalidation_rule": "a moved readiness record, data revision, active Panel, readiness input or research foundation",
       "size_bound": "4 entries",
-      "bound_scope": "one Task execution",
-      "eviction": "LRU at the bound; released when its execution's resource lifetime ends, whatever ends it",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
       "safe_to_drop": "Yes",
       "location": {
         "scope": "process",
-        "path_expression": "In-memory holder the advancement keeps for its one current Task execution, bound to _CARRIED_INPUTS"
+        "path_expression": "In-memory _KEPT_INPUTS; inside a full proof, that proof's own values"
       },
       "source_commit": "0aa95337f5c5c30427664dd33f9e2f4cc0075325",
-      "description": "Carries each input status a Task execution read whole to its later stages, which recheck it instead of reading it whole again."
+      "description": "Keeps the input status the process last read whole for a workspace; a later request, Task or thread rechecks it instead of reading it whole again."
+    },
+    "src/alphalattice/control/product_host/composition/research_experiment_projection.py::factor_came": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/research_experiment_projection.py::factor_came"
+      ],
+      "definition_line": 356,
+      "key": "the readback of a Host's experiment owner, equal only for the same owner, and the Task's ID",
+      "dependency_coverage": "Yes: only a finished study is asked for, and its published results are written once; the line keeps the study's own figures and factor names, with no word of a language in it. A study that cannot be read raises and is not kept",
+      "invalidation_rule": "none is owed: another study has another Task ID, and another Host's owner is another key, held in memory with all it holds until the last of its lines is evicted or the process ends",
+      "size_bound": "512 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the study is read again through the Host",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory lru_cache of factor_came"
+      },
+      "description": "Keeps, of each finished factor study a session ran by itself, what it was asked and came to, since the research log says them at every visit."
+    },
+    "src/alphalattice/control/product_host/composition/strategy_scorecards.py::kept_line": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/strategy_scorecards.py::kept_line"
+      ],
+      "definition_line": 34,
+      "key": "workspace folder and the content identity of a scorecard",
+      "dependency_coverage": "Yes: a scorecard is named by its content and is written once; no other input is read",
+      "invalidation_rule": "none is owed: another scorecard has another name; process end",
+      "size_bound": "1024 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the scorecard is opened again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory lru_cache of kept_line"
+      },
+      "description": "Keeps, of each scorecard, the few figures a list of tries shows, since a list reads every try of the workspace at each visit."
+    },
+    "src/alphalattice/control/product_host/composition/company_days.py::<module>._HELD::opened-company-days": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/company_days.py::_HELD"
+      ],
+      "definition_line": 259,
+      "key": "workspace folder, when its prices were last written, and the day opened: the publication of its update, or the saved book's id and the day, or the day alone",
+      "dependency_coverage": "Yes: the days read are those of the publication named, up to the last price held",
+      "invalidation_rule": "another publication or a newer price has another key; process end",
+      "size_bound": "3 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the days are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _HELD in its module, instance, or call namespace"
+      },
+      "description": "Keeps the days, ranks and prices read for the books whose companies a person last opened, so the next company opens from memory."
+    },
+    "src/alphalattice/control/product_host/composition/company_days.py::<module>._ANSWERS::book-page-answers": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/company_days.py::_ANSWERS"
+      ],
+      "definition_line": 287,
+      "key": "workspace folder, when its prices were last written, the manifest's hash, History's lines of the updates and the reviews with its blocked entries, and the page's own selectors",
+      "dependency_coverage": "Yes: an update is sealed, so what the key holds names every state of it; how the committee stands on the update shown moves with the clock and is checked on each hit",
+      "invalidation_rule": "a changed key, or a committee that stands otherwise; no answer is kept while an update is under way or where it shows none; process end",
+      "size_bound": "4 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the answer is read and verified again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _ANSWERS in its module, instance, or call namespace"
+      },
+      "description": "Keeps the last answers of a book's own page, so a page opened again is not read and verified again."
+    },
+    "src/alphalattice/control/product_host/data_preparation/left_out.py::<module>._HELD::set-aside-companies": {
+      "owner": "alphalattice.control.product_host.data_preparation",
+      "defined_by": [
+        "src/alphalattice/control/product_host/data_preparation/left_out.py::_HELD"
+      ],
+      "definition_line": 39,
+      "key": "market store's path, when it was last written, the session, and the companies asked of",
+      "dependency_coverage": "Yes: what is read comes from the store as last written and the session named",
+      "invalidation_rule": "a newer price, another session or other companies have another key; process end",
+      "size_bound": "4 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the store is read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _HELD in its module, instance, or call namespace"
+      },
+      "description": "Keeps which companies the last sessions asked of could not judge, so the data page reads them from memory."
+    },
+    "src/alphalattice/control/product_host/publication/goals.py::<module>._ENTRIES::goal-entries": {
+      "owner": "alphalattice.control.product_host.publication",
+      "defined_by": [
+        "src/alphalattice/control/product_host/publication/goals.py::_ENTRIES"
+      ],
+      "definition_line": 264,
+      "key": "the folder of a goal's entries; within it each entry's file name, size and time of writing",
+      "dependency_coverage": "Yes: an entry is written once and never changed, and the folder is listed again at every ask",
+      "invalidation_rule": "a file added or changed is read, and one that is gone leaves the answer, at the next ask; process end",
+      "size_bound": "1024 folders and 32 MiB",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the entries are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _ENTRIES in its module, instance, or call namespace"
+      },
+      "description": "Keeps what each goal's entries said, so a page's asks list the folder and open only what is new."
+    },
+    "src/alphalattice/capabilities/domain_contracts/source_identity.py::<module>._LISTED::source-form-names": {
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "defined_by": [
+        "src/alphalattice/capabilities/domain_contracts/source_identity.py::_LISTED"
+      ],
+      "definition_line": 954,
+      "key": "the cache folder of source forms",
+      "dependency_coverage": "Yes: a form is found by its source's own digest, so one another process adds later is a miss and is made again",
+      "invalidation_rule": "this process's own writes are added as they are made; process end",
+      "size_bound": "2 folders",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the folder is listed again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _LISTED in its module, instance, or call namespace"
+      },
+      "description": "Keeps the names in the cache folder of source forms, so a start lists it once and not for each module."
+    },
+    "src/alphalattice/control/product_host/data_preparation/left_out.py::<module>._LISTED::listed-companies": {
+      "owner": "alphalattice.control.product_host.data_preparation",
+      "defined_by": [
+        "src/alphalattice/control/product_host/data_preparation/left_out.py::_LISTED"
+      ],
+      "definition_line": 45,
+      "key": "market store's path, and when it and the Host's catalogue were last written",
+      "dependency_coverage": "Yes: the list and the roster admitted from it are rows of the store as last written",
+      "invalidation_rule": "a store written since has another key; process end",
+      "size_bound": "2 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the list is read and proved again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _LISTED in its module, instance, or call namespace"
+      },
+      "description": "Keeps the workspace's list and the roster admitted from it, so the reads of one page prove them once."
     }
   }
 }

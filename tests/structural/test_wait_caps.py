@@ -49,6 +49,7 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_chain",
         "_flow_allowance",
         "_committee_wait",
+        "_decision_wait",
         "road_run",
         "_review_steps",
         "_continue_steps",
@@ -59,10 +60,11 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
     # A Codex wake is sent by the Host from the Task's journal, never by the client. An agent
     # verb's chain (the chained verbs) takes one deadline from its cap in `_chain` and
     # waits only through `_follow`, in its `followed` method, reviewed with the deadline owners.
-    # A goal's and a floor's waits wait at the Host (its long poll), each read through restarts.
+    # A goal's, a floor's and an asked question's waits wait at the Host (its long poll), each
+    # read through restarts.
     # A road's run waits at the Host too (ROAD_RUN's wait_seconds), each read through restarts;
     # the review verbs and the Codex queue check take their one deadline and wait only through it.
-    hosted = {"_wait_for_goal", "_committee_wait", "road_run"}
+    hosted = {"_wait_for_goal", "_committee_wait", "_decision_wait", "road_run"}
     bounded = {
         "_review_steps",
         "_continue_steps",
@@ -115,6 +117,8 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             "_chain",
             "_flow_allowance",
             "_committee_wait",
+            # An asked question's wait has its own two minutes and ends when the page closes.
+            "_decision_wait",
             # A road's run reads the Host's ROAD_RUN in bounded waits through restarts until its
             # one deadline; the review verbs make that deadline and give it to it, and the Codex
             # queue check spends it on its one Activity read.
@@ -136,6 +140,8 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # Keyed submission spends one deadline across the bundle, packet and admission turns.
             # The registry lock protects lookup; the per-key wait uses remaining time.
             ("control/product_host/composition/answer_turns.py", "bounded_answer_turn"),
+            ("control/product_host/composition/answer_turns.py", "bundle_turn"),
+            ("control/product_host/composition/answer_turns.py", "_taken"),
             (
                 "control/product_host/composition/evidence_analysis_submit.py",
                 "submit_analyst_analysis",
@@ -165,6 +171,9 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # floor's next moment) within the request's wait_seconds, re-reading each wake.
             ("control/product_host/composition/goals.py", "_narrative_moved"),
             ("control/product_host/composition/committee.py", "read_addressed"),
+            # An asked question's read waits on its answer's event within the request's
+            # wait_seconds, only while the Workbench is open.
+            ("control/product_host/composition/person_answers.py", "question_read"),
             # A detached start spends one deadline on its Host's ready byte, its exit and the
             # serving check, and stops a Host that said neither by it.
             ("control/product_host/serving.py", "_heard_from"),

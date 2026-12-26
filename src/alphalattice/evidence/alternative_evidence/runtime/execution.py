@@ -44,6 +44,12 @@ import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
+from alphalattice.capabilities.domain_contracts.spawn import (
+    TreeMemory,
+    TreeReading,
+    TreeReservation,
+    host_tree_memory,
+)
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     BUSY_SAMPLER,
     RuntimeCapacityRequest,
@@ -239,7 +245,9 @@ def memory_reading() -> dict[str, Any] | None:
     not read included, as Linux's parent snapshot raises), so a boundary's sample is omitted and
     never fails the transition that takes it."""
     try:
-        reading: dict[str, Any] = tree_reading(psutil)
+        serving = host_tree_memory()
+        parents = None if serving is None or serving.parents is None else serving.parents()
+        reading: dict[str, Any] = tree_reading(psutil, parents)
     except (OSError, ValueError, psutil.Error) as error:
         _LOG.warning("the memory reading was omitted: %r", error)
         return None
@@ -530,8 +538,6 @@ class _TaskCpuAdmission:
     shared: bool
     rank: LeaseRank
     solo: bool
-    reserved: int
-    """The bytes the Host's tree may still add for this Task (`TaskCpuLeases.bind_tree_budget`)."""
     memory_wait: str | None
     """Why it waited for a release before its grant, when the tree had no room for it."""
 
@@ -563,9 +569,9 @@ class TaskCpuLeases:
     not fit, and waits right behind it (`yield_at_work_item`); a parked holder still counts
     as running, so a waiter that must run alone waits for it to end.
 
-    Once the Host binds its tree's budget (`bind_tree_budget`), each admitted Task also reserves
-    what its tree may add, and an `ordinary` waiter whose reservation does not fit beside the
-    admitted Tasks' waits for a release (`_room_for`).
+    Once the Host binds its tree (`bind_tree_memory`), each admitted Task also reserves what its
+    tree may add in the tree's one ledger, beside its Tasks' buffers, and an `ordinary` waiter
+    whose reservation does not fit waits for a release (`_reserve`).
     """
 
     def __init__(self) -> None:
@@ -576,40 +582,41 @@ class TaskCpuLeases:
         self._requests: dict[UUID, _TaskCpuAdmission] = {}
         self._policy: tuple[CpuBudget, MachineLoad, str] | None = None
         self._released = 0
-        self._tree: Callable[[], tuple[int, int] | str | None] | None = None
-        self._base = 0
-        """What the tree held when the first of the admitted Tasks took its grant."""
+        self._memory: Callable[[], TreeMemory | None] | None = None
 
-    def bind_tree_budget(self, read: Callable[[], tuple[int, int] | str | None]) -> None:
-        """Bind the one meter's reading of the Host's tree with its budget, as (held, budget)
-        bytes; None while no budget is configured; else why either could not be read, which
-        admits no Task beside the admitted ones. From then on admission keeps each Task's
-        reservation within that budget."""
-        self._tree = read
+    def bind_tree_memory(self, memory: Callable[[], TreeMemory | None]) -> None:
+        """Bind the Host's serving tree, in whose one ledger each admitted Task reserves; with no
+        tree, or one with no budget, every Task is admitted as cores allow."""
+        self._memory = memory
 
-    def _room_for(
-        self, waiter: _Waiter, reading: tuple[int, int] | str | None, reserve: int
-    ) -> str | None:
-        """Why the Host's tree has no room for the waiter's reservation beside the admitted
-        Tasks, or None. Those Tasks may not have grown yet, so the tree may still reach what it
-        held when the first of them took its grant plus each one's reservation, or what it holds
-        now if that is more. A Task with none admitted beside it always starts. The Daily's Task
-        keeps its own memory admission (the Host's refusal and `yield_at_work_item`'s reread),
-        so a holder parked behind it never waits on a release that cannot come. `reading` is
-        the one reading this decision takes, and `reserve` the waiter's bytes taken from it."""
-        if self._tree is None or not self._requests or waiter.rank == "daily":
+    def _ledger_released(self) -> None:
+        """A reservation came back to the tree's ledger: let the waiters look again."""
+        with self._turn:
+            self._turn.notify_all()
+
+    def _reserve(
+        self, waiter: _Waiter, amount: Callable[[TreeReading], int]
+    ) -> TreeReservation | str | None:
+        """The waiter's reservation in the Host tree's one ledger, or why it waits for a release;
+        None when it starts with nothing charged. A Task with none admitted beside it always
+        starts, charged past the budget if need be. So does the Daily's Task, which keeps its own
+        memory admission (the Host's refusal and `yield_at_work_item`'s reread), so a holder
+        parked behind it never waits on a release that cannot come. The lock order is this
+        lease's `_turn`, then the ledger's own, never the reverse."""
+        memory = None if self._memory is None else self._memory()
+        if memory is None:
+            amount(None)  # the grant is still sized, by its cores alone
             return None
-        if reading is None or isinstance(reading, str):
-            return reading
-        held, budget = reading
-        promised = self._base + sum(admitted.reserved for admitted in self._requests.values())
-        reach = max(held, promised) + reserve
-        if reach <= budget:
+        memory.watch(self._ledger_released)
+        starts = not self._requests or waiter.rank == "daily"
+        answer = memory.reserve(amount, force=starts)
+        if answer.outcome == "admitted":
+            return answer
+        if starts or answer.why is None:
             return None
-        return (
-            f"the Host's tree may reach {reach} of its {budget} bytes beside "
-            f"{len(self._requests)} admitted Task(s)"
-        )
+        if answer.outcome == "unprovable":  # an unread tree admits none beside the admitted
+            return answer.why
+        return f"{answer.why} beside {len(self._requests)} admitted Task(s)"
 
     def memory_wait(self, task_id: UUID) -> str | None:
         """Why the admitted Task waited for a release before its grant, or None."""
@@ -668,11 +675,11 @@ class TaskCpuLeases:
         alone: bool = False,
         live_workers: bool = False,
         rank: LeaseRank = "ordinary",
-        reserve: int | Callable[[tuple[int, int] | str | None, int], int] = 0,
+        reserve: int | Callable[[TreeReading, int], int] = 0,
     ) -> Iterator[int]:
         """Hold the reader grant and a ceiling for eligible workers until the Task ends, and
         reserve `reserve` bytes of the Host's tree for it while it runs. A callable reserve is
-        taken at the grant, under this ledger's lock, from the reading of the tree the grant
+        taken at the grant, under the tree ledger's lock, from the reading of the tree the grant
         decides on and the cores it grants.
 
         The width it grants never exceeds the logical processors less the capacity request's
@@ -700,28 +707,27 @@ class TaskCpuLeases:
             ticket = _Waiter(rank, alone or live_workers, places > 1, wanted)
             self._waiting.append(ticket)
             memory_wait: str | None = None
-            reading: tuple[int, int] | str | None = None
-            reserved = 0
+            reservation: TreeReservation | None = None
 
             def own_turn() -> bool:
-                nonlocal memory_wait, reading, reserved
+                nonlocal memory_wait, reservation
                 if self._waiting[0] is not ticket or not self._fits(ticket):
                     return False
-                # One reading decides the room, the reservation and the first holder's base.
-                needed = not self._requests or rank != "daily" or callable(reserve)
-                reading = self._tree() if self._tree is not None and needed else None
                 share = wanted(len(self._leases)).cpu
-                reserved = reserve(reading, share) if callable(reserve) else reserve
-                refused = self._room_for(ticket, reading, reserved)
-                if refused is not None and memory_wait is None:
-                    memory_wait = refused
-                    _LOG.info("Task %s waits for a release: %s", task_id, refused)
-                return refused is None
+                answer = self._reserve(
+                    ticket,
+                    lambda tree: reserve(tree, share) if callable(reserve) else reserve,
+                )
+                if isinstance(answer, str):
+                    if memory_wait is None:
+                        memory_wait = answer
+                        _LOG.info("Task %s waits for a release: %s", task_id, answer)
+                    return False
+                reservation = answer
+                return True
 
             try:
                 self._turn.wait_for(own_turn)
-                if not self._requests and self._tree is not None:
-                    self._base = reading[0] if isinstance(reading, tuple) else 0
                 others = len(self._leases)
                 amount = wanted(others)
                 if not others:
@@ -743,9 +749,12 @@ class TaskCpuLeases:
                     shared=places > 1 or bool(others),
                     rank=rank,
                     solo=ticket.solo,
-                    reserved=reserved,
                     memory_wait=memory_wait,
                 )
+            except BaseException:
+                if reservation is not None:
+                    reservation.release()
+                raise
             finally:
                 self._waiting.remove(ticket)
                 self._turn.notify_all()
@@ -758,6 +767,8 @@ class TaskCpuLeases:
                 self._leases.release(self._leases.held(task_id) or granted)
                 del self._requests[task_id]
                 self._released += 1
+                if reservation is not None:
+                    reservation.release()
                 self._turn.notify_all()
 
     def _yield_wanted(self, holder: UUID) -> bool:

@@ -36,6 +36,8 @@ _USE: Final = {
     "updates; say stop to turn it off.",
     "FIRST_USE_DELEGATION": "AlphaLattice may use the network for this step, under the first "
     "use's delegation, which ends with its goal.",
+    "TRYOUT_DELEGATION": "AlphaLattice may use the network for this step, under your five-minute "
+    "trial, which closes it when the trial ends.",
 }
 _YES_SCOPE: Final = (
     "this workspace's daily updates, and SEC filings at the default budget, until the person "
@@ -80,11 +82,14 @@ class NetworkAccess:
         Returns:
             ``under``, ``words`` and, for a relayed yes, where it came from (``yes``).
         """
+        goal = (self.set_by or {}).get("delegation")
         under = (
-            "FIRST_USE_DELEGATION"
-            if self.set_by and "delegation" in self.set_by
+            "TRYOUT_DELEGATION"
+            if a_trials(goal)
+            else "FIRST_USE_DELEGATION"
+            if goal
             else "RELAYED_YES"
-            if self.set_by
+            if "relayed_by" in (self.set_by or {})
             else "PERSON"
         )
         origin = {"yes": self.set_by} if under == "RELAYED_YES" else {}
@@ -134,10 +139,13 @@ class NetworkAccess:
             "network_allowed": self.allowed,
             "decided_by": self.decided_by,
             "detail": (
-                "The first-use goal delegates the network decision to its agent "
+                words[self.decided_by]
+                if self.allowed or not delegated
+                else "The five-minute trial's goal delegates the network decision to its agent "
+                "until the trial ends."
+                if a_trials(delegation)
+                else "The first-use goal delegates the network decision to its agent "
                 "for the goal's hours."
-                if delegated and not self.allowed
-                else words[self.decided_by]
             ),
             "next_action": (
                 "STOP_AND_TELL_PERSON_NETWORK_IS_HELD_OFFLINE"
@@ -148,6 +156,8 @@ class NetworkAccess:
                 if self.decided_by == "RUN_HELD_OFFLINE"
                 else "RETRY_THE_REFUSED_STEP"
                 if self.allowed
+                else "SET_NETWORK_UNDER_THE_TRIALS_DELEGATION"
+                if delegated and a_trials(delegation)
                 else "SET_NETWORK_UNDER_FIRST_USE_DELEGATION"
                 if delegated
                 else "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
@@ -166,6 +176,11 @@ class NetworkAccess:
         }
 
 
+def a_trials(delegation: str | None) -> bool:
+    """Whether a delegation is a five-minute trial's goal, not a first use's."""
+    return delegation is not None and delegation.startswith("tryout-goal:")
+
+
 def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str] | None, bool]:
     """The control's setting, the delegation that set it, and whether it is the person's own."""
     path = workspace / CONTROL_PATH
@@ -177,11 +192,12 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
         return False, None, False  # An unreadable control fails closed.
     # Anything but the two mappings the writer writes reads as closed (OP5): a person's
     # (version 1), or a delegation's, open only until its end (version 2, OP19), or the
-    # person's yes an agent relayed (version 3, OP23).
+    # person's yes an agent relayed (version 3, OP23), or their click on a question (version 5).
     keys = {1: {"schema", "version", "network_enabled"}}
     keys[2] = keys[1] | {"delegation", "until"}
     keys[3] = keys[1] | {"relayed_by"}
     keys[4] = keys[3] | {"words", "asked", "at"}
+    keys[5] = keys[1] | {"asked", "at"}
     if (
         not isinstance(record, dict)
         or record.get("schema") != _SCHEMA
@@ -192,7 +208,7 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
         return False, None, False
     if record["version"] == 1:
         return bool(record["network_enabled"]), None, True
-    if record["version"] in {3, 4}:
+    if record["version"] in {3, 4, 5}:
         try:
             return bool(record["network_enabled"]), _yes_origin(record), True
         except ValueError:
@@ -208,22 +224,23 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
 
 
 def _yes_origin(record: Mapping[str, object]) -> dict[str, str]:
-    """Where a relayed yes came from; an older record says what it lacks.
+    """Where a yes came from; an older record says what it lacks.
 
-    Who relayed it, the person's words, the question, when (UTC beside the Host's local time)
-    and what it answers.
+    A relayed one: who relayed it, the person's words, the question, when (UTC beside the Host's
+    local time) and what it answers. The person's own click: the question and when.
     """
-    origin = {"relayed_by": str(record["relayed_by"])}
     if record["version"] == 3:
-        return origin | {"origin": _YES_UNRECORDED}
+        return {"relayed_by": str(record["relayed_by"]), "origin": _YES_UNRECORDED}
     at = datetime.fromisoformat(str(record["at"]))
-    return origin | {
-        "words": str(record["words"]),
+    origin = {
         "asked": str(record["asked"]),
         "at": at.isoformat(),
         "at_host_local": at.astimezone().isoformat(timespec="seconds"),
-        "scope": _YES_SCOPE,
     }
+    if record["version"] == 5:
+        return origin
+    by, words = str(record["relayed_by"]), str(record["words"])
+    return {"relayed_by": by, "words": words, **origin, "scope": _YES_SCOPE}
 
 
 def persons_stop(workspace: Path | None, now: datetime) -> bool:
@@ -261,7 +278,36 @@ def network_access(
         raise TypeError("network_access reads a workspace control on the caller's clock: pass now")
     else:
         control, set_by, persons = _control(workspace, now)
-    held = (set_by, persons, bool(control and set_by and "delegation" in set_by))
+    return _effective(control, set_by, persons, environment)
+
+
+def standing_access(
+    workspace: Path,
+    *,
+    enabled: bool | None,
+    now: datetime,
+    environment: Mapping[str, str] | None = None,
+) -> NetworkAccess | None:
+    """What decides network access where the person's own setting already is ``enabled``.
+
+    One read of the control serves the comparison and the answer. The setting is compared past an
+    offline hold, which the answer still names. None where the setting differs or is not theirs.
+    """
+    control, set_by, persons = _control(workspace, now)
+    if not persons or control is not enabled:
+        return None
+    return _effective(control, set_by, persons, environment)
+
+
+def _effective(
+    control: bool | None,
+    set_by: dict[str, str] | None,
+    persons: bool,
+    environment: Mapping[str, str] | None,
+) -> NetworkAccess:
+    """The access one reading of the control gives under the offline holds."""
+    goal = (set_by or {}).get("delegation")
+    held = (set_by, persons, bool(control and goal and not a_trials(goal)))
     if running_held_offline():
         return NetworkAccess(False, "RUN_HELD_OFFLINE", *held)
     if offline(environment):
@@ -278,6 +324,7 @@ def set_network_access(
     delegation: str | None = None,
     until: datetime | None = None,
     relayed: tuple[str, str, str] | None = None,
+    asked: str | None = None,
     now: datetime,
 ) -> NetworkAccess:
     """Atomically persist the typed workspace setting and read effective permission.
@@ -289,6 +336,7 @@ def set_network_access(
         until: When that delegation's setting ends; after it the control reads closed.
         relayed: The agent session that relayed the person's yes, their words and the question
             asked, kept with the Host's time.
+        asked: The question the person's own click answered, kept with the Host's time.
         now: The Host's clock, on which ``until`` was computed and is read back.
 
     Returns:
@@ -301,8 +349,11 @@ def set_network_access(
     if delegation is not None and until is not None:
         record.update(version=2, delegation=delegation, until=until.isoformat())
     elif relayed is not None:
-        by, words, asked = relayed
-        record.update(version=4, relayed_by=by, words=words, asked=asked)
+        by, words, question = relayed
+        record.update(version=4, relayed_by=by, words=words, asked=question)
+    elif asked is not None:
+        record.update(version=5, asked=asked)
+    if "asked" in record:
         record["at"] = now.astimezone(UTC).isoformat()
     path = workspace / CONTROL_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -319,4 +370,5 @@ __all__ = [
     "network_access",
     "persons_stop",
     "set_network_access",
+    "standing_access",
 ]

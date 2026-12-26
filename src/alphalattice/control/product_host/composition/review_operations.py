@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 from alphalattice.control.product_host.composition.evidence_review_delivery import (
     EvidenceReviewDelivery,
 )
+from alphalattice.control.product_host.composition.evidence_tryout import TryoutSelector
 from alphalattice.control.product_host.composition.host_answer_submission import (
     submit_agent_answer,
     submit_evidence_analysis,
@@ -36,6 +37,7 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
 )
 from alphalattice.control.product_host.composition.roads import ROAD_STEP
 from alphalattice.control.task_control.registry import TaskNotFoundError
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -60,6 +62,25 @@ if TYPE_CHECKING:
 _BUNDLE_READER_SECONDS = 30 * 60
 """A prepared external read has a bounded turn, and a continued preparation renews it."""
 
+_BOOK_REVIEW_OPERATIONS = frozenset(
+    {
+        "EVIDENCE_CRO",
+        "EVIDENCE_CRO_EXPORT",
+        "EVIDENCE_REFRESH",
+        "EVIDENCE_PREVIEW",
+        "EVIDENCE_PREPARE",
+        "EVIDENCE_LEDGER",
+        "EVIDENCE_PACKET",
+        "EVIDENCE_CONTINUE",
+        "EVIDENCE_ANALYSIS_SUBMIT",
+        "EVIDENCE_SELECT",
+        "CRO_REVIEW",
+        "CRO_REVIEW_DOSSIER",
+        "CRO_REVIEW_FINDING",
+        "CRO_REVIEW_SUBMIT",
+    }
+)
+
 
 def execute(
     operations: host.PortfolioResearchOperations,
@@ -73,10 +94,51 @@ def execute(
     """Dispatch an Evidence or committee review operation."""
     if operations.review is None:
         raise ValueError("product_host.evidence_review_not_configured")
-    selector = _selector(request)
+    book = _selector(request)
+    is_tryout = operations.workspace_manifest.purpose == "TRYOUT"
+    if request.tryout_ranking_hash is not None:
+        if not is_tryout or book is not None:
+            return refused("tryout.ranking_unreadable")
+        if request.operation not in {
+            "EVIDENCE_PREPARE",
+            "AGENT_BUNDLE_PREPARE",
+            "EVIDENCE_ANALYSIS_SUBMIT",
+        }:
+            return refused("tryout.no_book")
+        if request.operation == "EVIDENCE_ANALYSIS_SUBMIT" and accepted_bundle is None:
+            return refused("agent_bundle.analyst_task_required")
+        selector = TryoutSelector(request.tryout_ranking_hash)
+        if request.operation == "EVIDENCE_PREPARE":
+            return _prepare_tryout(operations, selector, caller)
+    else:
+        selector = book
+        if is_tryout and request.operation in _BOOK_REVIEW_OPERATIONS:
+            return refused("tryout.no_book")
     match request.operation:
         case "AGENT_BUNDLE_PREPARE":
             assert request.agent_role is not None and request.bundle_directory is not None
+            if isinstance(selector, TryoutSelector) and request.agent_role != "ANALYST":
+                return refused("tryout.no_book")
+            if (
+                is_tryout
+                and request.agent_role == "ANALYST"
+                and not isinstance(selector, TryoutSelector)
+            ):
+                return refused("tryout.no_book")
+            if isinstance(selector, TryoutSelector):
+                if request.task_id is None:
+                    return refused("agent_bundle.analyst_task_required")
+                offered = selector.analyst_request(
+                    operations.workspace_session.workspace, request.task_id
+                )
+                directory = offered["bundle_directory"]
+                if bundle_directory_key(request.bundle_directory) != bundle_directory_key(
+                    directory
+                ):
+                    return {
+                        **refused("tryout.analyst_directory_not_offered"),
+                        "next_requests": {"analyst_bundle": offered},
+                    }
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
@@ -87,6 +149,8 @@ def execute(
                     if not task_required or missing.task_id != request.task_id:
                         raise
                     return {"status": "REFUSED", "failure_code": "committee.update_task_unknown"}
+            if is_tryout and request.agent_role == "CRO" and dated is None:
+                return refused("tryout.no_book")
             now, store, file = (
                 operations.dispatcher.clock(),
                 operations.goals.store,
@@ -144,6 +208,7 @@ def execute(
                                 now,
                                 str(Path(route_directory) / Path(folder).name),
                                 workspace=route_workspace,
+                                held=held is not None,
                             )[1]
                             or ()
                         )
@@ -153,6 +218,9 @@ def execute(
                     issue_view=lambda: operations.data_issues.readback(
                         limit=50, delegated_by=operations._data_decisions(caller)
                     ),
+                    trial_publication_hash=str(dated[1]["analysis_publication_hash"])
+                    if is_tryout and dated is not None
+                    else None,
                 )
             except (PortfolioEvidenceReviewError, ValueError) as error:
                 refusal = _review_bundle_refusal(error, request.agent_role, selector)
@@ -441,6 +509,53 @@ def execute(
                 body, accepted_bundle, accepted_receipt=accepted_receipt
             )
     raise ValueError("portfolio_research.operation_unknown")
+
+
+def _prepare_tryout(
+    operations: host.PortfolioResearchOperations,
+    selector: TryoutSelector,
+    caller: str,
+) -> dict[str, object]:
+    """Follow the open trial's ranking into its single Evidence preparation."""
+    from .tryout_ranking import read_tryout_ranking  # lazy: the trial's ranking owner
+
+    app = operations.review
+    assert app is not None
+    goal = operations.goals.attributed_goal(REQUEST_PROVENANCE.get())
+    if goal is None or goal.declaration.kind != "TRYOUT" or goal.state != "OPEN":
+        return refused("tryout.ranking_unreadable")
+    try:
+        # HTTP requests share the Goal owner and the Host's workspace writer lease.
+        with operations.goals.store.lock:
+            current = operations.goals.store.head(goal.goal_id)
+            if current is None or current.state != "OPEN":
+                return refused("tryout.ranking_unreadable")
+            outcome = app.prepare_tryout(
+                selector,
+                dispatcher=operations.dispatcher,
+                read_ranking=lambda artifact_hash: read_tryout_ranking(
+                    operations.workspace_session.workspace,
+                    operations.workspace_manifest,
+                    goal_id=goal.goal_id,
+                    artifact_hash=artifact_hash,
+                ),
+                goal_id=goal.goal_id,
+                workspace_id=operations.workspace_manifest.workspace_id,
+                caller=caller,
+            )
+    except ValueError as error:
+        code = public_failure(error, "product_host.evidence_review_failed")
+        if code not in {
+            "tryout.ranking_not_ready",
+            "tryout.ranking_unreadable",
+            "tryout.review_holdings_unmapped",
+        }:
+            raise
+        return refused(code)
+    body = _review_outcome_body(outcome)
+    if outcome.task_id is not None:
+        body["next_requests"] = {"task": {"operation": "STATUS", "task_id": str(outcome.task_id)}}
+    return body
 
 
 def _review_bundle_refusal(

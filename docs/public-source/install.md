@@ -1,10 +1,10 @@
 # Install and start / 安装并启动
 
-## Start AlphaLattice 0.2.16
+## Start AlphaLattice 0.3.0
 
 Open a terminal in the folder where you want your workspace. Run the
-command for your shell. It installs [0.2.16 from PyPI](https://pypi.org/project/alphalattice/0.2.16/)
-with the package versions its [release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.16)
+command for your shell. It installs [0.3.0 from PyPI](https://pypi.org/project/alphalattice/0.3.0/)
+with the package versions its [release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.3.0)
 locks, and starts the local Host. It uses the `alphalattice-workspace` and
 `alphalattice-data` subfolders, so an older Host can keep serving on its own
 machine data root. Open the Workbench
@@ -25,10 +25,10 @@ folder is missing, create it again or pass `--data-root` with the absolute path
 to the new data root. See [Getting started](getting-started.md) for system
 prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 
-## 启动 AlphaLattice 0.2.16
+## 启动 AlphaLattice 0.3.0
 
-在你选定的工作区目录中打开终端，执行适合当前终端的命令。它会[从 PyPI 安装 0.2.16](https://pypi.org/project/alphalattice/0.2.16/)，
-依赖版本以[该版本的发布文件](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.16)锁定的为准，然后启动本地 Host，并使用 `alphalattice-workspace` 和
+在你选定的工作区目录中打开终端，执行适合当前终端的命令。它会[从 PyPI 安装 0.3.0](https://pypi.org/project/alphalattice/0.3.0/)，
+依赖版本以[该版本的发布文件](https://github.com/xinglin-li/alphalattice/releases/tag/v0.3.0)锁定的为准，然后启动本地 Host，并使用 `alphalattice-workspace` 和
 `alphalattice-data` 子目录。旧版 Host 可继续使用自己的机器数据根目录。打开 Host
 打印的 Workbench 链接。这个 Host 在终端中运行，按 Ctrl+C 停止它。它停止后，受支持的工作区命令会在后台启动一个 Host
 （帮助命令不会；再次运行本页的 `serve` 命令仍会在终端中运行 Host）。关闭终端后，后台 Host 会继续运行。没有待处理的工作时，空闲十五分钟后会自动停止。
@@ -45,42 +45,42 @@ prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 ### Windows PowerShell
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.16 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.0 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 ### macOS and Linux / macOS 和 Linux
 
 ```bash
-if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.2.16 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.0 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' >&2; false; fi
 ```
 
 ## From a downloaded release folder
 
-If you downloaded `alphalattice-0.2.16-py3-none-any.whl`,
+If you downloaded `alphalattice-0.3.0-py3-none-any.whl`,
 `alphalattice-runtime-requirements.txt` and `alphalattice-runtime-overrides.txt` into one
 folder, open a terminal inside that folder and run the command for your shell. It names the
 three files by their relative paths, so it works when the folder's path holds a space
 (uv splits an `--overrides` path at its spaces). It starts the same Host as the commands
 above, with the workspace and data in subfolders of this folder. For Codex, also save the
-release's [`.codex/config.toml`](https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.2.16/.codex/config.toml)
+release's [`.codex/config.toml`](https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.0/.codex/config.toml)
 as `.codex/config.toml` in this folder, then open a new session there: Codex starts
 AlphaLattice's server only when a session starts.
 
 ## 从已下载的发布文件夹启动
 
-如果你已把 `alphalattice-0.2.16-py3-none-any.whl`、`alphalattice-runtime-requirements.txt`
+如果你已把 `alphalattice-0.3.0-py3-none-any.whl`、`alphalattice-runtime-requirements.txt`
 和 `alphalattice-runtime-overrides.txt` 下载到同一个文件夹，请在该文件夹中打开终端，执行适合当前终端的命令。
 命令以相对路径指定这三个文件，因此文件夹路径含空格时也能运行（uv 会在空格处拆开 `--overrides` 的路径）。
 它启动的 Host 与上面的命令相同，工作区和数据位于该文件夹的子目录中。使用 Codex 时，请再把该版本的
-[`.codex/config.toml`](https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.2.16/.codex/config.toml)
+[`.codex/config.toml`](https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.0/.codex/config.toml)
 保存为该文件夹中的 `.codex/config.toml`，然后在这个文件夹里新开一个会话：Codex 只在会话开始时启动 AlphaLattice 的服务。
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from ./alphalattice-0.2.16-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from ./alphalattice-0.3.0-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 ```bash
-if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from ./alphalattice-0.2.16-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from ./alphalattice-0.3.0-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' >&2; false; fi
 ```
 
 ## First-use doctor
@@ -113,11 +113,11 @@ wheel 已附带构建好的工作台，doctor 会报告这些资源是否就绪�
 绑定该会话，无需配置或绑定步骤。
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.16 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.0 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 ```bash
-if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.2.16 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.0 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' >&2; false; fi
 ```
 
 ## Claude Code
@@ -134,13 +134,35 @@ your agent the [repository link and a research intent](getting-started.md).
 /plugin install alphalattice --marketplace xinglin-li/alphalattice
 ```
 
-The installed plugin runs `alphalattice-mcp` from the session's path. When a release runner
+The plugin starts AlphaLattice's server through uv, with nothing else to install first
+([how it starts](cli.md#mcp-over-stdio)). When a release runner
 loads a plugin copy for an isolated wheel, that copy's manifest starts MCP through the
 same resolver, wheel and dependency arguments as the recorded AlphaLattice launch.
 
-已安装的插件会运行会话路径中的 `alphalattice-mcp`。发布运行器使用隔离 wheel 加载
+插件通过 uv 启动 AlphaLattice 的服务，不需要先安装别的东西（[启动方式](cli.md#mcp-over-stdio)）。发布运行器使用隔离 wheel 加载
 插件副本时，副本的清单会用 AlphaLattice 启动记录中的同一解析器、wheel 和依赖参数
 启动 MCP 服务器。
+
+## Codex
+
+Run these two commands in a terminal, or give them to Codex and ask it to run them. Then
+open a new session in the folder you want to work in and send your request. Plugins work in
+the Codex terminal and in the ChatGPT desktop app, not in the IDE extension.
+
+在终端里运行下面两条命令，也可以把它们发给 Codex，让它替你运行。然后在你要使用的文件夹里打开一个
+新会话，发出你的要求。插件可用于 Codex 终端和 ChatGPT 桌面应用，IDE 扩展不支持。
+
+```text
+codex plugin marketplace add xinglin-li/alphalattice
+codex plugin add alphalattice@alphalattice-tools
+```
+
+You do not have to trust the folder for the plugin's server to start. In a folder where you
+want no plugin, use the [downloaded release folder](#from-a-downloaded-release-folder)
+and its Codex settings instead.
+
+插件的服务启动时，不要求你先信任这个文件夹。如果不想安装插件，请改用上面的已下载发布文件夹和其中的
+Codex 配置。
 
 ## Remove AlphaLattice / 卸载 AlphaLattice
 

@@ -328,8 +328,9 @@ def test_real_task_events_follow_the_attributed_goal_and_preserve_manual_reading
         failure_code="study_verification_sweep.not_admitted",
         observed_at=live.clock(),
     )
-    # Retain an actual data owner's issue and preview. Its exact case is attributed
-    # to this Goal; STOPPED_TASK is agent work, never forced into a person decision.
+    # Retain an actual data owner's two issues and their previews, each exact case attributed
+    # to this Goal: a book holds the first's company, so its choice is the person's; the second
+    # is the agent's own, as STOPPED_TASK is, never forced into a person decision.
     issues = live.operations.data_issues
     manifest = _manifest(20)
     manifest = replace(
@@ -341,14 +342,15 @@ def test_real_task_events_follow_the_attributed_goal_and_preserve_manual_reading
     ).assess_and_record(
         candidate_manifest=manifest,
         evidence=_evidence(
-            manifest, failed={0}, failure_code="data.unexplained_raw_move", extreme=True
+            manifest, failed={0, 1}, failure_code="data.unexplained_raw_move", extreme=True
         ),
         sector_by_listing_id=sectors,
         temporal_boundary=_temporal(),
         panel_impact=_panel_impact(manifest, sectors),
         observed_at=live.clock(),
     )
-    case = assessed.agent_cases[0]
+    case, own = assessed.agent_cases
+    issues.held_listings = lambda: case.listing_ids
     issues.market.readiness.save(
         market_profile_id=manifest.profile.market_profile_id,
         status="FEATURE_BUILDING",
@@ -363,18 +365,21 @@ def test_real_task_events_follow_the_attributed_goal_and_preserve_manual_reading
         failure_code=None,
         observed_at=live.clock(),
     )
-    offered = next(
-        value
-        for value in issues.readback()["next_requests"].values()
-        if value["operation"] == "DATA_ISSUE_PREVIEW"
-    )
-    request = PortfolioResearchOperationRequest(**offered)
-    answer = live.operations.execute(request, caller="HUMAN")
-    assert answer["status"] == "CONFIRMATION_REQUIRED"
-    # The same real attribution writer used for the retained checkpoints records
-    # this exact owner preview. No case/source membership is inferred by the UI.
-    goals.attribute(goal, request, answer, None)
-    assert str(goal_id) in goals.decision_attribution()["case_token", case.case_token]
+    offers = issues.readback()["next_requests"].values()
+    for token in (case.case_token, own.case_token):
+        offered = next(
+            value
+            for value in offers
+            if value["operation"] == "DATA_ISSUE_PREVIEW"
+            and value["data_issue_case_token"] == token
+        )
+        request = PortfolioResearchOperationRequest(**offered)
+        answer = live.operations.execute(request, caller="HUMAN")
+        assert answer["status"] == "CONFIRMATION_REQUIRED"
+        # The same real attribution writer used for the retained checkpoints records
+        # this exact owner preview. No case/source membership is inferred by the UI.
+        goals.attribute(goal, request, answer, None)
+        assert str(goal_id) in goals.decision_attribution()["case_token", token]
     capture("decision", blocked[0].task_id)
     stop = next(
         row for row in checkpoints[-1]["decisions"] if row.get("task_id") == str(blocked[0].task_id)
@@ -384,6 +389,10 @@ def test_real_task_events_follow_the_attributed_goal_and_preserve_manual_reading
         row for row in checkpoints[-1]["decisions"] if row.get("case_token") == case.case_token
     )
     assert person["waits_on"] == "PERSON" and str(goal_id) in person["goal_ids"]
+    agents = next(
+        row for row in checkpoints[-1]["decisions"] if row.get("case_token") == own.case_token
+    )
+    assert agents["waits_on"] == "AGENT" and str(goal_id) in agents["goal_ids"]
     review = admit("review", "chief_risk_officer.portfolio_review")
     complete(review, review=True)
     capture("review", review[0].task_id)
@@ -395,6 +404,7 @@ def test_real_task_events_follow_the_attributed_goal_and_preserve_manual_reading
         "portfolio": str(portfolio[0].task_id),
         "blocked": str(blocked[0].task_id),
         "case_token": case.case_token,
+        "agent_case_token": own.case_token,
         "review": str(review[0].task_id),
         "publication": publication,
         "book": {

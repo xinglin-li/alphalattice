@@ -532,7 +532,7 @@ def test_return_preparation_proves_its_body_and_honors_cancellation(tmp_path, mo
         desk_program_hash=program.desk_program_hash,
         method_binding_hash=program.method_binding_hash,
         authority_hash=authority.authority_hash,
-        **execution.model_dump(),
+        **execution.model_dump(exclude={"measures"}),
     )
     verifier = RiskReturnPreparationVerifier(artifact_root)
     verifier.verify(

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from typing import cast
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from alphalattice.control.product_host.composition.plain_refusals import (
@@ -33,10 +35,50 @@ from alphalattice.control.task_control.registry import (
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
 )
+from alphalattice.interface.local_application.person_report import MARKET, Language, first_screen
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.strategy_page import strategy_name
+from alphalattice.interface.local_application.today_page import day_without, today_page
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.work_notes import DayWord
+
+
+def _moments(snapshot: dict[str, Any]) -> list[datetime]:
+    """When a delivery's first screen changes its words: its entry opens, its evidence expires.
+    A day with no result yet changes them once more, when the first one is due."""
+    sections = snapshot["sections"]
+    moments = [sections["positions"]["value"]["schedule"]["entry_open_at"]]
+    if review := (sections["evidence_cro"].get("value") or {}).get("review"):
+        moments.append(review["recommendation"]["evidence_expires_at"])
+    return [datetime.fromisoformat(at) for at in moments]
+
+
+def _named(selector: dict[str, str]) -> tuple[str, str]:
+    """A dated book's Task and publication, as its committee's floor is found by them."""
+    return selector["update_task_id"], selector["update_publication_hash"]
+
+
+def _without(
+    day: str, updates: Sequence[Mapping[str, Any]], now: datetime, language: Language
+) -> dict[str, object]:
+    """What is said of a day that none of these updates brought positions for: why, the days that
+    have some, and the work that holds the update it names."""
+    from .day_facts import why_no_positions, work_of  # lazy: a day with none
+
+    facts = why_no_positions(day, now.astimezone(MARKET).date(), updates)
+    days = {str(e["positions_session"]) for e in updates if e["final_delivery"]}
+    said, task = day_without(day, facts, language), facts.get("task")
+    work = None if task is None else work_of(task)
+    return {"days": sorted(days, reverse=True), **said, "work": work}
+
+
+_Stands = tuple[dict[str, Any], str, dict[str, Any] | None]
+"""A computed book as History lists it, how it stands and its review."""
 
 
 class PortfolioOperationsViews(_PortfolioOperationsCore):
@@ -44,8 +86,14 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
 
     __slots__ = ()
 
-    def workspace_context(self, *, caller: OperationCaller) -> dict[str, object]:
-        """Join existing read operations on demand; no cached readiness or new authority."""
+    def workspace_context(
+        self, *, caller: OperationCaller, opening: bool = False
+    ) -> dict[str, object]:
+        """Join existing read operations on demand; no cached readiness or new authority.
+
+        A page's `opening` leaves the data's own state out: it proves every Panel the working copy
+        serves, no page shows it first, and those that do ask for it by itself.
+        """
         sections: dict[str, object] = {}
         requests = (
             (
@@ -67,11 +115,14 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         )
         # Share each store across six readers. A Data writer never blocks entry:
         # saved-input/Task metadata uses its owners; mutable Data discovery stays
-        # explicitly unread, never empty or cached as ready.
+        # explicitly unread, never empty or cached as ready. The gate keeps a Task's writers out, so
+        # the log stays free: a reader inside proves its files, and nothing waits for them there.
         with self.workspace_session.reads(
-            timeout_seconds=0.05, proves_market_bytes=False
+            timeout_seconds=0.05, task_log=False, proves_market_bytes=False
         ) as batched:
             for name, request in requests:
+                if opening and name == "data_update":
+                    continue
                 if not batched and name == "data_update":
                     sections[name] = {
                         "status": "BUSY",
@@ -132,6 +183,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         *,
         session_token: str,
         include_context: bool = False,
+        opening: bool = False,
         caller: OperationCaller = "HUMAN",
     ) -> dict[str, object]:
         # Context's first reader refreshes the manifest inside its shared scope.
@@ -141,6 +193,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         Args:
             session_token: Explicit connection session token to project.
             include_context: Whether to include the workspace context projection.
+            opening: Whether a page asks it to open, which leaves out the data's own state and each
+                strategy's dates: no page reads them here, and its activation states them.
             caller: Declared operation caller.
 
         Returns:
@@ -148,7 +202,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             views.
         """
         if include_context:
-            context = {"research_context": self.workspace_context(caller=caller)}
+            context = {"research_context": self.workspace_context(caller=caller, opening=opening)}
         else:
             self._refresh_prepared_inputs()
             context = {}
@@ -157,6 +211,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 **context,
                 "workspace_id": self.workspace_manifest.workspace_id,
                 "workspace_name": self.workspace_session.workspace.name,
+                "workspace_purpose": self.workspace_manifest.purpose,
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
                 "execution_mode": "RESEARCH_PREPARATION",
                 "session_token": session_token,
@@ -175,6 +230,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             **context,
             "workspace_id": self.service.workspace_id,
             "workspace_name": self.workspace_session.workspace.name,
+            "workspace_purpose": self.workspace_manifest.purpose,
             "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
             "execution_mode": "DEVELOPMENT_REPLAY",
             "session_token": session_token,
@@ -199,7 +255,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     "score_source_modes": list(value.installed_modes),
                     "research_update_configured": self._update_configured(value.strategy_id),
                     "strategy_dates": None
-                    if self.activations is None
+                    if opening or self.activations is None
                     else self.activations.dates(value.strategy_id),
                 }
                 for value in sorted(self._packages.values(), key=lambda item: item.strategy_id)
@@ -225,6 +281,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             return False
         updates = self.updates
         assert updates is not None
+        if package_id in updates.closing():
+            return False  # another one runs in its place
         checkpoint = updates._checkpoint(package_id, current=False)
         if not updates.model_bindings_match(checkpoint):
             return False
@@ -303,6 +361,253 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             # person can do with it (LS1).
             "activation": activation,
         }
+
+    def review_page(self, publication: str, language: Language) -> dict[str, object]:
+        """What the review of that publication shows, for a reader that holds only its hash."""
+        from .workbench_review import workbench_review  # lazy: the review's own records
+
+        shown: dict[str, object] = workbench_review(self, None, publication, language)
+        return shown
+
+    def day_word(self, review: str) -> DayWord | None:
+        """The word the day of that published review came to; None for a review of no day."""
+        from .workbench_review import reviewed_day  # lazy: the review's own records
+
+        return reviewed_day(self, review)
+
+    def today(
+        self,
+        day: str | None,
+        language: Language,
+        book: str | None = None,
+        update: str | None = None,
+    ) -> dict[str, object]:
+        """What Home shows of a date: the latest delivered one, or the day named.
+
+        A date is delivered once its review is published and its committee, if one opened, has
+        closed. Until then its book stands alone, with what it still waits for (`review`) and no
+        verdict. A later date that has a book and no delivery yet is named beside it (`newer`).
+
+        Args:
+            day: The holding day, or None for the latest delivered.
+            language: The language of the page's own words; an author's stay as written.
+            book: The saved book whose own updates alone are read; every one's when None.
+            update: The update Task whose own day is read, whatever else ran on it.
+
+        Returns:
+            The date's first screen (`FirstScreen.answer`), the days its saved book has run
+            (`days`) and whether an ask that names nothing answers this same update (`latest`),
+            or NO_BOOK when no positions answer, of a day named with why it has none (`_without`).
+
+        Raises:
+            ValueError: A record that could have been the date's cannot be read.
+        """
+        from . import committee  # lazy: this read asks whether a committee closed
+        from .research_history import refuse_unread  # lazy: with the History it reads
+
+        floors: dict[str, Floor | None] = {}
+
+        def floor(task: str, named: str) -> Floor | None:
+            """A publication's floor, read from its goal's ledger once for the whole ask."""
+            if named not in floors:
+                floors[named] = committee.published_floor(self.goals.store, task, named)
+            return floors[named]
+
+        with self.dispatcher.serving_request():
+            now, history = self.dispatcher.clock(), self._research_history()
+            listing = history.listing(limit=None)
+            listed = cast(list[dict[str, Any]], listing["entries"])
+
+            def extends(update: Mapping[str, Any]) -> str:
+                """The saved book an update extends, as the checkpoint its plan sealed names it."""
+                return str(history.checkpoint(update["checkpoint_hash"]).book_task_id)
+
+            computed = [
+                e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]
+            ]
+            # the latest holding day first, whenever each was computed; a day's newest book first
+            dated = sorted(computed, key=lambda e: str(e["positions_session"]), reverse=True)
+            books = [
+                e
+                for e in dated
+                if day in (None, e["positions_session"])
+                and update in (None, e["book"]["update_task_id"])
+                and (book is None or extends(e) == book)
+            ]
+            if not books:
+                refuse_unread(listing, "update")
+                none: dict[str, object] = {"status": "NO_BOOK", "date": day}
+                if day is None:
+                    return none
+                own = [
+                    e
+                    for e in listed
+                    if e["kind"] == "CONTINUOUS_UPDATE" and (book is None or extends(e) == book)
+                ]
+                return none | _without(day, own, now, language)
+            reviews: dict[str, dict[str, Any]] = {}
+            for entry in listed:
+                if entry["kind"] == "CRO_REVIEW":
+                    named = (entry["book"] or {}).get("update_publication_hash")
+                    reviews.setdefault(str(named), entry)
+
+            def standing(book: dict[str, Any], review: dict[str, Any] | None) -> str:
+                """Whether a date's positions are delivered, or what they still wait for."""
+                if review is None:
+                    refuse_unread(listing, "review")
+                    return "REVIEW_UNFINISHED"
+                stood = floor(*_named(book["book"]))
+                waits = stood is not None and committee.verdict(stood, now) is None
+                return "COMMITTEE_OPEN" if waits else "DELIVERED"
+
+            def stands(book: dict[str, Any]) -> _Stands:
+                review = reviews.get(book["book"]["update_publication_hash"])
+                return book, standing(book, review), review
+
+            def newest_and_latest(books: list[dict[str, Any]]) -> tuple[_Stands, _Stands]:
+                """The newest of these books, and the newest delivered of them, else that one."""
+                # a later update that cannot be read may hold the latest day
+                refuse_unread(listing, "update", after=str(books[0]["recorded_at"]))
+                reads = map(stands, books)
+                newest = next(reads)
+                if newest[1] == "DELIVERED":
+                    return newest, newest
+                return newest, next((read for read in reads if read[1] == "DELIVERED"), newest)
+
+            if day is None and update is None:
+                newest, chosen = newest_and_latest(books)
+            else:
+                newest = chosen = stands(books[0])
+            answer = self._first_screen(*chosen, language, now, floor)
+            # the book's page shows its last computed day, when none is later; else name the update
+            shown, package = chosen[0], chosen[0]["strategy_package_id"]
+            own = [
+                e
+                for e in computed
+                if e["strategy_package_id"] == package and extends(e) == extends(shown)
+            ]
+            days = sorted({str(e["positions_session"]) for e in own}, reverse=True)
+            answer["days"] = days
+            running = () if self.activations is None else self.activations.running()
+            answer["running"] = package in running
+            if shown is not own[0] or shown["positions_session"] < days[0]:
+                answer["earlier_update"] = shown["book"]["update_task_id"]
+                if answer.get("owed"):  # an update came since, and its own page says what waits
+                    answer |= {"waits": "", "owed": False}
+            try:  # a record the unnamed ask cannot read leaves the day standing under its own name
+                answer["latest"] = shown is newest_and_latest(dated)[1][0]
+            except ValueError:
+                answer["latest"] = False
+            if chosen is not newest:
+                answer["newer"] = {"date": newest[0]["positions_session"], "review": newest[1]}
+            return answer
+
+    def _first_screen(
+        self,
+        entry: dict[str, Any],
+        standing: str,
+        reviewed: dict[str, Any] | None,
+        language: Language,
+        now: datetime,
+        floor: Callable[[str, str], Floor | None],
+    ) -> dict[str, object]:
+        """A date's first screen in one language, held by its delivery's own digests while its
+        words stand: the update's publication, the review's, and what its committee has said."""
+        from ....oversight.chief_risk_officer.decision import (  # lazy: saved book selector
+            book_evidence,
+        )
+        from .company_name_display import page_companies, position_names  # lazy: on a day's read
+        from .portfolio_result_context import position_rows  # lazy: positions read
+        from .research_delivery import update_delivery  # lazy: numpy, for a delivery only
+        from .workbench_review import workbench_review  # lazy: the review's own records
+
+        selector, delivered = entry["book"], standing == "DELIVERED"
+        review = reviewed["review_publication_hash"] if reviewed and delivered else None
+        stood = floor(*_named(selector))
+        said = () if stood is None else tuple(str(m["id"]) for m in stood.messages)
+        asked = (selector["update_publication_hash"], review, said, language)
+        held = self.todays.get(asked)
+        if held is None or (held["until"] is not None and held["until"] <= now):
+            selected = {**selector, "update_task_id": UUID(selector["update_task_id"])}
+            request = PortfolioResearchOperationRequest(
+                operation="EXPERIMENT_DELIVERY_EXPORT",
+                **selected,
+                review_publication_hash=review,
+            )
+
+            def compose() -> dict[str, object]:
+                day = self._published_day(book_evidence.BookSelector(**selected), floor)
+                parts = self._delivery_parts(
+                    request, now, positions=position_rows, floor=floor, day=day
+                )
+                if not delivered:  # what an open committee's members say is not the day's answer
+                    parts |= {"committee": None, "floor": None}
+                snapshot, reading = update_delivery(**parts)
+                facts = self._day_facts(parts["readback"], parts["put_off"])
+                moments = _moments(snapshot) + ([] if facts["result"] else [facts["due"]])
+                ahead = [at for at in moments if at > now]
+                rows = [*position_names(parts["readback"]), *facts["put_off"]]
+                names = page_companies(rows, parts["review"], reading.companies, language)
+                said = replace(reading, language=language, companies=names)
+                shown = first_screen(snapshot, said).answer()
+                shown.pop("left_out", None)  # the read of the day's companies says it
+                read = None  # the review's own value, whose companies to watch Today lists
+                if delivered:
+                    read = workbench_review(
+                        self, book_evidence.BookSelector(**selected), review, language
+                    )
+                else:
+                    shown["verdict"] = None
+                shown |= today_page(shown, facts, read, language, now=now, names=names)
+                shown["strategy"] = strategy_name(entry["strategy_package_id"], language)
+                # the saved book this day extends, as its own reading names it
+                shown["book_task_id"] = parts["readback"]["realized_performance"][
+                    "source_book_task_id"
+                ]
+                return {"until": min(ahead, default=None), "shown": shown}
+
+            held = self.readbacks.read(("today", asked), compose)
+            self.todays[asked] = held
+            if self.day_shown is not None:
+                self.day_shown()
+        return {
+            "status": "TODAY",
+            "review": standing,
+            "selector": selector,
+            "earlier_update": None,
+            "reviewed": None
+            if reviewed is None
+            else {
+                "at": reviewed["recorded_at"],
+                "publication": reviewed["review_publication_hash"],
+            },
+            "committee": None
+            if stood is None
+            else {
+                "update_task_id": stood.opened["update_task_id"],
+                "native_session_id": stood.opened["session"][1],
+            },
+            **cast(dict[str, object], held["shown"]),
+            **({} if delivered else {"verdict": None}),
+        }
+
+    def _day_facts(self, readback: dict[str, Any], put_off: list[dict[str, Any]]) -> dict[str, Any]:
+        """What an update says alike in every language, read once a Host."""
+        from .day_facts import day_facts  # lazy: the index's prices and the book's own sources
+
+        key = ("facts", readback["realized_performance"]["publication_hash"])
+        if (held := self.todays.get(key)) is None:
+            held = self.todays[key] = day_facts(self, readback, put_off)
+        return held
+
+    def _day_chosen(self, readback: dict[str, Any]) -> dict[str, Any]:
+        """Why an update's day chose as it did, from the facts its first screen kept, else made
+        again: a readback without its position rows makes no other fact."""
+        from .day_facts import day_chosen  # lazy: as above
+
+        held = self.todays.get(("facts", readback["realized_performance"]["publication_hash"]))
+        chosen: dict[str, Any] = day_chosen(self, readback) if held is None else held["chosen"]
+        return chosen
 
     def _strategy_task(
         self, request: PortfolioResearchOperationRequest

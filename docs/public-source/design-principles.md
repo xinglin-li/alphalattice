@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -46,7 +46,7 @@ A language model cannot provide these by design, and they are where most of the 
 
 The program owns every number and its binding to inputs and methods. The agent interprets results, names their limits and challenges conclusions. The person keeps the decisions that change authority or put research to work. Keeping these roles apart lets a debate be reviewed without persuasive language moving a result.
 
-In the investment committee, members refer to figures by the aliases the floor shows, and the Host renders the kept value. A member can argue that a weight is too large without copying, rounding or recomputing it. In the [committee admission test](../../tests/integration/product_host/test_committee.py), `Hold H1.` is admitted and `Hold 5%.` is refused as a typed figure, with the same message offered using the alias. The committee changes no number.
+In the investment committee, members refer to figures by the aliases the floor shows, and the Host renders the kept value. A member can argue that a weight is too large without copying, rounding or recomputing it. In the [committee admission test](../../tests/integration/product_host/test_committee.py), `Hold H1.` is admitted, and a ruling that types its figures, as `6.2%`, is refused as typed. The committee changes no number.
 
 **Judgment is argued, not averaged.** The committee is built so that disagreement surfaces instead of blending away:
 - the first round is blind: each member's stance stays hidden until all four are in, or the stance window ends with the portfolio manager's in, so no one anchors on another;
@@ -126,7 +126,7 @@ These choices cost real effort and paid off beyond their first purpose. Operatio
 
 ## 8. The person's window: the Workbench sits beside the conversation
 
-The agent works through commands; the person watches through the Workbench. It is built for where the person actually is: the browser pane of the Claude Code or Codex desktop app, beside the conversation, about half a screen wide. Every surface is designed at that split width first, and its content folds to its own width. Navigation is docked at the right edge, next to the conversation, as the host apps' own panels are; a standalone window can move it left. The Workbench takes the host's light or dark theme and speaks the visual language of the apps it sits in, showing state as marks, chips and numbers rather than banners and sentences. The [Workbench laws](../../src/alphalattice/interface/local_application/assets/workbench-source/LAWS.md) hold these rules.
+The agent works through commands; the person watches through the Workbench. It is built for where the person actually is: the browser pane of the Claude Code or Codex desktop app, beside the conversation, about half a screen wide. Every surface is designed at that split width first, and its content folds to its own width. Its navigation stands at the right edge, as the host apps' own panels do: the overview first, then the pages of research, of the portfolio and of the agent's own work, with data and settings at the foot. A narrow window keeps the same entries as a column of icons. The Workbench takes the host's light or dark theme and speaks the visual language of the apps it sits in, showing state as marks, chips and numbers rather than banners and sentences. The [Workbench laws](../../src/alphalattice/interface/local_application/assets/workbench-source/LAWS.md) hold these rules.
 
 It is one product with the command interface, not a second one. Its pages show the same Goals, Tasks, results, team conversation, committee floor and incidents that the agent's answers carry, and they update as Tasks move. The agent opens the launch link once so the person can watch, and never clicks through the Workbench to show its work. The person can act there directly, and every action there also has a command route, so nothing the person sees is out of the agent's reach (principle 1). Answer details and pages read in English or Chinese, while codes and next actions stay in English for the agent.
 

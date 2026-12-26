@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -40,6 +40,7 @@ from alphalattice.control.observation_runtime.policy import (
 from alphalattice.control.product_host.composition import native_usage_reader as usage_module
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.mutation_gate import (
     WorkspaceMutationGate,
     background_task,
@@ -131,6 +132,62 @@ def test_a_wake_submission_and_shutdown_share_the_same_boundary(
     assert not closer.is_alive()
     activity.replay_wakes()
     assert events == ["submitted", "closed"]
+
+
+@pytest.mark.proves("composition.the_feed_says_how_long_a_task_has_run")
+def test_the_feed_says_how_long_a_running_task_has_run_and_nothing_of_one_whose_clock_stopped(
+    tmp_path: Path, recording_history: str
+) -> None:
+    """A page draws the time from the Host's clock as of the read, never from its own."""
+    now, ids = datetime(2026, 12, 24, 16, tzinfo=UTC), [uuid4() for _ in range(3)]
+    states = (
+        (TaskLifecycle.RUNNING, 125),
+        (TaskLifecycle.SUCCEEDED, 125),
+        (TaskLifecycle.QUEUED, None),
+    )
+    rows = [
+        SimpleNamespace(
+            task_id=task_id,
+            task_kind="research_experiment",
+            lifecycle=lifecycle,
+            goal_summary="",
+            current_stage=None,
+            verified_stage_count=1,
+            total_stage_count=2,
+            running_since=None if since is None else now - timedelta(seconds=since),
+            last_activity_at=now - timedelta(seconds=5),
+            cancel_available=False,
+            cancel_pending=False,
+            queued_next_task_id=None,
+            latest_failure_code=None,
+            task_record_hash="blake3:0",
+        )
+        for task_id, (lifecycle, since) in zip(ids, states, strict=True)
+    ]
+    activity = WorkspaceActivity(tmp_path, recording_history, WorkspaceMutationGate(), "timed")
+    activity.attach(
+        dispatcher=SimpleNamespace(
+            masked=lambda row: row,
+            failure=lambda _task_id: None,
+            clock=lambda: now,
+            observer_failures=0,
+            last_observer_failure=None,
+        ),
+        registry=SimpleNamespace(
+            projection_collection=lambda _ids: SimpleNamespace(
+                projections=rows, refused_task_ids=()
+            ),
+            wake_registrations=lambda _task_id: (),
+            interrupt_wakes=lambda **_: (),
+            started=lambda: None,
+        ),
+        artifacts=None,
+    )
+    try:
+        tasks = activity.read(ActivityReadQuery(watch=tuple(ids)))["tasks"]
+        assert [tasks[str(task_id)]["running_seconds"] for task_id in ids] == [125.0, None, None]
+    finally:
+        activity.close()
 
 
 @pytest.mark.proves("composition.observation_writes_do_not_wait_for_workspace_mutations")

@@ -592,7 +592,9 @@ def test_a_shared_file_is_replaced_through_a_reader_holding_it_open(
             evidence=dump, original=dump, currency={}, view={}, record_hash="r",
             verified_at=datetime(2026, 1, 1, tzinfo=UTC), implementation="i",
         )  # fmt: skip
-        keeper = SimpleNamespace(_ledger_path=lambda _key: entry)
+        keeper = SimpleNamespace(
+            _ledger_path=lambda _key: entry, _file_entry=ResearchExperimentApplication._file_entry
+        )
         # Held past every retry, the study's verification ledger is a cache: the read stands
         # and its staged file goes.
         keep = ResearchExperimentApplication._keep_on_disk

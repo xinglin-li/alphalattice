@@ -136,6 +136,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import setup_failure
+from alphalattice.interface.local_application.goals import by_goal_delegation
 from alphalattice.interface.local_application.retrieval_environment import (
     load,
 )
@@ -693,6 +694,7 @@ class _Setup:
             raise OptionRefused(
                 "evidence_review.research_input_id_and_hash_required_together", "research_input_id"
             )
+        acquirable: Collection[str] | None = None  # the universe's symbols, unless narrower
         if input_id is not None:
             # An explicitly selected input has its own revision authority.
             from ..research_authoring.input_revisions import (  # lazy: on use
@@ -701,8 +703,16 @@ class _Setup:
 
             selected = ResearchInputRevisions(session).select(input_id, input_hash)
             universe = _research_universe_listing_ids(workspace, selected.binding_hash)
+        elif (manifest := read_research_workspace_manifest(workspace)).purpose == "TRYOUT":
+            from .tryout_ranking import open_trial_ranking  # lazy: a trial's own listings
+
+            if (ranking := open_trial_ranking(workspace)) is None:
+                raise ValueError("tryout.ranking_not_ready")
+            # Every ranked stock keeps its name; filings are fetched only for those reviewed.
+            universe = {row.symbol: row.listing_id for row in ranking.holdings}
+            acquirable = {row.symbol for row in ranking.reviewed}
         else:
-            if read_research_workspace_manifest(workspace).strategy_installation == "NOT_INSTALLED":
+            if manifest.strategy_installation == "NOT_INSTALLED":
                 raise OptionRefused(
                     "evidence_review.research_input_selection_required", "research_input_id"
                 )
@@ -725,6 +735,7 @@ class _Setup:
         self.official_source = official_source
         self.clock = clock
         self.universe, self.recipe, self.research_input = universe, recipe, (input_id, input_hash)
+        self.acquirable: Collection[str] = universe if acquirable is None else acquirable
         self.profile = (
             None
             if not arguments.model_name
@@ -767,12 +778,12 @@ class _Setup:
 
         An acquisition's preflight answers instead.
         """
-        arguments, workspace, universe = self.arguments, self.workspace, self.universe
+        arguments, workspace = self.arguments, self.workspace
         if getattr(arguments, "acquire_sec", False):
             requested = tuple(sorted(value.strip().upper() for value in arguments.entities or ()))
             if not requested or len(requested) > 8 or len(set(requested)) != len(requested):
                 raise OptionRefused("evidence_review.entity_scope_invalid", "entities")
-            if any(value not in universe for value in requested):
+            if any(value not in self.acquirable for value in requested):
                 raise OptionRefused("evidence_review.entity_scope_outside_universe", "entities")
             maximum_documents = arguments.maximum_documents_per_issuer
             if not 3 <= maximum_documents <= 20 or len(requested) * maximum_documents > 24:
@@ -1214,7 +1225,7 @@ def within_delegation(arguments: argparse.Namespace, current: EvidenceSourceCons
         and wanted.within(DEFAULT_SOURCE_CONSENT)
         and (
             current.actor in NOT_GRANTED
-            or current.actor.startswith("first-use-goal:")
+            or by_goal_delegation(current.actor)
             or wanted.within(current)
         )
     )
@@ -1572,7 +1583,7 @@ def _acquire_sec_sources(
         network_consent=bool(arguments.network_consent),
         workspace_root=workspace,
         maximum_document_bytes=arguments.maximum_document_bytes,
-        now=clock(),
+        clock=clock,
     )
     source = official_source.source
     runtime = None

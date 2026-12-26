@@ -45,10 +45,11 @@ from devtools.architecture.structural import (
     _BYTE_DIGESTS,
     _SEAL_RECORDS,
     _argument,
+    _children,
+    _of,
     _owner_sites,
-    _scope_name,
+    _walked,
     bypass_owner,
-    file_text,
     kept_fact,
 )
 
@@ -102,7 +103,7 @@ _DIGEST_WORDS = (b"blake3", b"digest", b"hash")
 ``_LOGICAL_DIGESTS``)."""
 
 
-def _may_place_by_digest(tree: ast.Module, data: bytes) -> bool:
+def _may_place_by_digest(nodes: list[ast.AST], data: bytes) -> bool:
     """Whether a module can hold an E9 site: a digest word in its bytes and a call the seal
     reading (``structural._placed``) may take for a placement. That is an owner placer called or
     imported under any name, any import from ``os``, a ``replace`` or ``rename`` on a name bound to
@@ -113,7 +114,7 @@ def _may_place_by_digest(tree: ast.Module, data: bytes) -> bool:
     if not any(word in data for word in _DIGEST_WORDS):
         return False
     os_names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _of(nodes, ast.Import, ast.ImportFrom):
         if isinstance(node, ast.Import):
             os_names |= {  # import os, os.path or os.path as p all bind a name to look at
                 alias.asname or "os" for alias in node.names if alias.name.partition(".")[0] == "os"
@@ -122,9 +123,7 @@ def _may_place_by_digest(tree: ast.Module, data: bytes) -> bool:
             node.module == "os" or any(alias.name in _OWNER_PLACERS for alias in node.names)
         ):
             return True
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
+    for node in _of(nodes, ast.Call):
         name, func = _called(node), node.func
         if name in _OWNER_PLACERS:
             return True
@@ -163,14 +162,21 @@ def _position(node: ast.AST) -> tuple[int, int]:
     return getattr(node, "lineno", 0), getattr(node, "col_offset", 0)
 
 
+_HOLDERS: Final = (
+    *(ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+    *(ast.ClassDef, ast.Module),
+)
+"""What holds code of its own: a call belongs to the nearest of these around it."""
+
+
 def _own(function: ast.AST) -> list[ast.AST]:
-    out, stack = [], list(ast.iter_child_nodes(function))
+    out, stack = [], _children(function)
     while stack:
         node = stack.pop()
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
             continue
         out.append(node)
-        stack.extend(ast.iter_child_nodes(node))
+        stack += _children(node)
     return out
 
 
@@ -279,18 +285,24 @@ def sites(data: bytes, module: str = "", *, product: bool = True) -> list[list[A
     docstring names each kind's shape and credits); outside the ``product``, only
     ``TOOL_KINDS``."""
     try:
-        tree = ast.parse(file_text(data))
+        tree, nodes, parents, scopes = _walked(data)
     except (SyntaxError, UnicodeDecodeError, ValueError):
         return [[0, "unreadable", "<module>"]]
-    nodes = list(ast.walk(tree))
-    parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     found: list[list[Any]] = []
-    for function in nodes:
-        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
+    owned: dict[ast.AST, list[ast.Call]] = {}  # each definition's own calls
+    for call in _of(nodes, ast.Call):
+        holder = parents[call]
+        while holder.__class__ not in _HOLDERS:
+            holder = parents[holder]
+        owned.setdefault(holder, []).append(call)
+    for function, calls in owned.items():
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) or not any(
+            _called(call) in MINTS or _copy_destination(call) is not None for call in calls
+        ):
+            continue  # neither a mint nor a copy: nothing here to repeat or leave unsealed
         body = _own(function)
-        where = _scope_name(body[0], parents) if body else function.name
-        calls = sorted((n for n in body if isinstance(n, ast.Call)), key=_position)
+        where = f"{scopes[function]}.{function.name}".removeprefix("<module>.")
+        calls.sort(key=_position)
         minted: dict[str, list[ast.Call]] = {}
         for call in calls:
             if _called(call) in MINTS and (call.args or call.keywords):
@@ -326,7 +338,7 @@ def sites(data: bytes, module: str = "", *, product: bool = True) -> list[list[A
                 for later in calls[index + 1 :]
             ):
                 found.append([call.lineno, "unsealed-copy", where])
-    if product and _may_place_by_digest(tree, data):
+    if product and _may_place_by_digest(nodes, data):
         found.extend(
             [line, "unsealed-publication", scope]
             for line, kind, scope in _owner_sites(data, module, publications=True)

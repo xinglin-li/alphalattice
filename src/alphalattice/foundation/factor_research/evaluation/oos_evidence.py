@@ -21,12 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.validation.screening_statistics import (
+    average_ranks,
     benjamini_yekutieli,
     newey_west_mean_test,
 )
 from alphalattice.foundation.factor_research.evaluation.rank_correlation import (
     average_ranks_over_rows,
-    average_ranks_vectorized,
     centered_ranks,
     correlation_from_centered_ranks,
     decile_spread_from_ranks,
@@ -435,7 +435,7 @@ class _SessionRanks:
             ranked = average_ranks_over_rows(block, orders, mask, members)
             for position, member in enumerate(members):
                 self._ranks[member] = ranked[position]
-            self._target_by_mask[key] = centered_ranks(average_ranks_vectorized(fit_targets[mask]))
+            self._target_by_mask[key] = centered_ranks(average_ranks(fit_targets[mask]))
 
     def mask(self, factor: int) -> BoolArray:
         return cast(BoolArray, self._finite[:, factor])
@@ -585,7 +585,7 @@ def _compute_factors(
                 ranks = (
                     session.ranks(factor, orientation)
                     if np.array_equal(spread_mask, mask)
-                    else average_ranks_vectorized(oriented[spread_mask, factor])
+                    else average_ranks(oriented[spread_mask, factor])
                 )
                 spread = decile_spread_from_ranks(ranks, simple_return[spread_mask])
                 if spread is not None:

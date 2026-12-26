@@ -54,6 +54,7 @@ from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
 from alphalattice.foundation.data_layer.log import (
     HostLog,
+    _committed_guard,
     await_workers,
     envelope,
     read_committed_log,
@@ -66,6 +67,7 @@ from alphalattice.foundation.data_layer.reading import (
     CONDITION_METRIC_VERSION,
     CONDITION_TYPE,
     CatalogReader,
+    LogReader,
     condition_events,
     reading_session,
 )
@@ -105,6 +107,19 @@ EVIDENCE_TYPE: Final = "research_evidence"
 
 
 _EVIDENCE_TEXT: Final = "What one research trial's Desk run did: its program, inputs and artifacts."
+SCORE_METRICS: Final = {
+    "ic_t": (
+        "The t of a score's mean rank correlation with the forward return, allowing for returns"
+        " that share sessions (Newey-West); dims carry the horizon."
+    ),
+    "held_excess": (
+        "What the 35 best-scored names earned above the rest, a session's mean, in the units of"
+        " the study's own return; dims carry the horizon."
+    ),
+    "held_excess_t": "The t of `held_excess`, by the same test as `ic_t`; dims carry the horizon.",
+}
+"""The metrics a study records beside its mean rank correlation; the Host registers them as its
+own, since a data root made before them holds only the metrics it was seeded with."""
 _RETURN_SERIES_TEXT: Final = "A trial's headline monthly return series, kept with its profile."
 _CONDITION_TEXT: Final = "A market's condition at a selection's cutoff, as registered metrics."
 STEPS: Final = {
@@ -194,7 +209,6 @@ CALLS_KEPT: Final = 1024
 _calls: dict[str, list[str]] = {}
 _conversations: dict[str, str] = {}
 _once = threading.Lock()
-_read_lock = threading.Lock()
 _open: dict[str, Any] = {}
 _catalog_surfaces: dict[Path, CatalogReader] = {}
 _catalog_lock = threading.Lock()
@@ -255,6 +269,15 @@ def holding() -> HostLog | None:
     with _lock:
         log: HostLog | None = _open.get("log")
         return log if log is not None and Path(_open["root"]) == data_root() else None
+
+
+def open_first() -> None:
+    """Open the log when this process holds none of any root: a first open comes before `_once`,
+    never under it."""
+    with _lock:
+        opened = "log" in _open
+    if not opened:
+        held()
 
 
 def host_duckdb(root: Path) -> Any | None:
@@ -351,6 +374,19 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
     return surface
 
 
+@contextmanager
+def _catalog_held(root: Path) -> Iterator[CatalogReader | None]:
+    """The process's one current catalog outside a Host, under the catalog lock. Opening it reads
+    the log, and a reader of the log may ask for the catalog, so the log reader's lock is first."""
+    with _catalog_lock:
+        surface = _catalog_surfaces.get(root)
+        if surface is not None:
+            yield surface
+            return
+    with _committed_guard, _catalog_lock:
+        yield _catalog_surface(root)
+
+
 def _held_cursor(
     where: Path,
 ) -> tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]:
@@ -360,8 +396,7 @@ def _held_cursor(
     port = store() if where == catalog_root() else None
     if port is not None:
         return storage.cursor(port.lake), port.catalog_identity, port.receipt_frontier
-    with _catalog_lock:
-        surface = _catalog_surface(where)
+    with _catalog_held(where) as surface:
         if surface is None:
             return None, None, None
         return surface.cursor(), surface.catalog_identity, surface.receipt_frontier
@@ -396,7 +431,8 @@ def _catalog_reader(root: Path | None) -> CatalogReader | None:
                     storage.cursor(port.lake, owner_lifetime=True)
                 )
             return surface
-        return _catalog_surface(where)
+    with _catalog_held(where) as surface:
+        return surface
 
 
 @contextmanager
@@ -795,11 +831,6 @@ def _close_history() -> None:
             _open.pop("facts", None)
         set_host_log(None)
 
-    def close_reading() -> None:
-        with _read_lock:
-            if reading is not None:
-                reading.close()
-
     failure: BaseException | None = None
     # End every span before closing the log and releasing its root.
     for close in (
@@ -810,7 +841,7 @@ def _close_history() -> None:
         duckdb.close if duckdb is not None else None,
         catalog_wal.close if catalog_wal is not None else None,
         recall.close,
-        close_reading,
+        partial(reading.close, ended=True) if reading is not None else None,
         log.close if log is not None else None,
     ):
         if close is None:
@@ -1225,61 +1256,70 @@ def unplaced_agent_telemetry(*, workspace_id: str) -> int | None:
 
 def read_experience(**filters: Any) -> dict[str, Any] | None:
     """Read the open Host's experience and record the read; None if unavailable."""
-    with _held_log() as opened:
-        reading = _open.get("reading")
-        if opened is None or reading is None:
-            return None
-        log, workspace, _ = opened
-        log.flush()
-        scope = filters.get("workspace") or workspace
-        trials = reading.read("experience", **filters)
-        notes = reading.read("goal_notes", **filters)
-        items, total = (
-            experiences.recorded(log, **(filters | {"workspace": scope}))
-            if scope is not None
-            else ([], 0)
-        )
-        record("experience.read", attrs={"count": len(trials)})
-        log.flush()
-        return {
-            "trials": trials,
-            "notes": notes,
-            "experiences": items,
-            "source_counts": {
-                "trials": len(trials),
-                "conclusions": sum(note["type"] == "conclusion.drawn" for note in notes),
-                "lessons": sum(note["type"] == "lesson.recorded" for note in notes),
-                "recorded_experiences": total,
-            },
-        }
+    opened = _reader()
+    if opened is None:
+        return None
+    reading, log, workspace = opened
+    log.flush()
+    scope = filters.get("workspace") or workspace
+    trials, notes = reading.read("trials_and_notes", **filters)
+    items, total = (
+        experiences.recorded(log, **(filters | {"workspace": scope}))
+        if scope is not None
+        else ([], 0)
+    )
+    record("experience.read", attrs={"count": len(trials)})
+    log.flush()
+    return {
+        "trials": trials,
+        "notes": notes,
+        "experiences": items,
+        "source_counts": {
+            "trials": len(trials),
+            "conclusions": sum(note["type"] == "conclusion.drawn" for note in notes),
+            "lessons": sum(note["type"] == "lesson.recorded" for note in notes),
+            "recorded_experiences": total,
+        },
+    }
 
 
 def read_as_of(cutoff_us: int) -> dict[str, Any] | None:
     """What the open Host's workspace knew, tried and decided by `cutoff_us`
     (`reading.as_of`), a read's refusal by its own code; None if unavailable."""
-    with _held_log() as opened:
-        reading = _open.get("reading")
-        if opened is None or opened[1] is None or reading is None:
-            return None
-        log, workspace, _ = opened
-        log.flush()
-        found: dict[str, Any] = reading.read("as_of", workspace=workspace, cutoff_us=cutoff_us)
-        return found
+    opened = _reader()
+    if opened is None or opened[2] is None:
+        return None
+    reading, log, workspace = opened
+    log.flush()
+    found: dict[str, Any] = reading.read("as_of", workspace=workspace, cutoff_us=cutoff_us)
+    return found
 
 
 def read_forward_record(cutoff_us: int | None = None) -> dict[str, Any] | None:
     """The open Host's workspace's forward record as known at `cutoff_us`, now when None
     (`reading.forward_record`); None if unavailable."""
-    with _held_log() as opened:
-        reading = _open.get("reading")
-        if opened is None or opened[1] is None or reading is None:
-            return None
-        log, workspace, _ = opened
-        log.flush()
-        found: dict[str, Any] = reading.read(
-            "forward_record", workspace=workspace, cutoff_us=cutoff_us
-        )
-        return found
+    opened = _reader()
+    if opened is None or opened[2] is None:
+        return None
+    reading, log, workspace = opened
+    log.flush()
+    found: dict[str, Any] = reading.read("forward_record", workspace=workspace, cutoff_us=cutoff_us)
+    return found
+
+
+def read_study_measures(metrics: Sequence[str]) -> dict[str, dict[str, float | None]]:
+    """What each study of the open Host's workspace measured of itself, by its Task: the metrics
+    named, each its first recorded value. Nothing where the history is not open. A page reads it,
+    so no search of the experience is recorded."""
+    opened = _reader()
+    if opened is None or opened[2] is None:
+        return {}
+    reading, log, workspace = opened
+    log.flush()
+    found: dict[str, dict[str, float | None]] = reading.read(
+        "study_measures", workspace=workspace, metrics=list(metrics)
+    )
+    return found
 
 
 @contextmanager
@@ -1297,19 +1337,25 @@ def _held_log() -> Iterator[tuple[HostLog, str | None, Path] | None]:
         yield (log, workspace, Path(root)) if current else None
 
 
+def _reader() -> tuple[LogReader, HostLog, str | None] | None:
+    """The open Host's reader, its log and workspace, with the log let go: the reader's process
+    answers in the reader's own turn, however long it takes, while the log is written."""
+    with _held_log() as opened:
+        reading = _open.get("reading")
+        return None if opened is None or reading is None else (reading, *opened[:2])
+
+
 def start_log_reader() -> None:
     """Start the held Host's one reader before a Task needs its first view."""
-    with _held_log() as opened:
-        if opened is not None and (reader := _open.get("reading")) is not None:
-            reader.start_ahead()
+    if (opened := _reader()) is not None:
+        opened[0].start_ahead()
 
 
 def release_log_reader() -> None:
-    """Release the reading session under the log guard, keeping the held history."""
+    """Release the reading session once its read is answered, keeping the held history."""
     release_committed_log()
-    with _held_log() as opened:
-        if opened is not None and (reader := _open.get("reading")) is not None:
-            reader.close()
+    if (opened := _reader()) is not None:
+        opened[0].close()
 
 
 def record_review(
@@ -1425,9 +1471,11 @@ def record_new(
     **more: Any,
 ) -> int | None:
     """`record`, unless the row `exists` selects is already in the log; the check and the append
-    are one step for this process, the log's one writer. None when it exists or nothing records."""
-    with _once:
-        if not recording() or _open["log"].read(exists, args):
+    are one unit of the log. None when it exists or nothing records."""
+    if not recording():
+        return None
+    with _open["log"].unit() as con:
+        if con.execute(exists, args).fetchone() is not None:
             return None
         return record(type_, subject, attrs, **more)
 
@@ -1437,14 +1485,13 @@ def define(
 ) -> str | None:
     """Register a version of a Host definition once and return its lineage, or None while
     recording defers. A later version is not comparable with the one before it."""
-    with _once:
-        if not recording():
-            return None
-        log: HostLog = _open["log"]
-        with log.unit() as con:
-            return define_in(
-                log, con, family, name, text, spec, workspace=_open["workspace"], version=version
-            )
+    if not recording():
+        return None
+    log: HostLog = _open["log"]
+    with log.unit() as con:
+        return define_in(
+            log, con, family, name, text, spec, workspace=_open["workspace"], version=version
+        )
 
 
 def define_in(
@@ -1498,18 +1545,32 @@ def selection(window: Mapping[str, Any], *, actor: tuple[str, str]) -> str | Non
     a Host, or while deferred."""
     if window.get("universe") is not None:
         define("universe", str(window["universe"]), project.UNIVERSE_TEXT)
-    with _once:
-        if not recording():
-            return None
-        with _open["log"].unit() as con:
-            same = project.window(con, _open["workspace"], window)
-            held = con.execute(project.SAME_WINDOW, same).fetchone()
-            if held is not None:
-                return str(held[0])
-            made = uuid7()
-            record("selection.made", ("selection", made), window, actor=actor)
-    _record_condition(made, window, actor)
-    return made
+    if not recording():
+        return None
+    log: HostLog = _open["log"]
+    with log.unit() as con:
+        chosen, made = select_in(log, con, window, workspace=_open["workspace"], actor=actor)
+    if made:
+        _record_condition(chosen, window, actor)
+    return chosen
+
+
+def select_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    window: Mapping[str, Any],
+    *,
+    workspace: str,
+    actor: tuple[str, str],
+) -> tuple[str, bool]:
+    """`selection` in `log`'s unit `con`, for `workspace`: its selection of `window`, whose
+    universe is registered, and whether it was made now."""
+    held = con.execute(project.SAME_WINDOW, project.window(con, workspace, window)).fetchone()
+    if held is not None:
+        return str(held[0]), False
+    made = uuid7()
+    log.record("selection.made", ("selection", made), window, workspace=workspace, actor=actor)
+    return made, True
 
 
 def _record_condition(selection: str, window: Mapping[str, Any], actor: tuple[str, str]) -> None:
@@ -1517,24 +1578,21 @@ def _record_condition(selection: str, window: Mapping[str, Any], actor: tuple[st
     one `market_condition` artifact of that selection, its metrics as measures; nothing when the
     selection names no universe, and a warning, never a refusal, when world cannot be read, so a
     trial never waits on it."""
-    reading = _open.get("reading")
+    opened = _reader()
     universe = (
         None
         if window.get("universe") is None
         else definition_lineage("universe", str(window["universe"]))
     )
-    if reading is None or universe is None:
+    if opened is None or universe is None:
         return
     cutoff = int(window["cutoff_us"])
     older = _open.get("provider_series")
     measured = 1 if older is not None and older() else CONDITION_METRIC_VERSION
     try:
-        with _held_log() as opened:
-            if opened is None or reading is not _open.get("reading"):
-                return
-            values = reading.read(
-                "market_condition", universe=universe, cutoff_us=cutoff, metric_version=measured
-            )
+        values = opened[0].read(
+            "market_condition", universe=universe, cutoff_us=cutoff, metric_version=measured
+        )
     except DataError as error:
         logging.getLogger(__name__).warning("market_condition.unread: %s", error)
         return
@@ -1553,28 +1611,40 @@ def recipe(
     """The key of the recipe of `method`, at its registered version, with `params`, reading the
     artifacts `reads` names: the Host fills its upstream from their recipes. Defined, with a
     UUIDv7, at its first use. None outside a Host, or while deferred."""
-    with _once:
-        if not recording():
-            return None
-        with _open["log"].unit() as con:
-            found = con.execute(
-                "SELECT definition_id, version FROM definition_current"
-                " WHERE family = 'method' AND name = ?",
-                (method,),
-            ).fetchone()
-            if found is None:
-                raise DataError(
-                    f"no method definition is named {method}",
-                    code="data_layer.method_unregistered",
-                )
-            read = sorted(set(reads))
-            key = project.recipe_key(found[0], found[1], params, project.upstream(con, read))
-            if con.execute("SELECT 1 FROM recipe WHERE recipe_key = ?", (key,)).fetchone():
-                return key
-            attrs = {"method": method, "method_version": found[1], "params": dict(params)}
-            attrs |= {"recipe_key": key} | ({"reads": read} if read else {})
-            record("recipe.defined", ("recipe", uuid7()), attrs, actor=actor)
-            return key
+    if not recording():
+        return None
+    log: HostLog = _open["log"]
+    with log.unit() as con:
+        return recipe_in(log, con, method, params, reads, workspace=_open["workspace"], actor=actor)
+
+
+def recipe_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    method: str,
+    params: Mapping[str, Any],
+    reads: Iterable[str] = (),
+    *,
+    workspace: str,
+    actor: tuple[str, str],
+) -> str:
+    """`recipe` in `log`'s unit `con`, defined in `workspace` at its first use."""
+    found = con.execute(
+        "SELECT definition_id, version FROM definition_current"
+        " WHERE family = 'method' AND name = ?",
+        (method,),
+    ).fetchone()
+    if found is None:
+        raise DataError(
+            f"no method definition is named {method}", code="data_layer.method_unregistered"
+        )
+    read = sorted(set(reads))
+    key = project.recipe_key(found[0], found[1], params, project.upstream(con, read))
+    if con.execute("SELECT 1 FROM recipe WHERE recipe_key = ?", (key,)).fetchone() is None:
+        attrs = {"method": method, "method_version": found[1], "params": dict(params)}
+        attrs |= {"recipe_key": key} | ({"reads": read} if read else {})
+        log.record("recipe.defined", ("recipe", uuid7()), attrs, workspace=workspace, actor=actor)
+    return key
 
 
 def record_return_series(
@@ -1754,38 +1824,37 @@ def _search_memory(
     """The reader's `name` read, as one gen_ai `search_memory` client span over the experience
     store, its record count `count` of the answer; the query and the records stay off it, the
     conventions making both opt-in. None while the history is not open."""
-    with _held_log() as opened:
-        reading = _open.get("reading")
-        if opened is None or reading is None:
-            return None
-        log, workspace, _ = opened
-        log.flush()
-        if experience_peers is not None and workspace is not None:
-            filters["recorded"] = experiences.recorded(
-                log,
-                workspace=workspace,
-                goal=filters["goal"],
-                related=experience_peers,
-                cutoff_us=filters["cutoff_us"],
-                limit=_PART_ROWS,
-            )
-        provider = _open.get("tracer")
-        if provider is None:
-            found: dict[str, Any] = reading.read(name, **filters)
-            return found
-        from opentelemetry.trace import SpanKind  # lazy: the SDK, once open
-
-        attributes = {
-            telemetry.GEN_AI_OPERATION_NAME: telemetry.GEN_AI_OPERATION_SEARCH_MEMORY,
-            telemetry.GEN_AI_MEMORY_STORE_ID: "experience",
-        }
-        with provider.get_tracer("host").start_as_current_span(
-            telemetry.GEN_AI_OPERATION_SEARCH_MEMORY, kind=SpanKind.CLIENT, attributes=attributes
-        ) as span:
-            found = reading.read(name, **filters)
-            span.set_attribute(telemetry.GEN_AI_MEMORY_RECORD_COUNT, count(found))
-        log.flush()
+    opened = _reader()
+    if opened is None:
+        return None
+    reading, log, workspace = opened
+    log.flush()
+    if experience_peers is not None and workspace is not None:
+        filters["recorded"] = experiences.recorded(
+            log,
+            workspace=workspace,
+            goal=filters["goal"],
+            related=experience_peers,
+            cutoff_us=filters["cutoff_us"],
+            limit=_PART_ROWS,
+        )
+    provider = _open.get("tracer")
+    if provider is None:
+        found: dict[str, Any] = reading.read(name, **filters)
         return found
+    from opentelemetry.trace import SpanKind  # lazy: the SDK, once open
+
+    attributes = {
+        telemetry.GEN_AI_OPERATION_NAME: telemetry.GEN_AI_OPERATION_SEARCH_MEMORY,
+        telemetry.GEN_AI_MEMORY_STORE_ID: "experience",
+    }
+    with provider.get_tracer("host").start_as_current_span(
+        telemetry.GEN_AI_OPERATION_SEARCH_MEMORY, kind=SpanKind.CLIENT, attributes=attributes
+    ) as span:
+        found = reading.read(name, **filters)
+        span.set_attribute(telemetry.GEN_AI_MEMORY_RECORD_COUNT, count(found))
+    log.flush()
+    return found
 
 
 @contextmanager

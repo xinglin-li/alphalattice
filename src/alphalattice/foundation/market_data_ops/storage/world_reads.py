@@ -47,6 +47,8 @@ from . import market_snapshots, world
 from .world import DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
 
 WORLD_CATALOG: Final = WorldCatalog()
+MOMENTS: Final = 32
+"""The most moments one read sees at once (`at_moments`), each a bit of a row's mark."""
 
 WORKSPACE: Final = {
     "bars": "raw_daily_bar_current",
@@ -96,6 +98,19 @@ def reading(database: Path, *, with_market_tables: bool = True) -> Iterator[Any 
             _log_tables(cursor)
         with storage.transaction(cursor) as snapshot:
             snapshot.discard()  # a read: it ends in ROLLBACK
+            yield cursor
+
+
+@contextmanager
+def committed_market() -> Iterator[Any | None]:
+    """Read shared price facts independently of a new workspace's staging transaction."""
+    with session() as cursor:
+        if cursor is None:
+            yield None
+            return
+        _log_tables(cursor)
+        with storage.transaction(cursor) as snapshot:
+            snapshot.discard()
             yield cursor
 
 
@@ -518,6 +533,64 @@ def _asof(
     )
 
 
+def _seen(table: str, moments: Sequence[int], catalog: WorldCatalog = WORLD_CATALOG) -> str:
+    """`table`'s versions with `seen`, the moments that saw each: bit n is `moments[n]`. It is
+    `_asof`'s rule with that moment as cutoff and as held moment, said once a version: known and
+    held from the later of its own two times, until the earliest replacement was."""
+    schema = f"{catalog.name}.world"
+    seen = " + ".join(
+        f"CASE WHEN v.held_from <= make_timestamptz({at}) AND (v.held_to IS NULL"
+        f" OR v.held_to > make_timestamptz({at})) THEN {1 << place} ELSE 0 END"
+        for place, at in enumerate(moments)
+    )
+    return (
+        f"(SELECT v.*, CAST({seen} AS BIGINT) AS seen FROM (SELECT r.*,"
+        " greatest(r.known_asof, make_timestamptz(a.known_us)) AS held_from, s.held_to"
+        f" FROM {schema}.{table} r JOIN admission a ON a.admission_id = r.admission_id"
+        " LEFT JOIN (SELECT z.version_id,"
+        " min(greatest(z.superseded_asof, make_timestamptz(b.known_us))) AS held_to"
+        f" FROM {schema}.superseded z JOIN admission b ON b.admission_id = z.by_admission_id"
+        f" WHERE z.table_id = {catalog.table_id(table)} GROUP BY z.version_id) s"
+        " ON s.version_id = r.version_id WHERE NOT r.retracted) v)"
+    )
+
+
+def at_moments(moments: Sequence[int], listings: Sequence[str]) -> dict[str, str]:
+    """`listings`' bars, actions, mappings and symbols as world held them at any of `moments`, by
+    the names of `relations`, each row with the moments that saw it (`_seen`): one read where a
+    read a moment would take as many."""
+    if not 0 < len(moments) <= MOMENTS:
+        raise ValueError(f"a read sees 1 to {MOMENTS} moments, not {len(moments)}")
+    named = scope(listings)
+
+    def rows(columns: str, table: str, also: str = "") -> str:
+        return (
+            f"(SELECT alias.listing_id, {columns}, r.seen FROM {_seen(table, moments)} r"
+            f"{_named('r', None, named, WORLD_CATALOG)} AND r.seen <> 0{also})"
+        )
+
+    return {
+        "bars": rows("r.session_date, r.close", "raw_bar"),
+        "actions": rows(
+            "named.name AS provider, r.effective_date, r.action_id AS action_kind,"
+            " r.ratio AS new_shares_per_old_share, r.amount AS cash_amount, r.provisional,"
+            " r.provenance",
+            "corporate_action",
+        ),
+        "mappings": rows(
+            "named.name AS provider, r.valid_from AS effective_from",
+            "provider_symbol",
+            " AND r.provider_id NOT IN (SELECT definition_id FROM market_aliases)",
+        ),
+        "symbols": rows(
+            "r.symbol",
+            "provider_symbol",
+            " AND r.provider_id = (SELECT definition_id FROM market_aliases"
+            f" WHERE name = '{DISPLAY_ALIAS}')",
+        ),
+    }
+
+
 def _held_by(row: str, held_us: int | None) -> str:
     """The condition that a world row's admission was committed by `held_us`; true without it."""
     if held_us is None:
@@ -674,4 +747,16 @@ def mappings(
         f" FROM {_asof('provider_symbol', cutoff_us, held_us, catalog=catalog)} m"
         f"{_named('m', held_us, named, catalog)}"
         " AND m.provider_id NOT IN (SELECT definition_id FROM market_aliases))"
+    )
+
+
+def symbols(cutoff_us: int, held_us: int, listings: Sequence[str]) -> str:
+    """The symbol each of `listings` was shown under, as world knew it at `cutoff_us`:
+    listing_id and symbol. A renamed listing's newer symbol replaced the one before it."""
+    named = scope(listings)
+    return (
+        "(SELECT alias.listing_id, m.symbol"
+        f" FROM {_asof('provider_symbol', cutoff_us, held_us)} m"
+        f"{_named('m', held_us, named, WORLD_CATALOG)} AND m.provider_id ="
+        f" (SELECT definition_id FROM market_aliases WHERE name = '{DISPLAY_ALIAS}'))"
     )

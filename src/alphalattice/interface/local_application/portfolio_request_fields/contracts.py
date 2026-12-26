@@ -5,6 +5,8 @@ from typing import Literal, get_args
 from pydantic import ConfigDict
 from pydantic.main import BaseModel
 
+DECISION_CHOICE = r"approve|decline|SUBAGENTS|IN_SESSION|replace_.{1,160}"
+"""An answer to an asked question: yes, no, a review's reader, or the running strategy that goes."""
 # An assignment alias lets Literal flatten the family into the public operation enum.
 ReviewOperation = Literal[
     "EVIDENCE_CRO",
@@ -15,6 +17,8 @@ ReviewOperation = Literal[
     "EVIDENCE_PACKET",
     "EVIDENCE_LEDGER",
     "EVIDENCE_DOCUMENTS",
+    "EVIDENCE_SEARCH",
+    "EVIDENCE_QUOTE",
     "EVIDENCE_CONTINUE",
     "EVIDENCE_ANALYSIS_SUBMIT",
     "EVIDENCE_SELECT",
@@ -45,10 +49,13 @@ type PortfolioResearchOperation = Literal[
     "GOAL_SUBMIT",
     "GOAL_ABANDON",
     "RESEARCH_HISTORY",
+    "RECORD_LIST",
+    "RECORD_SHOW",
     "EXPERIENCE_READ",
     "EXPERIENCE_BRIEF",
     "EXPERIENCE_CLASS",
     "EXPERIENCE_RECALL",
+    "EXPERIENCE_RESEARCH",
     "EXPERIENCE_SQL",
     "EXPERIENCE_RECORD",
     "EXPERIMENT_COMPARE",
@@ -191,6 +198,9 @@ type PortfolioResearchOperation = Literal[
     "STRATEGY_ACTIVATE",
     "STRATEGY_ACTIVATE_RUN",
     "STRATEGY_DEACTIVATE",
+    "STRATEGY_DEPLOY",
+    "STRATEGY_DAYS",
+    "STRATEGY_JUDGE",
     "COMMITTEE_OPEN",
     "COMMITTEE_SUBMIT",
     "COMMITTEE_DAILY_ASK",

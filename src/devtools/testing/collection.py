@@ -30,6 +30,7 @@ from devtools.testing.sizes import (
     included,
     load_policy,
     moved,
+    node_seconds,
     scoped,
     speed_budget,
     stage_files,
@@ -39,6 +40,7 @@ from devtools.testing.sizes import (
 
 REQUIRED = pytest.StashKey[tuple[tuple[str, ...], tuple[str, ...]]]()
 CHANGED = pytest.StashKey[frozenset[str] | None]()  # a scoped run's changed paths, read once
+NODES_READ = pytest.StashKey[dict[str, float]]()  # the nodes' record, read at the first overrun
 CONTRACT = pytest.StashKey[LayerContract]()
 LANE_CONTRACT = pytest.StashKey[
     str | None
@@ -547,14 +549,23 @@ def _size_report(item: Any, report: Any) -> None:
         bound = policy.get("admission_limits", {}).get(size, {})
         admission_limit(item.nodeid, size, seconds, footprint[0], policy)
     except (KeyError, TypeError, ValueError) as error:
-        report.outcome, report.longrepr = "failed", str(error)
-        if (
-            str(error).startswith("test_size.admission_limit:")
-            and footprint[0] <= bound["tmp_bytes"]
-        ):
-            # Over its seconds only: the gate measures it alone, as a timeout (lead_check retry).
-            limit = bound["seconds"]
-            report.longrepr += _retry_evidence(item, "teardown", limit, seconds, "admission")
+        why = str(error)
+        if why.startswith("test_size.admission_limit:") and footprint[0] <= bound["tmp_bytes"]:
+            # Over its seconds only, every assertion held: within them on the nodes, this machine
+            # was busy; over them or with no record, the gate measures it alone (lead_check retry).
+            limit, recorded = bound["seconds"], None
+            try:
+                if (nodes := item.config.stash.get(NODES_READ, None)) is None:
+                    nodes = item.config.stash[NODES_READ] = node_seconds()
+                recorded = nodes.get(item.nodeid)
+            except ValueError as unread:
+                why += f"; {unread}"
+            if recorded is not None and recorded <= limit:
+                said = f"{seconds:.1f} s here, {recorded:g} s on the nodes, limit {limit:g} s"
+                item.user_properties.append(("size_judged_on_nodes", said))
+                return
+            why += _retry_evidence(item, "teardown", limit, seconds, "admission")
+        report.outcome, report.longrepr = "failed", why
 
 
 def _golden_times(item: Any) -> None:
@@ -579,13 +590,17 @@ def _golden_times(item: Any) -> None:
 
 
 def pytest_terminal_summary(terminalreporter: Any) -> None:
-    """Report measured golden fills in Large tests from their existing teardown records."""
+    """Report, from their teardown records, measured golden fills in Large tests and each case
+    that ran over its size here and within it on the nodes."""
     fills: list[str] = []
+    judged: list[str] = []
     for reports in terminalreporter.stats.values():
         for report in reports:
             if getattr(report, "when", None) != "teardown":
                 continue
             properties = dict(getattr(report, "user_properties", ()))
+            if said := properties.get("size_judged_on_nodes"):
+                judged.append(f"{report.nodeid}: {said}")
             value = properties.get("golden_fill_seconds")
             if (
                 properties.get("test_size") == "large"
@@ -596,9 +611,13 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
                 fills.append(
                     f"{report.nodeid}: golden fill {value:.3f} s ({properties.get('goldens', '')})"
                 )
-    if fills:
-        terminalreporter.write_sep("=", "Golden fills in Large tests")
-        for line in sorted(fills):
+    for title, lines in (
+        ("Golden fills in Large tests", fills),
+        ("Over their size here, within it on the nodes", judged),
+    ):
+        if lines:
+            terminalreporter.write_sep("=", title)
+        for line in sorted(lines):
             terminalreporter.write_line(line)
 
 
@@ -769,6 +788,28 @@ def _nested_required(required: tuple[str, ...]) -> tuple[str, ...]:
         ) from error
 
 
+def _refuse_undefined(root: Path, required: tuple[str, ...]) -> None:
+    """Refuse a required name its file does not define, before a worker starts: pytest runs the
+    finish hooks of a refused collection too, and those fill the shared books for many minutes."""
+    files = {node.partition("::")[0] for node in required}
+    try:
+        defined = {
+            row.node
+            for path in files
+            if (root / path).is_file()
+            for row in requirements.file_holders(
+                path, (root / path).read_text("utf-8-sig"), size_scope=True
+            )
+        }
+    except (OSError, ValueError, SyntaxError):
+        return  # the collection names an unreadable file, with its line
+    if missing := sorted(node for node in required if node.partition("[")[0] not in defined):
+        raise pytest.UsageError(
+            f"test_size.required_selection_invalid: missing {', '.join(missing)}; "
+            "its file defines no such test, class included: correct the name or restore the test"
+        )
+
+
 def _session_footprint_enabled(config: Any) -> bool:
     """Recognize the suite plugin and its own product pytest session."""
     plugin = os.environ.get("WK_SUITE_PLUGIN", "")
@@ -845,6 +886,8 @@ def pytest_configure(config: Any) -> None:
             f"test_size.required_selection_invalid: {source}: {error}; restore the required list"
         ) from None
     required = _nested_required(required)
+    if not hasattr(config, "workerinput"):
+        _refuse_undefined(config.rootpath, required)
     deselect = tuple(config.option.deselect or ()) if required else ()
     if required:
         config.option.deselect = []

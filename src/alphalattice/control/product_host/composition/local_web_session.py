@@ -16,7 +16,7 @@ from datetime import date, datetime
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
-from threading import Event, Lock, Thread
+from threading import Lock, Thread
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast, get_args
 from urllib.parse import urlencode
@@ -36,6 +36,9 @@ from alphalattice.control.product_host.composition.first_start import (
     FirstStart,
     refusal_reason,
 )
+from alphalattice.control.product_host.composition.forward_prewarm import (
+    PortfolioForwardPrewarm,
+)
 from alphalattice.control.product_host.composition.goal_case_routes import (
     CASE_ROUTES,
     case_answer,
@@ -50,6 +53,10 @@ from alphalattice.control.product_host.composition.local_web_connection import (
     remove_client_connection,
     workspace_web,
 )
+from alphalattice.control.product_host.composition.local_web_query import (
+    _optional,
+    read_workbench_today,
+)
 from alphalattice.control.product_host.composition.local_web_recovery import (
     _evidence_install_recovery,
     _experiment_recovery,
@@ -61,7 +68,6 @@ from alphalattice.control.product_host.composition.local_web_recovery import (
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
 from alphalattice.control.product_host.composition.research_workspace import (
-    ResearchWorkspaceDecisionUpdate,
     ResearchWorkspaceEvidenceReview,
     ResearchWorkspaceManifest,
     ResearchWorkspaceManifestHolder,
@@ -89,10 +95,6 @@ from alphalattice.control.product_host.composition.task_kinds import (
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND as STUDY_TASK_KIND,
 )
-from alphalattice.control.product_host.maintenance.signals import (
-    MaintenanceBackgroundHost,
-    MaintenanceWakeController,
-)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     carried_binding_checker,
 )
@@ -110,7 +112,6 @@ from alphalattice.control.task_control.runner import (
 )
 from alphalattice.control.workspace_runtime.content_store import (
     release_verified_process_cache,
-    verified_model_read_scope,
 )
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
@@ -499,136 +500,6 @@ class EvidenceReviewAuthority:
     selected_analysis_publication_hash: str | None = None
 
 
-class PortfolioForwardPrewarm:
-    """One coalescing background reader for the latest active book in this Host."""
-
-    def __init__(self, operations: PortfolioResearchOperations) -> None:
-        """Retain existing read owners without creating a Task or publication.
-
-        Args:
-            operations: This Host's admitted operation owners.
-        """
-        self.operations = operations
-        self._wake = MaintenanceWakeController()
-        self._stopping = Event()
-        self._started = False
-        self._host = MaintenanceBackgroundHost(
-            wake=self._wake,
-            run_once=lambda: operations.dispatcher.observe_while_awake(self._read_once),
-        )
-
-    def attach(self, dispatcher: LocalBackgroundDispatcher) -> None:
-        """Preserve command-return observations and add a non-blocking update wake.
-
-        Args:
-            dispatcher: The Host dispatcher whose activity observer is already attached.
-        """
-        observed = dispatcher.on_command_returned
-
-        def command_returned(kind: str, task_id: UUID, failure: str | None) -> None:
-            try:
-                if observed is not None:
-                    observed(kind, task_id, failure)
-            finally:
-                if failure is None and not self._stopping.is_set():
-                    self._wake_after_update(kind, task_id)
-
-        dispatcher.on_command_returned = command_returned
-
-    def _wake_after_update(self, kind: str, task_id: UUID) -> None:
-        from ..maintenance.data_update import (  # lazy: successful data or Portfolio update
-            DATA_UPDATE_TASK_KIND,
-        )
-
-        if kind not in {DATA_UPDATE_TASK_KIND, ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND}:
-            return
-        # Only terminal success warms new data, since a returned worker may have stopped.
-        try:
-            task = self.operations.workspace_session.task_control_registry.task(task_id)
-        except Exception:
-            return
-        if task is not None and task.lifecycle is TaskLifecycle.SUCCEEDED:
-            self.wake()
-
-    def start(self) -> None:
-        """Start the serial reader, with no read queued: its first read follows a completed
-        eligible update, so none competes with the Host's first answer."""
-        self._host.start()
-        self._started = True
-
-    def wake(self) -> None:
-        """Coalesce another read request without doing any read in the caller."""
-        if not self._stopping.is_set():
-            self._wake.event.set()
-
-    def close(self, *, timeout: float | None = None) -> bool:
-        """Stop accepting work and join before this Host releases its read resources.
-
-        Args:
-            timeout: Bounded join allowance, or None to wait for the current read.
-
-        Returns:
-            Whether no background read remains live.
-        """
-        self._stopping.set()
-        if not self._started:
-            return True
-        quiet = self._host.close(timeout=0.0 if timeout is None else timeout)
-        if timeout is None and not quiet:
-            self._host.wait_stopped()
-            return True
-        return quiet
-
-    @property
-    def last_error_code(self) -> str | None:
-        """Return the existing maintenance owner's bounded read failure code."""
-        return self._host.last_error_code
-
-    @verified_model_read_scope()
-    def _read_once(self) -> None:
-        if self._stopping.is_set():
-            return
-        manifests = self.operations.manifests
-        assert manifests is not None
-        bindings = manifests.current.decision_updates
-        if not bindings:
-            return
-        from alphalattice.investment.alpha_research.scores.model_renewal import (  # lazy: on use
-            verified_lifecycle_admissions,
-        )
-
-        with verified_lifecycle_admissions():
-            self._read_bound_book(bindings)
-
-    def _read_bound_book(self, bindings: tuple[ResearchWorkspaceDecisionUpdate, ...]) -> None:
-        activations = self.operations.activations
-        if activations is None:
-            return
-        candidates: list[tuple[datetime, str, UUID]] = []
-        for binding in bindings:
-            state = activations.summary(binding.strategy_package_id)
-            if state.get("status") != "ACTIVE":
-                continue
-            book = state.get("book_task_id")
-            activated = state.get("activated_at")
-            if not isinstance(book, str) or not isinstance(activated, str):
-                continue
-            task_id = UUID(book)
-            when = datetime.fromisoformat(activated)
-            if when.tzinfo is None:
-                continue
-            candidates.append((when, binding.strategy_package_id, task_id))
-        if candidates and not self._stopping.is_set():
-            # One exact book per cycle bounds retained work. A wake during this
-            # read requests at most one following cycle on the same serial worker.
-            task_id = max(candidates, key=lambda row: (row[0], row[1], str(row[2])))[2]
-            read_workbench_portfolio(
-                self.operations,
-                {"task_id": [str(task_id)], "performance": ["latest"]},
-                caller="SERVICE_AUTOMATION",
-            )
-
-
 @dataclass(slots=True)
 class LocalPortfolioWebSession:
     """Everything the local product needs, started and stopped as one unit."""
@@ -726,8 +597,12 @@ class LocalPortfolioWebSession:
             workspace_manifest=admitted.manifest,
             # Composed with or without an installed strategy: an installation sets its
             # catalog on the running Host, so no restart is needed.
-            resolver=StrategyPortfolioResolver(
-                shared=SharedPortfolioInputResolver(), catalog=admitted.catalog
+            resolver=(
+                None
+                if admitted.manifest.purpose == "TRYOUT"
+                else StrategyPortfolioResolver(
+                    shared=SharedPortfolioInputResolver(), catalog=admitted.catalog
+                )
             ),
             port=port,
             review_authority=review_authority,
@@ -876,7 +751,8 @@ class LocalPortfolioWebSession:
         `upgrade acknowledge` reach through /api/client/operations. Every other path and
         operation refuses `upgrade.in_progress` with the progress."""
         web = workspace_web(self.workspace, self.host_instance)
-        serve_assets(web, ASSET_ROOT)
+        web.workspace_purpose = self.workspace_manifest.purpose
+        serve_assets(web, ASSET_ROOT, workspace=self.workspace)
         workspace_serve_command = join(terminal_serve_command(None), shell())
         # Nothing it answers writes the log: a span or a CLI call's end would land between the
         # data root's backup and the run's check that the backup holds the log's head. A CLI's
@@ -895,6 +771,7 @@ class LocalPortfolioWebSession:
                 "workspace_id": self.workspace_id,
                 "workspace_name": self.workspace.name,
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
+                "workspace_purpose": self.workspace_manifest.purpose,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,
                 "workspace_serve_command": workspace_serve_command,
@@ -1169,8 +1046,11 @@ class LocalPortfolioWebSession:
             artifacts=self.operations.artifact_reference,
             operations=self.operations,
         )
-        self.forward_prewarm = PortfolioForwardPrewarm(self.operations)
+        self.forward_prewarm = PortfolioForwardPrewarm(
+            self.operations, read_workbench_portfolio, self._timers
+        )
         self.forward_prewarm.attach(self.dispatcher)
+        self.operations.day_shown = self.forward_prewarm.wake
         attach_native_usage(self, self.operations, activity)
         web_application = build_local_web_application(operations=self.operations, activity=activity)
         web_application.admission = self.dispatcher.admit_request
@@ -1180,6 +1060,7 @@ class LocalPortfolioWebSession:
         )
         _agent_telemetry_routes(web_application, self.native_usage_reader, self.workspace_id)
         self.operations.stop_host = self.stop_host
+        self.operations.page_open = web_application.page_open
         # The first Query should find its read owners loaded when the endpoint appears.
         from alphalattice.control.product_host.composition import (  # noqa: F401  # lazy: full Host Query
             feature_trials,
@@ -1212,6 +1093,8 @@ class LocalPortfolioWebSession:
             self.operations.sweep_if_due()
         self.operations.supervisor.start()
         self.forward_prewarm.start()
+        self.operations.goal_ends.start()
+        self.operations.work_notes.start()
         # Older renderer versions are refreshed after the full Host starts serving.
         render_in_background()
         return url
@@ -1345,6 +1228,7 @@ class LocalPortfolioWebSession:
                     self.workspace,
                     clock=self.clock,
                     read_observations=partial(read_sec_observations, self._plugin_registry()),
+                    tryout=self.workspace_manifest.purpose == "TRYOUT",
                 )
                 if self._workspace_review_authority and self._official_source is None
                 else None
@@ -1400,6 +1284,7 @@ class LocalPortfolioWebSession:
                     },
                     STUDY_VERIFICATION_TASK_KIND: partial(_sweep_recovery, operations),
                     EVIDENCE_INSTALL_TASK_KIND: partial(_evidence_install_recovery, operations),
+                    **operations.file_recoveries,
                 }
             )
             # Read what the workspace binds from the same holder as its owners.
@@ -1527,6 +1412,8 @@ class LocalPortfolioWebSession:
             self.operations.supervisor.stop()
             quiet = self.operations.stop_file_scrub(remaining()) and quiet
             quiet = self.operations.stop_first_use_packs(remaining()) and quiet
+            quiet = self.operations.goal_ends.close(remaining()) and quiet
+            quiet = self.operations.work_notes.close(remaining()) and quiet
         if self.operations is not None and (automation := self.operations._automation) is not None:
             quiet = automation.close(timeout=remaining()) and quiet
         if self._timers is not None:
@@ -1745,6 +1632,8 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/evidence/packet", "EVIDENCE_PACKET"),
     ("GET", "/api/evidence-cro/ledger", "EVIDENCE_LEDGER"),
     ("GET", "/api/evidence/documents", "EVIDENCE_DOCUMENTS"),
+    ("POST", "/api/evidence/search", "EVIDENCE_SEARCH"),
+    ("POST", "/api/evidence/quote", "EVIDENCE_QUOTE"),
     ("POST", "/api/evidence/continue", "EVIDENCE_CONTINUE"),
     ("POST", "/api/evidence/analysis", "EVIDENCE_ANALYSIS_SUBMIT"),
     ("GET", "/api/cro/dossier", "CRO_REVIEW_DOSSIER"),
@@ -1756,10 +1645,13 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/tasks/recovery", "TASK_RECOVERY"),
     ("GET", "/api/tasks/guardian", "TASK_GUARDIAN"),
     ("GET", "/api/research-history", "RESEARCH_HISTORY"),
+    ("GET", "/api/record", "RECORD_LIST"),
+    ("GET", "/api/record/entry", "RECORD_SHOW"),
     ("GET", "/api/experience", "EXPERIENCE_READ"),
     ("GET", "/api/experience-brief", "EXPERIENCE_BRIEF"),
     ("GET", "/api/experience-class", "EXPERIENCE_CLASS"),
     ("GET", "/api/experience-recall", "EXPERIENCE_RECALL"),
+    ("GET", "/api/experience-research", "EXPERIENCE_RESEARCH"),
     ("GET", "/api/experience-sql", "EXPERIENCE_SQL"),
     ("POST", "/api/experience", "EXPERIENCE_RECORD"),
     ("GET", "/api/upgrade", "UPGRADE_OVERVIEW"),
@@ -1859,6 +1751,8 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/strategy/activate", "STRATEGY_ACTIVATE"),
     ("POST", "/api/strategy/activate/run", "STRATEGY_ACTIVATE_RUN"),
     ("POST", "/api/strategy/deactivate", "STRATEGY_DEACTIVATE"),
+    ("POST", "/api/strategy/days", "STRATEGY_DAYS"),
+    ("POST", "/api/strategy/judge", "STRATEGY_JUDGE"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),
     ("POST", "/api/feature-research/activate", "FEATURE_ACTIVATE"),
@@ -1924,7 +1818,7 @@ def read_workbench_portfolio(
     caller: OperationCaller = "HUMAN",
 ) -> dict[str, Any]:
     """Translate the browser's exact selectors into the shared Portfolio read."""
-    if set(query) - {"task_id", "portfolio_session", "performance", "scope"}:
+    if set(query) - {"task_id", "portfolio_session", "performance", "scope", "update_task_id"}:
         raise LocalWebError("workbench.query_field_unknown")
     task = _optional(query, "task_id")
     if task is None:
@@ -1935,21 +1829,38 @@ def read_workbench_portfolio(
     scope = _optional(query, "scope")
     if scope not in {None, "holdings"}:
         raise LocalWebError("local_web.query_parameter_invalid:scope")
+    session, update = (_optional(query, name) for name in ("portfolio_session", "update_task_id"))
     request = PortfolioResearchOperationRequest(
         operation="PORTFOLIO_READBACK",
         task_id=UUID(task),
-        portfolio_session=_optional(query, "portfolio_session"),
-        performance="latest" if performance == "latest" else None,
+        portfolio_session=session,
+        # a book is read whole, and what was not asked for is left out of the answer
+        performance="latest" if performance == "latest" or scope is None else None,
         portfolio_scope="holdings" if scope == "holdings" else None,
     )
-    body = (
-        operations.execute(request)
-        if caller == "HUMAN"
-        else operations.execute(request, caller=caller)
-    )
-    if caller == "SERVICE_AUTOMATION" and (returned_status(body) or "").startswith("REFUSED"):
+    from .company_days import kept_portfolio  # lazy: on use
+    from .company_name_display import show_portfolio_holdings  # lazy: on use
+    from .portfolio_result_context import historical_view, read_portfolio  # lazy: on use
+
+    def read() -> dict[str, Any]:
+        if update is not None:
+            # The page's own read of an earlier day: the book as that update left it.
+            return read_portfolio(operations, request, update_task_id=_task_uuid(update))
+        if caller == "HUMAN":
+            return cast(dict[str, Any], operations.execute(request))
+        return cast(dict[str, Any], operations.execute(request, caller=caller))
+
+    with operations.dispatcher.serving_request():
+        asked = (task, session, request.performance, scope, update)
+        body = kept_portfolio(operations, asked, read)
+    refused = (returned_status(body) or "").startswith("REFUSED")
+    if caller == "SERVICE_AUTOMATION" and refused:
         raise LocalWebError(safe_failure_code(refusal_code(body)) or FAILURE_DETAIL_WITHHELD)
-    return body
+    return show_portfolio_holdings(
+        body if refused or performance == "latest" else historical_view(body),
+        read_workspace=lambda: operations.workspace_session.workspace,
+        read_review=lambda: operations.review,
+    )
 
 
 def mount_sector_development_publish(
@@ -2021,8 +1932,10 @@ def build_local_web_application(
     web = workspace_web(
         operations.workspace_session.workspace, activity.instance if activity else None
     )
+    web.workspace_purpose = operations.workspace_manifest.purpose
     if activity is not None:
         web.wake_delivery = activity.wake_delivery
+        web.session_asking, web.session_told = activity.session_asking, activity.session_told
         _activity_routes(web, activity)
     _native_session_routes(web, operations)
     session = operations.workspace_session
@@ -2062,7 +1975,9 @@ def build_local_web_application(
         action: Callable[[], object]
         if named == CLI_OPERATION:
             action = partial(
-                operations.door.dispatch, CLI_OPERATION, ForwardedCli(payload, session.workspace)
+                operations.door.dispatch,
+                CLI_OPERATION,
+                ForwardedCli(payload, session.workspace, operations.workspace_manifest.purpose),
             )
         else:
             try:
@@ -2077,7 +1992,7 @@ def build_local_web_application(
         writes = not route.admits_read(named, command_table()["reads"])
         return action() if web.admission is None else web.admission(action, writes)
 
-    serve_assets(web, ASSET_ROOT)
+    serve_assets(web, ASSET_ROOT, workspace=session.workspace)
     workspace_serve_command = join(terminal_serve_command(None), shell())
 
     # The token goes only to the browser holding the cookie the launch URL set (HB).
@@ -2085,7 +2000,9 @@ def build_local_web_application(
     def _session(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         return {
             **operations.session_projection(
-                session_token=web.session_token, include_context=_query.get("context") == ["1"]
+                session_token=web.session_token,
+                include_context=_query.get("context") == ["1"],
+                opening=True,
             ),
             "workspace_serve_command": workspace_serve_command,
             # Each operation's route, from the table the Host serves.
@@ -2098,6 +2015,98 @@ def build_local_web_application(
     @web.route("GET", "/api/workbench/portfolio")
     def _workbench_portfolio(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         return read_workbench_portfolio(operations, query)
+
+    @web.route("GET", "/api/workbench/today")
+    def _workbench_today(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        return operations.work_notes.shown(read_workbench_today(operations, query))
+
+    @web.route("GET", "/api/workbench/company")
+    def _workbench_company(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .company_days import read_workbench_company  # lazy: a book's ledgers, on use
+
+        return read_workbench_company(operations, query)
+
+    @web.route("GET", "/api/workbench/companies")
+    def _workbench_companies(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .company_days import read_workbench_companies  # lazy: a book's ledgers, on use
+
+        return read_workbench_companies(operations, query)
+
+    @web.route("GET", "/api/workbench/strategies")
+    def _workbench_strategies(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .strategy_board import read_workbench_strategies  # lazy: the books' ledgers, on use
+
+        return read_workbench_strategies(operations, query)
+
+    @web.route("GET", "/api/workbench/models")
+    def _workbench_models(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_models import read_workbench_models  # lazy: the studies' records, on use
+
+        return read_workbench_models(operations, query)
+
+    @web.route("GET", "/api/workbench/data")
+    def _workbench_data(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_data import read_workbench_data  # lazy: the market store, on use
+
+        return read_workbench_data(operations, query)
+
+    @web.route("GET", "/api/workbench/history")
+    def _workbench_history(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_history import read_workbench_history  # lazy: the requests' records, on use
+
+        return read_workbench_history(operations, query)
+
+    @web.route("GET", "/api/workbench/record")
+    def _workbench_record(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .record_operations import read_workbench_record  # lazy: the entries' records, on use
+
+        return operations.work_notes.shown(read_workbench_record(operations, query))
+
+    @web.route("GET", "/api/workbench/process")
+    def _workbench_process(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .record_operations import read_workbench_process  # lazy: a work's records, on use
+
+        return read_workbench_process(operations, query)
+
+    @web.route("GET", "/api/workbench/researches")
+    def _workbench_researches(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .strategy_judge_task import read_researches  # lazy: the researches' records, on use
+
+        return read_researches(session.workspace, operations.goals.store)
+
+    @web.route("GET", "/api/workbench/try")
+    def _workbench_try(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .opened_things import read_workbench_try  # lazy: a judged file's record, on use
+
+        return read_workbench_try(operations, query)
+
+    @web.route("GET", "/api/workbench/factor")
+    def _workbench_factor(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .opened_things import read_workbench_factor  # lazy: the factors' values, on use
+
+        return read_workbench_factor(operations, query)
+
+    @web.route("GET", "/api/workbench/factors")
+    def _workbench_factors(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .research_experiment_projection import read_workbench_factors  # lazy: on use
+
+        return read_workbench_factors(operations, query)
+
+    @web.route("GET", "/api/workbench/compare")
+    def _workbench_compare(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        if strategies := query.get("strategy"):
+            from .strategy_board import compared_strategies  # lazy: the books' ledgers, on use
+
+            return compared_strategies(operations, strategies)
+        from .strategy_judge_task import read_compared  # lazy: judged files' records, on use
+
+        return read_compared(query.get("trial") or [], session.workspace)
+
+    @web.route("GET", "/api/workbench/review")
+    def _workbench_review(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_review import read_workbench_review  # lazy: the review's records, on use
+
+        return operations.work_notes.shown(read_workbench_review(operations, query))
 
     @web.route(*_HANDLED_ROUTE["DATA_UPDATE_PLAN"], mutates=True)
     def _data_plan(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
@@ -2543,24 +2552,35 @@ def _dispatch_routes(
     @web.route("GET", "/report")
     @web.route("GET", "/api/client/report", external_client=True)
     def _html(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
-        """The page the executor already sealed, read back and served as-is.
-
-        Not re-rendered. There is one renderer and it ran at publication time;
-        rendering again here would be a second report owner with a different
-        input set.
-        """
-
+        """Serve the sealed report with the workspace's presentation frame."""
         service = operations.service
         if service is None:
             raise LocalWebError("research_workspace.strategy_not_installed")
         page = service.open_html(_one(query, "result_hash"))
+        return LocalWebResponse.report(operations.workspace_session.workspace, page)
+
+    @web.route("GET", "/report/day", session=True)
+    def _day_report(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        """A date's report as its export gives it now, for the Workbench's own frame alone."""
+        from .workbench_review import frame_language  # lazy: a dated report, on use
+
+        named = ("update_task_id", "update_publication_hash", "position_basis")
+        if set(query) - {*named, "review_publication_hash", "language"}:
+            raise LocalWebError("workbench.query_field_unknown")
+        page = operations.day_report(
+            PortfolioResearchOperationRequest(
+                operation="EXPERIMENT_DELIVERY_EXPORT",
+                **_review_fields({name: _one(query, name) for name in named}),
+                review_publication_hash=_optional(query, "review_publication_hash"),
+            ),
+            frame_language(query),
+        )
         return LocalWebResponse(
             HTTPStatus.OK,
             page.encode("utf-8"),
             "text/html; charset=utf-8",
-            # The sealed page styles itself inline, and the default policy forbids inline style.
-            # Naming its exact style by hash keeps the page byte-identical and the policy narrow.
-            content_security_policy=report_policy(page),
+            content_security_policy=report_policy(page, framed=True),
+            framed=True,
         )
 
     def operation_route(operation: Any):  # type: ignore[no-untyped-def]
@@ -2879,15 +2899,6 @@ def _citation_fields(query: Mapping[str, list[str]]) -> dict[str, Any]:
     }
 
 
-def _optional(query: Mapping[str, list[str]], key: str) -> str | None:
-    values = query.get(key) or []
-    if not values:
-        return None
-    if len(values) != 1 or not values[0]:
-        raise LocalWebError(f"local_web.query_parameter_invalid:{key}")
-    return values[0]
-
-
 def _optional_field(payload: Mapping[str, Any], key: str) -> str | None:
     value = payload.get(key)
     if value is None:
@@ -2945,6 +2956,7 @@ __all__ = [
     "build_evidence_review_application",
     "build_local_web_application",
     "read_workbench_portfolio",
+    "read_workbench_today",
     "runs_beside",
     "runs_beside_others",
 ]

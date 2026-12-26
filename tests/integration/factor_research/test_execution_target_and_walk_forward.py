@@ -788,6 +788,7 @@ def test_ordinal_percentiles_rank_only_the_finite_values_of_a_column() -> None:
         assert np.isnan(got[~expected_finite, 0]).all()
 
 
+@pytest.mark.proves("factor_research.masked_ranks_are_the_counted_ranks")
 def test_ranks_read_off_one_column_order_are_the_formal_ranks_over_any_row_mask() -> None:
     """The per-session sort is done once; every masked rank vector must be the
     formal owner's, bit for bit, with ties, signed zeros, NaN, ``+inf`` and
@@ -815,8 +816,12 @@ def test_ranks_read_off_one_column_order_are_the_formal_ranks_over_any_row_mask(
         ranked = average_ranks_over_rows(block, orders, mask, selected)
         assert ranked.shape == (len(selected), int(mask.sum())) and ranked.flags.c_contiguous
         for position, column in enumerate(selected):
-            expected_ranks = average_ranks(block[mask, column])
+            values = block[mask, column]
+            expected_ranks = average_ranks(values)
             assert np.array_equal(_bits(ranked[position]), _bits(expected_ranks))
+            # The definition, counted: behind every smaller value, midway among its ties.
+            places = [np.sum(values < v) + (np.sum(values == v) + 1) / 2 for v in values]
+            assert expected_ranks.tolist() == places
         percentiles, percentile_finite = ordinal_percentile_columns(block)
         for column in range(columns):
             expected, expected_finite = _ordinal_percentiles_one_column(block[:, column])

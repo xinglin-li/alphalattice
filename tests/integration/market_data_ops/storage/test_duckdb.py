@@ -24,7 +24,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_columns,
     sanitize_payload,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.foundation.market_data_ops.storage import coverage, market_snapshots
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseQualityAdmission,
@@ -143,6 +143,10 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
     )
 
     known = ("listing-msft", "listing-aapl")
+    read_through = coverage.actions_read_through(market_data, (*known, "listing-none"))
+    assert read_through == {"listing-aapl": sessions[-1]}
+    unqualified = coverage.unqualified(market_data, manifest.profile.market_profile_id)
+    assert unqualified == dict.fromkeys(("AAPL", "MSFT"), ("QUALITY_FIXTURE", 4))
     through = sessions[-2]
     inputs = market_data.quality_governance_inputs((*known, "listing-none"), through=through)
     assert inputs.admissions == {

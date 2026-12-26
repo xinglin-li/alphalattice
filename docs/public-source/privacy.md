@@ -1,5 +1,5 @@
 # Privacy and native usage reading
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 The workspace Host accepts native agent OTLP on its existing authenticated loopback
 socket. Before storage it discards prompt and tool text, bodies, opt-in attributes and
@@ -14,13 +14,15 @@ The authenticated workspace binds event identity and scopes session and trial re
 
 At first use, your agent asks once, in the product's exact words:
 
-> May AlphaLattice keep this workspace's network on for your daily updates, to fetch new market data and SEC filings within the default budget (3 per issuer, 600 documents and 3 GB overall), until you tell me to stop? Each use is recorded in the activity log and shown in the Workbench.
+> May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.
 
-Your relayed yes sets the workspace network and the default SEC acquisition consent. It is your own continuing permission, separate from the first-use goal's 24-hour delegation. The delegation never overwrites your network setting, including a setting that keeps it off. A research run's offline hold and the operator's offline switch still take precedence.
+Your relayed yes sets the default SEC acquisition consent, who reads the filings and the workspace network. It is your own continuing permission, separate from the first-use goal's 24-hour delegation. The delegation never overwrites your network setting, including a setting that keeps it off. A research run's offline hold and the operator's offline switch still take precedence.
+
+A five-minute trial asks no question: your own sentence, "Show me a five-minute trial.", lets your agent open the network of the trial's own workspace, for its prices, up to 3 SEC filings for each stock it reviews, and two small models that search them. That lasts until the trial ends, at most 24 hours, and closes by itself. Any other sentence opens nothing, and the agent asks you. A setting of yours that keeps that network off stands.
 
 An admitted network step reports `network_use`, with `under` naming whose setting allowed it and `words` giving the one-line disclosure. Activity records the same permission source when available, including for automated updates; observation gaps are named.
 
-Say "Turn AlphaLattice's network off" to your agent, or turn it off in **Settings**. Your stop also blocks SEC acquisition before its next request; a data update already fetching finishes its current stage unless its Task is cancelled. A delegation cannot reopen your setting after that stop. A later change needs your decision again. Earlier inputs, Evidence and activity records remain available. Source and model terms are in [Downloads and data terms](third-party-and-data.md).
+Say "Turn AlphaLattice's network off" to your agent, or turn it off in **Settings**. Your stop also blocks SEC acquisition before its next request; a data update already fetching finishes its current stage unless its Task is cancelled. It also turns off the daily update that your yes at the first use turned on. A delegation cannot reopen your setting after that stop. A later change needs your decision again. Earlier inputs, Evidence and activity records remain available. Source and model terms are in [Downloads and data terms](third-party-and-data.md).
 
 ## Optional trace export
 
@@ -69,7 +71,7 @@ totals are not combined as if their non-overlap had been proved.
 
 Reading starts enabled. Either control disables it:
 
-- **Settings** controls all Sessions bound to this workspace. `alphalattice usage-reading show` reads this setting. Only a person changes it; an unreadable or invalid switch record reads as off.
+- The workspace's switch controls all Sessions bound to it. Add `#page=settings&row=usageReading` to the Workbench's address to open it. `alphalattice usage-reading show` reads this setting. Only a person changes it; an unreadable or invalid switch record reads as off.
 - `alphalattice session bind --usage off` disables ingest matching that Session and its usage reading. Another Session cannot enable it. Automatic binding uses `--usage read`.
 
 To change your Session's workspace, usage or roles, run `alphalattice session unbind`, then bind again with the explicit workspace. Unbind removes only your own record and keeps workspace history. See [native sessions](../../.agents/skills/alphalattice-research/references/native-visibility.md) for the binding contract. Earlier readings and product records remain, and neither control changes the native host's storage.

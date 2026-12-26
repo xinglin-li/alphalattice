@@ -85,10 +85,6 @@ function stateLine(x, o = {}) {
   const wait = html`${o.since ? html`<span class="state-time">· ${t('since')} ${when(o.since)}</span>` : ''}${o.until ? html`<span class="state-time">· ${t('retries at')} ${when(o.until)}</span>` : ''}`;
   return html`<span class="state ${a.tone}" data-status="${a.key}"${o.live ? ' data-live="true"' : ''}${STATUS_ATTR}>${o.dot === false ? '' : html`<i aria-hidden="true"></i>`}<span class="state-word">${word}</span>${time || at ? html`<span class="state-time">· ${time || at}</span>` : ''}${wait}${next ? html`<span class="state-next">· ${next}</span>` : ''}</span>`;
 }
-/* A book's positions as every page names them, from their one reader (Data.positionsState): their
- * date, then their review -- published (with its day), in review, or not reviewed. */
-const positionsName = (p) => p?.date ? t(p.basis === 'CONDITIONAL_ESTIMATE' ? 'positions.proposed' : 'Positions for {date}', {date: p.date}) : t('Positions not stated'); // a pending proposal is named as one, never as saved holdings
-const positionsReview = (p) => p?.review ? stateLine('positions_' + p.review, {word: p.review === 'reviewed' && p.at ? t('Reviewed {date}', {date: p.at}) : undefined, next: ''}) : '';
 /* The shape before the content: rows, a head or a body in the face's grey, shown
  * after the 400 ms hold, never a spinner and never a word; a slow shimmer where motion is allowed. */
 function skeleton(shape = 'rows', n = 3) {
@@ -103,8 +99,8 @@ function panel(title, sub, content, action = '', attrs = '') {
 }
 /* A banner: attention that blocks the page's primary, in two tones; a refusal is
  * `refusal`, a note is `noteLine`, an unanswered owner is `notRead`. */
-function banner(title, text, tone = 'warning', action = '', ic = 'info', decision = tone !== 'neutral') { // law 148: a notice with a tone is a decision; a neutral one is a line unless it blocks (`decision`)
-  return html`<div class="banner ${tone}"${decision ? ' data-box="decision"' : ''} role="status">${icon(ic)}<div class="grow"><strong>${title}</strong><p>${text}</p></div>${action}</div>`;
+function banner(title, text, tone = 'warning', action = '', ic = 'info', decision = tone !== 'neutral', more = '') { // law 148: a notice with a tone is a decision; a neutral one is a line unless it blocks (`decision`)
+  return html`<div class="banner ${tone}"${decision ? ' data-box="decision"' : ''} role="status">${icon(ic)}<div class="grow"><strong>${title}</strong>${text ? html`<p>${text}</p>` : ''}${more}</div>${action}</div>`;
 }
 /* One owner for "the owner did not answer": the error as the exact token, the words that say what stays unaffected, an optional way to read again. */
 // Legacy Error.message retains a machine prefix; translate only its owner's sentence.
@@ -115,9 +111,12 @@ function refusalParts(error) {
   return {code: body?.failure_code || body?.refusal_code || body?.refused || body?.disposition || text, detail: body?.message || body?.detail || body?.explanation || body?.refusal_detail || ''};
 }
 function notRead(title, error, words = '', action = '') {
-  // law 17, a refusal in words: what could not be read, in words, first; the owner's code small beneath it
-  const failure = refusalParts(error), detail = words || said(failure.detail) || explainCode(failure.code);
-  return banner(title, html`${detail ? html`${detail}<br>` : ''}<span class="mono refusal-code">${failure.code}</span>`, 'warning', action);
+  // law 17, a refusal in words: what could not be read, and why where its owner says it in the reader's language; a crash's name and
+  // a sentence no catalog holds say nothing to a reader, so they wait under the details with the code, to be copied for a report
+  const failure = refusalParts(error), own = said(failure.detail || (/\s/.test(failure.code) ? failure.code : '')), whole = [failure.code, failure.detail].filter(Boolean).join(': ');
+  const foreign = /:[0-9a-f]{8}$/.test(failure.code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
+  const why = words || (own && !foreign ? own : '') || explainCode(failure.code) || t('workbench.page.read_failed_why');
+  return banner(title, why, 'warning', action, 'info', true, whole ? html`<details class="reveal-details refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '');
 }
 /* The one instrument rail: facts side by side over a hairline, wrapping 4 → 2 → 1 by
  * the lane; each item is `stat()`'s label / value / note with an optional tile. `cls` names the page's rail for its own rules. */
@@ -350,9 +349,9 @@ function listFoot(hidden, clear) {
 function keycap(keys) {
   return html`<span class="keycap" aria-label="${keys}">${String(keys).split(' ').map((part) => part === 'then' || part === '/' ? html`<i>${part === 'then' ? t('then') : '/'}</i>` : html`<kbd>${part}</kbd>`)}</span>`;
 }
-function menuRow({ic = '', word = '', note = '', key = '', title = '', action = '', value = '', href = '', page = '', checked = null, disabled = false, pressed = null, cls = ''} = {}) {
-  const inner = html`${checked !== null ? html`<span class="menu-check" aria-hidden="true">${icon('check')}</span>` : ''}${ic ? icon(ic) : ''}<span class="menu-word">${word}</span>${note || key ? html`<span class="menu-note">${note || key}</span>` : ''}`;
-  const attrs = html`role="${checked !== null ? 'menuitemradio' : 'menuitem'}"${checked !== null ? html` aria-checked="${checked}"` : ''}${pressed !== null ? html` aria-pressed="${pressed}"` : ''}${disabled ? html` aria-disabled="true"` : ''}${title ? html` data-tip="${title}"` : ''}`;
+function menuRow({ic = '', word = '', note = '', key = '', title = '', action = '', value = '', href = '', page = '', checked = null, box = false, disabled = false, pressed = null, opens = false, stay = false, cls = ''} = {}) { // `box`: one of several that may be on; `opens`: it leads to more lines; `stay`: the menu stays open
+  const inner = html`${checked !== null ? html`<span class="menu-check" aria-hidden="true">${icon('check')}</span>` : ''}${ic ? icon(ic) : ''}<span class="menu-word">${word}</span>${note || key ? html`<span class="menu-note">${note || key}</span>` : ''}${opens ? icon('chevron', 'is-after') : ''}`;
+  const attrs = html`role="${checked === null ? 'menuitem' : box ? 'menuitemcheckbox' : 'menuitemradio'}"${checked !== null ? html` aria-checked="${checked}"` : ''}${pressed !== null ? html` aria-pressed="${pressed}"` : ''}${disabled ? html` aria-disabled="true"` : ''}${opens ? ' aria-haspopup="menu"' : ''}${opens || stay ? ' data-stay' : ''}${title ? html` data-tip="${title}"` : ''}`;
   if (href) return html`<a class="menu-row ${cls}" href="${href}"${page ? html` data-page="${page}"` : ''} ${attrs}>${inner}</a>`;
   return btnAttrs(inner, action, value, 'menu-row ' + cls, attrs);
 }
@@ -360,7 +359,6 @@ function railTools(extra = []) {
   const focus = typeof Inspect !== 'undefined' && Inspect.focus;
   // Facts and Record are the panel's tabs, opened from the ⓘ chip and Ctrl ]; a panel is a part of the view, not a command
   const items = [...extra, {ic: 'link', action: 'copy-link', word: t('Copy link'), why: t('The address of exactly this view'), key: 'L'},
-    {ic: 'fork', action: 'research-map', word: t('Map'), why: t('Open research map')},
     {ic: 'eye', action: 'focus-toggle', word: focus ? t('Exit Focus') : t('Focus'), why: focus ? t('Exit Focus mode') : t('Enter Focus mode'), pressed: Boolean(focus)},
     {ic: 'keyboard', action: 'shortcuts', word: t('Keyboard shortcuts'), why: t('Every key the page answers'), key: '?'}];
   const item = (i) => menuRow({ic: i.ic, word: i.word, key: i.key || '', title: i.why || '', action: i.action, value: i.value || '', pressed: i.pressed === undefined ? null : Boolean(i.pressed)});
@@ -372,14 +370,11 @@ function railTools(extra = []) {
 function readingPane(title, kind, body, close, cls = '', by = null) {
   return html`<aside class="reading-pane${cls ? ' ' + cls : ''}" data-layer="detail" tabindex="-1" aria-label="${title}"${by ? html` data-by-action="${by[0]}" data-by-value="${by[1] ?? ''}"` : ''}>${typeof Window !== 'undefined' && Window.backMarkup ? Window.backMarkup() : ''}<header class="reading-pane-head"><div>${kind ? html`<p class="caption">${kind}</p>` : ''}<h2>${title}</h2></div>${btnAttrs(icon('close'), close, '', 'icon-btn', html`aria-label="${t('Close the reading')}" data-tip="${t('Close the reading')}"`)}</header><div class="reading-pane-body">${body}</div></aside>`;
 }
-/* The detail's split (law 149; the Evidence reading's, the user's textbook): a list and the window's
- * detail it opened, side by side -- only that list gives way; the page's head, its figures and its
- * other sections keep the page's width. `modes` are the window's details the list hosts (a Task's
- * record, a factor's or a fold's evidence, a holding, a saved object). */
-function detailSplit(content, modes, {over = false, pane: suppliedPane} = {}) {
+/* A list and the window's detail it opened, which stands over the page's right edge. `modes` are the window's details
+ * the list hosts (a Task's record, a factor's or a fold's evidence, a saved object). */
+function detailSplit(content, modes, {pane: suppliedPane} = {}) {
   const pane = suppliedPane ?? (typeof Window !== 'undefined' && Window.detailPane ? Window.detailPane(modes) : '');
-  // `over`: the detail floats over its list, which keeps its width (the Portfolio's holdings: the user, 2026-09-24)
-  return html`<div class="lane-split${pane ? ' has-reading' : ''}" data-stack-box="section" data-detail-host="${[].concat(modes).join(' ')}"${over ? ' data-detail-over' : ''}><div class="lane-main">${content}</div>${pane}</div>`;
+  return html`<div class="lane-split${pane ? ' has-reading' : ''}" data-stack-box="section" data-detail-host="${[].concat(modes).join(' ')}"><div class="lane-main">${content}</div>${pane}</div>`;
 }
 /* A leave (Apple's both ways, Linear's short exits): the element takes `data-leaving`
  * and its stylesheet plays the entrance in reverse over --dur-1; when the engine says that
@@ -393,6 +388,9 @@ function leave(el, done) {
   Promise.all(playing.map((a) => a.finished)).then(() => { if (el.dataset.leaving) { delete el.dataset.leaving; done(); } }, () => {}); // a cancelled leave (a show in between) does nothing
 }
 function cancelLeave(el) { if (el) delete el.dataset.leaving; }
+/* A menu placed at a point stands in the top layer, where no ancestor's clip or mask reaches it. */
+function liftMenu(pop) { pop.classList.add('menu-at-pointer'); pop.popover = 'manual'; pop.showPopover?.(); }
+function lowerMenu(pop) { pop.hidden = true; pop.classList.remove('menu-at-pointer'); if (pop.popover) { pop.hidePopover?.(); pop.popover = null; } }
 /* Show or hide the head's ··· menu; while it is open, a click elsewhere or Escape closes it and a chosen item closes it before the item's own action runs. */
 /* One menu opener: shows the menu beside its trigger (or at a pointer), closes it on
  * a choice, an outside click or Esc (one layer per Esc), and puts focus on its search field or first row; any other open menu closes first. */
@@ -401,24 +399,24 @@ function toggleMenu(pop, trigger, {root = trigger?.parentElement, at = null, sta
   const close = () => {
     trigger.setAttribute('aria-expanded', 'false');
     document.removeEventListener('click', away, true); document.removeEventListener('keydown', keys, true); document.removeEventListener('scroll', scrolled, true);
-    leave(pop, () => { pop.hidden = true; pop.classList.remove('menu-at-pointer'); });
+    leave(pop, () => lowerMenu(pop));
   };
-  const away = (e) => { if (!root.contains(e.target) || (!stay && e.target.closest('.menu [data-action]:not([data-stay])'))) close(); };
+  const away = (e) => { if (!root.contains(e.target) || (!stay && e.target.closest('.menu :is([data-action], a[href]):not([data-stay])'))) close(); };
   const keys = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); trigger.focus(); } };
   const scrolled = (e) => { if (e?.target instanceof Node && pop.contains(e.target)) return; close(); }; // the page's scroll moves the trigger away; the menu's own does not
   if (!pop.hidden && !pop.dataset.leaving && !at) return close();
-  for (const other of document.querySelectorAll('.menu:not(.picker-pop):not([hidden])')) { if (other === pop) continue; cancelLeave(other); other.hidden = true; other.classList.remove('menu-at-pointer'); other.parentElement?.querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false'); }
+  for (const other of document.querySelectorAll('.menu:not(.picker-pop):not([hidden])')) { if (other === pop) continue; cancelLeave(other); lowerMenu(other); other.parentElement?.querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false'); }
   cancelLeave(pop); pop.hidden = false; trigger.setAttribute('aria-expanded', 'true');
-  // inside a clipping surface (a panel's rounded box) the menu would be cut at the surface's edge:
+  // inside a clipping surface (a panel's rounded box, the navigation's fading tree) the menu would be cut at its edge:
   // it is placed in the top layer at its trigger instead, and closes when the page scrolls
   let clipped = false;
-  for (let el = pop.parentElement; el && el !== document.body && !at; el = el.parentElement) if (/hidden|clip|auto|scroll/.test(getComputedStyle(el).overflowY)) { clipped = true; break; }
+  for (let el = pop.parentElement; el && el !== document.body && el.id !== 'lane' && !at; el = el.parentElement) if (/hidden|clip|auto|scroll/.test(getComputedStyle(el).overflowY)) { clipped = true; break; }
   if (at || clipped) {
     const r = layoutRect(trigger), w = pop.offsetWidth, h = pop.offsetHeight, vw = viewW(), vh = viewH();
     const edge = param('viewport-inset'), gap = param('popover-gap');
     const x = at ? at.x : r.right - w, y = at ? at.y : r.bottom + gap;
     const up = y + h > vh - edge && (at ? at.y : r.top) - h - gap > edge;
-    pop.classList.add('menu-at-pointer');
+    liftMenu(pop);
     pop.style.setProperty('--menu-x', Math.max(edge, Math.min(x, vw - w - edge)) + 'px');
     pop.style.setProperty('--menu-y', (up ? (at ? at.y : r.top) - h - gap : Math.max(edge, Math.min(y, vh - h - edge))) + 'px');
     document.addEventListener('scroll', scrolled, true);
@@ -545,11 +543,12 @@ function toggleRowMenu(root, at = null) { // the action passes its (empty) value
 function fitMenu(pop) {
   pop.classList.remove('menu-align-start', 'menu-align-end', 'menu-open-up');
   pop.style.removeProperty('--menu-limit');
-  const edge = param('viewport-inset');
+  const edge = param('viewport-inset'), lane = pop.closest('#lane'), room = lane ? layoutRect(lane) : {left: 0, top: 0, right: viewW(), bottom: viewH()}; // a page's menu stays inside the page's scroller
   let box = layoutRect(pop);
-  if (box.left < edge) { pop.classList.add('menu-align-start'); box = layoutRect(pop); }
-  else if (box.right > viewW() - edge) { pop.classList.add('menu-align-end'); box = layoutRect(pop); }
-  const anchor = pop.parentElement ? layoutRect(pop.parentElement) : null, below = viewH() - (anchor?.bottom || box.top) - edge, above = (anchor?.top || box.top) - edge;
+  if (box.left < room.left + edge) { pop.classList.add('menu-align-start'); box = layoutRect(pop); }
+  else if (box.right > room.right - edge) { pop.classList.add('menu-align-end'); box = layoutRect(pop); }
+  const anchor = pop.parentElement ? layoutRect(pop.parentElement) : {top: box.top, bottom: box.top}, spare = edge + param('popover-gap');
+  const below = room.bottom - anchor.bottom - spare, above = anchor.top - room.top - spare;
   const opensUp = box.height > below && above > below;
   if (opensUp) pop.classList.add('menu-open-up');
   pop.style.setProperty('--menu-limit', `${Math.max(edge, opensUp ? above : below)}px`);
@@ -574,7 +573,7 @@ const Picker = (() => {
     widthNow();
     // the natural height is the content's -- the box's own parts and the whole list -- never the box a previous placement clamped
     const list = pop.querySelector('.menu-list'), content = list ? pop.offsetHeight - list.clientHeight + list.scrollHeight : pop.scrollHeight;
-    const viewportHeight = Math.max(param('control-xl'), vh - edge * 2), naturalHeight = Math.min(content, viewportHeight);
+    const viewportHeight = Math.max(param('row-regular'), vh - edge * 2), naturalHeight = Math.min(content, viewportHeight);
     const below = Math.max(0, vh - rect.bottom - gap - edge), above = Math.max(0, rect.top - gap - edge);
     if (resetSide) active.side = '';
     let up = active.side === 'top';
@@ -582,11 +581,11 @@ const Picker = (() => {
       // Stay below when roughly three rows fit; scrolling is calmer than a large surface jumping
       // above its control. Flip only near the viewport foot where a useful list cannot open.
       up = below < Math.min(naturalHeight, 3 * param('row-regular')) && above > below;
-    } else if ((!up && below < param('control-xl') && above > below) || (up && above < param('control-xl') && below > above)) {
+    } else if ((!up && below < param('row-regular') && above > below) || (up && above < param('row-regular') && below > above)) {
       up = !up;
     }
     active.side = up ? 'top' : 'bottom';
-    const available = Math.max(param('control-xl'), up ? above : below), height = Math.min(naturalHeight, available);
+    const available = Math.max(param('row-regular'), up ? above : below), height = Math.min(naturalHeight, available);
     pop.style.setProperty('--picker-max', `${height}px`);
     const width = widthNow(); // at this height the list may now scroll: its bar is measured after the height is set
     const left = Math.max(edge, Math.min(compact ? rect.right - width : rect.left, vw - edge - width));
@@ -596,11 +595,11 @@ const Picker = (() => {
   }
   /* The list's width (the user's rule: "the entry button and the menu must align"):
    * the trigger is the measure -- the list starts at the trigger's left edge and is the
-   * trigger's width; only when the titles need more does it grow to its widest title (at most
-   * 400 px), and a title within 6 px of the trigger snaps to it (the ✓'s box gives the pixels).
+   * trigger's width; only when its lines need more does it grow to the longest of them, its
+   * grey words included (at most the md width), and a line within 6 px of the trigger snaps to it.
    * Measured on open and on each search from the rows themselves (`measuring`: the list at its
-   * max-content with every row drawn and no metas); the metas then take what is left of the
-   * row and give way whole before a title loses a letter; a classic scrollbar's width is added
+   * max-content with every row drawn). Past that width the grey words give way before a title
+   * loses a letter, and nothing rolls sideways; a classic scrollbar's width is added
    * once the list is placed. `position()` clamps the width to the viewport on every move. */
   const listBar = (pop) => { const list = pop.querySelector('.menu-list'); return list ? list.offsetWidth - list.clientWidth : 0; };
   function fit() {
@@ -727,17 +726,15 @@ const Picker = (() => {
  * the link; it reads an icon, the thing to do or look at, why, and a chevron. `to` is a page route ({page, extra}) or an action ({action, value}). */
 /* One empty state (law 130; the user: 这种情况统一用我们的logo): in the list's place the
  * product's own mark, one line of what would be here (what it means is the line's (i)), and the one way to make it -- the same on every page. */
-/* The one empty state (law 130; the user's reading 2026-09-23: 空页面好几种款式, 统一成几种 scenarios):
- * `create` a list the reader fills here (the mark, the line, the primary way); `elsewhere` a list
- * another owner fills (the mark, the line and its (i), at most a quiet way); `nomatch` a search or
- * a filter found nothing (the line and a quiet way to clear it, no mark). It draws no frame; its
- * line has no full stop. */
-function emptyState(line, way = '', cls = '', kind = '') {
+/* The one empty state. A page's own (`page-empty`) has a pale icon, one line and, in grey, what to say in the
+ * conversation (`ask`); a section's or a box's is its line alone; a search or a filter that found nothing (`nomatch`)
+ * its line and a quiet way to clear it. `why` is what stands under the line, where it needs a reason. */
+/* `whole`: what is copied, where the agent needs more than the words that stand on the page. */
+const toAsk = (words, whole = words) => html`<div class="empty-ask"><small>${t('workbench.page.empty_ask')}</small><div class="empty-words"><q>${words}</q>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</div></div>`;
+function emptyState(line, way = '', cls = '', kind = '', {ask = '', why = ''} = {}) {
   const scenario = kind || (way ? 'create' : 'elsewhere');
   const said = typeof line === 'string' ? line.replace(/[.。]\s*$/, '') : line;
-  // the mark is a page's own empty -- the whole page holds nothing; a section's or a box's empty is its line alone (the user, 2026-09-24: 这里你弄的logo到处都是太蠢了)
-  const marked = scenario !== 'nomatch' && /(^|\s)page-empty(\s|$)/.test(cls);
-  return html`<div class="section-empty${cls ? ' ' + cls : ''}" data-empty="${scenario}" role="status">${!marked ? '' : html`<span class="empty-mark" aria-hidden="true">${typeof mark === 'function' ? mark() : ''}</span>`}<p>${said}</p>${way}</div>`; // a reader without the product's glyphs (a harness) draws the line alone
+  return html`<div class="section-empty${cls ? ' ' + cls : ''}" data-empty="${scenario}" role="status"><p>${said}</p>${why}${ask ? toAsk(ask) : ''}${way}</div>`;
 }
 /* A refusal or a failure, named once: the state's dot and word, the cause in the
  * owner's words (a code the table knows reads as words, the raw code stays on hover; an unknown
@@ -1154,13 +1151,10 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   if (details.views === undefined && typeof Window !== 'undefined' && Window.pageTabs) details = {...details, views: Window.pageTabs()};
   const m = /^<p class="lede">([\s\S]*?)<\/p>/.exec(String(meta));
   const lede = m ? raw(m[1]) : typeof meta === 'string' ? meta : '';
-  const top = html`<template class="page-menu">${railTools(tools)}</template><template class="page-actions">${actions}</template>${lede ? html`<template class="page-info">${lede}</template>` : ''}${state && !details.object ? html`<template class="page-state">${state}</template>` : ''}`;
+  const top = html`<template class="page-menu">${details.plain ? '' : railTools(tools)}</template><template class="page-actions">${actions}</template>${lede ? html`<template class="page-info">${lede}</template>` : ''}${state && !details.object ? html`<template class="page-state">${state}</template>` : ''}`;
   const chosen = details.object ? details.top : html`${details.top || ''}${details.subject || ''}`;
   const controls = !isBlank(chosen) ? html`<div class="page-controls" role="group" aria-label="${t('What this page shows')}">${chosen}</div>` : '';
-  // laws 122-123: the chosen object this page reads (`details.scope`: {name, href, self}) opens
-  // the path; the frame reads the template after the paint. `self`: the page is the object's own.
-  const scope = details.scope ? html`<template class="page-scope" data-href="${details.scope.href || ''}" data-self="${details.scope.self ? 'true' : 'false'}">${details.scope.name}</template>` : '';
-  if (!details.object) return html`${top}${scope}${details.views || ''}${controls}`; // law 129: the page's tabs, then its choosers
+  if (!details.object) return html`${top}${details.views || ''}${controls}`; // law 129: the page's tabs, then its choosers
   // a lede that is the whole meta leaves nothing: an empty remainder is no box (B1: it lowered two book tabs' tabs by the context's gap)
   const after = m ? String(meta).slice(m[0].length).trim() : '';
   const rest = m ? (after ? raw(after) : '') : typeof meta === 'string' ? '' : meta;
@@ -1174,7 +1168,7 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   const opener = details.facts?.length && typeof Inspect !== 'undefined' && Inspect.hasFacts() ? btnAttrs(icon('info'), 'facts', '', 'icon-btn compact context-opener', html`aria-label="${t('Facts')}" data-tip="${t('Facts')}"`) : '';
   const subject = details.subject ? html`<div class="object-subject" role="group" aria-label="${t('What this page shows')}">${details.subject}</div>` : '';
   const context = rest || identity || facts || subject ? html`<div class="object-context">${rest ? html`<div class="object-meta">${rest}</div>` : ''}${facts}${identity}${subject}${opener}</div>` : '';
-  return html`${top}${scope}${controls}<header class="object-header${details.cls ? ' ' + details.cls : ''}"><div class="object-heading"><div class="title-line"><h1${details.headingId ? html` id="${details.headingId}" tabindex="-1"` : ''} data-tip="@overflow">${name}</h1>${details.switcher || ''}${state}${ident}</div></div></header>${context}${details.views || ''}`;
+  return html`${top}${controls}<header class="object-header${details.cls ? ' ' + details.cls : ''}"><div class="object-heading"><div class="title-line"><h1${details.headingId ? html` id="${details.headingId}" tabindex="-1"` : ''} data-tip="@overflow">${name}</h1>${details.switcher || ''}${state}${ident}</div></div></header>${context}${details.views || ''}`;
 }
 /* Attributes a builder is handed (`attrs`) are written between the tag's attributes, where the
  * html tag keeps a plain string as structure (a nested html` ${attrs}` would escape its quotes:
@@ -1405,6 +1399,18 @@ const measureStrip = (figures, label, cls = '') => html`<div class="es-measures-
  * bar's two ends -- the one rendering of a count, for the data preparation's steps and the Evidence
  * preparation's stages (contract 10.10). */
 const workCount = (n, total, unit) => ({count: html`<span class="tp-number">${Number(n).toLocaleString('en-US')}</span><span class="tp-denom"> / ${Number(total).toLocaleString('en-US')} ${unit}</span>`, bar: [Number(n), Number(total)]});
+/* A page's quiet rows: a name, a line under it, what it comes to at the end. A row opens a page (`to`) or its
+ * own content in place (`body`), folded until asked; without either it says what it says. Its rows stand in one card. */
+function plainRow({name, line = '', end = '', to = null, extra = {}, id = '', open = false, body = null}) {
+  const face = html`<span class="plain-name">${name}${line ? html`<small>${line}</small>` : ''}</span>${end === '' ? '' : html`<span class="plain-end">${end}</span>`}`;
+  if (!to && body === null) return html`<div class="plain-row"${id ? html` id="${id}"` : ''}>${face}</div>`;
+  return to ? link(html`${face}${icon('chevron')}`, to, 'plain-row', extra) : html`<details class="reveal-details plain-fold"${id ? html` id="${id}"` : ''}${open ? ' open' : ''}><summary class="plain-row">${face}${icon('chevron')}</summary>${body}</details>`;
+}
+/* They stand in a card with its head: its icon and name, how many it holds, a grey word, what can be done
+ * with it at the right (`tools`), and one line under its rows (`foot`). */
+const plainRows = (title, rows, {key = '', ic = '', n = null, note = '', tools = '', foot = ''} = {}) => html`<section class="page-card is-sheet plain-rows"${key ? html` data-part="${key}"` : ''}${title ? html` aria-label="${title}"` : ''}>${title ? html`<header class="card-head"><h2>${ic ? icon(ic) : ''}${title}</h2>${n === null ? '' : html`<span class="page-count num">${count(n)}</span>`}${note ? html`<span class="page-note">${note}</span>` : ''}${tools ? html`<span class="page-tools">${tools}</span>` : ''}</header>` : ''}<div class="plain-box">${rows}</div>${foot ? html`<p class="sheet-foot">${foot}</p>` : ''}</section>`;
+/* An id by its end, or by `word` where it is a place, with the whole of it on hover and the way to copy it. */
+const copyId = (id, word = html`<span class="num">${String(id).slice(-8)}</span>`) => html`<span class="run-ref record-id"><span data-tip="${id}">${word}</span>${btnAttrs(icon('copy'), 'copy-text', String(id), 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
 /* ---- end of the Evidence library ---- */
 /* A record's properties: icon + label + value pairs in a two-column grid, the value a
  * link where the row names a route (`to`) or an action (`action`); `note` a second line under the
@@ -1426,6 +1432,18 @@ const CHART_ROWS = new Map();
 const chartGeometry = (compact = false) => ({w: param(innerWidth < BREAKPOINTS.window.phone ? 'chart-width-narrow' : 'chart-width'), h: param(compact ? 'chart-module' : 'chart-featured'), pad: {l: param('chart-pad-left'), r: param('chart-pad-right'), t: param('chart-pad-top'), b: param('chart-pad-bottom')}});
 const PORTFOLIO_LINES = [{key: 'value', daily: 'daily', cls: 'series', label: 'Study'}, {key: 'benchmark', daily: 'benchmarkDaily', cls: 'benchmark', label: 'Benchmark'}];
 const finiteValue = (z) => z !== null && z !== undefined && Number.isFinite(z);
+/* An observation's place along a plot: a day's bar in the middle of its own slot, a line's point from edge
+ * to edge, and one alone in the middle -- never on the axis. */
+const chartX = (i, n, left, width, daily = false) => left + (daily ? (i + 0.5) / n : n < 2 ? 0.5 : i / (n - 1)) * width;
+/* The marks along a third series (squares) and a fourth (diamonds): a few, evenly, and the last. */
+function seriesMarks(cls, values, x, y) {
+  const shape = /series-b/.test(cls) ? 'square' : /series-c/.test(cls) ? 'diamond' : '', seen = values.map((z, i) => [i, z]).filter(([, z]) => finiteValue(z));
+  if (!shape) return seen.length === 1 ? html`<circle class="series-mark" cx="${x(seen[0][0]).toFixed(2)}" cy="${y(seen[0][1]).toFixed(2)}" r="${param('chart-lone-dot')}"/>` : '';
+  const step = Math.max(1, Math.ceil(seen.length / param('chart-marks'))), size = param(shape === 'square' ? 'chart-square' : 'chart-diamond'), r = size / 2;
+  return seen.filter((_, k) => (seen.length - 1 - k) % step === 0).map(([i, z]) => { const a = x(i), b = y(z); return shape === 'square'
+    ? html`<rect class="series-mark series-b" x="${(a - r).toFixed(2)}" y="${(b - r).toFixed(2)}" width="${size}" height="${size}"/>`
+    : html`<path class="series-mark series-c" d="M${a.toFixed(2)} ${(b - r).toFixed(2)}l${r} ${r}l${-r} ${r}l${-r} ${-r}z"/>`; });
+}
 /* A grid step of 1, 2, 2.5 or 5 at some power of ten, for about four intervals over a range. */
 function niceStep(range) {
   const raw = Math.max(1e-9, range) / 4, mag = 10 ** Math.floor(Math.log10(raw));
@@ -1453,7 +1471,7 @@ function chart(kind = 'indexed', compact = false, spec = null) {
   // an axis in one power of ten (`axis: 'power'`; the user, 2026-09-24, on ticks that read 2.5e-5 … 1.0e-4): the ticks in the data's units, the power said once over them
   const top = Math.max(Math.abs(lo), Math.abs(hi)), power = spec?.axis === 'power' && top > 0 ? Math.floor(Math.log10(top)) : 0;
   const tickText = (g) => power ? String(Number((g / 10 ** power).toFixed(2))) : spec?.tick ? spec.tick(g) : g.toFixed(decimals);
-  const x = (i) => pad.l + (i / Math.max(1, n - 1)) * (w - pad.l - pad.r);
+  const x = (i) => chartX(i, n, pad.l, w - pad.l - pad.r, isDaily);
   const y = (z) => pad.t + ((max - z) / (max - min)) * (h - pad.t - pad.b);
   const path = (zs) => zs.map((z, i) => (!finiteValue(z) ? '' : (i && finiteValue(zs[i - 1]) ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(z).toFixed(2))).join(' ');
   const grid = [];
@@ -1462,14 +1480,14 @@ function chart(kind = 'indexed', compact = false, spec = null) {
   }
   if (power) grid.push(html`<text class="chart-unit" x="${w - pad.r + param('chart-tick-gap')}" y="${pad.t - param('chart-tick-gap') - param('chart-text-shift')}" text-anchor="start">×10${superscript(power)}</text>`);
   for (const i of [...new Set([0, n - 1])]) {
-    grid.push(html`<text x="${x(i)}" y="${h - param('chart-tick-gap')}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${all[a + i].date}</text>`);
+    grid.push(html`<text x="${x(i)}" y="${h - param('chart-tick-gap')}" text-anchor="${n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${all[a + i].date}</text>`);
   }
-  const barWidth = Math.max(0.6, Math.min(1.8, ((w - pad.l - pad.r) / n) * 0.7)).toFixed(2);
+  const barWidth = Math.max(0.6, Math.min(param('chart-bar'), ((w - pad.l - pad.r) / n) * 0.7)).toFixed(2);
   const drawn = lines.map((line, k) => (line.cls === 'benchmark'
     ? html`<path class="benchmark" d="${path(values[k])}"/>`
     : isDaily
-      ? values[k].map((z, i) => (!finiteValue(z) ? '' : html`<line x1="${x(i)}" x2="${x(i)}" y1="${y(0)}" y2="${y(z)}" class="bar ${line.cls}" stroke-width="${barWidth}" opacity=".8"/>`))
-      : html`<path class="${line.cls}" d="${path(values[k])}"/>`));
+      ? values[k].map((z, i) => (!finiteValue(z) ? '' : html`<line x1="${x(i)}" x2="${x(i)}" y1="${y(0)}" y2="${y(z)}" class="bar ${line.cls}" stroke-width="${barWidth}"/>`))
+      : html`<path class="${line.cls}" d="${path(values[k])}"/>${seriesMarks(line.cls, values[k], x, y)}`));
   const label = spec?.label || t('Published historical returns; read-only chart.');
   const windowed = a > 0 || b < all.length - 1;
   // (Stocks' price label): the study's last value on the axis, in the series' ink, over a
@@ -1480,7 +1498,7 @@ function chart(kind = 'indexed', compact = false, spec = null) {
     let i = zs.length - 1; while (i >= 0 && !finiteValue(zs[i])) i--;
     if (i >= 0) { const ly = y(zs[i]), text = fmt(zs[i]); const chip = param('chart-tick-gap') - param('chart-chip-inset'), tall = param('chart-chip-height'); lastLabel = html`<rect class="chart-last-ground" x="${w - pad.r + chip}" y="${ly - tall / 2}" width="${pad.r - chip}" height="${tall}" rx="${param('chart-chip-inset')}"/><text class="chart-last" x="${w - pad.r + param('chart-tick-gap')}" y="${ly + param('chart-text-shift')}" text-anchor="start">${text}</text>`; }
   }
-  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}"><title>${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}${lastLabel}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('Inspect published observations. Arrow keys select a date. Enter opens source details.')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
+  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">{{title_open}}${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}${lastLabel}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('Inspect published observations. Arrow keys select a date. Enter opens source details.')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
 }
 /* A chart's viewBox takes its box's aspect: the box owns the height (`--chart-module`,
  * `--chart-featured`) and the page owns the width, so after a render (and on resize) each chart
@@ -1524,7 +1542,7 @@ function placeEmpty(root = document) {
   const scale = rootZoom() * (globalThis.devicePixelRatio || 1);
   for (const e of root.querySelectorAll('.section-empty.page-empty')) {
     e.style.removeProperty('--empty-shift');
-    const mark = e.querySelector('.empty-mark') || e;
+    const mark = e.querySelector(':scope > .icon') || e;
     if (!mark.getBoundingClientRect().height) continue;
     const way = e.querySelector(':scope > :is(.button, .text-btn)');
     const under = way && way.getBoundingClientRect().height ? layoutRect(way).top - layoutRect(mark).top : 0;
@@ -1582,7 +1600,7 @@ function markScrollEdges(root = document) {
   if (!markScrollEdges.resizing) {
     markScrollEdges.resizing = true;
     let settle = 0, frame = 0;
-    addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(() => markScrollEdges(), 150); }, {passive: true});
+    addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(() => { markScrollEdges(); }, 150); }, {passive: true});
     // a waypoint follows the reader's scroll, once a frame (any scroller: the capture sees them all)
     addEventListener('scroll', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => markWaypoints()); }, {passive: true, capture: true});
   }
@@ -1625,7 +1643,7 @@ function meter(spec) {
   const slices = spec.slices || [], counted = spec.format === 'count', limit = spec.limit ?? 6;
   const total=slices.reduce((sum,[,value])=>sum+(Number(value)||0),0), shown=slices.slice(0,limit), tail=slices.slice(limit), rest=tail.reduce((sum,[,value])=>sum+(Number(value)||0),0);
   const other=t('Other {n} sectors',{n:tail.length}), values=rest>0 ? [...shown,[other,rest]] : shown;
-  const figure=(value)=>counted ? count(value) : pctNumber(value), shownValue=(value)=>counted ? count(value) : num(value,'percent');
+  const figure=(value)=>counted ? count(value) : pctNumber(value), shownValue=(value)=>counted ? count(value) : spec.places==null ? num(value,'percent') : html`${fmt(value,spec.places)}<span class="num-unit">%</span>`; // `places`: a column of shares keeps its decimals
   // the slice's order is its step (`--slice`); its tone and fading are the meter's parameters, never numbers here
   const row=([name,value],i)=>html`<li><i data-ui-style="--slice:${i}"></i><span>${name}</span><b>${shownValue(value)}</b></li>`;
   // the rest is the bar's `Other` slice and the legend's one fold: opened, each of them at that slice's step
@@ -1729,7 +1747,7 @@ const CodeEditor = {
     if (paint) { paint.scrollTop = el.scrollTop; paint.scrollLeft = el.scrollLeft; }
   },
 };
-const fmt = (v, n = 2) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '' : Number(v).toFixed(n).replace(/^-/, '−');
+const fmt = (v, n = 2) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '' : Number(v).toFixed(n).replace(/^-(?=.*[1-9])/, '−').replace(/^-/, ''); // what rounds to nothing has no sign
 /* ---- percentages for reading (user rule, 2026-09-16), one rule for every page: at most two
  * decimals, trailing zeroes trimmed (100.000% -> 100%, 9.90% -> 9.9%, 21.855% -> 21.86%),
  * rounded half-up on the decimal text; a tiny nonzero value keeps its own text rather than
@@ -1959,8 +1977,10 @@ const CODE_WORDS = {
   EVENT_DECLARE: "Declare event",
   EVIDENCE_CONTINUE: "Continue source reading",
   EVIDENCE_DOCUMENTS: "Retained documents",
+  EVIDENCE_QUOTE: "evidence_search.label.quote",
+  EVIDENCE_SEARCH: "evidence_search.label.search",
   EVIDENCE_LEDGER: "Reading ledger",
-  EXPERIMENTS: "Saved experiments",
+  EXPERIMENTS: 'workbench.page.storage_results',
   EXPERIMENT_ALPHA_COMPARE: "Compare Alpha candidates",
   EXPERIMENT_COMPARE: "Compare Portfolio studies",
   EXPERIMENT_CONTINUE: "Continue saved study",
@@ -2042,9 +2062,12 @@ const CODE_WORDS = {
   PORTFOLIO_UPDATE_RUN: "Portfolio update RUN",
   REFLECTION_READ: "observation.reflection_read",
   RESEARCH_HISTORY: "Research history",
+  RECORD_LIST: "record.label.list",
+  RECORD_SHOW: "record.label.show",
   EXPERIENCE_READ: "experience.label.trials",
   EXPERIENCE_CLASS: "experience.label.class",
   EXPERIENCE_RECALL: "experience.label.recall",
+  EXPERIENCE_RESEARCH: "experience.label.research",
   EXPERIENCE_SQL: "experience.label.sql",
   EXPERIENCE_BRIEF: "experience.label.brief",
   EXPERIENCE_RECORD: "experience.label.review",
@@ -2077,7 +2100,10 @@ const CODE_WORDS = {
   STRATEGY_CALIBRATION_PLAN: "Calibration PLAN",
   STRATEGY_CALIBRATION_READBACK: "Read calibration",
   STRATEGY_CALIBRATION_RUN: "Run calibration",
+  STRATEGY_DAYS: "strategy_days.label.export",
   STRATEGY_DEACTIVATE: "Stop strategy forward",
+  STRATEGY_DEPLOY: "strategy_deploy.label.deploy",
+  STRATEGY_JUDGE: "strategy_judge.label.judge",
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",
   STRATEGY_SCORE_RUN: "Run scoring",
@@ -2218,7 +2244,7 @@ const CODE_WORDS = {
   NO_FINDING_IN_SCOPE: 'No finding in scope', CONCERNS_NOT_ADJUDICATED: 'Concerns not adjudicated', NO_ADVERSE_ISSUE: 'No adverse issue', ISSUE_NOTED_WITHIN_LIMITS: 'Issue noted within limits', EVIDENCE_GAP: 'Evidence gap', HUMAN_REVIEW_REQUIRED: 'Human review required', ISSUE_STANDS: 'Issue stands',
   NO_MATERIAL_OBJECTION: 'No material objection', ACCEPT_WITH_LIMITS: 'Accept with limits', REQUEST_EVIDENCE_REFRESH: 'Request an evidence refresh', MATERIAL_OBJECTION: 'Material objection', RECONSIDER_CANDIDATE: 'Reconsider the candidate',
   COMPLETE: 'complete', PARTIAL: 'partial', UNIQUE_CURRENT: 'the one current analysis', DEVELOPMENT_RESULT: 'Development result', INSTALLED_RESULT: 'Installed result',
-  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
+  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
   'research_workspace.manifest_from_newer_build': 'Written by a newer build', // R13 (B13)
   'research_authoring.section_key_unknown': 'A key its section does not name', // Owner refusal.
   // a formula factor's packet -- what activation adds and does, a trial's outcome and steps, the Alpha study's change, the refusals
@@ -2307,7 +2333,10 @@ Object.assign(CODE_WORDS, {
   ROLLING: 'rolling', EXPANDING: 'expanding', DAILY: 'daily',
   // law 80: the data owner's stops and a unit's refusals, said in words on every data state
   'data.truth_review_required': 'A data decision is needed', 'data.remediation_wait': 'Waiting, as decided', 'workspace_data_update.retry_not_due': 'The retry time has not come', 'data.fetch_failed': 'The fetch failed',
-  UNEXPLAINED_RAW_MOVE: 'An unexplained price move', 'data.unexplained_raw_move': 'Unexplained move', // F2: a data issue's kind, its name's second part
+  UNEXPLAINED_RAW_MOVE: 'An unexplained price move', 'data.unexplained_raw_move': 'workbench.page.price_move',
+  // what may be done about it: the maintenance owner's own actions
+  retain_raw_value_with_caveat: 'workbench.page.price_keep', quarantine_listing: 'workbench.page.price_hold', exclude_from_next_manifest: 'workbench.page.price_exclude', wait_then_retry: 'workbench.page.price_wait', retry_primary: 'workbench.page.price_refetch', escalate_for_human: 'workbench.page.price_person', refresh_adjustment_diagnostic: 'workbench.page.price_readjust', requalify_listing: 'workbench.page.price_back', use_last_known_good: 'workbench.page.price_last_sound', use_verified_alias: 'workbench.page.price_other_ticker',
+  'data.price_action_sentinel_quarantine': 'workbench.page.price_unfit', 'data.sentinel.bar_session_not_trading': 'workbench.page.price_no_session', 'data.identity_unverified': 'workbench.page.price_unknown_company', 'data.action_audit_incomplete': 'workbench.page.price_actions_unchecked', 'data.adjusted_close_mismatch': 'workbench.page.price_adjusted_off', 'data.adjusted_diagnostic_unavailable': 'workbench.page.price_adjusted_unread', 'data.current_universe_quality_failed': 'workbench.page.price_below_bar', 'data.provider_fetch_failed': 'workbench.page.price_unanswered', 'data.empty_payload': 'workbench.page.price_nothing', 'data.maintenance_stale_payload': 'workbench.page.price_behind', // F2: a data issue's kind, its name's second part
 });
 /* The owners' refusal codes, each said in a sentence beside the code (the review desk's since
  * shared): `explainCode` finds the code inside an owner's message. */
@@ -2338,8 +2367,8 @@ const CODE_LINES = {
     'REFUSED_PREPARATION_BINDING_CHANGED':'The workspace\'s evidence authority changed under the captured intent, so nothing was prepared. Read the source preview again for the current binding.',
     'REFUSED_ACQUISITION_WINDOW_CLOSED':'The acquisition window of this request has closed, so nothing was fetched. Read the source preview again for a new window.',
     'alternative_evidence.minimum_entity_coverage_not_met':'Too few of the unit\'s issuers hold an admitted document for the admitted floor, so the unit was refused whole and is reported as not reviewed by that name; the other units are unaffected.',
-    'REQUIRED_BASELINE_MISSING':'A required baseline filing is not held for this issuer under the admitted cap, so the issuer fails by that name; its siblings are unaffected. An oversize body is checked again after its recheck date or under a larger declared cap.',
-    'alternative_evidence.sec_response_too_large':'The body exceeds the admitted document cap and was not transferred; it is deferred by name until its recheck date or a larger declared cap.',
+    'REQUIRED_BASELINE_MISSING':'evidence.baseline_missing.explained',
+    'alternative_evidence.sec_response_too_large':'evidence.oversize.explained',
     'alternative_evidence.task_failed':'The preparation Task failed and its owner recorded the code; Tasks holds the recovery actions.',
     'REFUSED_MODEL_AUTHORITY_NOT_ADMITTED':'The product runs no model of its own: an agent answers the Analyst\'s packet and the CRO\'s dossier through its bundle. Saved evidence and reviews stay readable.', // no model of the product's own since AG2
     'REFUSED_NO_ADMITTED_EVIDENCE_RUNTIME':'No evidence runtime is admitted, so there is nothing to prepare sources with.',
@@ -2479,13 +2508,14 @@ function standingPanel(st) {
 const codedSubject = (code) => { const s = String(code || ''), at = s.indexOf(':'); return at < 0 ? coded(s) : html`${coded(s.slice(0, at))} <span class="mono">${s.slice(at + 1)}</span>`; };
 /* One tooltip (Radix's contract in Apple's dress). `data-tip` on the element, `data-tip-key` a
  * chord. Shown after 400 ms under the pointer, at once from one tipped element to the next within
- * 300 ms, at once on keyboard focus; gone on leave, blur, Esc, any press or a scroll. The tip is the
+ * 300 ms, at once on keyboard focus; gone on leave, blur, Esc, any press or a scroll that moves what
+ * it names (another part of the page that scrolls leaves it open). The tip is the
  * footnote on the overlay surface in the top layer (a popover, so it stands over a dialog), at most
  * 320 px, below and centred, above near the foot -- in the dock, beside it over the lane, level with
  * its row -- inside the viewport; `aria-describedby` names it
  * while it shows. The browser's `title` is not used: it is late, unstyled and absent in the pane. */
 const Tip = (() => {
-  let el = null, host = null, timer = 0, lastClose = 0, px = 0, py = 0;
+  let el = null, host = null, due = null, timer = 0, lastClose = 0, px = 0, py = 0;
   const node = () => { if (!el) { el = document.createElement('div'); el.id = 'tip'; el.setAttribute('role', 'tooltip'); el.setAttribute('popover', 'manual'); document.body.appendChild(el); } return el; };
   function show(target) {
     if (!target.isConnected) target = document.elementFromPoint(px, py)?.closest('[data-tip]'); // a repaint replaced the element under the pointer (a page that re-templates each second)
@@ -2506,31 +2536,32 @@ const Tip = (() => {
     const near = param('space-2');
     let top = r.bottom + gap; if (top + h > vh - near) top = r.top - gap - h;
     let left = Math.max(near, Math.min(vw - w - near, r.left + r.width / 2 - w / 2));
-    // a tip in the dock stands beside it, over the lane, level with its row: under a row it covered
-    // the next (the user, 2026-09-25); where the lane has no room it falls back under the row
+    // a tip in the rail stands beside it, over the lane, level with its row: under a row it covered
+    // the next (the user, 2026-09-25); the tabs of a narrow window have no lane beside them, so there
+    // it stands under its tab
     const side = target.closest('#side');
     if (side) {
-      const d = layoutRect(side), beside = document.documentElement.dataset.dock === 'right' ? d.left - gap - w : d.right + gap;
-      if (beside >= near && beside + w <= vw - near) { left = beside; top = Math.max(near, Math.min(vh - h - near, r.top + r.height / 2 - h / 2)); }
+      const beside = layoutRect(side).left - gap - w;
+      if (beside >= near) { left = beside; top = Math.max(near, Math.min(vh - h - near, r.top + r.height / 2 - h / 2)); }
     }
     tip.style.top = top + 'px'; tip.style.left = left + 'px';
   }
   function hide() {
-    clearTimeout(timer); timer = 0;
+    clearTimeout(timer); timer = 0; due = null;
     if (host) { host.removeAttribute('aria-describedby'); host = null; lastClose = Date.now(); }
     if (el && el.matches(':popover-open')) el.hidePopover();
   }
   const tipped = (e) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') { // the harnesses read this file without a document (or with a stub)
-    document.addEventListener('pointerover', (e) => { const target = tipped(e); px = e.clientX; py = e.clientY; if (!target || target === host) return; hide(); clearTimeout(timer); timer = setTimeout(() => show(target), Date.now() - lastClose < 300 ? 0 : 400); });
+    document.addEventListener('pointerover', (e) => { const target = tipped(e); px = e.clientX; py = e.clientY; if (!target || target === host) return; hide(); due = target; timer = setTimeout(() => show(target), Date.now() - lastClose < 300 ? 0 : 400); });
     document.addEventListener('pointerout', (e) => { const target = tipped(e); if (target && !(e.relatedTarget instanceof Node && target.contains(e.relatedTarget))) hide(); });
     document.addEventListener('focusin', (e) => { const target = tipped(e); if (target && document.body.dataset.input !== 'pointer') { hide(); show(target); } });
     document.addEventListener('focusout', (e) => { if (tipped(e)) hide(); });
     document.addEventListener('keydown', () => hide(), true);
     document.addEventListener('pointerdown', () => hide(), true);
-    addEventListener('scroll', () => hide(), true);
+    addEventListener('scroll', (e) => { const on = host || due; if (on && (!on.isConnected || e.target.contains(on))) hide(); }, true);
   }
-  return {hide, show};
+  return {hide, show, settle: () => { if (host && !host.isConnected) hide(); }}; // `settle`: a repaint took the element away, and its words with it
 })();
 /* One number grammar. Figures stay in the surrounding weight; units are always the lighter
  * companion. A delta alone owns a sign, and its minus is the mathematical U+2212. */
@@ -2576,6 +2607,12 @@ function signed(value, kind = 'percent', places = 2) {
   if (kind === 'percent') return html`${sign}${num(magnitude, 'percent')}`;
   return kind === 'pp' || kind === 'bps' ? html`${sign}${text} ${unit(kind)}` : sign + text;
 }
+/* A part of one in percent with its sign, as plain words: "+0.4%", and no sign where it rounds to nothing. */
+function signedShare(part, places = 1) {
+  if (part == null) return '';
+  const text = fmt(Math.abs(100 * part), places);
+  return (/[1-9]/.test(text) ? part > 0 ? '+' : '−' : '') + text + '%';
+}
 const pluralText = (n, one, many, args = {}) => t(Number(n) === 1 ? one : many, args); // a noun by its count (no `(s)` anywhere); the count is in the args or said before
 const countText = (n, one, many) => pluralText(n, one, many, {n: count(n)});
 /* Record grammar: the owner's exact date or instant, in UTC -- for Facts alone (law 133). */
@@ -2612,6 +2649,21 @@ function when(iso) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `${months[p.month - 1]} ${p.day}${p.year === current ? '' : ', ' + p.year}${at}`;
 }
+/* How long ago, where a reader asks whether a thing is fresh: an instant by the minute, the hour and then the day, a date by the
+ * day alone, and what is over a month old by its date. `aged` says it with the exact one (`exactly`) under the pointer. */
+const MINUTE = 60e3, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+function ago(iso) {
+  const p = instantParts(iso), now = new Date();
+  if (!p) return '';
+  const say = (key, n) => pluralText(n, `workbench.page.ago_${key}_one`, `workbench.page.ago_${key}`, {n: count(n)}), passed = now - new Date(p.year, p.month - 1, p.day, p.hh, p.mm, p.ss);
+  const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(p.year, p.month - 1, p.day)) / DAY);
+  if (p.timed && passed < MINUTE) return t('workbench.page.ago_now');
+  if (p.timed && passed < HOUR) return say('minute', Math.floor(passed / MINUTE));
+  if (p.timed && passed < DAY) return say('hour', Math.floor(passed / HOUR));
+  return days > 30 ? dayOf(iso) : days < 1 ? t('workbench.page.ago_today') : say('day', days);
+}
+const exactly = (iso) => { const p = instantParts(iso); return p ? dayOf(iso) + (p.timed ? ` ${p.hh}:${p.mm}` : '') : ''; };
+const aged = (iso, face = ago(iso)) => exactly(iso) ? html`<time datetime="${iso}" data-tip="${exactly(iso)}">${face}</time>` : '';
 /* Absence is contextual: list cells stay blank, facts and reports carry a dash, stats say why. */
 const blank = (container = 'list', word = 'none') => container === 'list' ? '' : container === 'stat' ? t(word) : '';
 /* ---- end of reading helpers ---- */

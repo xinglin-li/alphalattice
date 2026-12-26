@@ -13,6 +13,7 @@ import stat
 import sys
 import tempfile
 import time
+import traceback
 import types
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -759,6 +760,30 @@ def closure_on_log(workspace: Path) -> Path:
     return workspace
 
 
+_UNBUILT = pytest.StashKey[dict[str, str]]()
+
+
+@contextmanager
+def built_for(session: pytest.Session, *fixtures: str) -> Iterator[None]:
+    """A shared input built as collection ends, for the tests that ask for `fixtures` (a name, or
+    `name[param]`). Its failure is theirs (`_refuse_unbuilt`): raised here it is pytest's internal
+    error, which ends the whole run before its first test (the nightly of 2026-12-24)."""
+    try:
+        yield
+    except (pytest.UsageError, pytest.exit.Exception):
+        raise
+    except Exception:
+        failed = dict.fromkeys(fixtures, traceback.format_exc())
+        session.stash.setdefault(_UNBUILT, {}).update(failed)
+
+
+def _refuse_unbuilt(fixture: str, request: Any) -> None:
+    """Fail the test asking for a fixture whose shared input failed to build, with its trace."""
+    unbuilt = request.session.stash.get(_UNBUILT, {})
+    for name in unbuilt.keys() & {fixture, f"{fixture}[{getattr(request, 'param', None)}]"}:
+        pytest.fail(f"The shared input of {name} was not built:\n{unbuilt[name]}", pytrace=False)
+
+
 def admitted(workspace: Path) -> Path:
     """`workspace`, a plain copy of a folder a Host served, admitted as a Host's open admits it
     (`history.move_carried`): what it carries goes onto this test's log, so a read outside a Host
@@ -833,6 +858,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_fixture_setup(fixturedef: Any, request: Any) -> Iterator[Any]:
+    _refuse_unbuilt(fixturedef.argname, request)
     roots: list[Path] | None = None
     if fixturedef.scope != "session" and fixturedef.argname != "tmp_path":
         _record(request.config._tmp_path_factory)

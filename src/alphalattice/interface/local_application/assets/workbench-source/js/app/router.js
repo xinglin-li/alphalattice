@@ -18,22 +18,31 @@ function copyLink() {
   for (const k of ['theme', 'lang']) q.delete(k);
   return copyText(location.href.split('#')[0] + '#' + q.toString(), 'Link copied');
 }
+/* The review's working desk (LiveReview) stands behind the two pages that show a review: `desk` in the address names it. */
+const onDesk = () => Boolean(hashParams().get('desk'));
+/* What only the review's desk reads: a passage, a packet, a Task, a filtered list. An address saved before the review
+ * had its two pages names the desk by it, and opens there as it always did; one that leaves the desk leaves it behind. */
+const SHOWN_REVIEW = ['evidence', 'evidence-stream'];
+const OFF_DESK = Object.fromEntries(['review_item', 'prepared_task', 'prepared_unit', 'work', 'view_entity_id', 'view_topic', 'view_last_days', 'review_lists'].map((key) => [key, '']));
 function routeUrl(page, extra = {}) {
-  const {theme: ignoredTheme, lang: ignoredLang, ...context} = extra;
-  for (const key of ['follow', 'follow_paused']) if (!Object.hasOwn(context, key) && hashParams().get(key)) context[key] = hashParams().get(key);
+  const {theme: ignoredTheme, lang: ignoredLang, ...context} = extra, here = hashParams();
+  for (const key of ['follow', 'follow_paused']) if (!Object.hasOwn(context, key) && here.get(key)) context[key] = here.get(key);
   if (page === 'history') Object.assign(context, {...historyRoute(), ...context});
   // An object's folder tabs keep the address the tab table requires, including a
   // Goal's exact revision. Explicit keys still clear or replace that object.
   if (typeof FOLDER_OF !== 'undefined') {
     const folder = FOLDER_OF[page], set = PAGE_TABS[folder];
-    if (set?.param && set.tabs.includes(app.page)) Object.assign(context, {[set.param]: hashParams().get(set.param), ...context});
+    if (set?.param && set.tabs.includes(app.page)) Object.assign(context, {[set.param]: here.get(set.param), ...context});
   }
-  if (LiveReview.pages.has(page) && LiveReview.pages.has(app.page)) Object.assign(context,{...LiveReview.routeContext(),...context});
+  if (LiveReview.pages.has(page) && LiveReview.pages.has(app.page)) Object.assign(context,{...(LiveVerdict.shows() ? LiveVerdict : LiveReview).routeContext(),...context});
   if (LiveStudy.pages.has(page))Object.assign(context,{...LiveStudy.routeContext(page),...context});
   if (page==='lab')Object.assign(context,{...LiveResearch.routeContext(),...context});
   if (page==='features')Object.assign(context,{...LiveFeatures.routeContext(),...context});
   if (typeof LiveTeam!=='undefined' && LiveTeam.pages?.has(page) && LiveTeam.routeContext)Object.assign(context,{...LiveTeam.routeContext(),...context}); // the reader's retained session/actor/exchange; explicit keys win
   if (page==='compare')Object.assign(context,{compare: app.compareOther || '',...context}); // both members of a comparison travel together
+  if (page === 'portfolio' && app.page === page && !Object.hasOwn(context, 'list')) context.list = here.get('list'); // another day of the list keeps its order
+  if (DATA_PAGES.has(page) && DATA_PAGES.has(app.page) && !Object.hasOwn(context,'book')) for (const key of ['performance','date','forward_update']) if (!Object.hasOwn(context,key) && here.get(key)) context[key]=here.get(key); // the book's day is the group's
+  if (SHOWN_REVIEW.includes(page) && !context.desk) Object.assign(context, OFF_DESK);
   // A cleared value leaves the address rather than lingering as an empty key (the rule below,
   // for links as for rewrites): a copied address stays readable, and the way up to a page's
   // list is the page's own address. The prototype's `state=normal` had no reader and went.
@@ -86,9 +95,16 @@ function readRoute() {
     page = 'team'; q.set('page', page);
     history.replaceState(history.state, '', '#' + q);
   }
-  if (page === 'advanced') page = 'settings'; // the Advanced page is a section of Settings
+  if (page === 'evidence' && q.get('date') && !q.get('review_selector') && !q.get('review_publication')) { // a day's review is asked for by its day
+    page = 'overview'; q.set('page', page); q.set('open', 'review');
+    history.replaceState(history.state, '', '#' + q);
+  }
+  if (SHOWN_REVIEW.includes(page) && !q.get('desk') && Object.keys(OFF_DESK).some((key) => q.get(key))) {
+    q.set('desk', '1');
+    history.replaceState(history.state, '', '#' + q);
+  }
+  if (page === 'advanced') page = 'settings'; // an old address
   if (page === 'welcome') page = 'overview'; // first use is the Home with one run; old links land there
-  if (page === 'issues' && !q.get('issue')) page = 'data'; // Data issues is Data maintenance's section; an issue keeps its page
   if (page === 'team-members') page = 'team'; // C4 (2026-09-24): Participants folded into the conversation's filter
   if (page && ROUTES[page]) app.page = page;
   const inp = q.get('input');
@@ -122,14 +138,15 @@ const REVIEW_OBJECT = {kind: 'review', ids: ['review_publication', 'review_selec
 // the Reading page's own object is the packet it holds: its dock row and its way up are the chooser, the book stays
 const READING_OBJECT = {kind: 'review', ids: ['review_publication', 'review_selector'], clears: ['prepared_task', 'prepared_unit', 'view_entity_id', 'view_topic', 'view_last_days', 'review_item'], chooser: true};
 const STUDY_OBJECT = {kind: 'study', ids: ['study'], clears: ['study'], chooser: true};
-const BOOK_OBJECT = {kind: 'book', ids: ['book'], clears: ['book', 'compare'], chooser: true};
+const BOOK_OBJECT = {kind: 'book', ids: ['book'], clears: ['book', 'compare', 'performance', 'date', 'forward_update'], chooser: true};
 const GOAL_OBJECT = {kind: 'goal', ids: ['goal', 'case'], clears: ['goal', 'case'], chooser: true};
 const OBJECT_KEYS = {
+  requests: {kind: 'work', ids: ['card'], clears: ['card', 'part', 'step', 'day'], chooser: true}, // a work of the log, on a page of its own
   goals: GOAL_OBJECT, goal: GOAL_OBJECT, 'goal-conversation': GOAL_OBJECT, 'goal-results': GOAL_OBJECT, cases: GOAL_OBJECT,
   foundation: {kind: 'foundation', ids: ['foundation'], clears: ['foundation'], chooser: true},
   factor: STUDY_OBJECT, risk: STUDY_OBJECT, alpha: {kind: 'study', ids: ['study'], clears: ['study', 'alpha_left_task', 'alpha_left_candidate', 'alpha_right_task', 'alpha_right_candidate'], chooser: true},
   'alpha-compare': {kind: 'study', ids: ['alpha_left_task', 'study'], clears: ['study', 'alpha_left_task', 'alpha_left_candidate', 'alpha_right_task', 'alpha_right_candidate'], chooser: true},
-  portfolio: BOOK_OBJECT, compare: BOOK_OBJECT,
+  portfolio: BOOK_OBJECT, performance: BOOK_OBJECT, compare: BOOK_OBJECT,
   evidence: REVIEW_OBJECT, 'evidence-stream': REVIEW_OBJECT, 'evidence-reading': READING_OBJECT, report: REVIEW_OBJECT, handoff: REVIEW_OBJECT,
   data: {kind: 'update', ids: ['update'], clears: ['update']},
   issues: {kind: 'issue', ids: ['issue'], clears: ['issue'], chooser: true}, // F2: a data issue's page; the dock's row is the lobby
@@ -151,7 +168,7 @@ function readingAddress(q = hashParams()) {
   const page = q.get('page') || app.page;
   const keys = ['input', 'session', 'task', 'reference', 'team', 'actor', 'event', 'committee', 'committee_point', ...(OBJECT_KEYS[page]?.clears || [])];
   if (page === 'lab') keys.push('plan', 'origin', 'draft_source', 'research_input', 'input_binding', 'experiment_kind');
-  if (['evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff'].includes(page)) keys.push('book', 'prepared_task', 'prepared_unit', 'work');
+  if (['evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff'].includes(page)) keys.push('book', 'prepared_task', 'prepared_unit', 'work', 'desk', 'reach');
   return JSON.stringify([page, routeObject(q), ...[...new Set(keys)].map(key => q.get(key) || '')]);
 }
 /* The id of the object the address shows, or '' on a page's list (or a page without objects). */
@@ -195,7 +212,7 @@ function navigate(page, extra = {}, {replace = false} = {}) {
   render();
   // Instant: the page's smooth scrolling would animate this, and a repaint during the animation
   // would remember the half-way position as the reader's place and return the page to it.
-  scrollTo({top: 0, behavior: 'instant'});
+  laneTo();
 }
 
 /* The appearance in effect: the viewer's choice, or the host's when following. */
@@ -204,6 +221,7 @@ const effectiveTheme = () => app.theme === 'follow' ? (hostDark() ? 'dark' : 'li
 function applyTheme() {
   document.documentElement.dataset.theme = effectiveTheme();
   document.documentElement.style.colorScheme = effectiveTheme();
+  if (typeof DayReport !== 'undefined') DayReport.dress(); // the framed report wears what the page around it does
 }
 function setTheme(theme) {
   theme = THEME_ALIASES[theme] || theme;
@@ -211,8 +229,8 @@ function setTheme(theme) {
   app.theme = theme;
   savePreference('theme', theme);
   applyTheme();
-  replaceHash({theme: '', page: app.page}); // a viewer's own; it never travels in a link
-  if (typeof Window !== 'undefined') { Window.renderSide(); Window.renderTop(); } // the choice, wherever it was made
+  replaceHash({theme: '', page: hashParams().get('page') || app.page}); // a viewer's own; it never travels in a link
+  if (typeof Window !== 'undefined') Window.renderSide(); // the choice, wherever it was made
   if (app.page === 'settings') render();
 }
 /* The sun / moon: the other appearance, chosen (following the host ends with the click). */
@@ -223,9 +241,11 @@ function setLocale(lang) {
   const request = ++localeRequest;
   const apply = () => {
     if (request !== localeRequest) return; // a later choice was made while this dictionary loaded: it wins
+    const changed = I18N.locale !== normalized;
     I18N.set(normalized);
     savePreference('lang', normalized);
-    replaceHash({lang: normalized, page: app.page});
+    if (changed && DATA_PAGES.has(app.page)) void Data.reload(); // a book's company names are read in the viewer's language
+    replaceHash({lang: normalized, page: hashParams().get('page') || app.page});
     render();
     Dialog.rerender();
     refreshToast();
@@ -237,13 +257,14 @@ function setLocale(lang) {
 }
 
 function pageTitleText() {
-  return 'AlphaLattice · ' + t(ROUTES[app.page]?.[1] || 'Research') + ' · Local Web';
+  return 'AlphaLattice · ' + t(placeWord()) + ' · Local Web';
 }
 /* The window's title leads with what needs you, as Home counts it -- seen from another tab or window
    (the user, 2026-09-25: 切走时也能知道). */
 function titleText() {
   const n = typeof LiveViews !== 'undefined' && LiveViews.needs ? LiveViews.needs() : 0;
-  return (n ? `(${n}) ` : '') + pageTitleText();
+  const trial = document.getElementById('tryout-banner')?.textContent;
+  return (trial ? trial + ' — ' : '') + (n ? `(${n}) ` : '') + pageTitleText();
 }
 
 /* ---- surface memory across re-renders of the same page (scroll, focus, disclosure state) ---- */
@@ -252,7 +273,7 @@ function titleText() {
  * selection. Captured before markup is replaced and put back after, so a repaint that must
  * change a region does not lose where the reader was inside it. */
 /* law 113: the Team's conversation flows with the page -- no scroller of its own. */
-const SURFACE_SCROLLERS = '.table-scroll,details,.run-log-lines,.reading-pane-body'; // law 149: a detail beside its list keeps its place when the list repaints (its body scrolls)
+const SURFACE_SCROLLERS = '.table-scroll,details,.run-log-lines,.reading-pane-body,.reader-list,.reader-body,.steps-tree,.step-body'; // law 149: a detail beside its list keeps its place when the list repaints (its body scrolls), and so do a reader's list and its text, which is named by what it is of
 /* A scroller or disclosure with an id is named by it (unique in the document, so a row arriving
  * above it moves nothing). Each other one is named by its nearest anchored ancestor (an id, an
  * activity row's key, a holding row, a team actor) and its place within it, so that a region
@@ -273,8 +294,7 @@ function preserveSurface(root = $('#main')) {
   return {
     root,
     page: app.page,
-    x: scrollX,
-    y: scrollY,
+    ...lanePlace(),
     focus: inside ? active.id || null : null,
     action: inside ? active.dataset?.action : undefined,
     value: inside ? active.dataset?.value : undefined,
@@ -284,7 +304,7 @@ function preserveSurface(root = $('#main')) {
     scrolls: surfaceNodes(root).map(({el, key}) => ({key, open: el.open, top: el.scrollTop, left: el.scrollLeft})),
   };
 }
-/* `scroll: false` leaves the window where it is (a drawer region never moves the page). */
+/* `scroll: false` leaves the page where it is (a drawer region never moves it). */
 function restoreSurface(s, {scroll = true} = {}) {
   const root = s.root?.isConnected ? s.root : $('#main');
   s.fields.forEach((a) => {
@@ -319,14 +339,14 @@ function restoreSurface(s, {scroll = true} = {}) {
       }
     }
   }
-  if (scroll) scrollTo({left: s.x, top: s.y, behavior: 'instant'});
+  if (scroll) laneTo(s);
 }
 
 /* ---- the render pass ---- */
 /* Pages that cannot render without study data show the data state instead of their content. */
-const DATA_PAGES = new Set(['portfolio', 'compare']);
+const DATA_PAGES = new Set(['portfolio', 'performance', 'compare']);
 function dataStateView() {
-  const title = ROUTES[app.page][1].toLowerCase();
+  const title = pageWord(app.page).toLowerCase();
   if (Data.status === 'loading') {
     return html`${skeleton('head')}${skeleton('rows')}`;
   }
@@ -351,10 +371,11 @@ function patchMain() {
 function patchPage() {
   const main = $('#main');
   if (lastRenderedPage !== app.page || !main.childElementCount) return render();
+  if (typeof DayReport !== 'undefined') DayReport.sync();
   const next = document.createElement('template');
   next.innerHTML = html`${LiveViews.page()}`;
   if (lastRenderedPage !== app.page) return render(); // the page moved while it painted (the shown session left the window: Sessions): drawn as the page it opened, its marks and its dock with it
-  const fresh = [...next.content.children], current = [...main.children].filter((el) => !el.hasAttribute('data-render-failure'));
+  const fresh = sectionsOf(next.content), current = sectionsOf(main).filter((el) => !el.hasAttribute('data-render-failure'));
   if (fresh.length !== current.length) return render();
   // Compared against the markup that was rendered or last patched, never the live DOM: controls
   // annotate themselves, template styles are applied in place and a live status line is
@@ -380,6 +401,7 @@ function patchPage() {
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   if (LiveReview.pages.has(app.page)) queueMicrotask(LiveReview.ensure);
   if (LiveStudy.pages.has(app.page)) queueMicrotask(LiveStudy.ensure);
+  Inspect.hoverAgain();
   if (!changed) return;
   Window.syncFrame(); // the frame follows what arrived: the Workroom's room comes by a patch after the first paint, and the console is decided by its columns (2026-09-22)
   markScrollEdges(main); // a replaced scroller says its hidden edges again (2026-09-22: a patch dropped them until the next render)
@@ -390,16 +412,20 @@ function patchPage() {
   Inspect.refreshFacts(); Inspect.refreshRecord(); LiveGoals.refreshReference(); Inspect.reopenFromAddress(); // the inspector follows the object
   restoreSurface(saved); restoreSurface(overlay, {scroll: false}); // restore after local detail bodies, as in a full render
   if (typeof LiveWorkspace !== 'undefined') LiveWorkspace.afterPaint();
+  if (typeof Tip !== 'undefined') Tip.settle(); // the words under the pointer go with the element a paint replaced
   Geometry.schedule();
 }
-/* The top-level sections of one page markup, as strings, before anything annotates them. */
+/* What a page is repainted by: its children, and of a page with rooms (`Board.rooms`) the list of names and each card, so an
+ * answer that arrives redraws its own card and a menu open in another stays open. */
+const sectionsOf = (page) => [...page.children].flatMap((el) => el.classList?.contains('page-rooms') ? [el.firstElementChild, ...el.lastElementChild.children] : [el]);
+/* The sections of one page markup, as strings, before anything annotates them. */
 function sectionMarkup(markup) {
   const parsed = document.createElement('template');
   parsed.innerHTML = String(markup);
-  return [...parsed.content.children].map((el) => el.outerHTML);
+  return sectionsOf(parsed.content).map((el) => el.outerHTML);
 }
 
-let lastRenderedPage = null;
+let lastRenderedPage = null, lastDesk = false;
 /* The render boundary: a page whose template throws is not a blank page and not a
  * console line alone. The card in `#main` names the failure in the product's refusal shape --
  * the state, the error's words, `Reload` and a way to Home -- and says so on the live region.
@@ -422,7 +448,7 @@ function renderFailure(error, where) {
   lastRenderedPage = app.page;
 }
 function failureCard(message) {
-  return html`${refusal({reason: html`<span class="mono">${message}</span>`}, TONE.failure, {state: 'failed', word: t('The page could not be drawn'), next: t('Reload retries this page. You can also open Home.'), action: html`${btn(t('Reload'), 'page-reload', '', 'button')}${link(t('Home'), 'overview', 'button')}`, attrs: html`data-render-failure="${app.page}"`, cls: 'section-gap'})}`;
+  return html`${refusal({reason: html`<span class="mono">${message}</span>`}, TONE.failure, {state: 'failed', word: t('The page could not be drawn'), next: t('workbench.page.failed.next'), action: html`${btn(t('Reload'), 'page-reload', '', 'button')}${link(t('workbench.nav.overview'), 'overview', 'button')}`, attrs: html`data-render-failure="${app.page}"`, cls: 'section-gap'})}`;
 }
 /* The page's marks: the window's title and the body's page, reading and chain marks the sheets
  * key a page's material on. */
@@ -452,11 +478,12 @@ function markPage() {
   body.dataset.workFirst = app.page;
   body.dataset.tpMode = 'closed';
   body.classList.toggle('chain-v65', ['report', 'handoff'].includes(app.page));
-  body.classList.toggle('evidence-stream-v3', app.page === 'evidence-stream');
+  body.classList.toggle('evidence-stream-v3', app.page === 'evidence-stream' && onDesk());
 }
 function renderPage() {
   const saved = preserveSurface(), overlay = preserveSurface($('#inspector'));
-  const pageChanged = lastRenderedPage !== app.page;
+  const pageChanged = lastRenderedPage !== app.page || lastDesk !== onDesk();
+  lastDesk = onDesk();
   if(pageChanged) {
     Data.leavePage(lastRenderedPage);Data.visitPage(app.page);
     if(LiveReview.pages.has(lastRenderedPage))LiveReview.leaveReads(lastRenderedPage);
@@ -467,6 +494,7 @@ function renderPage() {
   if (pageChanged && lastRenderedPage === 'features') LiveFeatures.leave(); // its late answers no longer take the page
   if (pageChanged && LiveModels.pages.has(lastRenderedPage)) LiveModels.leave(); // the packets are read once a visit
   if (pageChanged && LivePlugins.pages.has(lastRenderedPage)) LivePlugins.leave(); // as Models
+  if (pageChanged && lastRenderedPage === 'alpha') { LiveModels.leave(); LivePlugins.leave(); } // its panel read both
   if (pageChanged && LiveFeatureResearch.pages.has(lastRenderedPage)) LiveFeatureResearch.leave(); // as Models
   if (pageChanged && lastRenderedPage === 'team-outputs') LiveTeam.leaveOutputs(); // the session's Tasks are read once a visit
   const previousKey = Places.key();
@@ -477,6 +505,7 @@ function renderPage() {
   applyTheme();
   const painting = app.page;
   markPage();
+  if (typeof DayReport !== 'undefined') DayReport.sync();
 
   Window.render();
   const main = $('#main');
@@ -488,7 +517,6 @@ function renderPage() {
   main.innerHTML = markup;
   patched = sectionMarkup(markup); // what a live page's in-place repaint compares against
 
-  Portfolio.syncSessionButtons();
   Portfolio.bindCharts();
   // a page change is a cut (Linear's, Codex's, Finder's): the page is readable at its
   // first frame, and what arrives later settles by itself (the skeleton's reveal, a row's arrival)
@@ -501,6 +529,7 @@ function renderPage() {
   LiveTasks.refreshInspector(); // local receipt words follow the locale before restoring its reading state
   Inspect.refreshFacts(); Inspect.refreshRecord(); LiveGoals.refreshReference(); Inspect.reopenFromAddress(); // the inspector follows the object
   if (!pageChanged) { restoreSurface(saved); restoreSurface(overlay, {scroll: false}); }
+  if (typeof Tip !== 'undefined') Tip.settle(); // the words under the pointer go with the element a paint replaced
   Geometry.schedule();
   Places.restoreAfterRender(previousKey, pageChanged);
   if (app.page==='lab') queueMicrotask(LiveResearch.ready);

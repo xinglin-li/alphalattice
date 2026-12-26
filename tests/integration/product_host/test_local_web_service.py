@@ -30,6 +30,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.page_frame import TRYOUT_LABEL
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition.local_web_session import (
@@ -42,6 +43,7 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
     PortfolioRunCommand,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
+    initialize_research_workspace,
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
@@ -58,7 +60,16 @@ from alphalattice.foundation.data_layer.log import COMMIT_TIMER, HostLog
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.interface.local_application import client, native_bridge, workbench_assets
 from alphalattice.interface.local_application.answers import continuation_problem
-from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
+from alphalattice.interface.local_application.cli_contract import (
+    CLIENT_HEADER,
+    INSTANCE_HEADER,
+    WORKSPACE_HEADER,
+    WORKSPACE_PURPOSE_HEADER,
+    RequestProvenance,
+    join,
+    refusal_words,
+    shell,
+)
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
@@ -66,9 +77,15 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.web import (
     BROWSER_REFUSED_PORTS,
     CONTENT_SECURITY_POLICY,
+    LAUNCH_PATH,
+    OPEN_THE_REPORT,
+    OPEN_THE_WORKBENCH,
+    REOPEN_FROM_LAUNCH_URL,
     SESSION_COOKIE,
     SESSION_HEADER,
+    AdmittedRequest,
     LocalWebApplication,
+    LocalWebResponse,
     LocalWebService,
     bind_browser_safe,
     session_cookie_name,
@@ -86,6 +103,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.workspace_reporting import assert_tryout_page
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     _agent,
@@ -310,6 +328,85 @@ def test_only_the_launch_url_gives_a_browser_the_session(
     assert "HttpOnly" in headers["Set-Cookie"] and "SameSite=Strict" in headers["Set-Cookie"]
     status, _headers, body = _request(read_only_live, "/api/session", cookie="valid")
     assert status == 200 and json.loads(body)["session_token"] == token
+
+
+_REVIEWED: dict[str, object] = {
+    "review_publication_hash": "blake3:review",
+    "update_task_id": "day",
+    "update_publication_hash": "blake3:positions",
+    "position_basis": "CONDITIONAL_ESTIMATE",
+}
+
+
+@pytest.mark.proves("local_application.a_days_report_opens_in_the_workbench")
+def test_a_used_link_opens_again_only_in_the_browser_already_signed_in(
+    read_only_live: LocalPortfolioWebSession,
+) -> None:
+    """A link the Host offered signs one browser in. Pressed again it opens the page there, and
+    gives nobody a session: not another browser, not a stale one, and no unknown key."""
+    offer = read_only_live.web.application.workbench_link({}, {})["workbench"]
+    opened = urlsplit(offer["launch_url"])
+    link = f"{opened.path}?{opened.query}"
+    status, headers, _body = _request(read_only_live, link, cookie=None)
+    assert status == 303 and "Set-Cookie" in headers
+    for cookie in (None, "stale"):
+        status, headers, body = _request(read_only_live, link, cookie=cookie)
+        assert status == 403 and "Set-Cookie" not in headers, cookie
+        assert json.loads(body)["refused"] == "local_web.launch_key_invalid"
+    status, headers, _body = _request(read_only_live, link, cookie="valid")
+    assert (status, headers["Location"]) == (303, "/workbench.html")
+    assert "Set-Cookie" not in headers
+    status, _headers, _body = _request(read_only_live, "/launch?key=guess", cookie="valid")
+    assert status == 403
+
+
+@pytest.mark.proves("local_application.a_days_report_opens_in_the_workbench")
+def test_a_used_link_is_still_known_once_a_first_start_has_upgraded() -> None:
+    """The browser an upgrading Host signed in opens its used link again on the Host that follows
+    on the same socket, and that link still gives a session to nobody else."""
+    hosts = frozenset({"127.0.0.1:8123"})
+    service = LocalWebService(LocalWebApplication(allowed_hosts=hosts))
+    offered = urlsplit(service.application.workbench_link({}, {})["workbench"]["launch_url"])
+    link, bare = f"{offered.path}?{offered.query}", {"Host": "127.0.0.1:8123"}
+    first = service.application.preflight(method="GET", target=link, headers=bare)
+    assert isinstance(first, AdmittedRequest) and first.issues_session
+
+    service.serve(LocalWebApplication())
+
+    after = service.application
+    signed_in = {**bare, "Cookie": f"{after.cookie_name}={after.session_token}"}
+    again = after.preflight(method="GET", target=link, headers=signed_in)
+    assert isinstance(again, AdmittedRequest) and not again.issues_session
+    stranger = after.preflight(method="GET", target=link, headers=bare)
+    assert isinstance(stranger, LocalWebResponse) and stranger.status == 403
+
+
+@pytest.mark.proves("local_application.a_days_report_opens_in_the_workbench")
+@pytest.mark.parametrize(
+    ("references", "ends_on_a_report"),
+    [
+        ([("REPORT", {"result_hash": "blake3:study"})], False),
+        ([("RESEARCH_UPDATE_READBACK", {"task_id": "day"})], False),
+        ([("REPORT", {"result_hash": "blake3:study"}), ("EVIDENCE_CRO_EXPORT", _REVIEWED)], True),
+        ([("EVIDENCE_CRO_EXPORT", {**_REVIEWED, "review_publication_hash": None})], False),
+    ],
+    ids=["a study's result", "an unreviewed day", "a reviewed day", "a day with no review named"],
+)
+def test_only_a_completion_that_names_a_reviewed_day_ends_the_reply_on_its_report(
+    references: list[tuple[str, dict[str, object]]], ends_on_a_report: bool
+) -> None:
+    """A closed Goal's link says that a report opens there only where its page will open one."""
+    web = LocalWebApplication(allowed_hosts=frozenset({"127.0.0.1:4100"}))
+    rows = [{"reference": {"request": {"operation": o, **q}}} for o, q in references]
+    closed = {"status": "COMPLETE", "goal_id": "g", "goal_hash": "blake3:g"}
+    sent = RequestProvenance(vendor="codex", session="fixture")
+    offer = web._offer_workbench(
+        {**closed, "report": {"references": rows}}, sent, operation="GOAL_SUBMIT"
+    )["workbench"]
+    assert offer["launch_url"].endswith("#follow=goal%3Ag")
+    assert offer["words"] == (OPEN_THE_REPORT if ends_on_a_report else OPEN_THE_WORKBENCH)
+    unread = web._offer_workbench(closed, sent, operation="GOAL_SUBMIT")["workbench"]
+    assert unread["words"] == OPEN_THE_WORKBENCH
 
 
 def test_browser_session_cookies_are_port_scoped_and_restart_replaces_only_its_own():
@@ -699,7 +796,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     floor = {"private_bytes": 7, "kinds": {"host": 7}, "unlabelled": [], "unread": []}
 
     def reading() -> dict:  # taken while the dispatcher still holds admission
-        read_in_transition.append(live.dispatcher._lock._is_owned())
+        read_in_transition.append(live.dispatcher._handing_over)
         return floor
 
     with monkeypatch.context() as patch:
@@ -731,7 +828,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     close_reader, admit = LogReader.close, PortfolioRunCommand.admit
 
     def close_while_idle(reader):
-        assert dispatcher._lock._is_owned()
+        assert dispatcher._handing_over
         releasing.set_result(None)
         assert finish_release.wait(20)
         close_reader(reader)
@@ -1422,8 +1519,9 @@ def test_shutdown_drains_current_request_without_admitting_keepalive_followups()
     service = LocalWebService(app)
     service.start()
     connection = HTTPConnection("127.0.0.1", service.bound_port, timeout=3)
+    headers = {"Cookie": f"{app.cookie_name}={app.session_token}"}
     try:
-        connection.request("GET", "/api/session")
+        connection.request("GET", "/api/session", headers=headers)
         assert entered.wait(3)
         assert not service.stop(timeout=0.05)
         release.set()
@@ -1431,7 +1529,7 @@ def test_shutdown_drains_current_request_without_admitting_keepalive_followups()
         assert response.status == 200
         response.read()
         with pytest.raises((OSError, HTTPException)):
-            connection.request("GET", "/api/session")
+            connection.request("GET", "/api/session", headers=headers)
             connection.getresponse().read()
         assert calls == ["read"]
     finally:
@@ -1676,25 +1774,21 @@ def test_an_unfrozen_candidate_reports_not_frozen(read_only_live: LocalPortfolio
 def test_development_replay_copy_makes_no_forward_claim(
     completed_host: LocalPortfolioWebSession,
 ) -> None:
-    "No `today`, no `current holdings`, no `intended trades`, anywhere a user reads."
+    """No `current holdings`, no `intended trades`, anywhere a user reads, and no `today` but the
+    name of the Workbench's page, which holds no day of a replay."""
     result_hash = _run_to_completion(completed_host)
-    surfaces = [
-        _request(completed_host, "/")[2].decode("utf-8"),
-        _request(completed_host, "/workbench.js")[2].decode("utf-8"),
-        _request(completed_host, f"/report?result_hash={result_hash}")[2].decode("utf-8"),
-    ]
+    claims = ("current holdings", "intended trade", "will trade", "recommended trade")
     session = _json(completed_host, "/api/session")
     assert session["execution_mode"] == "DEVELOPMENT_REPLAY"
-    for surface in surfaces:
-        lowered = surface.lower()
-        for claim in (
-            "today",
-            "current holdings",
-            "intended trade",
-            "will trade",
-            "recommended trade",
-        ):
-            assert claim not in lowered, claim
+    for path, barred in (
+        ("/", ("today", *claims)),
+        ("/workbench.js", claims),
+        (f"/report?result_hash={result_hash}", ("today", *claims)),
+    ):
+        lowered = _request(completed_host, path)[2].decode("utf-8").lower()
+        for claim in barred:
+            assert claim not in lowered, (path, claim)
+    assert _json(completed_host, "/api/workbench/today") == {"status": "NO_BOOK", "date": None}
 
 
 def test_compare_names_differences_without_selecting(live: LocalPortfolioWebSession) -> None:
@@ -1796,6 +1890,142 @@ def _default_spec_document(live: LocalPortfolioWebSession) -> dict[str, Any]:
         "study_start": None,
         "study_end": None,
     }
+
+
+@pytest.mark.proves("local_application.workspace_reads_require_session")
+def test_sessions_are_required_for_posted_reads_and_upgrade_progress() -> None:
+    """A posted read and a withheld upgrade answer need the same credential as a GET."""
+    application = LocalWebApplication(
+        allowed_hosts=frozenset({"127.0.0.1:8123"}),
+        external_workspace_id="workspace",
+        withheld=lambda: {"failure_code": "upgrade.in_progress"},
+    )
+    application.route("POST", "/lookup")(lambda _query, _payload: {"found": True})
+    bare = {"Host": "127.0.0.1:8123"}
+    browser = {**bare, "Cookie": f"{application.cookie_name}={application.session_token}"}
+    client = {
+        **bare,
+        WORKSPACE_HEADER: "workspace",
+        INSTANCE_HEADER: application.external_instance,
+        CLIENT_HEADER: application.external_token,
+    }
+    for headers in (bare, {**client, CLIENT_HEADER: "wrong-é"}):
+        for method, path in (("POST", "/lookup"), ("GET", "/upgrade-progress")):
+            response = application.preflight(method=method, target=path, headers=headers)
+            assert isinstance(response, LocalWebResponse) and response.status == 403
+    for headers in (browser, client):
+        request = application.preflight(method="POST", target="/lookup", headers=headers)
+        assert isinstance(request, AdmittedRequest)
+        progress = application.preflight(method="GET", target="/upgrade-progress", headers=headers)
+        assert isinstance(progress, LocalWebResponse) and progress.status == 503
+
+
+@pytest.mark.proves("local_application.workspace_reads_require_session")
+def test_every_registered_workspace_route_requires_its_session(
+    read_only_live: LocalPortfolioWebSession,
+) -> None:
+    """Every registered route refuses missing or wrong credentials while the shell opens."""
+    application = read_only_live.web.application
+    host = next(name for name in application.allowed_hosts if name.startswith("127.0.0.1"))
+    bare = {"Host": host}
+    assert application.external_workspace_id is not None
+    client = {
+        **bare,
+        WORKSPACE_HEADER: application.external_workspace_id,
+        INSTANCE_HEADER: application.external_instance,
+        CLIENT_HEADER: application.external_token,
+    }
+    wrong_cookie = {
+        **bare,
+        "Cookie": f"{application.cookie_name}=wrong",
+        SESSION_HEADER: "wrong",
+        "Origin": f"http://{host}",
+        "Content-Type": "application/json",
+    }
+    wrong_client = {**client, CLIENT_HEADER: "wrong"}
+    shell = {path for _method, path in application.routes if path in application.assets}
+    assert shell == {"/", "/workbench.html"}
+    for method, path in application.routes:
+        for headers in () if path in shell else (bare, wrong_cookie, wrong_client):
+            answer = application.preflight(method=method, target=path, headers=headers)
+            assert isinstance(answer, LocalWebResponse) and answer.status == 403, (method, path)
+
+    for path in application.assets:
+        for headers in (bare, wrong_cookie):
+            asset = application.preflight(method="GET", target=path, headers=headers)
+            assert isinstance(asset, AdmittedRequest) and not asset.issues_session, path
+    for headers in (bare, wrong_cookie):
+        live = application.preflight(method="GET", target="/api/liveness", headers=headers)
+        assert isinstance(live, LocalWebResponse) and live.status == 200
+        assert json.loads(live.body) == {
+            "status": "HOST_HERE",
+            "instance": application.external_instance,
+        }
+
+    launch = application.preflight(method="GET", target=LAUNCH_PATH, headers=bare)
+    assert isinstance(launch, LocalWebResponse) and launch.status == 403
+    assert json.loads(launch.body)["refused"] == "local_web.launch_key_invalid"
+    offered = application.preflight(method="GET", target=_launch_path(read_only_live), headers=bare)
+    assert isinstance(offered, AdmittedRequest) and offered.issues_session
+    absent = application.preflight(method="GET", target="/api/results", headers=bare)
+    assert isinstance(absent, LocalWebResponse)
+    assert json.loads(absent.body)["failure_code"] == "local_web.session_token_absent"
+    assert json.loads(absent.body)["next_action"] == REOPEN_FROM_LAUNCH_URL
+    client_read = application.preflight(
+        method="GET", target="/api/activity/external", headers=client
+    )
+    assert isinstance(client_read, AdmittedRequest)
+    browser = application.preflight(method="GET", target="/api/session", headers=client)
+    assert isinstance(browser, LocalWebResponse) and browser.status == 403
+
+
+@pytest.mark.proves("local_application.workspace_reads_require_session")
+def test_a_stranger_gets_the_shell_and_no_word_of_the_workspace(tmp_path: Path) -> None:
+    """Over HTTP, no answer to a reader without a credential says that this workspace is a trial,
+    and no asset does to anyone, since a cache may keep it for the next reader."""
+    workspace = tmp_path / "trial"
+    initialize_research_workspace(workspace, purpose="TRYOUT")
+    application = LocalWebApplication(external_workspace_id="workspace", workspace_purpose="TRYOUT")
+    workbench_assets.serve_assets(application, workbench_assets.ROOT, workspace=workspace)
+    application.route("GET", "/api/read")(lambda _query, _payload: {"read": True})
+    service = LocalWebService(application)
+    service.start()
+    client = {
+        WORKSPACE_HEADER: "workspace",
+        INSTANCE_HEADER: application.external_instance,
+        CLIENT_HEADER: application.external_token,
+    }
+    browser = {"Cookie": f"{application.cookie_name}={application.session_token}"}
+    wrong = {"Cookie": f"{application.cookie_name}=wrong", CLIENT_HEADER: "wrong"}
+
+    def get(path: str, headers: dict[str, str]) -> tuple[int, str | None, str]:
+        with closing(HTTPConnection("127.0.0.1", service.bound_port, timeout=3)) as connection:
+            connection.request("GET", path, headers=headers)
+            answer = connection.getresponse()
+            purpose = answer.getheader(WORKSPACE_PURPOSE_HEADER)
+            return answer.status, purpose, answer.read().decode("utf-8", "replace")
+
+    pages = ("/", "/workbench.html")
+    others = {"/workbench.css": 200, "/api/liveness": 200, "/api/read": 403, LAUNCH_PATH: 403}
+    try:
+        for headers in ({}, wrong):
+            for path, expected in {**dict.fromkeys(pages, 200), **others, "/absent": 404}.items():
+                status, purpose, body = get(path, headers)
+                assert (status, purpose) == (expected, None), path
+                assert TRYOUT_LABEL not in body, path
+        for path in pages:
+            status, purpose, body = get(path, browser)
+            assert (status, purpose) == (200, "TRYOUT")
+            assert_tryout_page(body)
+        kept = {path for path, (_, _, cache) in application.assets.items() if cache} - {*pages}
+        assert kept
+        for headers in (browser, client):
+            assert get("/api/read", headers)[:2] == (200, "TRYOUT")
+            assert get("/absent", headers)[:2] == (404, "TRYOUT")
+            for path in (*kept, "/workbench.css"):
+                assert get(path, headers)[:2] == (200, None), path
+    finally:
+        service.stop()
 
 
 def test_every_registered_route_answers(live: LocalPortfolioWebSession) -> None:
@@ -1921,7 +2151,7 @@ def test_a_published_input_refreshes_every_manifest_holder(live: LocalPortfolioW
     operations._hold(current)
     assert operations.workspace_manifest is current
     assert all(application.manifest is current for application in applications)
-    assert operations.automation.manifest_hash == current.manifest_hash
+    assert operations.automation.manifest is current
 
 
 @pytest.mark.untyped_failure
@@ -2584,6 +2814,7 @@ def test_unreadable_task_authority_refuses_recovery_and_writes(unreadable_task_r
     stored_before, projections_before = (data.stored_before, data.projections_before)
     assert registry.projection_collection((damaged.task_id,)) == projection_before
     assert "acknowledge" not in answers["UPGRADE_OVERVIEW"]["next_requests"]
+    assert answers["UPGRADE_OVERVIEW"]["installed"]["notes"].endswith("/release-notes.md")
     assert live.review is not None
     assert REVIEW_TASK_KIND in live.review.recovery_commands(owed_only=False)
     assert REVIEW_TASK_KIND in live.recoverable_task_kinds()

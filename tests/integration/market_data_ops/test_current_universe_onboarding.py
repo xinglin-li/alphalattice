@@ -66,13 +66,13 @@ def session_dates() -> tuple[date, ...]:
 
 
 def test_bulk_calendar_preserves_scalar_clocks_hashes_and_cutoff(monkeypatch):
-    import exchange_calendars
     import pyarrow as pa
 
     from alphalattice.capabilities.data.calendar import (
         calendar_read_scope,
         calendar_schedule_schema,
         canonicalize_calendar_schedule,
+        exchange_calendar,
         load_calendar_schedule,
     )
     from alphalattice.capabilities.data.errors import DataQualityError
@@ -83,7 +83,7 @@ def test_bulk_calendar_preserves_scalar_clocks_hashes_and_cutoff(monkeypatch):
         (date(2025, 11, 26), date(2025, 11, 28), datetime(2025, 11, 28, 18, tzinfo=UTC)),
         (date(2026, 3, 6), date(2026, 3, 9), datetime(2026, 3, 9, 20, tzinfo=UTC)),
     )
-    calendars = {name: exchange_calendars.get_calendar(name) for name in ("XNAS", "XNYS")}
+    calendars = {name: exchange_calendar(name) for name in ("XNAS", "XNYS")}
     references = []
     for start, end, observed in periods:
         rows = []

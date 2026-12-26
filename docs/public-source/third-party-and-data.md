@@ -1,5 +1,5 @@
 # Downloads, data sources and terms
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](../../NOTICE) lists included material and separately installed model licenses.
 
@@ -42,11 +42,13 @@ Preparation and due maintenance capture the union of three current tables with `
 | NASDAQ-100 | [List of NASDAQ-100 companies](https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies) |
 | DJIA | [List of Dow Jones Industrial Average companies](https://en.wikipedia.org/wiki/List_of_Dow_Jones_Industrial_Average_companies) |
 
+The five-minute trial fetches no membership. Its list ships with the release: the whole Nasdaq-100, every common-equity holding in the [Invesco QQQ Trust's Form NPORT-P for 2026-09-30](https://www.sec.gov/Archives/edgar/data/1067839/000106783926000035/0001067839-26-000035.txt), accepted by the SEC on 2026-11-30 and read on 2026-12-22. The filing names securities without tickers, so each ticker was matched by security name and class.
+
 Records keep the URL, retrieval time, response hash and membership evidence. Wikipedia text is under CC BY-SA 4.0 and GFDL. Reuse credits authors with a source link. Captured membership and its URLs remain local without redistribution.
 
 ## SEC EDGAR filings
 
-Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_tickers.json`, `https://data.sec.gov/submissions/CIK<10-digit-CIK>.json` and selected bodies under `https://www.sec.gov/Archives/edgar/data/`. Explicit XBRL requests use `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`; Local Web's live policy requests filings.
+Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_tickers.json`, `https://data.sec.gov/submissions/CIK<10-digit-CIK>.json` and selected bodies under `https://www.sec.gov/Archives/edgar/data/`. A search of filings (`evidence search`) reads the SEC's own full-text search at `https://efts.sec.gov/LATEST/search-index`, with the phrases, dates and company numbers of your question in the address, and each found filing's header; `evidence quote` reads at most 25 of those filings. Explicit XBRL requests use `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`; Local Web's live policy requests filings.
 
 Requests use the [project's declared SEC contact](../../src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json). An operator who needs a different contact can set `SEC_USER_AGENT` to a contact containing `@`. Each client starts at most five requests per second, with at least 0.2 seconds between starts. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply. This limit applies per client.
 

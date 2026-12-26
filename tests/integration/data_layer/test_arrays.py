@@ -22,6 +22,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
 from alphalattice.foundation.data_layer import arrays, history, history_alpha_arrays
 from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from devtools.testing.lock_order import recorded_apart
 from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
 
@@ -308,7 +309,7 @@ class _Refused(Exception):
 
 
 def _kept_then_refused(log: Any, root: Path, lane: dict[str, Any]) -> None:
-    with log.unit():
+    with recorded_apart(), log.unit():
         arrays.keep(root, log, lane, workspace=None, durable=False)
         raise _Refused
 
@@ -336,10 +337,11 @@ def _first_rename_refused(
         rename(source, target)
 
     def staged_then_flushed() -> None:
-        # One unit holds the batch open: its commit timer (BATCH_SECONDS) waits on the log's
+        # The product keeps no body inside a unit: that order is this staging's own. One unit
+        # holds the batch open: its commit timer (BATCH_SECONDS) waits on the log's
         # guard, so a slow keep never commits the first lane before the second is staged; the
         # flush inside it commits, with the first rename refused, when the unit ends.
-        with log.unit():
+        with recorded_apart(), log.unit():
             with monkeypatch.context() as observed:
                 observed.setattr(os, "fsync", record_sync)
                 for lane in lanes:

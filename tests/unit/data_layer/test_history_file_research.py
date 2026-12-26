@@ -1,0 +1,42 @@
+"""What of a try was known at a moment, from where its events stand on the log."""
+
+from __future__ import annotations
+
+import pytest
+
+from alphalattice.foundation.data_layer.history_file_research import as_known
+
+TEST_SOURCE = "src/alphalattice/foundation/data_layer/history_file_research.py"
+
+ROW = {
+    "trial_id": "t",
+    "file": "blake3:f",
+    "label": "calm",
+    "idea": "Calm names fall less.",
+    "parent": None,
+    "joined": 1,
+    "asked_us": 7,
+    "state": "failed",
+    "started_seq": 20,
+    "ended_seq": 30,
+}
+
+
+@pytest.mark.proves("data_layer.a_try_stands_as_its_events_had_left_it")
+@pytest.mark.parametrize(
+    ("until", "state", "files_then"),
+    [
+        pytest.param(19, "registered", None, id="before-its-start"),
+        pytest.param(20, "running", 2, id="at-its-start"),
+        pytest.param(29, "running", 2, id="before-its-end"),
+        pytest.param(30, "failed", 2, id="at-its-end"),
+    ],
+)
+def test_a_try_stands_as_its_events_had_left_it(
+    until: int, state: str, files_then: int | None
+) -> None:
+    """It counts the files begun by its own start, itself among them, whatever began later."""
+    found = as_known(ROW, begun=[10, 20, 25], until=until)
+
+    assert (found.state, found.files_then) == (state, files_then)
+    assert (found.joined, found.asked_us, found.result) == (True, 7, None)

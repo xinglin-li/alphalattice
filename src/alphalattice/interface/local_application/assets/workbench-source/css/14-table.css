@@ -1,0 +1,119 @@
+/* 14-table — the one table of the pages (`DataTable`): its line of controls, its rows, and how many of how many. A row is one line; what a row can do shows under the pointer or the focus. */
+.table { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; container: table / inline-size; }
+.table-body { min-width: 0; }
+.table-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--control-md); }
+html body[data-page] #main .table-controls > h2 { margin: 0; }
+.table-look { flex: 1 1 var(--table-look); max-width: var(--width-sm); }
+.table-menu { position: relative; display: inline-flex; }
+.table-menu > .menu { right: auto; left: 0; }
+.table-menu > .menu.menu-align-end { right: 0; left: auto; }
+.table-menu .menu-row > .icon.is-after { transform: rotate(-90deg); }
+.table-menu .menu-row.is-back { border-bottom: 1px solid var(--line); border-radius: 0; font-weight: var(--weight-strong); }
+.table-menu .menu-row.is-back > .icon { transform: rotate(90deg); }
+/* ---- its columns: figures at the right, the name and the words share what is left ---- */
+.data-table.is-sheet { min-width: 0; table-layout: fixed; }
+.is-sheet col.is-name { width: var(--table-name); }
+/* In a part of a thing opened, where no words share the width, the name has all that the figures leave. */
+.part-holds .is-sheet:not(:has(col.is-text)) col.is-name { width: auto; }
+/* Columns that start where the even cells of the strip over the table do, four of them or five. */
+.is-sheet { --strip-edge: calc(var(--space-4) + 1px); --strip-quarter: calc((100cqi - 2 * var(--strip-edge)) / 4); --strip-fifth: calc((100cqi - 2 * var(--strip-edge)) / 5); --strip-first: calc(2 * var(--strip-edge) - var(--space-2)); }
+.is-sheet col.is-number { width: var(--table-number); }
+.is-sheet col.is-count { width: var(--table-count); }
+.is-sheet col.is-figures { width: var(--table-figures); }
+.is-sheet :is(col.is-date, col.is-name.is-date) { width: var(--table-date); }
+.is-sheet col.is-state { width: var(--table-state); }
+.is-sheet col.is-move { width: var(--table-number); }
+.is-sheet col.is-wide { width: var(--table-wide); }
+.is-sheet col.is-road { width: var(--table-road); }
+.is-sheet col.is-judged { width: var(--table-judged); }
+.is-sheet col:is(.is-bar, .is-name.is-rest) { width: auto; }
+.is-sheet col.is-acts { width: var(--space-12); }
+.is-sheet :is(th, td) { overflow: hidden; }
+/* On a page its words stand under the figures and the cards over it. */
+.page-card .is-sheet :is(th, td):first-child { padding-left: 0; }
+.page-card .is-sheet :is(th, td):last-child { padding-right: 0; }
+@container table (width >= 800px) {
+  .is-sheet col.is-quarter { width: var(--strip-quarter); }
+  .is-sheet col.is-fifth { width: var(--strip-fifth); }
+  .is-sheet col.is-name.is-quarter { width: calc(var(--strip-quarter) + var(--strip-first)); }
+  .is-sheet col.is-name.is-fifth { width: calc(var(--strip-fifth) + var(--strip-first)); }
+  /* What was done and why share one cell's width: a chip and a place have all of it, in either language. */
+  .is-sheet:has(col.is-after-move) col.is-move { width: calc(var(--table-number) + var(--space-2)); }
+  .is-sheet col.is-after-move { width: calc(var(--strip-fifth) - var(--table-number) - var(--space-2)); }
+  .is-sheet:has(col.is-after-move) :is(td, th):is(.is-move, .is-after-move) { padding-right: 0; }
+  .is-sheet:has(col.is-fifth) col.is-road { width: auto; }
+  /* What it was stands under the strip's last cell, and what it is on the column's own edge. */
+  .is-sheet:has(col.is-fifth) col.is-figures { width: calc(var(--strip-fifth) + var(--space-2) - var(--table-number)); }
+  .is-sheet:has(col.is-fifth) td.is-figures > .table-cell > span { display: flex; justify-content: space-between; }
+}
+@container table (width >= 640px) {
+  :is(.page-column, .panel-main) > .table .is-sheet :is(th, td):first-child { padding-left: calc(var(--space-4) + 1px); }
+  :is(.page-column, .panel-main) > .table .is-sheet :is(th, td):last-child { padding-right: calc(var(--space-4) + 1px); }
+}
+.is-sheet :is(.is-number, .is-count, .is-figures):not(.is-name) { text-align: right; font-variant-numeric: tabular-nums; }
+.is-sheet :is(th, td).is-count:not(.is-name) { padding-left: 0; }
+.is-sheet th.is-bar { text-align: right; }
+.is-sheet :is(.is-number, .is-count, .is-figures):not(.is-name) + .is-text { padding-left: var(--space-8); }
+.is-sheet .is-date { font-variant-numeric: tabular-nums; }
+/* The column the rows stand by is tinted down its whole height, under its head too. */
+.is-sheet col.is-sorted { background: var(--sorted); }
+.is-sheet thead { position: sticky; top: 0; z-index: var(--layer-sticky); background: var(--sheet); }
+.is-sheet thead :is(th, td) { padding-block: calc(var(--space-1) + var(--space-05)); background: var(--sheet); border-bottom: 1px solid var(--line); box-shadow: none; vertical-align: top; }
+.is-sheet thead th[aria-sort] { background: linear-gradient(var(--sorted), var(--sorted)), var(--sheet); }
+.table-order { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0; color: inherit; font: inherit; text-align: inherit; }
+.table-order > span { white-space: normal; text-align: inherit; }
+.table-order > .icon { display: none; color: var(--muted); }
+.is-sheet :is(.is-number, .is-count, .is-figures):not(.is-name) > .table-order { flex-direction: row-reverse; }
+:is(th[aria-sort] > .table-order, button.table-order:hover, button.table-order:focus-visible) > .icon { display: block; }
+button.table-order:hover { color: var(--accent); }
+/* ---- a row ---- */
+.table-cell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-cell > .state-mark { max-width: 100%; vertical-align: bottom; }
+.table-cell > .state-mark > span { overflow: hidden; text-overflow: ellipsis; }
+.table-none, .table-cell > .state-mark:is(.is-seen, .is-none, .is-short) { color: var(--muted); }
+.table-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.table-name > .table-cell, .table-open { flex: 0 1 auto; min-width: 0; }
+body[data-page] .table-open { display: block; height: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: none; }
+body[data-page] .table-open:hover { text-decoration: underline; }
+.table-coded { display: grid; grid-template-columns: minmax(0, 1fr) var(--table-code); align-items: baseline; }
+.table-open:has(> .table-cell > .table-coded), .table-open:has(> .table-coded) { flex: 1 1 auto; }
+.table-coded > span { overflow: hidden; text-overflow: ellipsis; }
+.table-cell small { margin-left: var(--space-1); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.table-under { display: block; overflow: hidden; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); text-overflow: ellipsis; white-space: nowrap; }
+.table-under.is-narrow { display: none; }
+.table-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--dot-ink); }
+.is-sheet tbody tr.is-ticked td { background: var(--over); }
+.is-sheet .is-acts { text-align: right; white-space: nowrap; }
+.is-sheet :is(.table-mark > input, .table-act) { opacity: 0; }
+.table-act { flex: none; }
+.is-sheet tr:is(:hover, :focus-within) :is(.table-mark > input, .table-act),
+.is-sheet .table-act.is-kept, .is-sheet:has(.is-ticked) .table-mark > input { opacity: 1; }
+.is-sheet tr:is(:hover, :focus-within) .table-dot:has(+ input), .is-sheet:has(.is-ticked) .table-dot:has(+ input) { opacity: 0; }
+@media (hover: none) { .is-sheet :is(.table-mark > input, .table-act) { opacity: 1; } .is-sheet .table-dot:has(+ input) { opacity: 0; } }
+/* The mark before a name takes one place whatever stands in it, and the names beside it stand under the words of the card above. */
+.table-mark { flex: none; display: grid; place-items: center; width: var(--icon-size); height: var(--icon-size); }
+.table-mark > * { grid-area: 1 / 1; }
+.table-mark > .kind.is-tile { width: 100%; height: 100%; background: none; }
+.data-table .table-mark > input[type=checkbox] { display: block; width: var(--icon-size); height: var(--icon-size); margin: 0; accent-color: var(--dot-ink, var(--accent)); }
+.is-sheet.is-marked td.is-name { padding-left: 1px; }
+.is-sheet.is-marked th.is-name { padding-left: calc(var(--space-6) + 1px); }
+html body[data-page] #main .table :is(.table-foot, .page-none) { padding: var(--space-2); }
+html body[data-page] #main .is-marked ~ .table-foot { padding-left: calc(var(--space-6) + 1px); }
+.is-waiting .ph { width: 60%; vertical-align: middle; }
+.table-cell > .ph { width: var(--space-6); vertical-align: middle; }
+.data-table tbody tr:is(.is-waiting, .is-still):hover td { background: none; }
+@container table (width < 800px) { .is-least-2 { display: none; } }
+@container table (width < 640px) {
+  .is-least-1 { display: none; }
+  .table-under.is-narrow { display: block; white-space: normal; }
+  .is-sheet col.is-name { width: var(--table-name-narrow); }
+  .is-sheet col:is(.is-judged, .is-wide) { width: auto; }
+  .is-sheet col.is-number { width: var(--table-number-narrow); }
+  .is-sheet col.is-figures { width: var(--table-figures-narrow); }
+  :is(.table-name .table-cell, .is-text > .table-cell, .table-cell > .state-mark, .is-sheet th > small) { white-space: normal; }
+  .part-holds > .table:only-child :is(th, td):nth-last-child(1 of :not(.is-least-1)) { padding-right: var(--space-4); }
+  .is-text > .table-cell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .table-name .table-cell small { margin-left: 0; } /* a ticker on its own line stands under its name */
+  .is-sheet .is-number > .table-order > .icon { display: none; }
+  body[data-page][data-reading] .table-controls [data-control="segment"] { padding-inline: var(--space-2); }
+}

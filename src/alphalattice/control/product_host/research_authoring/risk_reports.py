@@ -446,6 +446,6 @@ class RiskReportLinks:
         )
 
         snapshot = self.read_link(portfolio_task_id, link_hash)
-        rendered = render_linked_risk_report(snapshot)
+        rendered = render_linked_risk_report(snapshot, workspace=self.workspace)
         result = {**snapshot, "html": rendered}
         return {**result, "export_hash": str(canonical_hash(result))}

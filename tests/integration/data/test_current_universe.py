@@ -42,7 +42,9 @@ def _source(index: UniverseIndex, members: tuple[tuple[str, str], ...]) -> Fetch
     )
 
 
-def test_current_universe_helper_reuses_all_frozen_sources(monkeypatch) -> None:
+@pytest.mark.parametrize("tryout", [False, True], ids=["union", "tryout"])
+def test_current_universe_helper_reuses_all_frozen_sources(monkeypatch, tryout: bool) -> None:
+    """Select the frozen sources for the requested candidate scope and preserve provenance."""
     fixtures = {
         UniverseIndex.SP500: _source(UniverseIndex.SP500, (("BRK/B", "Berkshire Hathaway"),)),
         UniverseIndex.NASDAQ100: _source(UniverseIndex.NASDAQ100, (("MSFT", "Microsoft"),)),
@@ -56,9 +58,33 @@ def test_current_universe_helper_reuses_all_frozen_sources(monkeypatch) -> None:
 
     monkeypatch.setattr(current_universe, "fetch_universe_source", fetch)
 
-    result = current_universe.discover_current_universe_candidates(
-        observed_at=datetime(2026, 8, 2, tzinfo=UTC)
+    from alphalattice.foundation.market_data_ops.sources.tryout import (
+        discover_tryout_candidates,
+        read_tryout_candidates,
     )
+
+    discover = (
+        discover_tryout_candidates
+        if tryout
+        else current_universe.discover_current_universe_candidates
+    )
+    result = discover(observed_at=datetime(2026, 8, 2, tzinfo=UTC))
+    if tryout:
+        assert requested == []  # the list ships with the release, and no trial fetches one
+        assert len(result.candidate_symbols) == 101  # a hundred companies, Alphabet in two classes
+        assert {"NVDA", "GOOG", "GOOGL", "PLTR", "SPCX", "XEL"} <= set(result.candidate_symbols)
+        assert result.standard.minimum_factor_listings == 80
+        document = current_universe.candidate_manifest_document(result.source_manifest)
+        (source,) = document["sources"]
+        assert source["index"] == "NASDAQ100" and "0001067839-26-000035" in source["source_uri"]
+        assert "2026-09-30" in source["selector"] and "2026-11-30" in source["selector"]
+        assert document["minimum_history_calendar_years"] == 1
+        assert read_tryout_candidates(document) == result
+        with pytest.raises(ValueError, match="violates the tryout"):
+            read_tryout_candidates({**document, "candidates": document["candidates"][1:]})
+        with pytest.raises(ValueError, match="violates the original whitelist"):
+            current_universe.bootstrap_from_candidate_manifest_document(document)
+        return
 
     assert requested == list(FROZEN_UNIVERSE_SOURCES)
     assert result.candidate_symbols == ("BRK.B", "MSFT")

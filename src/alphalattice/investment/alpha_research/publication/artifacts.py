@@ -556,7 +556,13 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         Returns:
             Validated observation snapshot with declared packed-array and source commitments.
         """
-        return self._observation_snapshot_fact(content_hash)[0]
+        return self._read_identity_json_with_identity(
+            FrozenScoreObservationSnapshot,
+            category="current/frozen-observation-snapshots",
+            content_hash=content_hash,
+            identity_field="snapshot_hash",
+            copy_mutable=True,
+        )[0]
 
     def load_frozen_observation_snapshots(
         self, content_hashes: Iterable[str]
@@ -566,17 +572,6 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             digest: self.load_frozen_observation_snapshot(digest)
             for digest in dict.fromkeys(content_hashes)
         }
-
-    def _observation_snapshot_fact(
-        self, content_hash: str
-    ) -> tuple[FrozenScoreObservationSnapshot, tuple[str, ...]]:
-        return self._read_identity_json_with_identity(
-            FrozenScoreObservationSnapshot,
-            category="current/frozen-observation-snapshots",
-            content_hash=content_hash,
-            identity_field="snapshot_hash",
-            copy_mutable=True,
-        )
 
     def load_frozen_observations(
         self, content_hash: str, *, formula_ids: frozenset[str] | None = None
@@ -654,14 +649,11 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         self.frozen_observation_check(content_hash, *other_hashes)()
 
     def read_verified_observation_axes(self, content_hash: str) -> FrozenScoreObservationSnapshot:
-        """Read the axes with the current packed-body checks of a full observation read."""
+        """The sealed axes once their packed bodies hold the checks of a full observation read: a
+        proof kept until a body changes (`_observations_check`), so a caller that needs only
+        sessions and listings decodes and joins no array."""
         snapshot = self.load_frozen_observation_snapshot(content_hash)
-        read = (
-            self._frozen_observation_part
-            if len(snapshot.array_files) > 1
-            else self._frozen_observation_block
-        )
-        self._verify_observation_blocks(snapshot, read, apply_rebases=True)
+        self._observations_check((snapshot,), apply_rebases=True)()
         return snapshot
 
     def _verify_observation_blocks(
@@ -700,14 +692,19 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             )
 
     def frozen_observation_check(self, content_hash: str, *other_hashes: str) -> Callable[[], None]:
-        """Acquire the snapshot descriptors before handing their array checks to a worker.
-        Retain snapshot proofs across cohorts and share packed reads within a cohort.
+        """Acquire the snapshot descriptors before handing their array checks to a worker."""
+        snapshots = self.load_frozen_observation_snapshots((content_hash, *other_hashes))
+        return self._observations_check(tuple(snapshots.values()))
+
+    def _observations_check(
+        self, snapshots: tuple[FrozenScoreObservationSnapshot, ...], *, apply_rebases: bool = False
+    ) -> Callable[[], None]:
+        """The array checks of snapshots already read.
+        Retain snapshot proofs across cohorts and share packed reads within a cohort. A proof is
+        named by its snapshot's content, not its descriptor's file, whose stamp a link moves. With
+        `apply_rebases`, a rebased snapshot's splits are proved to apply too, as its own proof.
         """
-        snapshots = tuple(
-            self._observation_snapshot_fact(identity)
-            for identity in dict.fromkeys((content_hash, *other_hashes))
-        )
-        uses = Counter(block for snapshot, _ in snapshots for block in snapshot.array_files)
+        uses = Counter(block for snapshot in snapshots for block in snapshot.array_files)
 
         def check() -> None:
             batch = object()
@@ -726,9 +723,11 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 return dict(kept)
 
             with verified_array_read_scope(), verified_source_observations():
-                for snapshot, identity in snapshots:
+                for snapshot in snapshots:
+                    rebases = apply_rebases and bool(snapshot.rebases)
+                    proof = "alpha-current-observation-proof" + ("-rebased" if rebases else "")
                     verified_source_value(
-                        ("alpha-current-observation-proof", str(self.root), *identity),
+                        (proof, str(self.root), snapshot.snapshot_hash),
                         tuple(
                             self._packed_source_path("frozen-observation-arrays", block)
                             for block in dict.fromkeys(snapshot.array_files)
@@ -737,6 +736,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                             self._verify_observation_blocks,
                             snapshot,
                             partial(read, joined=len(snapshot.array_files) > 1),
+                            apply_rebases=rebases,
                         ),
                         nbytes=0,
                     )

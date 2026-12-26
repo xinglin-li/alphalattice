@@ -17,19 +17,11 @@ const LiveTasks = (() => {
   const subjects=new Map(); // admission context, refreshed by receipts; never current Task state
   const shownTasks=()=>Data.tasks().filter(v=>stateMoving(v.lifecycle)).slice(0,LOBBY.shown);
   // a moving CRO review: the positions state reads its subjects (Data.reviewingTask), shown in the preview or not
-  const reviews=()=>Data.tasks().filter(v=>v.task_kind==='chief_risk_officer.portfolio_review' && stateMoving(v.lifecycle)).map(v=>v.task_id);
   function subjectContext(id,renewed=false) {
     const held=subjects.get(id);
     if(renewed){if(held){held.dirty=true;held.view=null;}return;}
     if(!held || held.dirty && !held.pending)queueMicrotask(()=>readSubject(id));
     return (held ? held.view : S.selected===id ? S.view : null)?.subject_context;
-  }
-  /* The exact subjects a Task's admission names, from the same held recovery read: undefined
-   * while unread or unreadable (never an empty match), and read again once the Task is renewed. */
-  function subjectsOf(id) {
-    subjectContext(id);
-    const view=subjects.get(id)?.view || (S.selected===id ? S.view : null);
-    return view ? view.subjects || [] : undefined;
   }
   async function readSubject(id) {
     if(subjects.get(id)?.pending || subjects.get(id)?.view && !subjects.get(id).dirty)return;
@@ -45,14 +37,13 @@ const LiveTasks = (() => {
       Object.assign(entry,{pending:false,error:e.message});
     }
     paintCurrent();
-    if(reviews().includes(id))(typeof patchMain==='function' ? patchMain : render)(); // the page whose positions state reads this review says it
   }
-  const currentGroup=()=>stackSlot('currentWork',LiveViews.runningGroup(true));
+  const currentGroup=()=>stackSlot('currentWork',LiveViews.runningGroup());
   const currentPaint=new WeakMap();
   function paintCurrent() {
-    const home=app.page==='overview', slot=$(home ? '#homeRunning' : '#currentWork');
+    const slot=$('#currentWork');
     if(!slot)return;
-    const content=markupOf(LiveViews.runningGroup(!home));
+    const content=markupOf(LiveViews.runningGroup());
     if(currentPaint.get(slot)!==content){const saved=preserveSurface(slot);fillStackSlot(slot,content);currentPaint.set(slot,content);restoreSurface(saved);}
   }
   /* Keep polling while work is in progress or the selected activation's STATUS answer is due. */
@@ -353,7 +344,7 @@ const LiveTasks = (() => {
   function paint() {
     Window.renderSide(); // the Tasks row's count
     refreshInspector();
-    const visible=$('#homeRunning') || $('#currentWork'), kept=new Set([...(visible ? shownTasks().map(v=>v.task_id) : []),S.selected,...reviews()]);
+    const visible=$('#currentWork'), kept=new Set([...(visible ? shownTasks().map(v=>v.task_id) : []),S.selected]);
     for(const [id,entry] of subjects){if(!kept.has(id))subjects.delete(id);else if(entry.error)void readSubject(id);}
     if(app.page==='tasks')patchMain();else paintCurrent();
   }
@@ -618,5 +609,5 @@ const LiveTasks = (() => {
     window.addEventListener('pageshow',(e)=>{if(e.persisted&&alive())refresh();});
     LiveActivity.bind(); void LiveActivity.refresh();
   }
-  return {follow,page,open,refresh,refreshInspector,currentGroup,subjectContext,subjectsOf,preview,commit,previewUnrecoverable,unrecoverableActions,previewRemedy,commitRemedy,replanPreview,previewRequest,replanCommit,turnIncidents,close,openResult,bind,paintActivity:paint,standing,liveness,dismissConfirmation:()=>{S.confirming=null;},toggle:()=>navigate('tasks'),view:()=>S.view,confirming:()=>S.confirming,selected:()=>S.selected};
+  return {follow,page,open,refresh,refreshInspector,currentGroup,subjectContext,preview,commit,previewUnrecoverable,unrecoverableActions,previewRemedy,commitRemedy,replanPreview,previewRequest,replanCommit,turnIncidents,close,openResult,bind,paintActivity:paint,standing,liveness,dismissConfirmation:()=>{S.confirming=null;},toggle:()=>navigate('tasks'),view:()=>S.view,confirming:()=>S.confirming,selected:()=>S.selected};
 })();

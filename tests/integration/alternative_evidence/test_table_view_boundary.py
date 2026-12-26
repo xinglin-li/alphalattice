@@ -178,7 +178,7 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(
     def reserve(_amount, *, on_close):
         reservation = SimpleNamespace(close=on_close)
         reservations.append(reservation)
-        return reservation
+        return "admitted", reservation
 
     monkeypatch.setattr(retrieval_session, "not_carried_tables", parse)
     monkeypatch.setattr(tables, "not_carried_tables", parse)

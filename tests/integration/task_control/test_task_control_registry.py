@@ -1209,10 +1209,15 @@ def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.Mo
         if events == ["join"] and scenario == "join-timeout":
             return False
         if events == ["join"] and scenario == "cancel-during-join":
-            current = registry.task(task_id)
-            requested, _ = registry.request_cancel(
-                task_id=task_id, expected_task_hash=current.record_hash, observed_at=now
-            )
+            # The person cancels from another thread while this one joins under the pool's lock.
+            with ThreadPoolExecutor(1) as person:
+                current = person.submit(registry.task, task_id).result(60)
+                requested, _ = person.submit(
+                    registry.request_cancel,
+                    task_id=task_id,
+                    expected_task_hash=current.record_hash,
+                    observed_at=now,
+                ).result(60)
             assert requested.lifecycle is TaskLifecycle.CANCEL_REQUESTED
             events.append("accepted")
         return True

@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:507ec8f458886006e8b4b216ed0b964346f438001f849daf8bfbe715ac577a04",
+   "successor": "blake3:d7d4e3cfb729de3734181466e731d171a5bfebbc6bf3296ac0a7f3658cd5678d",
+   "change": "A daily run with no agent open settles data issues by the data rule",
+   "reason": "No value moves. The data rule's record can now also name the strategy's daily schedule, so a day the schedule ran by itself has its data issues settled the way an open session settles them, and the person's own choice still comes first. Every feature, score and stored value is the same."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:d4792f6df3974e0e70e46125bbcf86705b9b491aeae5ef90de24b96e87cb1259",
+   "successor": "blake3:67884d4b3e1ac2a9fb161c50287b98c27ac107c346ca520990803294f3f835b2",
+   "change": "A daily run with no agent open settles data issues by the data rule",
+   "reason": "No value moves. The data rule's record can now also name the strategy's daily schedule, so a day the schedule ran by itself has its data issues settled the way an open session settles them, and the person's own choice still comes first. Every feature, score and stored value is the same."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:19a9ee9414fe4c59b55890f6ae3b1d62b7c888945f9a300eadd05904205fcdda",
+   "successor": "blake3:293564a8549c70e77dfa4aa2a139b1d19c9665267de40c19dbc6e3b96978dd86",
+   "change": "A daily run with no agent open settles data issues by the data rule",
+   "reason": "No value moves. The data rule's record can now also name the strategy's daily schedule, so a day the schedule ran by itself has its data issues settled the way an open session settles them, and the person's own choice still comes first. Every feature, score and stored value is the same."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:4cfd2d31a0df62b24c551861694807da1696c196ca6dbcdc499f17462d4d2e7c",
+   "successor": "blake3:3df328f00fbc2aa8f639a6cb55c9014483362be30fed44d6ad0661e24aa8401d",
+   "change": "A daily run with no agent open settles data issues by the data rule",
+   "reason": "No value moves. The data rule's record can now also name the strategy's daily schedule, so a day the schedule ran by itself has its data issues settled the way an open session settles them, and the person's own choice still comes first. Every feature, score and stored value is the same."
+  }
+ ]
+}

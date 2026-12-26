@@ -94,9 +94,8 @@ class RecordedSourceAdmission:
                     self._reviews[scope.task_id] = replies
                     task_id = scope.task_id
 
-                    def discard() -> None:
-                        with self._lock:
-                            self._reviews.pop(task_id, None)
+                    def discard() -> None:  # no lock: a Task's end waits for no other's read
+                        self._reviews.pop(task_id, None)
 
                     register_task_resource(
                         "recorded source reply", discard, settle_on_success=discard

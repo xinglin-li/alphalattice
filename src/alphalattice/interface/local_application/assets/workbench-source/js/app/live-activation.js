@@ -36,7 +36,7 @@ const LiveActivation = (() => {
   // the existing activity cadence observes owner changes even when no Task moved.
   // Slow reads join one observation; a changed book invalidates its Standing response.
   async function observe() {
-    if (observing || S.reading || S.busy || app.page !== 'portfolio' || !Data.ready || !packageOf(Data.subject())) return;
+    if (observing || S.reading || S.busy || app.page !== 'performance' || !Data.ready || !packageOf(Data.subject())) return;
     observing = true;
     try {
       const subject = Data.subject(), ticket = await ensure(subject, true);
@@ -44,7 +44,7 @@ const LiveActivation = (() => {
       if (!S.error && S.standingDirty && await Data.refreshStanding() && ticket === S.ticket) S.standingDirty = false;
     } finally { observing = false; }
   }
-  const STATES = {ACTIVE: ['verified', 'Runs forward'], MOVED: ['blocked', 'Package changed'], INACTIVE: ['metadata', 'Not running forward']};
+  const STATES = {ACTIVE: ['verified', 'Runs forward'], MOVED: ['blocked', 'Package changed'], CLOSING: ['metadata', 'workbench.strategy.closing'], INACTIVE: ['metadata', 'Not running forward']};
   /* a strategy's dates as its owner states them (`strategy_dates`), each with its words on hover --
    * the information cutoff (an undetermined one names its missing sources and never shows its latest dated information
    * as the cutoff); the trading start, the first actionable session positions are held from (a conditional one says so);
@@ -120,6 +120,7 @@ const LiveActivation = (() => {
       : a.status === 'MOVED' ? t('Needs a new book run before activation.')
       : held ? html`<span class="owner-text">${t(held.detail || '')}</span>${infoMark(held.failure_code)}`
       : mine ? t('This book can run its strategy forward: activation binds its models and opening state from it, and fits nothing.')
+      : next.deploy ? t('workbench.strategy.deploy_by_agent', {strategy: codeWords(S.pkg)})
       : next.activate ? t('A newer run of this strategy\'s book is the one that activates.')
       : a.detail ? t(a.detail) : t('Needs a run over its whole support before activation.');
     const refused = S.refused ? refusal({code: S.refused.code, reason: S.refused.detail ? t(S.refused.detail) : explainCode(S.refused.code), error_info: S.refused.error_info, next_action: S.refused.next_action}, 'warning', {word: t('Not done'), next: prerequisiteWays(S.refused.next_requests) || undefined}) : ''; // the owner's offered requests, else its next action's route
@@ -197,5 +198,6 @@ const LiveActivation = (() => {
     } catch(e) { openDialog(t('Portfolio controls'),t('Not read'),refusal(e.body || {detail:e.message})); }
     finally { S.busy=false; }
   }
-  return {ensure, observe, panel: panelOf, confirm, commit, controls, read: () => ensure(Data.subject(), true), forwardAbsence};
+  const runs = () => S.pkg === packageOf(Data.subject()) && S.value?.status === 'ACTIVE';
+  return {ensure, observe, runs, panel: panelOf, confirm, commit, controls, read: () => ensure(Data.subject(), true), forwardAbsence};
 })();

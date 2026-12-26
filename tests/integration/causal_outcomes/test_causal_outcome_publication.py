@@ -638,7 +638,7 @@ def test_a_worker_failure_publishes_nothing_and_leaves_no_worker_behind(
 
         resource_tracker.ensure_running()
     children_before = {child.pid for child in me.children(recursive=True)}
-    threads_before = {thread.name for thread in threading.enumerate()}
+    threads_before = {thread.ident for thread in threading.enumerate()}
     with (
         patch.object(owner, "PARALLEL_DERIVATION_ROW_THRESHOLD", 1),
         patch.object(MarketDataRepository, "actions_by_listing", actions_with_a_spin_off),
@@ -649,7 +649,16 @@ def test_a_worker_failure_publishes_nothing_and_leaves_no_worker_behind(
         files
     )
     assert _new_children_after_wait(me, children_before) == []
-    assert {thread.name for thread in threading.enumerate()} <= threads_before
+    # Another test's late thread is not the publication's: only a process pool's own must be gone.
+    assert [
+        thread.name
+        for thread in threading.enumerate()
+        if thread.ident not in threads_before
+        and (
+            type(thread).__module__.startswith("concurrent.futures")
+            or thread.name.startswith("QueueFeederThread")
+        )
+    ] == []
     live = live_workspace_connections(store.database.path)
     assert live is None or live.handles == 0
     with patch.object(owner, "PARALLEL_DERIVATION_ROW_THRESHOLD", 1):

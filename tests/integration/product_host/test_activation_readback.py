@@ -211,6 +211,14 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
             f"/api/workbench/portfolio?task_id={task_id}"
             f"&portfolio_session={book.last_session.isoformat()}",
         )
+        # the Strategies page tells the same book: one card, a recorded figure, and none of a year
+        [card] = _json(live, "/api/workbench/strategies")["strategies"]
+        recorded = raw["selected_window_metrics"]
+        told = {figure["name"]: figure["value"] for figure in card["opened"]}
+        assert (card["key"], card["state"]) == (task_id, "saved")
+        fallen = f"{abs(100 * recorded['maximum_drawdown']):.0f}%"
+        assert told["Max drawdown"].lstrip("\u2212") == fallen
+        assert told.keys().isdisjoint({"Annual", "Sharpe", "Volatility"})
         assert panel["standing"] == raw["standing"]
         assert panel["review_standing"] == standing
         assert panel["metricAbsences"] == raw["selected_window_metric_absences"]

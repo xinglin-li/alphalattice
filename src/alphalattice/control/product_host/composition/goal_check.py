@@ -5,45 +5,266 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import datetime, timedelta
+from importlib import import_module
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from uuid import UUID
 
 import yaml  # type: ignore[import-untyped]
 from pydantic import ValidationError
 
+from alphalattice.control.data_platform.data_decision_rule import AGENT_CHOICE
 from alphalattice.control.product_host.composition.plain_refusals import explain
-from alphalattice.control.product_host.publication.goals import GoalRefusal
-from alphalattice.control.workspace_runtime.network_access import network_access
+from alphalattice.control.product_host.composition.task_kinds import RESEARCH_EXPERIMENT_TASK_KIND
+from alphalattice.control.product_host.publication.goals import (
+    GoalRefusal,
+    GoalStore,
+    opened_by_host,
+    session_work_operation,
+)
+from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
 from alphalattice.interface.local_application.failure_codes import (
     bind_request_failure,
     located_failure,
 )
+from alphalattice.interface.local_application.goal_history import CONSIDERED
 from alphalattice.interface.local_application.goals import (
-    DAILY_NETWORK_ASK,
+    FIRST_USE_HOURS,
     Goal,
+    GoalCriterion,
     GoalDeclaration,
+    GoalKind,
     GoalReferenceRequest,
+    GoalSession,
     GoalStatement,
     GoalSubmission,
     GoalTaskFact,
+    goal_delegation,
+    is_first_use,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.record_report import step_word
+from alphalattice.protocols.actor_execution.bundles import moment_text
+
+if TYPE_CHECKING:
+    from .roads import RoadLedger
+
+
+class JourneyFacts(NamedTuple):
+    """What a journey reads to answer; the goal owner alone writes."""
+
+    workspace: Path
+    store: GoalStore
+    clock: Callable[[], datetime]
+    task_facts: Callable[[UUID], tuple[Any, ...] | None]
+    settles_data: Callable[[Goal], bool]
+    preparation_completed: Callable[[], bool]
+    roads: Callable[[], RoadLedger] | None
+    tryout: bool
+
+
+class GoalJourney:
+    """A plain goal's answers wherever a journey may differ; a journey overrides its own.
+
+    The goal owner keeps its lock, the order of events and every write, and asks here before
+    opening, after opening, for a Task or a road, and before completion.
+    """
+
+    steps: frozenset[str] = frozenset()
+    """The steps the person's sentence delegates to its agent for the journey's hours."""
+    criteria: tuple[GoalCriterion, ...] = ()
+    """What its declaration always asks, beside what the agent declares."""
+    revision_refusal: str | None = None
+    """Why its declaration is never revised; it is then never handed over by a prompt."""
+    session_commands = "show, attach, note, revise and submit"
+    """The goal commands its opening says take the goal from the session."""
+    names_project_workspace = False
+    """The owner records its workspace as the project's when it opens and when it completes."""
+    keeps_earlier_work = False
+    """Its record holds the work of the goals it resumed."""
+    offers_its_submit = False
+    """Once nothing holds it back, its read offers the submission ready to send."""
+
+    def __init__(self, facts: JourneyFacts) -> None:
+        """Bind what the owner lets a journey read."""
+        self.facts = facts
+
+    def belongs(self) -> None:
+        """Before opening or revising: refused in a workspace that holds no goal of its kind."""
+
+    def declared(self, declaration: GoalDeclaration) -> GoalDeclaration:
+        """Before opening: the declaration as the goal keeps it."""
+        return declaration
+
+    def route(self, declaration: GoalDeclaration) -> dict[str, Any] | None:
+        """Before opening: the answer that sends the declaration elsewhere, if any."""
+        return None
+
+    def existing(self) -> Goal | None:
+        """Before opening: the one goal of this journey the workspace already holds, if any."""
+        return None
+
+    def resume_reason(
+        self, first: Goal, declaration: GoalDeclaration, session: GoalSession | None
+    ) -> str | None:
+        """Before opening: why the existing goal ends and this one resumes it, if it does."""
+        return None
+
+    def reopens(self, held: Goal) -> bool:
+        """Before opening: whether the held goal is the one asked for, however it is declared."""
+        return False
+
+    def conflict(self, prior: Goal, declaration: GoalDeclaration) -> dict[str, Any]:
+        """Before opening: the answer where the existing goal was declared otherwise."""
+        raise ValueError("goal.already_open_revise_it")
+
+    def admit(self, declaration: GoalDeclaration, first: Goal | None) -> dict[str, Any] | None:
+        """Before opening: the refusal of a new goal, if any."""
+        return None
+
+    def opened(self, goal: Goal, caller: str) -> dict[str, Any]:
+        """After opening: what the answer says of the goal's own delegation."""
+        return {}
+
+    def questions(
+        self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        """What a journey asks at its opening: the answer with its questions to the person."""
+        return answer
+
+    def keeps_daily_question(self, goal: Goal) -> bool:
+        """Whether the closed goal still answers the committee's Daily question."""
+        return False
+
+    def delegation_ends(self, goal: Goal) -> datetime:
+        """When the goal's delegation ends: its hours from its opening."""
+        return goal.intent_registered_at + timedelta(hours=FIRST_USE_HOURS)
+
+    def grants(self, goal: Goal) -> bool:
+        """Whether the goal's own sentence is the person's yes to the journey's steps."""
+        return True
+
+    def delegated_steps(self, goal: Goal) -> frozenset[str]:
+        """The steps delegated now; none once the goal is over or past its hours."""
+        if goal.state != "OPEN" or self.facts.clock() >= self.delegation_ends(goal):
+            return frozenset()
+        return self.steps if self.grants(goal) else frozenset()
+
+    def active(self, goal: Goal) -> bool:
+        """Whether the goal's delegation stands now."""
+        return bool(self.delegated_steps(goal))
+
+    def delegation(self, goal: Goal) -> dict[str, Any]:
+        """The delegation's steps, its readable end and whether it stands."""
+        end = self.delegation_ends(goal)
+        return {
+            "steps": sorted(self.steps),
+            "ends_at": end.isoformat(),
+            "ends_at_reading": moment_text(end),
+            "active": self.active(goal),
+        }
+
+    def delegated(self, goal: Goal, operation: str, caller: str) -> str | None:
+        """The delegation's name where this step acts under it (OP19); every other step, and
+        every step after, stays the person's. A data case the rule left is the agent's under an
+        open goal that delegates none, where that goal settles it (`settles_data`); the case's own
+        owner refuses it one on a holding."""
+        if caller != "HUMAN" and operation == "DATA_ISSUE_CONFIRM" and not self.steps:
+            settles = goal.state == "OPEN" and self.facts.settles_data(goal)
+            return f"{AGENT_CHOICE}:{goal.goal_id}" if settles else None
+        if caller == "HUMAN" or operation not in self.delegated_steps(goal):
+            return None
+        return goal_delegation(goal.declaration.kind, goal.goal_id)
+
+    def intent(self, goal: Goal, task_id: UUID | None = None) -> dict[str, object]:
+        """The open goal's own command to send again, for the Task named when one is."""
+        return {}
+
+    def continuation_key(self, goal: Goal, requests: object) -> str | None:
+        """The offered request that continues the goal's own stopped Task, if any."""
+        return None
+
+    def analyst_reading(
+        self, goal: Goal, road_id: str, question: dict[str, Any]
+    ) -> tuple[str, int] | None:
+        """The standing answer that covers the road's Analyst question, if any."""
+        return None
+
+    def left_network_open(self, goal: Goal) -> bool:
+        """Whether the goal is over and its delegation's last network step opened it."""
+        if not self.steps or self.active(goal):
+            return False
+        opened = False
+        for entry in self.facts.store.attributed(goal.goal_id):
+            if entry.get("operation") == "NETWORK_ACCESS_SET" and entry.get("delegation"):
+                opened = entry.get("network_enabled") is True
+        return opened
+
+    def preparation_recovery(self, answer: dict[str, Any], goal: Goal, code: str) -> dict[str, Any]:
+        """The answer of a preparation whose source supports no such date, with its way on."""
+        return answer
+
+    def hold(self, goal: Goal, task: str | None) -> dict[str, Any] | None:
+        """Before completion: what the goal still owes, if anything."""
+        return None
+
+    def unproved(
+        self,
+        goal: Goal,
+        submission: GoalSubmission,
+        reads: Mapping[str, tuple[Any, dict[str, Any]]],
+    ) -> list[dict[str, Any]]:
+        """Before completion: each answer the evidence read for it does not carry."""
+        return []
+
+
+_PLAIN_KINDS = frozenset({"RESEARCH", "DATA", "OPERATIONS", "REVIEW"})
+
+
+def journey_for(kind: GoalKind) -> type[GoalJourney]:
+    """The one choice of a declaration's journey: its own module, loaded when first met."""
+    if kind in _PLAIN_KINDS:
+        return GoalJourney
+    module = import_module(f".{kind.lower()}_journey", __package__)
+    return cast(type[GoalJourney], module.JOURNEY)
+
 
 # Task Control's lifecycle: a moving Task must end before a goal completes; one waiting on
 # someone (a recovery, a review, a block, a deferral) is named in the submission's problems,
 # unless a successor that succeeded continued it.
 MOVING = frozenset({"QUEUED", "RUNNING", "CANCEL_REQUESTED"})
 NO_EVIDENCE = "goal.criterion_evidence_required"
+NO_DELIVERY = "goal.deliverable_missing"
+ITS_TRIES = "EXPERIENCE_RESEARCH"
+"""The read a goal cites its own research by."""
+NOTHING_TRIED = "goal.research_without_a_judged_try"
 COMPLETION_GUIDANCE = "goal.closure.ready"
+CONSIDERED_UNANSWERED = "goal.considered_unanswered"
 READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", default=False)
 """An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
+
+
+def end_owes(declaration: GoalDeclaration, caller: str) -> tuple[str, ...]:
+    """The answers a goal's end will be asked for beyond its declaration, fixed as it opens. A
+    research an agent opens says what it considered and did not run; one the Host opens for a
+    Session's first request, a guided first use and other work owe none."""
+    own = declaration.kind == "RESEARCH" and session_work_operation(declaration) is None
+    return (CONSIDERED,) if own and caller != "HUMAN" else ()
+
+
+def end_asks(goal: Goal) -> dict[str, dict[str, str]]:
+    """What an opening's answer says its end will ask, so an agent behind an earlier client reads
+    it there; nothing for a goal whose end owes no more than its declaration."""
+    if CONSIDERED not in goal_history.owed(goal):
+        return {}
+    return {"end_asks": {CONSIDERED: str(worded(CONSIDERED_UNANSWERED))}}
 
 
 def missing_items(
@@ -51,20 +272,20 @@ def missing_items(
     submission: GoalSubmission,
     *,
     tasks: tuple[GoalTaskFact, ...],
-    verify: Callable[[str], str | None],
-    cited_known: frozenset[str],
-) -> list[dict[str, Any]]:
-    """Each item a submission lacks, with its code; empty when the record is complete.
+    cited_known: set[str],
+    owed: tuple[str, ...] = (),
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Check the submission as written before reading any of its reference owners.
 
     Args:
         goal: The open goal the submission answers.
         submission: The agent's completion document.
         tasks: The Tasks the goal's sessions started, with their lifecycles.
-        verify: Re-reads one reference at its owner; answers a failure code, or nothing.
         cited_known: Every reference id the goal and the submission hold.
+        owed: The answers the goal's own opening said its end owes.
 
     Returns:
-        The missing items in a stable order. Nothing here judges whether a summary is true.
+        The missing items and the sorted reference IDs to verify.
     """
     missing: list[dict[str, Any]] = []
 
@@ -82,6 +303,8 @@ def missing_items(
             need(NO_EVIDENCE, criterion_id=answer.criterion_id)
         if answer.answer == "NOT_ASSESSED" and not answer.note.strip():
             need("goal.criterion_reason_required", criterion_id=answer.criterion_id)
+    if CONSIDERED in owed and submission.considered is None:
+        need(CONSIDERED_UNANSWERED, detail=str(worded(CONSIDERED_UNANSWERED)))
     outcome = criteria_outcome(submission)
     if outcome is not None and submission.outcome != outcome:
         contradiction = "goal.outcome_contradicts_criteria"
@@ -98,12 +321,11 @@ def missing_items(
     }
     for reference_id in sorted(cited - cited_known):
         need("goal.reference_absent", reference_id=reference_id)
-    for reference_id in sorted(cited & cited_known):
-        code = verify(reference_id)
-        if code is not None:
-            need("goal.reference_unverified", reference_id=reference_id, failure_code=code)
+    for criterion in journey_for(goal.declaration.kind).criteria:
+        if criterion.criterion_id not in declared:
+            need("goal.criterion_unanswered", criterion_id=criterion.criterion_id)
     named = {task for p in submission.problems for task in p.task_ids}
-    return missing + _task_items(tasks, named)
+    return missing + _task_items(tasks, named), sorted(cited & cited_known)
 
 
 def _deliverable_items(goal: Goal, submission: GoalSubmission) -> list[dict[str, Any]]:
@@ -113,23 +335,17 @@ def _deliverable_items(goal: Goal, submission: GoalSubmission) -> list[dict[str,
     slots = {d.deliverable_id for d in goal.declaration.deliverables}
     required = {d.deliverable_id for d in goal.declaration.deliverables if d.required}
     for slot_id in sorted(required - delivered):
-        items.append({"code": "goal.deliverable_missing", "deliverable_id": slot_id})
+        items.append({"code": NO_DELIVERY, "deliverable_id": slot_id})
     if submission.outcome == "ACHIEVED" and not delivered and not required:
         items.append(
             {
-                "code": "goal.deliverable_missing",
+                "code": NO_DELIVERY,
                 "deliverable_id": sorted(slots)[0] if slots else "result",
             }
         )
     for slot_id in sorted(delivered - (slots or {"result"})):
         items.append({"code": "goal.deliverable_unknown", "deliverable_id": slot_id})
     return items
-
-
-def first_use_answered(workspace: Path, clock: Callable[[], datetime]) -> bool:
-    """Whether the workspace's daily-network question was answered."""
-    origin = network_access(workspace, now=clock()).set_by or {}
-    return bool(origin.get("asked") == DAILY_NETWORK_ASK)
 
 
 def _task_items(tasks: tuple[GoalTaskFact, ...], named: set[UUID]) -> list[dict[str, Any]]:
@@ -172,8 +388,8 @@ def corrected(
 ) -> dict[str, Any] | None:
     """The submission as the Host can correct it, the agent's words unchanged.
 
-    Its outcome is the one its criteria give, and a criterion citing no evidence, or only
-    references the goal lacks, cites each attach offered beside it.
+    Its outcome is the one its criteria give; a criterion citing no evidence, or only
+    references the goal lacks, and a deliverable it left out cite each attach offered beside it.
 
     Args:
         goal: The open goal whose references may support a delivery.
@@ -197,13 +413,17 @@ def corrected(
         if answer["criterion_id"] in bare or (evidence and set(evidence) <= absent):
             answer["evidence"] = cited
     _first_use_delivery(goal, document, cited)
+    if cited and not is_first_use(goal.declaration.kind):
+        left_out = [m["deliverable_id"] for m in missing if m["code"] == NO_DELIVERY]
+        delivered = [{"deliverable_id": slot, "references": cited} for slot in left_out]
+        document["deliverables"] = [*document.get("deliverables", ()), *delivered]
     return None if document == sent else document
 
 
 def _first_use_delivery(goal: Goal, document: dict[str, Any], cited: list[str]) -> None:
     """Fill the implicit first-use result only from the author's available evidence."""
     if (
-        goal.declaration.kind == "FIRST_USE"
+        is_first_use(goal.declaration.kind)
         and not goal.declaration.deliverables
         and document["outcome"] == "ACHIEVED"
         and not document.get("deliverables")
@@ -233,30 +453,30 @@ def offered_attach(
 ) -> dict[str, dict[str, Any]]:
     """Each attach a submission citing an absent reference needs, ready to send as it stands.
 
-    Read from the goal's own Tasks: each succeeded research update's positions (PORTFOLIO) and,
-    once published, their review (EVIDENCE_CRO), by a slug of the update's Task.
+    Read from the goal's own work: what its research tried, and of its Tasks each succeeded
+    research update's positions (PORTFOLIO) and, once published, their review (EVIDENCE_CRO), by a
+    slug of the update's Task.
 
     Args:
         goal: The open goal.
         missing: The submission's missing items.
-        tasks: The Tasks the goal's sessions started.
+        tasks: The Tasks the goal's sessions started, and each update a review of theirs read.
         resolve: Reads one reference's request at its owner, as an attach would.
 
     Returns:
-        The attach requests by `attach:<reference_id>`; none when no reference is absent.
+        The attach requests by `attach:<reference_id>`; none when the submission lacks no evidence.
     """
+    offered = _own_work(goal, missing, tasks, resolve)
     if not any(m["code"] in {"goal.reference_absent", NO_EVIDENCE} for m in missing):
-        return {}
-    held, offered = {r.reference_id for r in goal.references}, {}
+        return offered
+    held = {r.reference_id for r in goal.references}
     for task in tasks:
         if task.kind != UPDATE_KIND or task.state != "SUCCEEDED":
             continue
         slug, read = str(task.task_id)[:8], {"operation": "RESEARCH_UPDATE_READBACK"}
         refs = [("positions", "PORTFOLIO", read | {"task_id": str(task.task_id)})]
-        try:
-            probe = {"reference_id": "probe", "label": "probe", "stage": "PORTFOLIO"}
-            body = resolve(GoalReferenceRequest(**probe, request=refs[0][2]))
-        except (ValueError, KeyError, OSError):
+        probe = {"reference_id": "probe", "label": "probe", "stage": "PORTFOLIO"}
+        if (body := _readable(resolve, probe | {"request": refs[0][2]})) is None:
             continue
         standing = body.get("review_standing") or {}
         if standing.get("status") == "REVIEWED" and body.get("review_selector"):
@@ -266,18 +486,99 @@ def offered_attach(
         for kind, stage, request in refs:
             reference_id = f"{kind}-{slug}"
             if reference_id not in held:
-                offered[f"attach:{reference_id}"] = {
-                    "operation": "GOAL_ATTACH",
-                    "goal_id": str(goal.goal_id),
-                    "change_reason": f"The submission cites the update's {kind}.",
-                    "goal_reference": {
-                        "reference_id": reference_id,
-                        "label": f"The update's {kind}",
-                        "stage": stage,
-                        "request": request,
-                    },
-                }
+                offered[f"attach:{reference_id}"] = _attach(
+                    goal,
+                    reference_id,
+                    f"The update's {kind}",
+                    stage,
+                    request,
+                    f"the update's {kind}",
+                )
     return offered
+
+
+def _attach(
+    goal: Goal, reference_id: str, label: str, stage: str, request: dict[str, Any], cited: str
+) -> dict[str, Any]:
+    named = {"reference_id": reference_id, "label": label, "stage": stage, "request": request}
+    return {
+        "operation": "GOAL_ATTACH",
+        "goal_id": str(goal.goal_id),
+        "change_reason": f"The submission cites {cited}.",
+        "goal_reference": named,
+    }
+
+
+def _own_work(
+    goal: Goal,
+    missing: list[dict[str, Any]],
+    tasks: tuple[GoalTaskFact, ...],
+    resolve: Callable[[GoalReferenceRequest], dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The attach of what a research tried, where its submission lacks evidence or a deliverable;
+    where nothing it tried was measured, of each factor study it finished."""
+    wanted = {NO_EVIDENCE, NO_DELIVERY} | (set() if goal.references else {"goal.reference_absent"})
+    if goal.declaration.kind != "RESEARCH" or not wanted & {m["code"] for m in missing}:
+        return {}
+    if any(ref.request.get("operation") == ITS_TRIES for ref in goal.references):
+        return {}
+    research = goal.declaration.research
+    stages = () if research is None else research.required_stages
+    stage = "PORTFOLIO" if "PORTFOLIO" in stages and "ALPHA" not in stages else "ALPHA"
+    read = {"operation": ITS_TRIES, "goal_id": str(goal.goal_id)}
+    language = language_of(goal.declaration.objective)
+    tried = catalog_words()["goal.cites.tries"]["zh-CN" if language == "zh" else "en"]
+    offers = [_attach(goal, "tries", tried, stage, read, "what this research tried")]
+    offers += [
+        _attach(
+            goal,
+            f"study-{str(task.task_id)[-8:]}",
+            step_word("factor.screening-development", language),
+            "FACTOR_FOUNDATION",
+            {"operation": "EXPERIMENT_READBACK", "task_id": str(task.task_id)},
+            "a finished factor study",
+        )
+        for task in tasks
+        if task.kind == RESEARCH_EXPERIMENT_TASK_KIND
+        and task.state == "SUCCEEDED"
+        and not goal.references
+    ]
+    its_tries, *its_studies = offers
+    if _readable(resolve, its_tries["goal_reference"]) is not None:
+        return {"attach:tries": its_tries}
+    return {
+        f"attach:{one['goal_reference']['reference_id']}": one
+        for one in its_studies
+        if _readable(resolve, one["goal_reference"]) is not None
+    }
+
+
+def _readable(
+    resolve: Callable[[GoalReferenceRequest], dict[str, Any]], reference: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """What a reference reads at its owner, as an attach would; None where the owner refuses it,
+    so no attach is offered that would be refused when it is sent."""
+    try:
+        return resolve(GoalReferenceRequest.model_validate(reference))
+    except (ValueError, KeyError, OSError):
+        return None
+
+
+def evidence_words(
+    goal: Goal, missing: list[dict[str, Any]], offered: Mapping[str, Any]
+) -> dict[str, str]:
+    """What a research without evidence is told: to cite its own tries, or that it judged nothing
+    yet, and the command that judges. A goal the Host opened for a session's work is no research
+    of files, so it is never sent to judge one."""
+    if not {NO_EVIDENCE, NO_DELIVERY} & {m["code"] for m in missing}:
+        return {}
+    if "attach:tries" in offered:
+        return {"detail": str(worded("goal.cite_its_tries"))}
+    if goal.declaration.kind != "RESEARCH" or goal.references or offered:
+        return {}
+    if opened_by_host(goal.declaration.title):
+        return {}
+    return refusal_words(NOTHING_TRIED)
 
 
 def submission_grammar(reference_operations: Mapping[str, tuple[str, ...]]) -> dict[str, Any]:
@@ -503,6 +804,13 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
             '  - deliverable_id: "result"',
             f"    references: {json.dumps(selected or ['<reference id>'])}",
         ]
+    if CONSIDERED in goal_history.owed(goal):
+        lines += [
+            "  # Up to five ideas you weighed and did not run; [] says that there were none.",
+            "  considered:",
+            "  - idea: <the idea>",
+            "    why: <why it was not run>",
+        ]
     if references:
         lines += ["  references:", *(f"  - {json.dumps(ref)}" for ref in references)]
     return "\n".join(lines) + "\n"
@@ -529,13 +837,16 @@ def goal_schema(operations: Mapping[str, tuple[str, ...]], template: object) -> 
 
 
 def offer_completion(
-    goal: Goal, body: dict[str, Any], resolve: Callable[[GoalReferenceRequest], dict[str, Any]]
+    goal: Goal,
+    body: dict[str, Any],
+    tasks: tuple[GoalTaskFact, ...],
+    resolve: Callable[[GoalReferenceRequest], dict[str, Any]],
 ) -> None:
     """Select exact reads once and leave only the author's judgments to fill."""
     refs = offered_attach(
         goal,
-        [{"code": NO_EVIDENCE}],
-        tuple(GoalTaskFact.model_validate(t) for t in body["record"]["tasks"]),
+        [{"code": "goal.reference_absent" if goal.references else NO_EVIDENCE}],
+        tasks,
         resolve,
     )
     body["yaml"] = completion_template(goal, [v["goal_reference"] for v in refs.values()])

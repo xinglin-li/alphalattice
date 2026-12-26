@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -22,6 +22,9 @@ from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA as UPDATE_SCHEMA,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
+    PORTFOLIO_UPDATE_TASK_KIND,
+)
+from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND as EXPERIMENT_TASK_KIND,
 )
 from alphalattice.control.product_host.publication.portfolio_research import (
@@ -31,6 +34,9 @@ from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecor
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.reading import with_sealed_days
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
@@ -41,6 +47,7 @@ from alphalattice.kernel.identity import blake3_from_filename
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
+        DecisionAdvancementPlan,
     )
     from alphalattice.control.product_host.composition.portfolio_updates import (
         PortfolioUpdateApplication,
@@ -52,6 +59,7 @@ if TYPE_CHECKING:
         AlternativeEvidenceArtifactStore,
     )
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        PortfolioDecisionCheckpoint,
         PortfolioUpdatePublication,
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
@@ -126,6 +134,38 @@ def _review_metadata(
     return tuple(readable), tuple(refused)
 
 
+_UPDATES: Final = (ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND)
+_ENDED: Final = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED})
+"""The states in which a Task publishes nothing more, so its last write says when it ended."""
+
+
+def refuse_unread(
+    listing: Mapping[str, Any], what: Literal["review", "update"], after: str | None = None
+) -> None:
+    """Refuse, by the record's own code, a choice the listing could not offer whole.
+
+    A page that chooses its day or its review from the listing calls this where the choice would
+    rest on a record being absent: one that cannot be read is not absent, and another day in its
+    place would say nothing of it.
+
+    Args:
+        listing: What `ResearchHistory.listing` answered, its refused records among it.
+        what: Whether a review or an update could have been the choice.
+        after: When the choice made was published. A Task that had ended by then could not have
+            taken its place; one that runs, or whose end is not known, could: when it was admitted
+            says nothing, since a continuous Task publishes for days.
+
+    Raises:
+        ValueError: Such a record could not be read.
+    """
+    kinds = ("CRO_REVIEW",) if what == "review" else _UPDATES
+    for lost in listing["blocked_entries"]:
+        at = lost.get("ended_at")
+        older = after and at and datetime.fromisoformat(at) < datetime.fromisoformat(after)
+        if lost.get("kind") in kinds and not older:
+            raise ValueError(lost["failure_code"])
+
+
 def sealed_record(
     histories: Sequence[Sequence[PortfolioUpdatePublication]],
     reviews: Sequence[PortfolioReviewPublication],
@@ -191,15 +231,24 @@ class HistoryEntry:
     failure_code: str | None = None
     final_delivery: bool | None = None
     positions_session: str | None = None
+    checkpoint_hash: str | None = None
+    """The checkpoint an update's plan sealed, which names the saved book it extends."""
+    decision_sessions: tuple[date, ...] = ()
+    """The sessions an update that has not brought its positions is to decide."""
 
-    def body(self) -> dict[str, Any]:
+    def body(self, *, whole: bool = False) -> dict[str, Any]:
         """Serialize history metadata with an explicit timestamp and non-null book selector.
+
+        Args:
+            whole: Keep an update's checkpoint and sessions, which only the Host's own reads take.
 
         Returns:
             JSON-compatible history row; no descendant verification is performed.
         """
         value: dict[str, Any] = json.loads(json.dumps(asdict(self), default=str))
         value["recorded_at"] = self.recorded_at.isoformat()
+        if not whole:
+            del value["checkpoint_hash"], value["decision_sessions"]
         if value["book"] is not None:
             # Only a history row with a book needs the review selector projection.
             from .evidence_review_projection import (  # lazy: on use
@@ -314,6 +363,27 @@ class ResearchHistory:
         }
 
     @staticmethod
+    def final_publication(
+        owner: DecisionAdvancementApplication, task: TaskRecord
+    ) -> tuple[DecisionAdvancementPlan, PortfolioUpdatePublication]:
+        """A completed update's plan and its last publication, as stored: no branch is verified."""
+
+        # The final publication exists only at this update owner's stage.
+        from ....investment.portfolio_strategy_lab.application import (  # lazy: stored update
+            decision_updates,
+        )
+        from .decision_advancement import (  # lazy: on use
+            STAGES,
+        )
+
+        plan = owner._plan_of(task, current=False)
+        identities = owner._need(plan, STAGES[5]).products
+        value = owner._load(
+            "decision-candidates", identities[-1], decision_updates.PortfolioUpdatePublication
+        )
+        return plan, value
+
+    @staticmethod
     def latest_update(owner: DecisionAdvancementApplication, task: TaskRecord) -> dict[str, object]:
         """Read a completed update's final publication metadata without branch verification.
 
@@ -326,21 +396,11 @@ class ResearchHistory:
             Opening the update or Evidence still verifies the whole branch.
         """
 
-        # The final publication exists only at this update owner's stage.
-        from ....investment.portfolio_strategy_lab.application import (  # lazy: stored update
-            decision_updates,
-        )
-        from .decision_advancement import (  # lazy: on use
-            STAGES,
-        )
-
         try:
-            plan = owner._plan_of(task, current=False)
-            identities = owner._need(plan, STAGES[5]).products
-            value = owner._load(
-                "decision-candidates", identities[-1], decision_updates.PortfolioUpdatePublication
+            plan, value = ResearchHistory.final_publication(owner, task)
+            entry = ResearchHistory._update_entry(
+                task.task_id, plan.package_id, value, plan.checkpoint_hash
             )
-            entry = ResearchHistory._update_entry(task.task_id, plan.package_id, value)
             positions = value.pending_proposal or value.book
             assert entry.book is not None
             return {
@@ -385,6 +445,15 @@ class ResearchHistory:
         self.session, self.experiments, self.pipeline = session, experiments, pipeline
         self.updates, self.research_updates = updates, research_updates
         self.review_artifacts = review_artifacts
+        self._checkpoints: dict[str, PortfolioDecisionCheckpoint] = {}
+
+    def checkpoint(self, sealed: str) -> PortfolioDecisionCheckpoint:
+        """The checkpoint an update's plan sealed, opened once in the life of this join."""
+        if sealed not in self._checkpoints:
+            updates = self.updates()
+            assert updates is not None  # the update is one of its publications
+            self._checkpoints[sealed] = updates.store.load_decision_checkpoint(sealed)
+        return self._checkpoints[sealed]
 
     def listing(
         self,
@@ -393,7 +462,7 @@ class ResearchHistory:
         input_id: str | None = None,
         input_hash: str | None = None,
         kind: str | None = None,
-        limit: int = 25,
+        limit: int | None = 25,
         cursor: str | None = None,
         entry_id: str | None = None,
         installed_packages: tuple[str, ...] = (),
@@ -405,7 +474,8 @@ class ResearchHistory:
             input_id: Optional research input filter.
             input_hash: Optional exact input revision filter.
             kind: Optional history kind filter.
-            limit: Integer page size from 1 through 50.
+            limit: Integer page size from 1 through 50, or None for every entry at once, each
+                update with its checkpoint, which only the Host's own reads ask.
             cursor: Optional continuation bound to the same filters.
             entry_id: Optional exact entry, exclusive with pagination cursor.
             installed_packages: Explicit known package identities.
@@ -416,7 +486,7 @@ class ResearchHistory:
         Raises:
             ValueError: Limit, strategy, exact entry or filter-bound cursor is invalid.
         """
-        if type(limit) is not int or not 1 <= limit <= 50:
+        if limit is not None and (type(limit) is not int or not 1 <= limit <= 50):
             raise ValueError("research_history.limit_outside_1_50")
         rows: dict[str, HistoryEntry] = {}
         task_batch = self.session.task_control_registry.record_collection()
@@ -540,6 +610,7 @@ class ResearchHistory:
                                     task.task_id,
                                     advance_plan.package_id,
                                     publication,
+                                    advance_plan.checkpoint_hash,
                                     final_delivery=identity == products[-1],
                                 )
                             )
@@ -553,6 +624,8 @@ class ResearchHistory:
                                 task.lifecycle.value,
                                 strategy_package_id=advance_plan.package_id,
                                 failure_code=task.failure_code,
+                                checkpoint_hash=advance_plan.checkpoint_hash,
+                                decision_sessions=advance_plan.decision_sessions,
                             )
                         )
                 elif (
@@ -561,7 +634,9 @@ class ResearchHistory:
                 ):
                     update_plan = updates._plan_of(task, current=False)
                     single_publication = (
-                        updates._publication(update_plan)
+                        updates._publication(
+                            update_plan, self.checkpoint(update_plan.checkpoint_hash)
+                        )
                         if task.lifecycle is TaskLifecycle.SUCCEEDED
                         else None
                     )
@@ -571,6 +646,7 @@ class ResearchHistory:
                                 task.task_id,
                                 update_plan.strategy_package_id,
                                 single_publication,
+                                update_plan.checkpoint_hash,
                             )
                         )
                     else:
@@ -583,6 +659,8 @@ class ResearchHistory:
                                 task.lifecycle.value,
                                 strategy_package_id=update_plan.strategy_package_id,
                                 failure_code=task.failure_code,
+                                checkpoint_hash=update_plan.checkpoint_hash,
+                                decision_sessions=(update_plan.observed_through,),
                             )
                         )
                 if not produced:
@@ -617,6 +695,10 @@ class ResearchHistory:
                         else task.task_kind,
                         "status": "REFUSED",
                         "task_id": task_id_text,
+                        "recorded_at": task.admitted_at.isoformat(),
+                        "ended_at": task.updated_at.isoformat()
+                        if task.lifecycle in _ENDED
+                        else None,
                         "failure_code": public_failure(error, "research_history.entry_unreadable"),
                         "detail": (
                             f"Research History could not verify the recorded metadata for Task "
@@ -724,7 +806,7 @@ class ResearchHistory:
                 raise ValueError("research_history.cursor_entry_unavailable")
             selected = selected[index + 1 :]
         page = selected[:limit]
-        following = f"{query_hash}/{page[-1].entry_id}" if len(selected) > limit else None
+        following = f"{query_hash}/{page[-1].entry_id}" if len(selected) > len(page) else None
         # One entry selected: its own requests are the answer's; a page offers the next.
         offered: dict[str, dict[str, Any]] = {}
         if entry_id is not None and page:
@@ -747,7 +829,7 @@ class ResearchHistory:
             }
         return {
             "status": "AVAILABLE" if not failures else "PARTIAL_METADATA_READBACK",
-            "entries": [v.body() for v in page],
+            "entries": [v.body(whole=limit is None) for v in page],
             "next_cursor": following,
             "next_requests": offered,
             "blocked_entries": failures,
@@ -760,6 +842,7 @@ class ResearchHistory:
         task_id: UUID,
         package: str,
         value: PortfolioUpdatePublication,
+        checkpoint_hash: str,
         *,
         final_delivery: bool = True,
     ) -> HistoryEntry:
@@ -783,6 +866,7 @@ class ResearchHistory:
             positions_session=(
                 value.pending_proposal or value.book
             ).schedule.entry_session.isoformat(),
+            checkpoint_hash=checkpoint_hash,
         )
 
     @staticmethod

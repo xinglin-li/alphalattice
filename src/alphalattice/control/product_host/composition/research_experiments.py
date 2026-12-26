@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -1270,6 +1270,7 @@ class ResearchExperimentApplication:
                             binding_hash=binding.binding_hash,
                         )
                         for flow in FLOWS
+                        if flow != "BOOK_REVIEW" or self.manifest.purpose != "TRYOUT"
                     },
                 }
             )
@@ -1294,6 +1295,10 @@ class ResearchExperimentApplication:
         Returns:
             `{"prerequisites": ...}`, or empty when the request's input does not resolve.
         """
+        if flow == "BOOK_REVIEW" and self.manifest.purpose == "TRYOUT":
+            from .research_prerequisites import no_tryout_book  # lazy: direct review read
+
+            return {"prerequisites": no_tryout_book()}
         try:
             if task_id is not None:
                 binding = self._of(self.session.task_control_registry.task(task_id))[0].binding
@@ -2997,6 +3002,21 @@ class ResearchExperimentApplication:
             "lifecycle": task.lifecycle.value,
             "failure_code": task.failure_code,
         }
+        if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
+            if self.dispatcher.command_running(task.task_id):
+                # The started Host holds this recovery: it waits its turn as a queued Task does.
+                return {
+                    **answer,
+                    "lifecycle": TaskLifecycle.QUEUED.value,
+                    "failure_code": None,
+                    "detail": worded("research_experiment.recovery_waits_its_turn"),
+                }
+            from .task_recovery import stop_detail  # lazy: not at start
+
+            answer["detail"] = stop_detail(task.task_kind, task.failure_code or "", "TASK_CONTROL")
+            answer["next_requests"] = {
+                "recovery": {"operation": "TASK_RECOVERY", "task_id": str(task.task_id)}
+            }
         if task.lifecycle is TaskLifecycle.BLOCKED:
             # RUN never reopens a BLOCKED Task on its own. The same declaration
             # is that Task; what a person can do with it is named here, so the
@@ -3136,7 +3156,7 @@ class ResearchExperimentApplication:
                 evidence=ResearchExecutionEvidence.model_validate(entry["evidence"]),
                 original=ResearchExecutionEvidence.model_validate(entry["original"]),
                 currency=dict(entry["currency"]),
-                view=dict(entry["view"]),
+                view=entry["view"],
                 record_hash=str(entry["record_hash"]),
                 verified_at=datetime.fromisoformat(entry["verified_at"]),
                 implementation=str(entry["implementation"]),
@@ -3159,22 +3179,53 @@ class ResearchExperimentApplication:
                     "original": study.original.model_dump(mode="json"),
                     "currency": study.currency,
                     "view": study.view,
-                },
-                sort_keys=True,
+                }
             )
         except (TypeError, ValueError):
             return  # a view that is not plain data is not kept; the next read verifies it
-        path = self._ledger_path(key)
+        self._file_entry(self._ledger_path(key), text)
+
+    @staticmethod
+    def _file_entry(path: Path, text: str) -> None:
+        """File one entry of the ledger. Each writer stages its own file; a read another request
+        holds open on Windows may still keep the entry from being replaced, and then this read
+        stands and the next works it out again: keeping is a cache, never a reason to refuse."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Each writer stages its own file; a read another request holds open on Windows may
-        # still keep the entry from being replaced, and then this read stands verified and
-        # the next one verifies again: keeping is a cache, never a reason to refuse.
         staged = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.partial")
         try:
             staged.write_text(text, encoding="utf-8")
             replace_shared_file(staged, path)
         except OSError:
             staged.unlink(missing_ok=True)
+
+    def _model_path(self, task_id: UUID) -> Path:
+        return self._ledger_path((task_id, False)).with_name(f"{task_id}-model.json")
+
+    def model_reading(
+        self, task_id: UUID, records: Sequence[object], work_out: Callable[[], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """What the model a study trained came to, worked out from sealed records and kept on disk
+        beside the study's verification: one entry a study, replaced when a record is added.
+
+        A study the scrub refused, and a read in full proof, are worked out and nothing is kept.
+
+        Args:
+            task_id: The study.
+            records: The identity of every record `work_out` reads and of its code, as plain data.
+            work_out: Reads the records, and answers in plain data.
+        """
+        if full_proof() or self._refused_path(task_id).exists():
+            return work_out()
+        path, named = self._model_path(task_id), json.loads(json.dumps(records))
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            if entry["records"] == named:
+                return dict(entry["reading"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # none is kept, or it is damaged: it is worked out again
+        text = json.dumps({"records": named, "reading": work_out()})
+        self._file_entry(path, text)
+        return dict(json.loads(text)["reading"])
 
     def _verified_study(
         self,
@@ -3276,7 +3327,12 @@ class ResearchExperimentApplication:
                 or verifier.verified_readback is None
             ):
                 raise AuthoringError("portfolio_research.verified_readback_unavailable")
-            return verifier.verified_readback
+            receipt, rows = verifier.verified_readback
+            return {
+                "receipt": receipt.model_dump(mode="json"),
+                "rows": rows,
+                "data_quality": receipt.data_quality,
+            }
         if plan.model_training_source is not None or plan.qualification_family is not None:
             return None
         if plan.alpha_source is not None:
@@ -3286,7 +3342,17 @@ class ResearchExperimentApplication:
         )
         if verified_factor is None:
             raise AuthoringError("factor_research.verified_readback_unavailable")
-        return verified_factor
+        receipt, child = verified_factor
+        return {
+            # The declaration's selection before the context it was screened in, which is
+            # its multiple-testing denominator, not the choice (SC3).
+            "declared_selection": {
+                "selected_factor_ids": list(receipt.selected_factor_ids),
+                "screened_factor_count": len(child.program.factor_ids),
+            },
+            "receipt": receipt.model_dump(mode="json"),
+            "result": child.model_dump(mode="json"),
+        }
 
     @staticmethod
     def _alpha_projection(
@@ -3341,10 +3407,7 @@ class ResearchExperimentApplication:
         succeeded: list[tuple[TaskRecord, ExperimentPlan]] = []
         promoted: set[str] = set()
         admitted: list[str] = []
-        for task in tasks:
-            if task.task_kind != TASK_KIND:
-                continue
-            plan, _actor = self._of(task)
+        for task, plan in self.plans(tasks)[0]:
             admitted.append(plan.plan_hash)
             if plan.origin_task_id is not None and research_lane(plan.document) == "PROMOTION":
                 promoted.add(str(plan.origin_task_id))
@@ -3387,23 +3450,30 @@ class ResearchExperimentApplication:
             if entry.plan.plan_hash not in taken
         ]
 
-    def listing(self) -> dict[str, object]:
-        """List retained experiment task metadata and exact declared study selections.
+    def folder_of(self, task_id: UUID) -> Path:
+        """Where a study keeps what it made, inside the workspace."""
+        plan, _actor = self._of(self.session.task_control_registry.task(task_id))
+        return confined(self.session.workspace, plan.document["experiment"]["output_workspace"])
+
+    def plans(
+        self, tasks: Iterable[TaskRecord]
+    ) -> tuple[list[tuple[TaskRecord, ExperimentPlan]], list[dict[str, object]]]:
+        """Each study among these Tasks with its plan, and a refusal for each whose plan cannot be
+        read: one bad record never takes a list of many away.
+
+        Args:
+            tasks: Any Tasks; those of another kind are passed over.
 
         Returns:
-            Task lifecycle, input/program/source identities, research lane and declared
-            factors/policy; descendant verification is separate.
+            The studies in the order given, and the refusals, each naming its Task.
         """
-        from .research_experiment_projection import research_lane  # lazy: not at start
-
-        rows = []
-        batch = self.session.task_control_registry.record_collection()
-        refusals = [task_record_refusal(task_id) for task_id in batch.refused_task_ids]
-        for task in batch.records:
+        read: list[tuple[TaskRecord, ExperimentPlan]] = []
+        refusals: list[dict[str, object]] = []
+        for task in tasks:
             if task.task_kind != TASK_KIND:
                 continue
             try:
-                plan, _actor = self._of(task)
+                read.append((task, self._of(task)[0]))
             except ValueError as error:
                 refusals.append(
                     {
@@ -3421,7 +3491,23 @@ class ResearchExperimentApplication:
                         },
                     }
                 )
-                continue
+        return read, refusals
+
+    def listing(self) -> dict[str, object]:
+        """List retained experiment task metadata and exact declared study selections.
+
+        Returns:
+            Task lifecycle, input/program/source identities, research lane and declared
+            factors/policy; descendant verification is separate.
+        """
+        from .research_experiment_projection import research_lane  # lazy: not at start
+
+        rows = []
+        batch = self.session.task_control_registry.record_collection()
+        refusals = [task_record_refusal(task_id) for task_id in batch.refused_task_ids]
+        read, unread = self.plans(batch.records)
+        refusals += unread
+        for task, plan in read:
             rows.append(
                 {
                     "task_id": str(task.task_id),
@@ -3684,15 +3770,6 @@ class ResearchExperimentApplication:
         include_alpha_projection: bool,
         graph_sink: list[AlphaDevelopmentVerifiedGraph] | None = None,
     ) -> dict[str, object]:
-        from ....investment.alpha_research.candidates.qualification_task import (  # lazy: first use
-            verify_qualification,
-        )
-        from ....investment.alpha_research.experiments.development_evidence import (  # lazy: on use
-            alpha_development_receipt_handle,
-        )
-        from ....investment.alpha_research.experiments.lifecycle_authoring import (  # lazy: on use
-            read_lifecycle_research_receipt,
-        )
         from ..research_authoring.risk_reports import RiskReportLinks  # lazy: not at start
         from .research_experiment_projection import (  # lazy: not at start
             published_result_header,
@@ -3779,10 +3856,11 @@ class ResearchExperimentApplication:
                 **cast(dict[str, object], study.view),
             }
         if plan.portfolio_source is not None:
-            receipt, rows = cast(tuple[Any, list[dict[str, Any]]], study.view)
-            if not evidence.artifact_uris[0].endswith("/" + receipt.receipt_hash):
+            kept = cast(dict[str, Any], study.view)
+            receipt, rows = kept["receipt"], cast(list[dict[str, Any]], kept["rows"])
+            if not evidence.artifact_uris[0].endswith("/" + receipt["receipt_hash"]):
                 raise AuthoringError("portfolio_research.verified_readback_receipt_mismatch")
-            data_quality = receipt.data_quality
+            data_quality = kept["data_quality"]
             position = (
                 rows[-1]
                 if portfolio_session is None
@@ -3796,7 +3874,7 @@ class ResearchExperimentApplication:
             )
             review_selector = {
                 "experiment_task_id": str(task_id),
-                "experiment_receipt_hash": receipt.receipt_hash,
+                "experiment_receipt_hash": receipt["receipt_hash"],
                 "portfolio_session": position["session"],
             }
             return {
@@ -3810,7 +3888,7 @@ class ResearchExperimentApplication:
                                 "experiment_document": {
                                     "portfolio_book": {
                                         "task_id": str(task_id),
-                                        "receipt_hash": receipt.receipt_hash,
+                                        "receipt_hash": receipt["receipt_hash"],
                                     }
                                 },
                             }
@@ -3828,13 +3906,14 @@ class ResearchExperimentApplication:
                     "delivery": {
                         "operation": "EXPERIMENT_DELIVERY_EXPORT",
                         "task_id": str(task_id),
-                        "experiment_receipt_hash": receipt.receipt_hash,
+                        "experiment_receipt_hash": receipt["receipt_hash"],
                         "portfolio_session": position["session"],
                     },
                 },
-                "receipt": receipt.model_dump(mode="json"),
-                "result": receipt.result,
-                "listing_labels": receipt.listing_labels or receipt.source.ordered_listing_ids,
+                "receipt": receipt,
+                "result": receipt["result"],
+                "listing_labels": receipt.get("listing_labels")
+                or receipt["source"]["ordered_listing_ids"],
                 "portfolio_source": plan.portfolio_source.model_dump(mode="json"),
                 "data_quality": data_quality,
                 "execution_preview": plan.execution_preview,
@@ -3856,6 +3935,10 @@ class ResearchExperimentApplication:
                 ],
             }
         if plan.qualification_family is not None:
+            from ....investment.alpha_research.candidates.qualification_task import (  # lazy: kind
+                verify_qualification,
+            )
+
             qualification = verify_qualification(
                 program=plan.program,
                 evidence=evidence,
@@ -3875,6 +3958,10 @@ class ResearchExperimentApplication:
                 ],
             }
         if plan.model_training_source is not None:
+            from ....investment.alpha_research.experiments.lifecycle_authoring import (  # lazy: use
+                read_lifecycle_research_receipt,
+            )
+
             receipt = read_lifecycle_research_receipt(
                 program=plan.program, evidence=evidence, output_workspace=output
             )
@@ -3894,11 +3981,16 @@ class ResearchExperimentApplication:
             if not include_alpha_projection:
                 # Verified as always -- the Desk verifier walked the graph -- and
                 # not rendered: the comparison consumes the graph itself.
+                from ....investment.alpha_research.experiments import (  # lazy: a comparison alone
+                    development_evidence,
+                )
+
+                named = development_evidence.alpha_development_receipt_handle(
+                    evidence.artifact_uris[0]
+                )
                 return {
                     **shared,
-                    "receipt": {
-                        "receipt_hash": alpha_development_receipt_handle(evidence.artifact_uris[0])
-                    },
+                    "receipt": {"receipt_hash": named},
                     "alpha_source": plan.alpha_source.model_dump(mode="json"),
                 }
             return {
@@ -3921,23 +4013,18 @@ class ResearchExperimentApplication:
                     "NO_INDEPENDENT_SCIENTIFIC_VALIDATION",
                 ],
             }
-        receipt, child = cast(tuple[Any, Any], study.view)
-        if not evidence.artifact_uris[0].endswith("/" + receipt.receipt_hash):
+        held = cast(dict[str, dict[str, Any]], study.view)
+        if not evidence.artifact_uris[0].endswith("/" + held["receipt"]["receipt_hash"]):
             raise AuthoringError("factor_research.verified_readback_receipt_mismatch")
         return {
             **shared,
-            # The declaration's selection before the context it was screened in, which is
-            # its multiple-testing denominator, not the choice (SC3).
-            "declared_selection": {
-                "selected_factor_ids": list(receipt.selected_factor_ids),
-                "screened_factor_count": len(child.program.factor_ids),
-            },
+            "declared_selection": held["declared_selection"],
             "next_requests": {
                 **next_requests,
                 "curation": {"operation": "EXPERIMENT_CURATION", "task_id": str(task_id)},
             },
-            "receipt": receipt.model_dump(mode="json"),
-            "result": child.model_dump(mode="json"),
+            "receipt": held["receipt"],
+            "result": held["result"],
             "limitations": [
                 "DEVELOPMENT_EVIDENCE_ONLY",
                 "Selected factors do not reduce the multiple-testing context.",
@@ -4257,6 +4344,7 @@ class ResearchExperimentApplication:
             with self._ledger_lock:
                 self._ledger.pop(key, None)
             self._ledger_path(key).unlink(missing_ok=True)
+        self._model_path(task_id).unlink(missing_ok=True)
 
     def operate(
         self,
@@ -4564,7 +4652,8 @@ class ResearchExperimentApplication:
             }
             preview["json"] = json.dumps(preview, ensure_ascii=False, sort_keys=True, indent=2)
             preview["html"] = render_handoff_report(
-                {k: v for k, v in preview.items() if k != "json"}
+                {k: v for k, v in preview.items() if k != "json"},
+                workspace=self.session.workspace,
             )
             return preview
         if op == "EXPERIMENT_REPLAY" and body["status"] == "EXPERIMENT_PUBLISHED":
@@ -4579,7 +4668,7 @@ class ResearchExperimentApplication:
                 "status": body["status"],
                 "json": document,
                 "yaml": yaml.safe_dump(body.get("document", {}), sort_keys=False),
-                "html": render_experiment_report(body),
+                "html": render_experiment_report(body, workspace=self.session.workspace),
             }
             return {**exported, "export_hash": canonical_hash(exported)}
         return body

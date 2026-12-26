@@ -11,6 +11,7 @@ import contextlib
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Collection, Iterator
@@ -656,13 +657,13 @@ def _label_form(
 
 
 @pytest.mark.proves("task_control.a_held_plugin_child_speaks_its_start_and_holds_on_its_request")
-@pytest.mark.parametrize("ending", ["owner-release", "tree-kill", "lease-end"])
+@pytest.mark.parametrize("ending", ["owner-release", "tree-kill", "lease-end", "memory-end"])
 def test_a_held_child_says_it_started_and_holds_until_its_tree_ends(
     tmp_path: Path, ending: str
 ) -> None:
-    """A held child's started notification arrives while it runs, and it holds on its open
-    request stream until its owner's `started` returns, which releases it to answer, a cancel
-    sent from `started` ends its tree, or its lease's timeout does while `started` still runs."""
+    """A held child says it started while it runs, and holds on its open request stream until its
+    owner releases it to answer, a cancel or its lease's timeout ends its tree, or, released, it
+    holds more memory than its lease and is refused with both amounts."""
     import threading
     from uuid import uuid4
 
@@ -680,8 +681,11 @@ def test_a_held_child_says_it_started_and_holds_until_its_tree_ends(
         staging_dir=staging,
         lease=SPEC.lease.model_copy(update={"network": False, "timeout_ms": timeout_ms}),
     )
+    body = (
+        "held = b'1' * (2 << 30)\n    while held: pass" if ending == "memory-end" else "return {}"
+    )
     plugin = GuardedPlugin(
-        "quick:run", {"quick.py": b"def run(p, c):\n    return {}\n"}, invocation
+        "quick:run", {"quick.py": f"def run(p, c):\n    {body}\n".encode()}, invocation
     )
     if ending == "owner-release":  # released once `started` returns, it answers well before
         heard: list[int] = []  # its lease's timeout
@@ -690,6 +694,12 @@ def test_a_held_child_says_it_started_and_holds_until_its_tree_ends(
     elif ending == "tree-kill":  # cancelled at its started signal, it settles once its tree ends
         seconds = cancel_seconds(plugin, context)
         assert seconds is not None and seconds < timeout_ms / 1000
+    elif ending == "memory-end":
+        with pytest.raises(StagingRefused, match="plugin_lease_memory") as refused:
+            plugin(context, started=lambda: None)
+        held, declared = re.findall(r"[\d,]{9,}", refused.value.next_step)
+        assert declared == "1,073,741,824" and int(held.replace(",", "")) >= 1 << 30
+        assert "raise lease.memory_bytes in plugin.json" in refused.value.next_step
     else:  # its owner still acting at `started`: it holds until its lease's timeout
         owner_done = threading.Event()
         with pytest.raises(StagingRefused) as refused:

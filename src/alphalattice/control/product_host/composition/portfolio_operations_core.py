@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Hashable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -21,11 +21,12 @@ from typing import (
 )
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdatePlan
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
+from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.research_review_outcome import (
     _review_outcome_body as _review_outcome_body,
@@ -46,6 +47,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     PORTFOLIO_UPDATE_TASK_KIND,
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_CALIBRATION_TASK_KIND,
+    STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
@@ -54,6 +56,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
 from alphalattice.control.product_host.composition.task_supervision import (
     TaskSupervisor,
 )
+from alphalattice.control.product_host.composition.work_notes import WorkNotes
 from alphalattice.control.product_host.publication.goals import (
     GoalStore,
 )
@@ -127,6 +130,7 @@ from alphalattice.protocols.actor_execution.contracts import AgentExecutionBindi
 
 if TYPE_CHECKING:
     from alphalattice.control.observation_runtime.question_digest import QuestionScope
+    from alphalattice.control.product_host.composition.committee import Floor
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
     )
@@ -148,9 +152,11 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_updates import (
         PortfolioUpdateApplication,
     )
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
     from alphalattice.control.product_host.composition.research_experiments import (
         ResearchExperimentApplication,
     )
+    from alphalattice.control.product_host.composition.research_history import ResearchHistory
     from alphalattice.control.product_host.composition.research_update_automation import (
         ResearchUpdateAutomation,
     )
@@ -203,6 +209,7 @@ if TYPE_CHECKING:
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 
     from .strategy_activation_task import StrategyActivationCommand
+    from .strategy_judge_task import StrategyJudgeCommand
 
 
 PORTFOLIO_RUN_COMMAND = "portfolio_public_development_replay"
@@ -320,6 +327,9 @@ def _read_at(request: PortfolioResearchOperationRequest) -> datetime | None:
     )
 
 
+TODAYS_HELD: Final = 8
+"""How many first screens a Host holds: the last dates a person opened, each in its language."""
+
 FULL_PROOF_OPERATIONS = frozenset(
     {
         "EXPERIMENT_CURATE",
@@ -405,6 +415,10 @@ class _PortfolioOperationsCore:
     """Reads the bound Sessions' usage now (`NativeUsageReader.read`); None without a Host."""
     stop_host: Callable[[], dict[str, object]] | None = None
     """The served Host's own stop (`host stop`), set by its launcher; None without one."""
+    page_open: Callable[[], bool] = bool
+    """Whether the Workbench is open in a browser, as its web service sees it; never without one."""
+    question_waits: dict[object, str] = field(default_factory=dict)
+    """The question each agent's read is held for, while it is held."""
     plugins: PluginRegistry | None = None
     """The Host's installed and enabled capabilities (`PLUGIN_LIST`, `PLUGIN_INVOKE`)."""
     plugin_staging: PluginStaging | None = None
@@ -483,21 +497,34 @@ class _PortfolioOperationsCore:
         init=False, default=None, repr=False, metadata={"owner": "review"}
     )
     _packages: dict[str, FrozenStrategyPackage] = field(init=False, repr=False)
-    _input_statuses: Any = field(init=False, default=None, repr=False)
-    """The input status the last readiness read kept (`_inputs_readiness`)."""
     _sweep: StudyVerificationSweep | None = field(
         init=False, default=None, repr=False, metadata={"owner": "sweep"}
     )
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
     _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
+    goal_ends: GoalEnds = field(init=False, repr=False)
+    work_notes: WorkNotes = field(init=False, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
+    )
+    _judge_task: StrategyJudgeCommand | None = field(
+        init=False, default=None, repr=False, metadata={"owner": "judge_task"}
     )
     _evidence_install: EvidenceInstall | None = field(
         init=False, default=None, repr=False, metadata={"owner": "evidence_install"}
     )
     supervisor: TaskSupervisor = field(init=False)
     readbacks: VerifiedReadbacks = field(init=False, repr=False)
+    todays: BoundedMemo[Hashable, dict[str, Any]] = field(
+        default_factory=lambda: BoundedMemo(capacity=TODAYS_HELD, cache_id="product_host.today"),
+        init=False,
+        repr=False,
+    )
+    """Each delivery's first screen in one language by its digests, `until` the moment its words
+    change: its entry opens, or its review's evidence expires."""
+    day_shown: Callable[[], None] | None = field(default=None, init=False, repr=False)
+    """Told each time a day's first screen was made anew, so what a person opens from it is read
+    ahead of them; None in a Host that reads nothing ahead."""
 
     def __post_init__(self) -> None:
         """Compose the dispatcher and the workspace's shared readers.
@@ -519,10 +546,17 @@ class _PortfolioOperationsCore:
             lambda task_id: task_facts(self.workspace_session.task_control_registry, task_id),
             workspace=self.workspace_session.workspace,
             roads=lambda: self.roads.ledger,
-            preparation_completed=lambda: any(
-                t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks()
+            tryout=self.workspace_manifest.purpose == "TRYOUT",
+            preparation_completed=lambda: (
+                self.workspace_manifest.purpose != "TRYOUT"
+                and any(t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks())
             ),
+            update_names=self._update_names,
+            update_reviewed=self._update_reviewed,
+            schedule=lambda: self.automation,
         )
+        self.goal_ends = GoalEnds(self.goals.store)
+        self.work_notes = WorkNotes(self, self.timers)
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
         self._packages = {}
         if self.portfolio_factory is not None:
@@ -642,7 +676,6 @@ class _PortfolioOperationsCore:
                     update.cycle_owner = lambda cycle_id: self._decision_advancement()._cycle_owner(
                         cycle_id
                     )
-                    update.stage_plan = self._audit_stopped_stage_plan
                 self._data_update = update
             return self._data_update
 
@@ -653,12 +686,21 @@ class _PortfolioOperationsCore:
             return owner
         with self._owner_lock:
             if self._preparation is None:
-                from ..data_preparation.application import (  # lazy: first preparation use
-                    WorkspacePreparationApplication,
-                )
+                preparation_type: type[WorkspacePreparationApplication]
+                if self.workspace_manifest.purpose == "TRYOUT":
+                    from ..data_preparation.tryout import (  # lazy: trial data.
+                        TrialPreparation,
+                    )
 
+                    preparation_type = TrialPreparation
+                else:
+                    from ..data_preparation.shared_prices import (  # lazy: first-use data.
+                        SharedPricePreparation,
+                    )
+
+                    preparation_type = SharedPricePreparation
                 update = self.data_update
-                self._preparation = WorkspacePreparationApplication(
+                self._preparation = preparation_type(
                     self.workspace_session,
                     clock=self.dispatcher.clock,
                     provider=update.provider if update else None,
@@ -807,20 +849,54 @@ class _PortfolioOperationsCore:
                     )
         return self._updates
 
-    def _audit_stopped_stage_plan(self, task: TaskRecord) -> WorkspaceDataUpdatePlan | None:
-        """A research update's sealed data plan, read by its owner, once its data stage stopped
-        for a full-history audit: the stopped change the data update records the audit onto."""
-        if (
-            task.input.input_schema_id != DECISION_ADVANCEMENT_SCHEMA
-            or task.failure_code != "data.full_history_audit_approval_required"
-        ):
-            return None
-        return self._decision_advancement()._plan_of(task, current=False).data_plan
-
     def _portfolio_obligations(self) -> dict[str, tuple[str, tuple[str, ...]]]:
         updates = self.updates
         assert updates is not None
         return updates.valuation_obligations()
+
+    def _held_listings(self) -> frozenset[str]:
+        """Every listing a book of this workspace holds or is about to enter."""
+        if self.updates is None:
+            return frozenset()
+        return frozenset(v for _, ids in self._portfolio_obligations().values() for v in ids)
+
+    def _update_names(self, task_id: UUID) -> dict[str, Any]:
+        """What an update's readback would name its review by, from the Task's record and the
+        review's own; neither is opened, so a goal's attach proves both when it is sent."""
+        updates = self.research_updates
+        names = updates.final_names(task_id) if updates is not None else ()
+        if not names:
+            raise KeyError(task_id)  # no publication to attach: the offer leaves this Task out
+        owner = self.review
+        review = None if owner is None else owner.published_review_named(task_id, names)
+        if review is None or review.update_subject is None:
+            return {}
+        fields = ("update_task_id", "update_publication_hash", "position_basis")
+        return {
+            "review_selector": {n: str(getattr(review.update_subject, n)) for n in fields},
+            "review_standing": {
+                "status": "REVIEWED",
+                "review_publication_hash": review.publication_hash,
+            },
+        }
+
+    def _update_reviewed(self, task_id: UUID) -> UUID | None:
+        """The update a CRO Task's review read, from the dossier it names; None for any other
+        Task, and for the review of a book no update made."""
+        task = self.workspace_session.task_control_registry.task(task_id)
+        digest = task.input.payload.get("dossier_hash")
+        if task.task_kind != _REVIEW_TASK_KIND or not digest or self.review is None:
+            return None
+        from alphalattice.oversight.chief_risk_officer.decision import (  # lazy: with a review
+            portfolio_review,
+        )
+
+        kept = self.review.artifacts
+        dossier = kept.load(
+            "cro-review-dossiers", str(digest), portfolio_review.PortfolioReviewDossier
+        )
+        subject = dossier.update_subject
+        return None if subject is None else UUID(str(subject.update_task_id))
 
     def _decision_advancement(self) -> DecisionAdvancementApplication:
         advancement = self.research_updates
@@ -878,6 +954,8 @@ class _PortfolioOperationsCore:
                         read_review=self._book_review_standing,
                         clock=self.dispatcher.clock,
                         hold=self._hold_activation,
+                        owes=lambda name: self.updates is not None and self.updates.owes(name),
+                        updating=self._unfinished_update,
                     )
         return self._activations
 
@@ -901,6 +979,7 @@ class _PortfolioOperationsCore:
                         self.dispatcher.clock,
                         recorded_data_confirmation=self.goals.recorded_data_confirmation,
                         preparation_current=self.preparation.binding_current,
+                        held_listings=self._held_listings,
                     )
         return self._data_issues
 
@@ -945,6 +1024,24 @@ class _PortfolioOperationsCore:
 
                     self._activation_task = strategy_activation_task.StrategyActivationCommand(self)
         return self._activation_task
+
+    @property
+    def file_recoveries(self) -> dict[str, Callable[[], StrategyJudgeCommand]]:
+        """The Task kinds of a strategy's own file, each with what builds the owner that goes on
+        with one."""
+        return {STRATEGY_JUDGE_TASK_KIND: lambda: self.judge_task}
+
+    @property
+    def judge_task(self) -> StrategyJudgeCommand:
+        """Bind the owner of a judged file's Task when a request, a status or a recovery needs
+        it."""
+        if self._judge_task is None:
+            with self._owner_lock:
+                if self._judge_task is None:
+                    from . import strategy_judge_task  # lazy: the judge's owners
+
+                    self._judge_task = strategy_judge_task.StrategyJudgeCommand(self)
+        return self._judge_task
 
     @property
     def evidence_install(self) -> EvidenceInstall:
@@ -1030,6 +1127,27 @@ class _PortfolioOperationsCore:
     def research_strategies(self, owner: ResearchStrategyPreparation) -> None:
         self._research_strategies = owner
 
+    def _unfinished_update(self) -> UUID | None:
+        """The daily update that has not ended here, by its Task."""
+        updates = self.research_updates
+        return None if updates is None else updates.unfinished()
+
+    def _closing_strategies(self) -> tuple[str, ...]:
+        """The replaced strategies that still have a session to decide, enter or settle."""
+        updates = self.updates
+        return () if updates is None else tuple(filter(updates.owes, updates.closing()))
+
+    def _published_days(self, package: str) -> Iterator[UUID]:
+        """A strategy's published dated updates, newest first."""
+        read = _STRATEGY_READS["RESEARCH_UPDATE_READBACK"]
+        for task in reversed(self.workspace_session.task_control_registry.tasks()):
+            if (
+                read.kind(task)
+                and task.lifecycle is TaskLifecycle.SUCCEEDED
+                and planned(task, read.path) == package
+            ):
+                yield task.task_id
+
     @property
     def automation(self) -> ResearchUpdateAutomation | None:
         """Compose the update automation once when the Host starts it or a request needs it."""
@@ -1044,13 +1162,21 @@ class _PortfolioOperationsCore:
 
                 self._automation = research_update_automation.ResearchUpdateAutomation(
                     index=CommittedIndex(application.ledger.root, application.ledger.content),
-                    workspace_manifest_hash=self.workspace_manifest.manifest_hash,
+                    manifest=self.workspace_manifest,
+                    ledger=self.goals.store,
                     installed_package_ids=tuple(
                         p for p in self._packages if self._update_configured(p)
                     ),
                     clock=self.dispatcher.clock,
                     execute=lambda request: self.execute(request, caller="SERVICE_AUTOMATION"),
+                    continues=lambda *day: (
+                        self.research_updates is not None
+                        and research_update_automation.planned_again(self.research_updates, *day)
+                    ),
+                    published=self._published_days,
+                    closing=self._closing_strategies,
                     resume=partial(research_update_automation.resume_held, self),
+                    first_use=research_update_automation.FirstUseYes(self),
                     admit=self.dispatcher._admit,
                     timers=self.timers,
                 )
@@ -1059,6 +1185,8 @@ class _PortfolioOperationsCore:
     @property
     def roads(self) -> Roads:
         """The workspace's registered roads, composed at the first road call or Host start."""
+        if self._roads is not None:
+            return self._roads
         with self._owner_lock:
             if self._roads is None:
                 from .evidence_review_bundles import (  # lazy: review-road composition
@@ -1101,6 +1229,8 @@ class _PortfolioOperationsCore:
 
         def _source_consent(self) -> EvidenceSourceConsent: ...
 
+        def _data_decisions(self, caller: str) -> str | None: ...
+
         @staticmethod
         def _evidence_consent(consent: EvidenceSourceConsent) -> dict[str, object]: ...
 
@@ -1129,6 +1259,8 @@ class _PortfolioOperationsCore:
         @staticmethod
         def _relay(said: Any) -> dict[str, Any]: ...
 
+        def _answered_with(self, said: Any) -> dict[str, Any]: ...
+
         def _network(self) -> dict[str, Any]: ...
 
         def _delegating_goal(self) -> Goal | None: ...
@@ -1136,6 +1268,8 @@ class _PortfolioOperationsCore:
         def start_first_use_packs(self, goal_id: UUID) -> None: ...
 
         def _settle_first_use(self, goal: Goal | None) -> None: ...
+
+        def close_delegation(self, goal: Goal) -> None: ...
 
         def _observe(self, step: Callable[[], _Observed]) -> _Observed | None: ...
 
@@ -1174,11 +1308,23 @@ class _PortfolioOperationsCore:
 
         def _file_floor(self, task: str, now: datetime) -> None: ...
 
+        def _research_history(self) -> ResearchHistory: ...
+
+        def _delivery_parts(
+            self,
+            request: PortfolioResearchOperationRequest,
+            now: datetime,
+            positions: Callable[..., dict[str, object]] | None = None,
+            floor: Callable[[str, str], Floor | None] | None = None,
+            day: PublishedDay | None = None,
+        ) -> dict[str, Any]: ...
+
         def session_projection(
             self,
             *,
             session_token: str,
             include_context: bool = False,
+            opening: bool = False,
             caller: OperationCaller = "HUMAN",
         ) -> dict[str, object]: ...
 
@@ -1263,8 +1409,20 @@ class _PortfolioOperationsCore:
         def _read_back(self, projection: TaskSafeProjection) -> dict[str, object] | None: ...
 
         def _read_review_update(
-            self, task_id: UUID, publication_hash: str, *, readback: dict[str, object] | None = None
+            self,
+            task_id: UUID,
+            publication_hash: str,
+            *,
+            readback: dict[str, object] | None = None,
+            floor: Callable[[str, str], Floor | None] | None = None,
+            proved: bool = True,
         ) -> dict[str, object]: ...
+
+        def _published_day(
+            self,
+            selector: BookSelector,
+            floor: Callable[[str, str], Floor | None] | None = None,
+        ) -> PublishedDay: ...
 
         def _bind_evidence_storage_admission(self) -> None: ...
 

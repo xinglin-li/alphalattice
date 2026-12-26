@@ -97,6 +97,7 @@ from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Loop
 from alphalattice.kernel.resources import (
     bound_native_threads,
+    openmp_search_is_late,
     raise_open_file_limit,
     safe_intra_op_threads,
     workspace_cpu_ceiling,
@@ -303,6 +304,12 @@ def attached_child(command: list[str], *, env: dict[str, str]) -> int:
             message_id="host.child_ownership.unavailable",
             terminal_command=command,
         )
+
+
+def started_again(command: list[str], *, env: dict[str, str]) -> int:
+    """Start this process again in place: its terminal, id and Ctrl-C stay the Host's own."""
+    print(end="", flush=True)
+    os.execve(command[0], command, env)
 
 
 def _spawn_detached(
@@ -885,12 +892,14 @@ def serve_profile(
     arguments: list[str],
     *,
     require_log_schema: Callable[[Path], None],
+    refuse_copied_workspace: Callable[[Path, Path], object],
     install_storage_driver: Callable[[], None],
 ) -> int:
     """Start the Local Web Host with its declared retrieval environment."""
     entry = argparse.ArgumentParser(add_help=False)
     entry.add_argument("--workspace", type=Path, required=True)
     entry.add_argument("--new-research", action="store_true")
+    entry.add_argument("--use-this-copy", action="store_true")
     entry.add_argument("--detach", action="store_true")
     entry.add_argument("--stop-on-stdin", action="store_true")
     selected, _rest = entry.parse_known_args(arguments)
@@ -909,6 +918,7 @@ def serve_profile(
     again = partial(
         serve_profile,
         require_log_schema=require_log_schema,
+        refuse_copied_workspace=refuse_copied_workspace,
         install_storage_driver=install_storage_driver,
     )
 
@@ -924,6 +934,7 @@ def serve_profile(
             return _refusal(
                 error.failure_code, error.detail, error.next_action, launch_binding=named
             )
+        refuse_copied_workspace(workspace, data_root())  # the entry bound the folder named
         if notice is not None:
             print(json.dumps({FIRST_USE_NOTICE: notice}), flush=True)
         return None
@@ -932,13 +943,29 @@ def serve_profile(
         # It named no workspace and the project has no record: the project's own first use.
         prepare_native_threads(opened)
         install_storage_driver()
+        from alphalattice.interface.local_application.goals import (  # lazy: a start naming none
+            first_use_begins,
+        )
+
         from .composition.first_use_road import project_first_use  # lazy: a start naming none
 
         first = project_first_use(opened, opened)
         if first is None or not workspace_in_project(first.workspace, opened):
             code = "local_client.research_workspace_unrecorded"
             words = refusal_words(code)
-            return _refusal(code, words["detail"].format(project=opened), words["next_action"])
+            session = agent_session(process_config().public)
+            begins = first_use_begins(opened, codex=session is not None and session[0] == "codex")
+            return _refusal(
+                code,
+                f"{begins.pop('detail')} {words['detail'].format(project=opened)}",
+                words["next_action"],
+                mcp_tool={
+                    "server": "alphalattice",
+                    "name": "serve_workspace",
+                    "arguments": {"workspace": "workspaces/my-research"},
+                },
+                launch_binding=begins,
+            )
         complete = {"status": "COMPLETE", "workspace": str(first.workspace)}
         said = None if first.package is None else complete
         if (refusal := refused_root(first.workspace, said)) is not None:
@@ -995,8 +1022,12 @@ def serve_profile(
 
     # Before anything starts: the project's completed first use in another workspace is its
     # daily road, and one still open is where a new workspace's serve goes on instead, unless
-    # the person said yes to separate new research.
-    if not selected.new_research and (road := serve_road(selected.workspace, opened=opened)):
+    # the person said yes to separate new research or selected a trial workspace.
+    if (
+        not selected.new_research
+        and (manifest is None or manifest.purpose != "TRYOUT")
+        and (road := serve_road(selected.workspace, opened=opened)) is not None
+    ):
         if "failure_code" in road:
             print(json.dumps(road))
             return 2
@@ -1006,7 +1037,7 @@ def serve_profile(
                 return refusal
             return again([*arguments, "--workspace", str(resumed)])
         print(json.dumps({FIRST_USE_NOTICE: road}), flush=True)
-    arguments = [a for a in arguments if a != "--new-research"]
+    arguments = [a for a in arguments if a not in {"--new-research", "--use-this-copy"}]
     interpreter = interpreter_path()
     root = resolve_playpen_root(Path(__file__))
     checkout = (root / "pyproject.toml").is_file()
@@ -1015,6 +1046,7 @@ def serve_profile(
     # package installed while it runs is served by it; a package with none to run in refuses.
     # An installed distribution reads the environment its setup built beside it (`load`).
     held = importlib.util.find_spec("fastembed") is not None if checkout else load()
+    child, start = None, attached_child
     if not held and (packaged or (checkout and interpreter.is_file())):
         if not checkout or not interpreter.is_file():
             print(
@@ -1040,6 +1072,12 @@ def serve_profile(
                 new_research=selected.new_research,
                 native_threads_prepared=True,
             )
+        child = interpreter
+    elif not selected.detach and openmp_search_is_late():
+        # A Host loads LightGBM itself, and a Mac with no OpenMP runtime finds scikit-learn's
+        # only in a process started with its folder named.
+        child, start = Path(sys.executable), started_again
+    if child is not None:
         # Inherit cwd/stdin/env. The workspace and input file arguments retain
         # their caller-relative meaning; no source is loaded from a sibling tree.
         # The checkout shim's sys.path bootstrap does not reach a new interpreter.
@@ -1047,10 +1085,10 @@ def serve_profile(
         # dependencies installed without an editable package installation.
         # Its import path is the installation's own source alone, never an inherited one.
         environment = process_config().child_environment()
-        environment["PYTHONPATH"] = str(root / "src")
-        return attached_child(
+        environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[3])
+        return start(
             [
-                str(interpreter),
+                str(child),
                 "-m",
                 "alphalattice.control.product_host.composition.web_launcher",
                 *arguments,

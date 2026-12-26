@@ -41,7 +41,16 @@ from pathlib import Path
 from typing import Any, Final
 
 from devtools.architecture import row_crossings
-from devtools.architecture.structural import _owner_sites, file_text, kept_fact, kept_facts
+from devtools.architecture.structural import (
+    _children,
+    _of,
+    _owner_sites,
+    _Walked,
+    _walked,
+    file_text,
+    kept_fact,
+    kept_facts,
+)
 
 CLASSES: Final = {
     "per-item": "per-item SQL or log call",
@@ -64,6 +73,7 @@ _DUCKDB_ONLY: Final = "src/alphalattice/foundation/market_data_ops/"
 _EVENT_TYPE: Final = re.compile(r"[a-z_]+(?:\.[a-z_]+)+")
 _BYPASS_KINDS: Final = frozenset({"connect", "lake-file", "npz", "attach-file"})
 _DEFINITIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
+_HOLDERS: Final = (*_DEFINITIONS, ast.Lambda, ast.ClassDef, ast.Module)
 
 
 def _literal(node: ast.expr) -> bool:
@@ -84,13 +94,13 @@ def _choices(iterable: ast.expr) -> Iterator[ast.expr]:
         yield iterable
 
 
-def _fixed_names(tree: ast.Module) -> frozenset[str]:
+def _fixed_names(nodes: list[ast.AST]) -> frozenset[str]:
     """The names this module binds once, alone, to a literal statement tuple, annotated or not:
     any other or second binding of the name, a chained or unpacked assignment included,
     withholds it."""
     bound: Counter[str] = Counter()
     literal: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _of(nodes, ast.Assign, ast.AnnAssign, ast.Name, ast.arg):
         match node:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
@@ -132,25 +142,20 @@ def _helper(call: ast.Call) -> str | None:
     return None
 
 
-def _sql_helpers(tree: ast.Module) -> frozenset[str]:
+def _sql_helpers(module: _Walked) -> frozenset[str]:
     """This module's functions and methods that run SQL, in their own body or through another
     of them: by name, so a method of any class here is one."""
-    bodies: dict[str, list[ast.AST]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, _DEFINITIONS):
-            bodies.setdefault(node.name, []).extend(node.body)
-
-    def calls(statements: list[ast.AST]) -> Iterator[ast.Call]:
-        stack = list(statements)
-        while stack:
-            node = stack.pop()
-            if isinstance(node, (*_DEFINITIONS, ast.Lambda, ast.ClassDef)):
-                continue  # defined here, run elsewhere
-            if isinstance(node, ast.Call):
-                yield node
-            stack.extend(ast.iter_child_nodes(node))
-
-    reached = {name: [call for call in calls(body)] for name, body in bodies.items()}
+    calls = _of(module.nodes, ast.Call)
+    if not any(isinstance(c.func, ast.Attribute) and c.func.attr in _SQL_CALLS for c in calls):
+        return frozenset()
+    reached: dict[str, list[ast.Call]] = {}  # each name's calls in the bodies defined under it
+    for call in calls:
+        part, holder = call, module.parents[call]
+        while holder.__class__ not in _HOLDERS:
+            part, holder = holder, module.parents[holder]
+        # a nested definition runs elsewhere; a decorator or default is outside the body
+        if isinstance(holder, _DEFINITIONS) and isinstance(part, ast.stmt):
+            reached.setdefault(holder.name, []).append(call)
     helpers = {
         name
         for name, found in reached.items()
@@ -340,7 +345,7 @@ class _Recurrence(Exception):
     """A write found that takes another element of the array it writes."""
 
 
-def _visited(tree: ast.Module) -> tuple[list[tuple[int, str, str, str]], dict[int, str]]:
+def _visited(module: _Walked) -> tuple[list[tuple[int, str, str, str]], dict[int, str]]:
     """One visit of a file: each of its per-item and row-recurrence occurrences, [line, class,
     form, scope], and each line's first scope. A node runs once per loop turn in a loop's body,
     else and `while` test, and in a comprehension's element, filters and later iterables,
@@ -348,7 +353,7 @@ def _visited(tree: ast.Module) -> tuple[list[tuple[int, str, str, str]], dict[in
     definition the loop makes."""
     rows: list[tuple[int, str, str, str]] = []
     at_line: dict[int, str] = {}
-    names, helpers = _fixed_names(tree), _sql_helpers(tree)
+    names, helpers = _fixed_names(module.nodes), _sql_helpers(module)
 
     def visit(node: ast.AST, scope: str, looped: bool) -> None:
         if (line := getattr(node, "lineno", None)) is not None:
@@ -358,10 +363,10 @@ def _visited(tree: ast.Module) -> tuple[list[tuple[int, str, str, str]], dict[in
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
                 inner = node.name if scope == "<module>" else f"{scope}.{node.name}"
-                for child in ast.iter_child_nodes(node):
+                for child in _children(node):
                     visit(child, inner, False)
             case ast.Lambda():
-                for child in ast.iter_child_nodes(node):
+                for child in _children(node):
                     visit(child, scope, False)
             case ast.For() | ast.AsyncFor():
                 if isinstance(node, ast.For) and _recurrence(node):
@@ -388,10 +393,10 @@ def _visited(tree: ast.Module) -> tuple[list[tuple[int, str, str, str]], dict[in
                 for part in parts:
                     visit(part, scope, turn)
             case _:
-                for child in ast.iter_child_nodes(node):
+                for child in _children(node):
                     visit(child, scope, looped)
 
-    visit(tree, "<module>", False)
+    visit(module.tree, "<module>", False)
     return rows, at_line
 
 
@@ -412,17 +417,17 @@ def _names_executemany(node: ast.AST) -> bool:
 def _rows(data: bytes, filename: str, module: str) -> list[list[Any]]:
     """One file's occurrences: [line, class, form, scope]; unowned-io and row-objects in
     scripts/ only. The file is parsed once; every visitor reads that tree."""
-    text = file_text(data)
-    tree = ast.parse(text, filename=filename)
-    rows, at_line = _visited(tree)
+    text, read = file_text(data), _walked(data)
+    tree = read.tree
+    rows, at_line = _visited(read)
     if filename.startswith(_DUCKDB_ONLY):
         rows.extend(
             (node.lineno, "per-item", "executemany on DuckDB", at_line[node.lineno])
-            for node in ast.walk(tree)
+            for node in read.nodes
             if isinstance(node, ast.expr | ast.alias) and _names_executemany(node)
         )
     if filename.startswith("scripts/"):
-        for line, kind, where in _owner_sites(data, module, tree):
+        for line, kind, where in _owner_sites(data, module):
             if kind in _BYPASS_KINDS:
                 rows.append((line, "unowned-io", kind, where))
         for finding in (

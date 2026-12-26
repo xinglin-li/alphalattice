@@ -9,16 +9,20 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from secrets import token_hex
-from threading import RLock
-from typing import Final, cast
+from threading import Lock, RLock
+from typing import Final, NamedTuple, cast
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.control.data_platform.data_decision_rule import (
+    QUARANTINE,
     KeptListing,
     KeptObservations,
+    KeptPanel,
     approved_audits,
     kept_listings,
     kept_observations,
+    kept_panel,
 )
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
@@ -35,6 +39,7 @@ from alphalattice.interface.local_application.goals import (
     GoalDeclaration,
     GoalSession,
     declaration_hash,
+    is_first_use,
 )
 from alphalattice.interface.local_application.message_catalog import language_of
 from alphalattice.interface.local_application.operations import GRAMMAR
@@ -81,22 +86,33 @@ def session_work_declaration(operation: str, vendor: str) -> dict[str, object]:
 
 
 SESSION_WORK_TITLE = "Session work: "
+_SESSION_WORK = re.compile(rf"{SESSION_WORK_TITLE}[a-z-]+ [a-z-]+")
+
+
+def session_work_named(title: str | None) -> str | None:
+    """The operation a title names as a session's own work; None for any other title."""
+    command = (title or "").removeprefix(SESSION_WORK_TITLE)
+    if command == title:
+        return None
+    return next((o for o, g in GRAMMAR.items() if f"{g.noun} {g.verb}" == command), None)
+
+
+def opened_by_host(title: str | None) -> bool:
+    """Whether a goal of this title is one the Host opened by itself for a session, the commands of
+    earlier releases among them: what was done under it is its name, never this."""
+    return title is not None and _SESSION_WORK.fullmatch(title) is not None
 
 
 def session_work_operation(declaration: GoalDeclaration) -> str | None:
     """The operation whose automatic declaration this exactly is, for its display; None for
     any other. The record keeps its declaration as written: a page says it in the operation's
     own words, never its command."""
-    command = declaration.title.removeprefix(SESSION_WORK_TITLE)
-    if command == declaration.title:
+    if (operation := session_work_named(declaration.title)) is None:
         return None
-    for operation, grammar in GRAMMAR.items():
-        if f"{grammar.noun} {grammar.verb}" != command:
-            continue
-        for vendor in ("codex", "claude-code"):
-            automatic = session_work_declaration(operation, vendor)
-            if declaration == GoalDeclaration.model_validate(automatic):
-                return operation
+    for vendor in ("codex", "claude-code"):
+        automatic = session_work_declaration(operation, vendor)
+        if declaration == GoalDeclaration.model_validate(automatic):
+            return operation
     return None
 
 
@@ -154,6 +170,8 @@ def _metadata(value: Goal) -> dict[str, object]:
 
 RESUMES: Final = "resumes_first_use"
 """The entry of a first-use goal that names the ended one it resumes."""
+ASKED: Final = "opening_asked"
+"""The entry of a first-use goal whose opening questions were issued to be asked, by their ids."""
 
 
 def first_use_review_road(entries: tuple[dict[str, object], ...]) -> str | None:
@@ -245,6 +263,56 @@ BODIES = "bodies"
 holds those bytes names it (`ContentAddressedStore.publish_named`)."""
 
 
+SCHEDULE = "daily-schedule"
+"""The authority of a day the person's daily schedule ran. Its ledger is the Task's own, kept
+under the Task's id beside the Goals' and never one of them."""
+
+
+_ENTRIES: BoundedMemo[Path, dict[tuple[str, int, int], bytes]] = BoundedMemo(
+    capacity=1_024,
+    cache_id="product_host.goal_entries",
+    retained_size_estimate=lambda _folder, held: sum(200 + len(body) for body in held.values()),
+    byte_capacity=33_554_432,
+)
+"""What each goal's record holds, by its folder: every entry's own words, by its name and when
+and how large it was written. An entry is written once, so only one not held yet is opened."""
+_ENTRIES_READING: Final = Lock()
+"""One reader opens what is new while the others wait for it."""
+
+
+class RuledDay(NamedTuple):
+    """What the Host's rule recorded of one dated Task, as its delivery discloses it."""
+
+    case_tokens: frozenset[str] = frozenset()
+    audits: tuple[tuple[str, str], ...] = ()
+    held: frozenset[str] = frozenset()
+    kept: tuple[KeptListing, ...] = ()
+    retained: tuple[KeptObservations, ...] = ()
+    panel: tuple[KeptPanel, ...] = ()
+
+
+def _entries_named(folder: Path) -> dict[tuple[str, int, int], str]:
+    """The entries a goal's folder lists now, oldest first; none for a goal that recorded none."""
+    try:
+        with os.scandir(folder) as listing:
+            found = [
+                ((item.name, item.stat().st_mtime_ns, item.stat().st_size), item.path)
+                for item in listing
+                if item.name.endswith(".json")
+            ]
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    return dict(sorted(found))
+
+
+def _entry(path: str) -> bytes:
+    """One entry's words as they stand alone, so that many are read as one list."""
+    value = json.loads(Path(path).read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError("goal.attribution_invalid")
+    return json.dumps(value).encode()
+
+
 class GoalStore:
     """Goal revisions by content, each goal's head, its sessions and its record."""
 
@@ -273,6 +341,16 @@ class GoalStore:
         if value.workspace_id != self.workspace_id:
             raise ValueError("goal.workspace_mismatch")
         return value
+
+    def declaration_of(self, goal_id: UUID | None) -> GoalDeclaration | None:
+        """What a goal is declared to be by its last revision, whose words are the ones a person
+        reads; nothing for no goal, for one this store does not hold, and for one whose record
+        cannot be read: what it asked for then stands under the words the history holds."""
+        try:
+            goal = None if goal_id is None else self.head(goal_id)
+        except (ValueError, OSError):
+            return None
+        return None if goal is None else goal.declaration
 
     def head(self, goal_id: UUID) -> Goal | None:
         """A goal's current revision, or nothing when no such goal was opened."""
@@ -334,6 +412,11 @@ class GoalStore:
 
     def bound(self, session: GoalSession) -> Goal | None:
         """The open goal a session is bound to, if any; a closed goal binds no more work."""
+        goal = self.named(session)
+        return goal if goal is not None and goal.state == "OPEN" else None
+
+    def named(self, session: GoalSession) -> Goal | None:
+        """The goal a session's binding names, whatever its state, for a read of it alone."""
         path = self._session_path(session)
         if not path.is_file():
             return None
@@ -341,9 +424,7 @@ class GoalStore:
             goal_id = UUID(json.loads(path.read_bytes())["goal_id"])
         except (KeyError, ValueError, OSError) as error:
             raise ValueError("goal.session_binding_invalid") from error
-
-        head = self.head(goal_id)
-        return head if head is not None and head.state == "OPEN" else None
+        return self.head(goal_id)
 
     def _declarations(self) -> Path:
         return self.content.root / "declarations" / f"v{DECLARATION_ENCODING}"
@@ -482,17 +563,21 @@ class GoalStore:
                 return record
         return None
 
-    def committee(self, task: str, goal_id: UUID | None = None) -> dict[str, str] | None:
+    def committee(
+        self, task: str, goal_id: UUID | None = None, *, route: str | None = None
+    ) -> dict[str, str] | None:
         """The goal whose ledger holds an update's committee floor, and the floor's key seed.
 
-        Given `goal_id`, it is kept for the update unless one already is. The seed stays here,
-        outside every goal record, so no read returns it.
+        Given `goal_id`, it is kept for the update unless one already is, with the `route` a
+        review member's bundle was given (None: its answer file). The seed stays here, outside
+        every goal record, so no read returns it.
         """
         path = self.content.root / "committees" / f"{UUID(task)}.json"
         if goal_id is not None:
             with self.lock:
                 if not path.is_file():
                     record = {"goal_id": str(goal_id), "seed": token_hex(32)}
+                    record |= {} if route is None else {"route": route}
                     self.content.atomic_write(path, json.dumps(record, sort_keys=True).encode())
         if not path.is_file():
             return None
@@ -551,12 +636,23 @@ class GoalStore:
             else ()
         )
 
+    def updates_ruled(self) -> tuple[UUID, ...]:
+        """The Tasks no goal owned whose rule choices this store keeps, by Task id."""
+        records = self.content.root / "attribution"
+        kept = {UUID(path.name) for path in records.iterdir()} if records.is_dir() else set()
+        return tuple(sorted(kept - set(self.goal_ids())))
+
+    def tryout(self) -> Goal | None:
+        """The workspace's one five-minute trial goal, if already opened."""
+        heads = (self.head(goal_id) for goal_id in self.goal_ids())
+        return next((goal for goal in heads if goal and goal.declaration.kind == "TRYOUT"), None)
+
     def first_use(self) -> Goal | None:
         """The workspace's first-use goal; past an abandoned one, the goal that resumed it."""
         found = None
         for goal_id in self.goal_ids():
             head = self.head(goal_id)
-            if head is not None and head.declaration.kind == "FIRST_USE":
+            if head is not None and is_first_use(head.declaration.kind):
                 found = head
                 if head.state != "ABANDONED":
                     break
@@ -564,37 +660,63 @@ class GoalStore:
 
     def first_use_attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
         """A first use's whole record: what the goals it resumed recorded, then its own."""
-        resumed = self._resumed(goal_id)
+        own = self.attributed(goal_id)
+        resumed = self._resumed(own)
         earlier = () if resumed is None else self.first_use_attributed(resumed)
-        return (*earlier, *self.attributed(goal_id))
+        return (*earlier, *own)
 
-    def _resumed(self, goal_id: UUID) -> UUID | None:
-        named = (e[RESUMES] for e in self.attributed(goal_id) if RESUMES in e)
+    @staticmethod
+    def _resumed(entries: Iterable[Mapping[str, object]]) -> UUID | None:
+        """The ended first use these entries of a goal say it resumes."""
+        named = (e[RESUMES] for e in entries if RESUMES in e)
         return next((UUID(str(value)) for value in named), None)
 
     def resume(self, goal_id: UUID, ended: UUID) -> None:
         """Record once the ended first use this goal resumes: the entry's one writer. A goal that
         names itself, or one already behind it, is refused, so the record read back always ends."""
         with self.lock:
-            if self._resumed(goal_id) == ended:
+            if self._resumed(self.attributed(goal_id)) == ended:
                 return  # a crash's retry
             earlier: UUID | None = ended
             while earlier is not None:
                 if earlier == goal_id:
                     raise ValueError("goal.attribution_invalid")
-                earlier = self._resumed(earlier)
+                earlier = self._resumed(self.attributed(earlier))
             self.attribute(goal_id, {RESUMES: str(ended)})
 
+    def issue_opening(self, goal_id: UUID, decisions: Sequence[str], at: str) -> bool:
+        """Whether a first use's opening questions, queued under `decisions`, are issued now to be
+        asked: once for the goal, after it admitted its preparation, and recorded by those ids."""
+        with self.lock:
+            entries = self.attributed(goal_id)
+            admitted = any(
+                e.get("operation") == "WORKSPACE_PREPARE_CONFIRM" and e.get("task_id")
+                for e in entries
+            )
+            if not admitted or any(ASKED in entry for entry in entries):
+                return False
+            self.attribute(goal_id, {ASKED: list(decisions), "recorded_at": at})
+            return True
+
     def attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
-        """Every request and event recorded under a goal, oldest first."""
+        """Every request and event recorded under a goal, oldest first, the caller's own to change.
+
+        The folder is listed at each ask and only an entry it has not held yet is opened, so one
+        recorded since is in the answer, one that is gone is not, and one a backup restored, which
+        carries another time or size, is read again.
+        """
         folder = self.content.root / "attribution" / str(goal_id)
-        if not folder.is_dir():
-            return ()
         try:
-            entries = tuple(json.loads(p.read_bytes()) for p in sorted(folder.glob("*.json")))
-            if any(not isinstance(entry, Mapping) for entry in entries):
-                raise ValueError("goal.attribution_invalid")
-            return tuple(dict(entry) for entry in entries)
+            named = _entries_named(folder)
+            held = _ENTRIES.get(folder, {})
+            if held.keys() != named.keys():
+                with _ENTRIES_READING:
+                    held = _ENTRIES.get(folder, {})
+                    if held.keys() != named.keys():
+                        held = {row: held.get(row) or _entry(path) for row, path in named.items()}
+                        _ENTRIES[folder] = held
+            entries: list[dict[str, object]] = json.loads(b"[%b]" % b",".join(held.values()))
+            return tuple(entries)
         except (TypeError, ValueError, OSError) as error:
             raise ValueError("goal.attribution_invalid") from error
 
@@ -702,12 +824,81 @@ class GoalStore:
         )
 
     @staticmethod
+    def scheduled(entries: Iterable[Mapping[str, object]]) -> str | None:
+        """The strategy whose day the person's schedule ran, from its Task's ledger, if it did."""
+        return next(
+            (
+                str(entry["strategy_package_id"])
+                for entry in entries
+                if entry.get("authority") == SCHEDULE
+                and entry.get("operation") == "RESEARCH_UPDATE_RUN"
+            ),
+            None,
+        )
+
+    @staticmethod
+    def schedule_admission(
+        entries: Iterable[Mapping[str, object]], session: object
+    ) -> Mapping[str, object] | None:
+        """The schedule's first admission of one session of a Task; a stopped day it takes up
+        again is the same day."""
+        return next(
+            (
+                entry
+                for entry in entries
+                if entry.get("authority") == SCHEDULE and entry.get("session") == session
+            ),
+            None,
+        )
+
+    @staticmethod
+    def schedule_notices(
+        entries: Iterable[Mapping[str, object]], session: str
+    ) -> dict[str, dict[str, object]]:
+        """What the person's schedule says of itself in one day's report, by message.
+
+        It is decided once, as the schedule first admits the day, and read from that entry alone;
+        a Task the schedule did not run, or another session of its Task, says nothing.
+        """
+        admitted = GoalStore.schedule_admission(entries, session) or {}
+        return cast(dict[str, dict[str, object]], admitted.get("notices") or {})
+
+    @staticmethod
+    def set_aside(entries: Iterable[Mapping[str, object]]) -> frozenset[str]:
+        """The listings the rule's choices in these entries quarantined."""
+        return frozenset(
+            listing
+            for entry in entries
+            if entry.get("decided_by") == "RULE" and entry.get("option_id") == QUARANTINE
+            for listing in cast(Sequence[str], entry["listing_ids"])
+        )
+
+    @staticmethod
     def _ruled(task: str | None, entry: Mapping[str, object]) -> bool:
         """A rule's entry for this dated Task (any, for None), plus its Goal's first-use scope."""
         return entry.get("decided_by") == "RULE" and (
             task in (None, entry.get("task_id"))
             or str(entry.get("delegation", "")).startswith("first-use-goal:")
         )
+
+    @staticmethod
+    def ruled(task: str, entries: Sequence[Mapping[str, object]]) -> RuledDay:
+        """The rule's records of this dated Task, among its Goal's entries and its own ledger's."""
+        return RuledDay(
+            GoalStore.rule_cases(task, entries),
+            GoalStore.rule_audits(task, entries),
+            GoalStore.rule_held(task, entries),
+            GoalStore.rule_kept(task, entries),
+            GoalStore.rule_retained(task, entries),
+            GoalStore.rule_panel(task, entries),
+        )
+
+    @staticmethod
+    def rule_panel(
+        task: str | None, entries: Iterable[Mapping[str, object]]
+    ) -> tuple[KeptPanel, ...]:
+        """Each listing's stored Feature values kept under the rule's agreement."""
+        return kept_panel(entry for entry in entries if GoalStore._ruled(task, entry))
 
     @staticmethod
     def rule_cases(task: str, entries: Sequence[Mapping[str, object]]) -> frozenset[str]:

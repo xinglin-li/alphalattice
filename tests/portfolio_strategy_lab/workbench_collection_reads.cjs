@@ -38,6 +38,7 @@ function environment(transport) {
   async function fetchMock(url, init={}) {
     const endpoint = String(url), route = endpoint.split('?')[0];
     const row = {url:endpoint, path:route, method:init.method || 'GET', signal:init.signal,
+      language:init.headers?.['X-Alphalattice-Language'],
       aborted:false, abortCount:0, textReads:0};
     requests.push(row);
     const held = gates.get(endpoint);
@@ -64,7 +65,7 @@ function environment(transport) {
       return held?.rawText ?? JSON.stringify(body);
     }};
   }
-  const c = {console, URLSearchParams, Date, Number, Math, Set, Map, Object, Array,
+  const c = {...library.clock, console, URLSearchParams, Date, Number, Math, Set, Map, Object, Array,
     String, Promise, JSON, Boolean, Error, AbortController,
     app:{page:'books',book:null,session:null,input:null,tasks:[],inputs:[],compareOther:null},
     window:{ALPHA_PRODUCT:true,FIXTURES:null,addEventListener(){}},
@@ -285,14 +286,13 @@ async function sharedInternalReads() {
     const experiments=e.hold('/api/experiments',{experiments:[{task_id:TASK}],refusals:[]});
     const decisions=e.hold('/api/decisions',{decisions:[{kind:'fixture'}]});
     const result=Promise.all([e.data.refreshHistory(),e.data.refreshDecisions()]);
-    for(const held of [history,experiments,decisions]){
+    for(const held of [history,experiments]){
       await entered(held);assert.ok(held.request.signal,'application collection uses the internal wire signal');
       assert.equal(held.request.signal.aborted,false);
     }
-    e.move('history');
-    for(const held of [history,experiments,decisions]){
-      assert.equal(held.request.signal.aborted,false,'application collection survives page leave');held.release();
-    }
+    e.move('history');history.release();for(let n=0;n<5;n++)await tick();
+    assert.ok(!decisions.entered,'the page has its own reads first: what waits on a person is asked for after the last of them');
+    experiments.release();await entered(decisions);e.move('books');decisions.release();
     await result;
     assert.ok([history,experiments,decisions].every(held=>!held.request.signal.aborted),'completed application collections are not aborted');
     assert.equal(e.data.portfolioEntries().length,1);
@@ -340,6 +340,25 @@ async function sharedWireSubscribers() {
     assert.equal((await e.data.readShared(url)).marker,'fresh owner answer','settled answers are never reused');
     assert.equal(e.requests.length,2);
   }
+}
+async function viewerLocaleOnTheWire() {
+  const e=environment(), url='/api/fixture/positions';
+  await e.data.connect();
+  const en=e.hold(url,{locale:'en'}), pendingEnglish=e.data.readShared(url);
+  await entered(en);
+  assert.equal(en.request.language,'en','the Workbench sends its selected locale');
+  e.c.I18N.zh=true;
+  const zh=e.hold(url,{locale:'zh'}), pendingChinese=e.data.readShared(url);
+  await entered(zh);
+  assert.deepEqual([en.request.language,zh.request.language],['en','zh']);
+  zh.release();
+  en.release();
+  assert.equal((await pendingChinese).locale,'zh');
+  assert.equal((await pendingEnglish).locale,'en');
+  e.answer('/api/research/delivery',{status:'RESEARCH_DELIVERY_EXPORTED'});
+  await e.data.postDocument('/api/research/delivery',{});
+  assert.equal(e.requests.at(-1).method,'POST');
+  assert.equal(e.requests.at(-1).language,'zh');
 }
 async function independentWireInterpretation() {
   for(const strictFirst of [true,false]) for(const problem of [false,true]) {
@@ -461,7 +480,8 @@ async function servedWire(launch) {
     const headers={...init.headers,Cookie:cookie,...(method==='POST' ? {Origin:origin} : {})};
     if(legacyOnly)headers.Accept='application/json';
     const response=await fetch(origin+url,{...init,headers});
-    exchanges.push({url,method,accept:init.headers.Accept,media:response.headers.get('content-type'),status:response.status});
+    // The decisions' own read answers in its own time, beside these exchanges.
+    if(url!=='/api/decisions')exchanges.push({url,method,accept:init.headers.Accept,media:response.headers.get('content-type'),status:response.status});
     if(url!=='/api/session?context=1')return response;
     // Hold the valid launch cookie while the Workbench starts with an older write token.
     const session=await response.json();
@@ -522,6 +542,7 @@ async function servedWire(launch) {
   await selectedInternalReads();
   await sharedInternalReads();
   await sharedWireSubscribers();
+  await viewerLocaleOnTheWire();
   await independentWireInterpretation();
   await lastWireSubscriber();
   await revisitWireCleanup();

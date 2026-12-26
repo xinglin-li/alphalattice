@@ -24,6 +24,7 @@ USER_SCRIPTS = frozenset(
         "run_public_portfolio_research.py",
         "run_research_experiment.py",
         "run_sector_research_development.py",
+        "subset_chinese_font.py",
         "u0_probe.py",
         "playwright.ps1",
     }

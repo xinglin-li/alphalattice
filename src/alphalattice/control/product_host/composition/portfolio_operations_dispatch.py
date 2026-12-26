@@ -6,8 +6,10 @@ import shlex
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import fields, replace
+from datetime import datetime
 from functools import partial
 from typing import (
+    TYPE_CHECKING,
     Any,
     Literal,
     cast,
@@ -27,6 +29,7 @@ from alphalattice.control.product_host.composition.answer_turns import (
     finish_observation,
     name_gate_holder,
 )
+from alphalattice.control.product_host.composition.company_name_display import company_names
 from alphalattice.control.product_host.composition.goal_check import goal_refusal
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
@@ -77,6 +80,7 @@ from alphalattice.control.workspace_runtime.mutation_gate import (
 )
 from alphalattice.control.workspace_runtime.network_access import (
     network_access,
+    standing_access,
 )
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     verified_evidence_records,
@@ -108,6 +112,12 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     typed_failures,
 )
+from alphalattice.interface.local_application.goals import (
+    daily_reading_limit,
+    goal_delegation,
+    is_first_use,
+    yes_requests,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -122,10 +132,21 @@ from alphalattice.interface.local_application.questions import (
     offered_question,
 )
 from alphalattice.kernel.door import AnsweredQuestion, DoorRefusal, question_key
+from alphalattice.kernel.execution import EVENTS
 from alphalattice.protocols.actor_execution.answers import (
     AgentRun,
 )
 from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
+    from alphalattice.control.product_host.composition.research_history import ResearchHistory
+    from alphalattice.interface.local_application.person_report import Language
+
+
+_ASKED_BY_THEIR_OWNER = frozenset({"COMMITTEE_DAILY_ASK", "GOAL_OPEN"})
+"""Operations whose owner puts only the questions no answer of the person's already covers."""
 
 
 class PortfolioOperationsDispatch(_PortfolioOperationsCore):
@@ -141,6 +162,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
         """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        if self.workspace_manifest.purpose == "TRYOUT" and request.operation in {
+            "PORTFOLIO_READBACK",
+            "REPORT",
+            "EXPORT",
+        }:
+            return worded_refusal({"status": "REFUSED", "failure_code": "tryout.no_book"})
+        if self.workspace_manifest.purpose == "TRYOUT" and (
+            request.operation.endswith(("_ACTIVATE", "_DEACTIVATE"))
+            or request.operation
+            in {"STRATEGY_ACTIVATE_RUN", "RUN", "PORTFOLIO_UPDATE_RUN", "RESEARCH_UPDATE_RUN"}
+        ):
+            return worded_refusal({"status": "REFUSED", "failure_code": "tryout.write_refused"})
         if request.operation == "REFLECTION_READ":
             with self.dispatcher.serving_request(resume_writer=False):
                 return self._execute(request, caller=caller, agent_execution=agent_execution)
@@ -164,8 +197,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 "ANALYST_READS_SET",
                 "COMMITTEE_DAILY_ASK",
                 "COMMITTEE_DAILY_SET",
+                "DECISION_ANSWER",
+                "NETWORK_ACCESS_SET",
             }:
-                # A new offer can replace the pending question only after its relay settles.
+                # A new offer can replace the pending question only after its answer settles, and
+                # a waiting agent reads the answer only once its owner has written it.
                 with self.goals.store.lock:
                     return self._deliver_questions(request, run(), caller)
             if request.operation == "AGENT_ANSWER_SUBMIT" and request.committee_key is not None:
@@ -185,6 +221,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         proposed = answer.get("person_questions")
         if not proposed:
             return answer
+        if request.operation not in _ASKED_BY_THEIR_OWNER and isinstance(proposed, list):
+            from .person_answers import unanswered  # lazy: only an answer that asks the person
+
+            answer = unanswered(cast(Any, self), proposed, answer)
+            if not (proposed := answer.get("person_questions")):
+                return answer
         provenance = REQUEST_PROVENANCE.get()
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
@@ -200,13 +242,21 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             attributed = answer.get("attributed_goal_id") or (
                 answer.get("goal_id") if request.operation == "GOAL_OPEN" else None
             )
-            kept = {**question, "road_id": road_id} if road_id else question
+            kept = {**question, **({"road_id": road_id} if road_id else {})}
+            if provenance is not None and provenance.vendor:
+                kept["vendor"] = provenance.vendor  # the asker is a vendor's session, not an id
             key = question_key(
                 question["code"],
                 str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
                 (provenance.session or "") if provenance else "",
                 road=analyst_question_scope(kept),
             )
+            if provenance is not None and provenance.answers and not provenance.relayed:
+                # A click on terms that have moved since asks it again in the same place.
+                for each in self.goals.store.decisions.asked(provenance.answers):
+                    if each.code == question["code"]:
+                        key = question_key(each.code, each.goal, each.session)
+                        kept |= {"vendor": each.vendor} if each.vendor else {}
             # The opening and the sized offer answer the same operation, under separate keys.
             operation = (
                 "ANALYST_READS" if question["code"] == ANALYST_READS_QUESTION else request.operation
@@ -221,7 +271,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 return refused("person_confirmation.session_required")
             ((_, question, _),) = queued
             issued_id = self.goals.ask_daily(question, provenance.session)
-            return {**answer, "person_questions": [offered_question(question, issued_id)]}
+            asked = offered_question(question, issued_id, on_the_page=self.page_open())
+            return {**answer, "person_questions": [asked]}
         try:  # one request's questions, in one write
             offered = self.goals.store.decisions.ask_all("question", queued, attended=attended)
         except DoorRefusal as error:
@@ -230,6 +281,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if refusal_code(answer) is None:
                 raise
             return answer
+        on_page = provenance is not None and provenance.session is not None and self.page_open()
+        # A first use goes on under its delegation; any other question stops its asker.
+        goes_on = request.operation == "GOAL_OPEN"
         for (_, question, _), decision in zip(queued, offered, strict=True):
             if question["code"] == ANALYST_READS_QUESTION and not question.get(
                 "first_use_analyst_question"
@@ -238,7 +292,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
 
                 return {
                     **answer,
-                    **analyst_reads_offer({**question, "question_id": str(decision.id)}),
+                    **analyst_reads_offer(
+                        {**question, "question_id": str(decision.id)}, on_the_page=on_page
+                    ),
                 }
         # The opening's relay names the issued question even if a sized offer appears later.
         issued = {
@@ -246,14 +302,104 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         }
         if not issued or not isinstance(proposed, list):
             return answer
+        if request.opening_asks:  # only past the write above: a stop before it asked nothing
+            store, now = self.goals.store, self.goals.clock().isoformat()
+            opening = UUID(str(answer["goal_id"]))
+            issues = store.issue_opening(opening, tuple(issued.values()), now)
+            answer = {**answer, "opening_asks": issues}
         return {
             **answer,
             "person_questions": [
-                offered_question(item, issued[item["code"]])
+                offered_question(item, issued[item["code"]], on_the_page=on_page, goes_on=goes_on)
                 if isinstance(item, dict) and item.get("code") in issued
                 else item
                 for item in proposed
             ],
+        }
+
+    def _standing_consent(
+        self, request: PortfolioResearchOperationRequest, current: EvidenceSourceConsent
+    ) -> dict[str, object] | None:
+        """Read back only the person's budget whose requested fields still match."""
+        if (
+            current.actor != "HUMAN"
+            or request.evidence_documents_per_issuer != current.documents_per_issuer
+            or request.evidence_total_documents not in (None, current.total_documents)
+            or request.evidence_total_bytes not in (None, current.total_bytes)
+        ):
+            return None
+        return {
+            **self._evidence_consent(current),
+            "detail": worded("evidence_review.consent_in_force"),
+        }
+
+    def _standing_answer(
+        self, request: PortfolioResearchOperationRequest
+    ) -> dict[str, object] | None:
+        """The person's own setting where it already is what this repeated yes asks for: read
+        back, with nothing recorded again. None where it differs or the request sets no setting."""
+        workspace = self.workspace_session.workspace
+        if request.operation == "EVIDENCE_CONSENT_SET":
+            return self._standing_consent(request, evidence_source_consent(workspace))
+        if request.operation == "NETWORK_ACCESS_SET":
+            access = standing_access(**self._network(), enabled=request.network_enabled)
+            answer = None if access is None else access.body()
+        elif request.operation == "COMMITTEE_DAILY_SET":
+            from . import committee  # lazy: this answer reads the committee's setting
+
+            answer = committee.standing_daily(workspace, enabled=request.committee_daily_enabled)
+        elif request.operation == "ANALYST_READS_SET":
+            from .evidence_review_bundles import standing_reads  # lazy: a repeated yes
+
+            answer = standing_reads(
+                workspace, request.analyst_reads_mode, request.analyst_reads_bundles
+            )
+        else:
+            return None
+        return answer and {**answer, "detail": worded("person_confirmation.already_stands")}
+
+    def _yes_in_turn(
+        self,
+        request: PortfolioResearchOperationRequest,
+        provenance: RequestProvenance | None,
+        execute: Callable[[PortfolioResearchOperationRequest], dict[str, object]],
+    ) -> dict[str, object] | None:
+        """A yes an agent relays by its question alone, where that yes is several requests: each
+        goes in order as that relay's own, so its owner checks and records it as one sent by
+        itself, up to the first refused; one admitted before is not sent again. None for any
+        other answer."""
+        said = request.person_confirmation
+        if request.operation != "DECISION_ANSWER" or said is None:
+            return None
+        asked = next(iter(self.goals.store.decisions.asked(str(request.decision_id))), None)
+        if asked is None or request.decision_answer != "approve":
+            return None
+        requests = yes_requests(asked.code, asked.request)
+        if not requests or not self.goals.asked(asked, provenance):
+            return None
+        words, typed = asked.request["words"], said.shown or said.question
+        shown = None if typed in (words, asked.request["words_zh"]) else typed
+        given = said.model_copy(
+            update={"question": words, "shown": shown, "question_code": asked.code}
+            | {"question_id": asked.id}
+        )
+        for each in requests:
+            decision = decision_hash(each)
+            relay = PortfolioResearchOperationRequest(
+                **each, person_confirmation=given.model_copy(update={"decision_hash": decision})
+            )
+            body = (
+                self._standing_answer(relay) if decision in asked.request.get("used", ()) else None
+            ) or execute(relay)
+            if refusal_code(body) is not None:
+                return body
+        return {
+            "status": "DECISION_ANSWERED",
+            "decision_id": asked.id,
+            "decision_answer": request.decision_answer,
+            "question_code": asked.code,
+            "road": "conversation",
+            **({"attributed_goal_id": asked.goal} if asked.goal else {}),
         }
 
     def _relay_refusal(self, error: ValueError) -> dict[str, object]:
@@ -285,6 +431,22 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         name the goal. Reads and the goal's own operations are never attributed.
         """
         provenance = REQUEST_PROVENANCE.get()
+        if provenance is not None and provenance.lead_step:
+            if not self.goals.covers_lead_step(request):
+                return worded_refusal(refused("goal.lead_step_not_covered"))
+            if request.operation != "ROAD_RUN":  # whose review it runs is read at its road
+                # Judged once, as it arrives: what the Host sends to serve it is the Host's own.
+                scope = REQUEST_PROVENANCE.set(replace(provenance, lead_step=False))
+                try:
+                    return self._execute_request(
+                        request, caller=caller, agent_execution=agent_execution
+                    )
+                finally:
+                    REQUEST_PROVENANCE.reset(scope)
+        if caller != "HUMAN":
+            run = partial(self._execute_request, caller=caller, agent_execution=agent_execution)
+            if (answered := self._yes_in_turn(request, provenance, run)) is not None:
+                return answered
         try:
             request, issued_key = self.goals.identify_relay(
                 request, caller, provenance, self.roads.asks
@@ -365,6 +527,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 request, caller, completed or goal, provenance, self.roads.asks
             )
         except ValueError as error:
+            if str(error).startswith(
+                "person_confirmation.already_used:"
+            ) or self.goals.answered_alike(request, provenance):
+                standing = self._standing_answer(request)
+                if standing is not None:
+                    return standing
             return self._relay_refusal(error)
         if daily and goal is not None and (caller == "HUMAN" or relayed is not None):
             # A Daily reply can name a Session's Goal only after its authority is checked.
@@ -379,6 +547,13 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 ),
                 **self._network(),
             )
+            if request.operation == "RUN":
+                self.goals.offer_first_use_recovery(answered, goal=completed)
+            elif request.operation == "STATUS" and "submitted_by" in answered:
+                submitter = answered["submitted_by"]
+                goal_id = submitter.get("goal_id") if isinstance(submitter, Mapping) else None
+                if goal_id is None or isinstance(goal_id, str):
+                    self.goals.offer_first_use_recovery(answered, goal_id=goal_id)
             if request.operation.startswith("GOAL_"):
                 # After a goal's own operation, so the bound fact is filed under it.
                 held = None
@@ -388,23 +563,23 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 self._autobind(provenance, held)
                 self._name_goal(provenance, held)
             return answered
-        delegation = (
-            self.goals.delegation(goal, request.operation, caller)
-            if goal is not None and relayed is None
-            else None
-        )
+        # A person's exact grant is its own authority, so the goal's stands aside for it.
+        own = goal if relayed is None and request.data_issue_grant_hash is None else None
+        delegation = None if own is None else self.goals.delegation(own, request.operation, caller)
         analyst_question = relayed.get("analyst_question") if relayed else None
+        limit = None
+        if isinstance(analyst_question, Mapping):
+            limit = AnalystReadLimit.from_question(analyst_question)
+        elif request.operation == "ANALYST_READS_SET" and relayed:
+            limit = daily_reading_limit(cast(Any, goal or completed).goal_id)
         scope = REQUEST_PROVENANCE.set(
             replace(
                 provenance or RequestProvenance(),
                 goal_id=None if goal is None else str(goal.goal_id),
                 delegation=delegation,
                 relayed=relayed is not None,
-                analyst_read_limit=(
-                    AnalystReadLimit.from_question(analyst_question)
-                    if isinstance(analyst_question, Mapping)
-                    else None
-                ),
+                analyst_read_limit=limit,
+                answers=cast(str | None, relayed.get("question_id")) if relayed else None,
             )
         )
         body: dict[str, object] = {"refused": "person_confirmation.refused"}
@@ -442,10 +617,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                         str(key),
                         request.operation,
                         confirmation.words,
+                        at=str(relayed["relayed_at"]),
                         asked=str(relayed["question"])  # its registered words, however asked
                         if request.operation == "ANALYST_READS_SET"
                         else None,
-                        choice=request.analyst_reads_mode if road_id else None,
+                        choice=request.analyst_reads_mode,
                     )
                     if (
                         current is not None
@@ -468,6 +644,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if relayed is not None and refusal_code(body) is not None:
                 # A refused decision did not use the person's yes, nor settle its question.
                 self.goals.store.release_relay(str(relayed["key"]), _claimed(relayed, confirmation))
+            elif question_id:
+                EVENTS.publish(("question", str(question_id)))
         if goal is not None:
             self._observe(
                 lambda: self.goals.attribute(
@@ -479,7 +657,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 goal, request, body, lambda r: self.execute(r, caller=caller)
             )
             body = {**body, "attributed_goal_id": str(goal.goal_id)}
-        return worded_refusal(_carried(body, request), **self._network())
+        answer = worded_refusal(_carried(body, request), **self._network())
+        if request.operation == "RUN":
+            self.goals.offer_first_use_recovery(answer, goal=goal or completed)
+        return answer
 
     def _execute_observed(
         self,
@@ -685,52 +866,154 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Export dated sealed disclosures."""
         from . import committee  # lazy: this operation reads the committee
-        from .research_delivery import (  # lazy: numpy, for an export only
-            company_names,
-            export_research_delivery,
-            export_update_delivery,
-        )
+        from .research_delivery import export_research_delivery  # lazy: numpy, for an export only
 
         if request.update_task_id is not None:
             task, now = str(request.update_task_id), self.dispatcher.clock()
             self._file_floor(task, now)
-            readback = self._read_review_update(
-                request.update_task_id, str(request.update_publication_hash)
-            )
-            context = cast(dict[str, Any] | None, readback.get("committee_context"))
-            floor = committee.floor_of(self.goals.store, task) if context else None
-            before: dict[str, str] = {}
-            exported = export_update_delivery(
-                request=request,
-                readback=self._positions(readback, committee_context=context, before=before),
-                review=self.review,
-                committee=None if floor is None else committee.commentary(floor, now),
-                read_data_decisions=self.data_issues.rule_decisions,
-                goal_store=self.goals.store,
-                floor=floor,
-                companies=company_names(self.workspace_session.workspace),
-                before=before,
-            )
+            exported = self._update_export(request, now)
             return committee.delivery_completed(self.goals, task, exported, caller)
         return export_research_delivery(
+            workspace=self.workspace_session.workspace,
             request=request,
             experiments=self.experiments,
             review=self.review,
             caller=caller,
         )
 
+    def _update_export(
+        self, request: PortfolioResearchOperationRequest, now: datetime
+    ) -> dict[str, object]:
+        """A date's published positions as their delivery, composed from what is sealed."""
+        from .research_delivery import export_update_delivery  # lazy: numpy, for an export only
+
+        return export_update_delivery(**self._export_parts(request, now))
+
+    def _export_parts(
+        self, request: PortfolioResearchOperationRequest, now: datetime
+    ) -> dict[str, Any]:
+        return {
+            "workspace": self.workspace_session.workspace,
+            **self._delivery_parts(request, now),
+            "read_data_decisions": self.data_issues.rule_decisions,
+            "read_left_out": self.data_issues.left_out,
+        }
+
+    def day_report(
+        self, request: PortfolioResearchOperationRequest, reader: Language | None = None
+    ) -> str:
+        """The page an export of a date gives now, for the Workbench to show its `reader`.
+
+        A read: it files no floor and completes no goal, as the export does beside its page.
+        """
+        from .research_delivery import delivery_page  # lazy: numpy, for a page only
+
+        with self.dispatcher.serving_request(), verified_evidence_records():
+            return delivery_page(
+                reader=reader, **self._export_parts(request, self.dispatcher.clock())
+            )
+
+    def _research_history(self) -> ResearchHistory:
+        """The workspace's History over its present owners."""
+        from .research_history import ResearchHistory  # lazy: research history requested
+
+        return ResearchHistory(
+            self.workspace_session,
+            lambda: self.experiments,
+            self.portfolio_pipeline,
+            lambda: self.updates,
+            lambda: self.research_updates,
+            self.review_artifacts
+            if self._review is None
+            else self._review.review_publications.store,
+        )
+
+    def _delivery_parts(
+        self,
+        request: PortfolioResearchOperationRequest,
+        now: datetime,
+        positions: Callable[..., dict[str, object]] | None = None,
+        floor: Callable[[str, str], Floor | None] | None = None,
+        day: PublishedDay | None = None,
+    ) -> dict[str, Any]:
+        """What a date's delivery is composed from, for its export and for Today's read, which
+        takes its positions alone (`position_rows`), since its first screen reads no Risk, carries
+        the floors it has read (`floor`), and reads the date as it was published (`day`)."""
+        from . import committee  # lazy: this operation reads the committee
+        from .day_facts import day_put_off  # lazy: the modules a day's own read is made with
+        from .research_delivery import score_names  # lazy: numpy, for a delivery only
+
+        assert request.update_task_id is not None
+        task, named = str(request.update_task_id), str(request.update_publication_hash)
+        readback = (
+            self._read_review_update(request.update_task_id, named, floor=floor)
+            if day is None
+            else dict(day.update)  # its book reads the same one
+        )
+        context = cast(dict[str, Any] | None, readback.get("committee_context"))
+        stood = None
+        if context:
+            stood = floor(task, named) if floor else committee.floor_of(self.goals.store, task)
+        before: dict[str, str] = {}
+        carried: set[str] = set()
+        rows = (
+            self._positions(readback, committee_context=context, before=before)
+            if positions is None
+            else positions(readback, before=before, carried=carried, now=now)
+        )
+        review = self.review
+        return {
+            "request": request,
+            "readback": rows,
+            "review": review,
+            "committee": None if stood is None else committee.commentary(stood, now),
+            "goal_store": self.goals.store,
+            "floor": stood,
+            "companies": company_names(
+                self.workspace_session.workspace, None if review is None else review.registry
+            ),
+            "scores": score_names(self._packages.get(str(readback.get("strategy_package_id")))),
+            "before": before,
+            "carried": carried,
+            "put_off": day_put_off(self, rows),
+            "read_update": partial(self._read_review_update, floor=floor),
+            "day": day,
+        }
+
     def _execute_goal(
         self, request: PortfolioResearchOperationRequest, caller: OperationCaller
     ) -> dict[str, object]:
         """Route goal operations and preserve their named refusals."""
         try:
-            opens = (request.goal_declaration or {}).get("kind") == "FIRST_USE"
+            opens = is_first_use((request.goal_declaration or {}).get("kind"))
             opens = opens and request.operation == "GOAL_OPEN"
             first = self.goals.first_use() if opens else None
             if first is not None and first.state == "OPEN":
                 # Past its hours, what its delegation opened closes before a new goal resumes it.
                 self._settle_first_use(first)
             answer = self.goals.operate(request, caller, REQUEST_PROVENANCE.get())
+            if (
+                request.operation == "GOAL_OPEN"
+                and (request.goal_declaration or {}).get("kind") == "TRYOUT"
+                and answer.get("goal_id")
+            ):
+                from .tryout_ranking import publish_prepared_tryout_ranking  # lazy: tryout only
+
+                ranking = publish_prepared_tryout_ranking(
+                    self.workspace_session.workspace,
+                    self.goals.store,
+                    goal_id=UUID(str(answer["goal_id"])),
+                    tasks=self.preparation.tasks,
+                )
+                if ranking is not None:
+                    answer["tryout_ranking"] = ranking
+                    answer["next_requests"] = {
+                        **answer.get("next_requests", {}),
+                        "evidence": {
+                            "operation": "EVIDENCE_PREPARE",
+                            "tryout_ranking_hash": ranking["artifact_hash"],
+                        },
+                    }
             if first is not None and answer.get("goal_id"):
                 from .research_update_automation import (  # lazy: a first use opened again
                     resume_first_use_review,
@@ -739,7 +1022,15 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 review = resume_first_use_review(self)
                 answer = {**answer, **({"first_use_review": review} if review else {})}
             if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
-                self._settle_first_use(self.goals.first_use())
+                first = self.goals.first_use()
+                self._settle_first_use(first or self.goals.store.tryout())
+                if (
+                    first is not None
+                    and first.state != "OPEN"
+                    and self._automation is not None
+                    and (line := self._automation.said_on()) is not None
+                ):
+                    answer = {**answer, "daily_update": line}
             return answer
         except ValidationError as error:
             return {
@@ -820,6 +1111,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Serve operations owned by the Host itself."""
         if request.operation == "PENDING_DECISIONS":
+            if request.decision_id is not None:
+                from .person_answers import question_read  # lazy: only an agent's wait reads one
+
+                read: dict[str, object] = question_read(cast(Any, self), request, caller)
+                return read
             return self.pending_decisions(caller=caller)
         if request.operation == "DECISION_ANSWER":
             assert request.decision_id is not None and request.decision_answer is not None
@@ -828,7 +1124,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             decisions = self.goals.store.decisions
             pending = decisions.pending_plugin_activations(request.decision_id)
             if not pending:
-                return refused("door.decision_not_pending")
+                from .person_answers import answer  # lazy: only the person's own click
+
+                taken: dict[str, object] = answer(cast(Any, self), request)
+                return taken
             question = pending[0]
             said = request.person_confirmation
             if said is not None and self._relay(said) and said.question != question.words:
@@ -852,16 +1151,24 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if caller != "HUMAN":
                 return refused("local_application.network_access_human_only")
             assert request.network_enabled is not None
-            # A first-use goal's step holds only until its delegation ends (OP19).
+            # A delegated step holds only until its goal's delegation ends (OP19).
             delegated = self._delegating_goal()
             answer = set_workspace_network(
                 **self._network(),
                 enabled=request.network_enabled,
-                delegation=None if delegated is None else f"first-use-goal:{delegated.goal_id}",
+                delegation=None
+                if delegated is None
+                else goal_delegation(delegated.declaration.kind, delegated.goal_id),
                 until=None if delegated is None else self.goals.delegation_ends(delegated),
-                **self._relay(request.person_confirmation),
+                **self._answered_with(request.person_confirmation),
             ).body()
-            if delegated is not None and request.network_enabled:
+            if delegated is None:
+                from .person_answers import network_set  # lazy: only the person sets it
+
+                network_set(cast(Any, self), enabled=request.network_enabled)
+                if self._automation is not None:
+                    self._automation.follow_soon()  # the schedule may stand on that answer
+            elif request.network_enabled:
                 # Recall's models, fetched beside the data preparation, never on its path.
                 self.start_first_use_packs(delegated.goal_id)
             self._source_consent()  # the daily yes answers for the SEC budget its question names
@@ -873,8 +1180,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             self._source_consent()
             return self._install_evidence(request.evidence_setup, caller)
         if request.operation == "EVIDENCE_CONSENT_SET":
-            # Source consent is the person's; a first use's agent gives the default budget under
-            # the goal's delegation, and asks the person for more.
+            # Source consent is the person's; a goal's agent gives the default budget under its
+            # delegation, and asks the person for more.
             workspace = self.workspace_session.workspace
             current = self._source_consent()
             per_issuer = request.evidence_documents_per_issuer
@@ -883,23 +1190,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             byte_budget = request.evidence_total_bytes
             total_bytes = current.total_bytes if byte_budget is None else byte_budget
             if caller != "HUMAN":
-                if current.actor != "HUMAN" or (per_issuer, total_documents, total_bytes) != (
-                    current.documents_per_issuer,
-                    current.total_documents,
-                    current.total_bytes,
-                ):
+                standing = self._standing_consent(request, current)
+                if standing is None:
                     return refused("evidence_review.consent_human_only")
-                answer = self._evidence_consent(current)
-                answer["detail"] = worded("evidence_review.consent_in_force")
                 review = self.review
                 if review is not None and (installs := review.offered_installs()):
-                    answer["next_requests"] = {
+                    standing["next_requests"] = {
                         "install": {
                             "operation": "EVIDENCE_INSTALL",
                             "evidence_setup": shlex.join(installs[0]),
                         }
                     }
-                return answer
+                return standing
             delegated = self._delegating_goal()
             assert per_issuer is not None
             try:
@@ -907,7 +1209,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     documents_per_issuer=per_issuer,
                     total_documents=total_documents,
                     total_bytes=total_bytes,
-                    actor="HUMAN" if delegated is None else f"first-use-goal:{delegated.goal_id}",
+                    actor="HUMAN"
+                    if delegated is None
+                    else goal_delegation(delegated.declaration.kind, delegated.goal_id),
                     granted_at=self.dispatcher.clock().isoformat(),
                 )
             except ValueError:
@@ -915,9 +1219,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             given = consent if delegated is None else delegated_consent(current, consent)
             if given is None:
                 return refused("evidence_review.consent_beyond_delegation")
-            return self._evidence_consent(
-                given if given is current else record_evidence_source_consent(workspace, given)
-            )
+            saved = given if given is current else record_evidence_source_consent(workspace, given)
+            return {
+                **self._evidence_consent(saved),
+                "detail": worded("evidence_review.consent_recorded"),
+            }
         if request.operation in {"UPGRADE_OVERVIEW", "UPGRADE_ACKNOWLEDGE"}:
             return self.upgrade(request)
         if request.operation == "RESEARCH_HISTORY":
@@ -939,16 +1245,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     if any(value is not None for value in listed):
                         raise ValueError("research_history.as_of_takes_no_filters")
                     return ResearchHistory.as_of(request.history_as_of)
-                answer = ResearchHistory(
-                    self.workspace_session,
-                    lambda: self.experiments,
-                    self.portfolio_pipeline,
-                    lambda: self.updates,
-                    lambda: self.research_updates,
-                    self.review_artifacts
-                    if self._review is None
-                    else self._review.review_publications.store,
-                ).listing(
+                answer = self._research_history().listing(
                     strategy=request.strategy_package_id,
                     input_id=request.research_input_id,
                     input_hash=request.input_binding_hash,

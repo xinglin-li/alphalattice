@@ -102,20 +102,57 @@ def admit_parse_memo[K: Hashable, V](
         if on_close is not None:
             on_close()
 
-    reservation = reserve_host_tree_memory(byte_capacity, on_close=discard)
-    return (memo, reservation) if reservation is not None else None
+    outcome, reservation = reserve_host_tree_memory(byte_capacity, on_close=discard)
+    if outcome == "admitted" and reservation is not None:
+        return memo, reservation
+    # refused (no room in the Host's budget) or unprovable (no Task, no budget): parse unheld
+    return None
 
 
 PARSE_MEMO_ENTRY_BYTES = 256
 """Allowance per retained key and value for its mapping entries."""
 
 
+@dataclass(frozen=True, slots=True)
+class FilingText:
+    """A filing's canonical text, and what of the filing it does not hold.
+
+    Attributes:
+        markdown: Bounded UTF-8 Markdown with normalized LF and a final newline.
+        missing_passages: How many passages the filing shows that the text does not hold; None
+            where no one counted them.
+    """
+
+    markdown: bytes
+    missing_passages: int | None
+
+
+def extract_filing(
+    html: bytes, *, input_cap_bytes: int, tables: TableCarryPolicy | None
+) -> FilingText:
+    """Extract one whole filing, whose every visible line is content.
+
+    A reading that drops a passage the filing shows (`_passages`), or its body (`_lost_body`), or
+    finds no text at all, is made once more, and the reading that keeps more passages is taken.
+    What that one drops too is counted beside the text and refuses nothing; a lost body is still
+    refused.
+
+    Args:
+        html: The filing's bytes; this operation makes no network request.
+        input_cap_bytes: Maximum admitted HTML byte count for the source.
+        tables: Section-aware table carry policy, or None to omit ordinary tables.
+
+    Returns:
+        The filing's text and how many shown passages it does not hold.
+
+    Raises:
+        LiveEvidenceError: As `extract_canonical_markdown`, or the text lost the filing's body.
+    """
+    return _extract(html, input_cap_bytes=input_cap_bytes, tables=tables, filing=True)
+
+
 def extract_canonical_markdown(
-    html: bytes,
-    *,
-    input_cap_bytes: int,
-    tables: TableCarryPolicy | None = None,
-    whole_document: bool = False,
+    html: bytes, *, input_cap_bytes: int, tables: TableCarryPolicy | None = None
 ) -> bytes:
     """Extract deterministic narrative Markdown from already bounded HTML.
 
@@ -128,8 +165,6 @@ def extract_canonical_markdown(
         html: Already acquired HTML bytes; this operation makes no network request.
         input_cap_bytes: Maximum admitted HTML byte count for the source.
         tables: Section-aware table carry policy, or None to omit ordinary tables.
-        whole_document: The HTML is one filing whose every visible line is content, so
-            its text must reach the filing's end (`_lost_body`).
 
     Returns:
         Bounded UTF-8 Markdown with normalized LF and a final newline.
@@ -138,14 +173,19 @@ def extract_canonical_markdown(
         LiveEvidenceError: Input/output exceeds its cap, contains NUL, cannot be extracted,
             or yields no narrative.
     """
+    return _extract(html, input_cap_bytes=input_cap_bytes, tables=tables, filing=False).markdown
+
+
+def _extract(
+    html: bytes, *, input_cap_bytes: int, tables: TableCarryPolicy | None, filing: bool
+) -> FilingText:
     if len(html) > input_cap_bytes:
         raise _schema("online evidence HTML exceeds the source cap")
     if b"\x00" in html:
         raise _schema("online evidence HTML contains a NUL byte")
 
-    # The import is deliberately private to the optional live-evidence profile.
-    from trafilatura import extract
-    from trafilatura.settings import use_config
+    from trafilatura import extract  # lazy: the optional live-evidence profile
+    from trafilatura.settings import use_config  # lazy: the optional live-evidence profile
 
     config = use_config()
     config["DEFAULT"]["MAX_TREE_SIZE"] = str(MAX_TREE_SIZE)
@@ -167,21 +207,27 @@ def extract_canonical_markdown(
         )
 
     try:
-        prepared = _carry_tables(_unwrap_layout_tables(_unwrap_inline_xbrl(html)), tables)
+        shown = _unwrap_inline_xbrl(html)
+        if filing:
+            shown = _IX_HIDDEN_FACT_STYLE.sub(b"", shown)
+        prepared, passages = _carry_tables(_unwrap_layout_tables(shown), tables, filing=filing)
         extracted = read(prepared)
-        lost = whole_document and extracted is not None and _lost_body(extracted, prepared)
-        if lost:
+        lost, missing = _judged(extracted, prepared, passages) if filing else (False, 0)
+        if lost or missing:
             # The extractor's main-content rule keeps the first of a filing's repeated
-            # page containers, or its paragraph pages alone, so it is read once more with
-            # the containers' names removed and every block of text kept.
-            extracted = read(_CONTAINER_NAMES.sub(b"", prepared), recall=True)
-            lost = extracted is not None and _lost_body(extracted, prepared)
+            # page containers, or its paragraph pages alone, and drops a line that is
+            # mostly a link, so it is read once more without the containers' names and
+            # the links' marks, and with every block of text kept.
+            again = read(_PAGE_FURNITURE.sub(b"", prepared), recall=True)
+            again_lost, still = _judged(again, prepared, passages)
+            if lost or (not again_lost and still < missing):
+                extracted, lost, missing = again, again_lost, still
     except (MemoryError, RecursionError, UnicodeError, ValueError) as exc:
         raise _schema("online evidence HTML extraction failed") from exc
-    if lost:
-        raise _schema("online evidence filing extraction lost the filing's body")
     if extracted is None:
         raise _schema("online evidence HTML has no extractable narrative")
+    if lost:
+        raise _schema("online evidence filing extraction lost the filing's body")
     canonical = _demote_long_headings(extracted.replace("\r\n", "\n").replace("\r", "\n").strip())
     if not canonical:
         raise _schema("online evidence HTML has no extractable narrative")
@@ -190,16 +236,84 @@ def extract_canonical_markdown(
     payload = (canonical + "\n").encode("utf-8")
     if len(payload) > CANONICAL_MARKDOWN_CAP_BYTES:
         raise _schema("canonical Markdown exceeds the bounded policy")
-    return payload
+    return FilingText(payload, missing)
 
 
 _UNSHOWN = re.compile(rb"<(script|style)\b.*?</\1\s*>|<!--.*?-->", re.IGNORECASE | re.DOTALL)
 _NOT_WORD = re.compile(r"[\W_]+")
-_CONTAINER_NAMES = re.compile(
-    rb"""\s(?:class|id)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", re.IGNORECASE
+_PAGE_FURNITURE = re.compile(
+    rb"""\s(?:class|id)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)|</?a\b[^>]*>""", re.IGNORECASE
 )
+"""What the extractor tells a web page's furniture by: its containers' names and its links."""
+_PASSAGE_LETTERS = 80
+_UNSHOWN_TAGS = frozenset({"head", "script", "style", "template"})
+_HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.IGNORECASE)
 _LOST_BODY_SHARE = 0.1
 _KEPT_BODY_SHARE = 0.2
+
+
+def _passages(tree: object) -> tuple[str, ...]:
+    """Each distinct passage a filing shows outside its tables, as its letters and digits alone.
+
+    A passage is the text between two block boundaries that holds at least
+    `_PASSAGE_LETTERS` letters and digits; a shorter line (a caption, a page
+    number) is no measure of a reading. The head, scripts, styles and hidden
+    parts show nothing. The tree is read before its tables become lines
+    (`_carry_tables`), so a table's row is never taken for prose.
+    """
+    from lxml import etree  # lazy: the optional live-evidence profile
+
+    found: dict[str, None] = {}
+    held: list[str | None] = []
+
+    def close() -> None:
+        passage = _NOT_WORD.sub("", "".join(text for text in held if text))
+        held.clear()
+        if len(passage) >= _PASSAGE_LETTERS:
+            found[passage] = None
+
+    if not isinstance(tree, etree._Element):
+        return ()
+    walk = etree.iterwalk(tree, events=("start", "end", "comment", "pi"))
+    for event, element in walk:
+        tag = _local(element.tag)
+        if event == "start":
+            if tag in _PASSAGE_BOUNDS:
+                close()
+            if tag == "table" or _unshown(element):
+                walk.skip_subtree()
+            else:
+                held.append(element.text)
+            continue
+        if tag in _PASSAGE_BOUNDS:
+            close()
+        held.append(element.tail)
+    close()
+    return tuple(found)
+
+
+def _unshown(element: object) -> bool:
+    """Whether a filing's page never shows an element: its kind, `hidden`, or its own style."""
+    from lxml import etree  # lazy: the optional live-evidence profile
+
+    return isinstance(element, etree._Element) and (
+        _local(element.tag) in _UNSHOWN_TAGS
+        or element.get("hidden") is not None
+        or _HIDDEN_STYLE.search(element.get("style") or "") is not None
+    )
+
+
+def _not_held(passages: Sequence[str], extracted: str) -> int:
+    """How many of a filing's passages its extracted text does not hold."""
+    kept = _NOT_WORD.sub("", extracted)
+    return sum(passage not in kept for passage in passages)
+
+
+def _judged(extracted: str | None, prepared: bytes, passages: Sequence[str]) -> tuple[bool, int]:
+    """Whether a reading lost the filing's body, and how many of its passages it does not hold."""
+    if extracted is None:
+        return bool(passages), len(passages)
+    return _lost_body(extracted, prepared), _not_held(passages, extracted)
 
 
 def _lost_body(extracted: str, prepared: bytes) -> bool:
@@ -239,6 +353,9 @@ _IX_HIDDEN_BLOCKS = (
     re.compile(rb"<ix:hidden\b[^>]*>.*?</ix:hidden\s*>", re.IGNORECASE | re.DOTALL),
 )
 _IX_WRAPPER = re.compile(rb"</?ix:[A-Za-z]+\b[^>]*>", re.IGNORECASE)
+_IX_HIDDEN_FACT_STYLE = re.compile(rb"-sec-ix-hidden\s*:[^;\"'>]*;?", re.IGNORECASE)
+"""The SEC's own style on a shown word whose fact the hidden header holds. The extractor takes any
+style that says "hidden" for a hidden part and dropped the word ("vest over  to five years")."""
 
 
 def _unwrap_inline_xbrl(html: bytes) -> bytes:
@@ -805,29 +922,35 @@ def not_carried_tables(html: bytes, policy: TableCarryPolicy | None) -> tuple[li
     return tuple(found)
 
 
-def _carry_tables(html: bytes, policy: TableCarryPolicy | None) -> bytes:
+def _carry_tables(
+    html: bytes, policy: TableCarryPolicy | None, *, filing: bool
+) -> tuple[bytes, tuple[str, ...]]:
     """Replace every table with the lines it becomes before the extractor
     prunes tables: a walk in source order shows the policy each short block
     and decides each table (`_table_decisions`); the tables are then
     rendered innermost first, so a table nested in a cell is rendered before
     its parent reads that cell's text. On the same tree a paragraph set as a
-    `div` of inline content becomes a `p` (see `_paragraph_divs`)."""
+    `div` of inline content becomes a `p` (see `_paragraph_divs`). A filing's
+    passages (`_passages`) are listed beside it, from that tree as it was, and
+    its emphasis set inside emphasis becomes the outer one (`_flat_emphasis`)."""
 
     from lxml import etree
 
-    if b"<table" not in html and b"<TABLE" not in html and b"<div" not in html:
-        return html
+    if not filing and b"<table" not in html and b"<TABLE" not in html and b"<div" not in html:
+        return html, ()
     tree = _parsed_tree(html)
     if tree is None or not isinstance(tree, etree._Element):
-        return html
+        return html, ()
+    passages = _passages(tree) if filing else ()
     decisions = _table_decisions(tree, policy)
     tables = sorted(decisions, key=lambda element: -len(list(element.iterancestors())))
     for table in tables:
         _replace_table(table, _render_table(_table_rows(table), carry=decisions[table]))
     converted = _paragraph_divs(tree) + _linked_paragraph_divs(tree)
+    converted += _flat_emphasis(tree) if filing else 0
     if not decisions and not converted:
-        return html
-    return etree.tostring(tree, method="html", encoding="utf-8")
+        return html, passages
+    return etree.tostring(tree, method="html", encoding="utf-8"), passages
 
 
 _STRUCTURAL_TAGS = frozenset(
@@ -859,6 +982,36 @@ _STRUCTURAL_TAGS = frozenset(
         "dd",
     }
 )
+
+
+_PASSAGE_BOUNDS = _STRUCTURAL_TAGS | {"body", "tr", "td", "th"}
+_EMPHASIS_TAGS = (
+    *("b", "strong", "i", "em", "u", "sub", "sup"),
+    *("del", "s", "strike", "tt", "var", "kbd", "samp"),
+)
+
+
+def _flat_emphasis(tree: object) -> int:
+    """Leave every emphasized run one element, the outermost, and say how many
+    held another or a line break. The extractor ends a paragraph at the
+    second such run: EQIX's 8-K sets each defined term in bold italics
+    ("<b><i>Issuer</i></b>"), and every sentence that defines two terms was
+    cut there, its remainder lost with no mark."""
+
+    from lxml import etree  # lazy: the optional live-evidence profile
+
+    if not isinstance(tree, etree._Element):
+        return 0
+    outer = [
+        element
+        for element in tree.iter(*_EMPHASIS_TAGS)
+        if next(element.iterdescendants(*_EMPHASIS_TAGS, "br"), None) is not None
+    ]
+    for element in outer:
+        for line_break in element.iter("br"):
+            line_break.tail = " " + (line_break.tail or "")
+        etree.strip_tags(element, *_EMPHASIS_TAGS, "br")
+    return len(outer)
 
 
 def _paragraph_divs(tree: object) -> int:

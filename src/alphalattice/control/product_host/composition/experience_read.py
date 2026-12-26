@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -13,8 +14,11 @@ from alphalattice.foundation.data_layer.history_runtime import experience_recove
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     error_projection,
+    refusal_words,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
 from alphalattice.kernel.clock import utc_now
 
 if TYPE_CHECKING:
@@ -53,6 +57,17 @@ class _ExperimentRunner(Protocol):
         ...
 
 
+def _prediction(trial: Mapping[str, Any]) -> str:
+    """Whether a trial's study says how its score ranked the returns that followed. One made before
+    studies were measured, or of a kind that is not measured, says so; no zero stands in for it."""
+    if trial["method"] == RISK_RETURN_PREPARATION_KIND:
+        return "PREDICTS_NOTHING"
+    found = [m["value"] for m in trial["measures"] or () if m["metric"] == "ic_mean"]
+    if not found:
+        return "NOT_MEASURED"
+    return "COULD_NOT_BE_MEASURED" if set(found) == {None} else "MEASURED"
+
+
 def read_experience(request: PortfolioResearchOperationRequest) -> dict[str, object]:
     """Read bounded trials from the recorded experience view."""
     experience = history.read_experience(
@@ -64,7 +79,7 @@ def read_experience(request: PortfolioResearchOperationRequest) -> dict[str, obj
     )
     if experience is None:
         return refused("experience.history_unavailable")
-    trials = experience["trials"]
+    trials = [trial | {"prediction": _prediction(trial)} for trial in experience["trials"]]
     return {
         "trials": trials,
         "notes": experience["notes"],
@@ -235,6 +250,17 @@ def record_experience(request: PortfolioResearchOperationRequest, caller: str) -
         )
         trials = note.get("trials")  # a review task's: the trials it reviewed
         held = history.record_review(layer, unit, request.review_verdict, text, caller, trials)
+    except experiences.NoteIncomplete as error:
+        code = error.failure.code
+        field = f"review_note.{error.key}"
+        words = str(worded("protocol.error.field")).format(field=field)
+        return {
+            "status": "REFUSED",
+            "failure_code": code,
+            **refusal_words(code),
+            "detail": f"{worded(code)} {words}",
+            "fields": [["review_note", error.key]],
+        }
     except (DataError, ValueError) as error:  # the note's or the history's own code
         return refused(public_failure(error, "experience.history_unavailable"))
     return {

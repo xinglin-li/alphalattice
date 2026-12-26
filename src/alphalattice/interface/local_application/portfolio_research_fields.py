@@ -24,7 +24,16 @@ requirements = {
     ),
     "GOAL_OPEN": (
         frozenset({"goal_declaration"}),
-        frozenset({"goal_id", "goal_declaration", "change_reason"}),
+        frozenset(
+            {
+                "goal_id",
+                "goal_declaration",
+                "person_sentence",
+                "from_step",
+                "change_reason",
+                "opening_asks",
+            }
+        ),
     ),
     # Bound sessions default to their Goal.
     "GOAL_REVISE": (
@@ -100,6 +109,13 @@ requirements = {
             }
         ),
     ),
+    "RECORD_LIST": (
+        frozenset(),
+        frozenset(
+            {"record_kind", "record_state", "record_words", "history_limit", "history_cursor"}
+        ),
+    ),
+    "RECORD_SHOW": (frozenset({"record_id"}), frozenset({"record_id", "record_export"})),
     "EXPERIENCE_READ": (
         frozenset(),
         frozenset(
@@ -126,6 +142,7 @@ requirements = {
             {"experience_query", "experience_workspace", "experience_known_at", "experience_limit"}
         ),
     ),
+    "EXPERIENCE_RESEARCH": (frozenset(), frozenset({"goal_id", "experience_known_at"})),
     "EXPERIENCE_SQL": (
         frozenset({"experience_statement"}),
         frozenset({"experience_statement"}),
@@ -213,6 +230,7 @@ requirements = {
     "EXPERIMENT_PROMOTE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "EXPERIMENT_CONTINUE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "ACTIVITY_REFUSALS": (frozenset(), frozenset({"view_last_days"})),
+    "PENDING_DECISIONS": (frozenset(), frozenset({"decision_id", "wait_seconds"})),
     "DECISION_ANSWER": (
         frozenset({"decision_id", "decision_answer"}),
         frozenset({"decision_id", "decision_answer"}),
@@ -470,10 +488,26 @@ requirements = {
     # use's activation may name the folder its review road prepares.
     "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
-    "STRATEGY_DEACTIVATE": (
-        frozenset({"strategy_package_id"}),
-        frozenset({"strategy_package_id"}),
+    "STRATEGY_DEPLOY": (
+        frozenset({"strategy_name"}),
+        frozenset({"strategy_name", "strategy_replaced", "bundle_directory"}),
     ),
+    "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
+    "STRATEGY_JUDGE": (
+        frozenset({"strategy_file"}),
+        frozenset(
+            {
+                "strategy_file",
+                "strategy_idea",
+                "strategy_label",
+                "strategy_chance",
+                "changed_from",
+                "strategy_change",
+                "strategy_considered",
+            }
+        ),
+    ),
+    "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
     "PORTFOLIO_UPDATE_PLAN": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id", "prepared_input_hash", "observed_through"}),
@@ -601,6 +635,8 @@ requirements = {
     ),
     # The workspace's retained documents, every issuer's, a page at a time (A6).
     "EVIDENCE_DOCUMENTS": (frozenset(), frozenset({"documents_page"})),
+    "EVIDENCE_SEARCH": (frozenset({"filing_question"}),) * 2,
+    "EVIDENCE_QUOTE": (frozenset({"filing_search_id", "filing_quotes"}),) * 2,
     # A packet is one preparation's, or one unit's of a coverage run;
     # the unit rides with the Task id, and the answer names it back.
     # A part of a packet's delivery names its part, its budget and the
@@ -774,6 +810,12 @@ def field_contract(
         }
     if operation in recovery:
         allowed |= {"recovery_task_id", "recovery_task_hash"}
+    if operation in {
+        "EVIDENCE_PREPARE",
+        "EVIDENCE_ANALYSIS_SUBMIT",
+        "AGENT_BUNDLE_PREPARE",
+    }:
+        allowed |= {"tryout_ranking_hash"}
     if operation in person_decisions:
         allowed |= {"person_confirmation"}
     return required, frozenset(allowed)

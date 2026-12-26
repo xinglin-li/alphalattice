@@ -29,7 +29,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, RLock
 from typing import Any, Final, Protocol, cast
 from uuid import UUID, uuid4
 
@@ -1745,11 +1745,13 @@ class _SourceObservations(BoundedMemo[object, tuple[object, ...] | _PublishedObs
     def __init__(self, *, published_only: bool) -> None:
         super().__init__(owner_lifetime=True)
         self.published_only = published_only
+        self.proving = RLock()
+        """Held over a source's whole proof, which reads other memos: never the memo's own lock."""
 
     def published(self, path: Path) -> tuple[_PublishedObservation, bool]:
-        """Share the first stamp under this request's observation memo lock."""
+        """Share the first stamp this request's proofs take of a source."""
         key = ("published", os.path.normcase(os.path.abspath(path)))
-        with self._lock:
+        with self.proving:
             held = self.get(key)
             if isinstance(held, _PublishedObservation):
                 return held, False
@@ -1860,7 +1862,7 @@ def _published_value[T](
         return value
     observations = _SOURCE_OBSERVATIONS.get()
     assert observations is not None
-    with observations._lock:
+    with observations.proving:
         checked = []
         renewals = []
         for source in sources:

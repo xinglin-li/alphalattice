@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from collections.abc import Mapping
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, cast
 
-from .web import LocalWebApplication
+from alphalattice.capabilities.domain_contracts.page_frame import page_frame
+
+from .web import LocalWebApplication, LocalWebResponse
 
 TYPES = {
     "workbench.html": "text/html; charset=utf-8",
@@ -15,8 +19,9 @@ TYPES = {
     "workbench.css": "text/css; charset=utf-8",
     "workbench.js": "text/javascript; charset=utf-8",
     "workbench.zh.js": "text/javascript; charset=utf-8",
-    "fonts/geist-latin.woff2": "font/woff2",
+    "fonts/inter-latin.woff2": "font/woff2",
     "fonts/geist-mono-latin.woff2": "font/woff2",
+    "fonts/noto-sans-sc.woff2": "font/woff2",
 }
 
 
@@ -33,20 +38,31 @@ def workbench_current(root: Path = ROOT) -> bool:
     return True
 
 
-def serve_assets(web: LocalWebApplication, root: Path) -> None:
+def serve_assets(web: LocalWebApplication, root: Path, *, workspace: Path) -> None:
     """Bind bytes once; source checkouts refuse stale outputs, wheels use their packaged build."""
     built = built_files(root)
     try:
         manifest = json.loads(built.get("workbench-manifest.json", b"{}"))
     except ValueError:
         manifest = {}
+    shell = built["workbench.html"].decode("utf-8")
+
+    @web.route("GET", "/", traced=False, workspace_admission=False, control=True)
+    @web.route("GET", "/workbench.html", traced=False, workspace_admission=False, control=True)
+    def workspace_page(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        return LocalWebResponse(
+            HTTPStatus.OK, page_frame(workspace, shell).encode("utf-8"), TYPES["workbench.html"]
+        )
+
+    # What anyone else gets at the same addresses: the page that says how to open the Workbench.
+    built["workbench.html"] = page_frame(None, shell).encode("utf-8")
     web.add_asset("/", built["workbench.html"], TYPES["workbench.html"])
     for name, content_type in TYPES.items():
         if name not in built:
             continue
         web.add_asset(f"/{name}", built[name], content_type)
         hashed = manifest.get(name) if isinstance(manifest, dict) else None
-        if isinstance(hashed, str) and hashed != f"/{name}" and name != "workbench.html":
+        if isinstance(hashed, str) and hashed != f"/{name}":
             web.add_asset(hashed, built[name], content_type, immutable=True)
     web.add_asset("/favicon.ico", b"", "image/x-icon")
 

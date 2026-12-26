@@ -23,17 +23,17 @@
    "kind": "strategy",
    "id": "RETURN_G6_MU_ONLY",
    "title": "Rebound Return Book",
-   "summary": "The 20-feature rebound LightGBM ensemble uses 1,260-session training windows, quarterly refits, three seeds and four vintages weighted 4:3:2:1 and receives all capital in a three-sleeve 35-name book with exit rank 70 and close decisions for next-open execution, using positive lifted rank-bucket return weights from formation 521, a 2.1-times sleeve equal-weight ceiling and a 6% aggregate name cap.",
+   "summary": "The 20-feature rebound LightGBM ensemble uses 1,260-session training windows, quarterly refits, three seeds and four vintages weighted 4:3:2:1 and receives all capital in a three-sleeve 35-name book with exit rank 70 and close decisions for next-open execution, using positive lifted rank-bucket return weights from formation 521, a 2.1-times sleeve equal-weight ceiling and a 6% aggregate name cap. It is an example that shows the road from data to a book; no advantage over the market is claimed.",
    "title_zh": "反弹收益组合",
-   "summary_zh": "20 特征反弹 LightGBM 集成模型使用 1,260 交易日训练窗、季度重训、三个种子及按 4:3:2:1 加权的四个批次，独占资金，三个分仓各持 35 只标的、退出排名 70，收盘决策后于下一开盘执行，自第 521 次形成起以平移为正的排名分桶收益定权，并施加分仓等权的 2.1 倍上限及单标的 6% 的总组合上限。"
+   "summary_zh": "20 特征反弹 LightGBM 集成模型使用 1,260 交易日训练窗、季度重训、三个种子及按 4:3:2:1 加权的四个批次，独占资金，三个分仓各持 35 只标的、退出排名 70，收盘决策后于下一开盘执行，自第 521 次形成起以平移为正的排名分桶收益定权，并施加分仓等权的 2.1 倍上限及单标的 6% 的总组合上限。它是展示从数据到组合整条流程的示例，不声称优于市场。"
   },
   {
    "kind": "strategy",
    "id": "BALANCED_G2_G6_EQUAL_CAPITAL",
    "title": "Trend Rebound Book",
-   "summary": "The 18-feature trend and 20-feature rebound LightGBM ensembles use 1,260-session training windows, quarterly refits, three seeds and four vintages weighted 4:3:2:1 and each receive half the capital in separate equal-weight three-sleeve 35-name books with exit rank 70, close decisions and next-open execution, excluding the trend model’s outsider sentinel before selection.",
+   "summary": "The 18-feature trend and 20-feature rebound LightGBM ensembles use 1,260-session training windows, quarterly refits, three seeds and four vintages weighted 4:3:2:1 and each receive half the capital in separate equal-weight three-sleeve 35-name books with exit rank 70, close decisions and next-open execution, excluding the trend model’s outsider sentinel before selection. It is an example that shows the road from data to a book; no advantage over the market is claimed.",
    "title_zh": "趋势反弹组合",
-   "summary_zh": "18 特征趋势和 20 特征反弹 LightGBM 集成模型使用 1,260 交易日训练窗、季度重训、三个种子及按 4:3:2:1 加权的四个批次，各占一半资金，分别运行三个分仓、35 只标的、退出排名 70 的等权组合，收盘决策后于下一开盘执行，趋势模型的候选范围外哨兵值在选股前被排除。"
+   "summary_zh": "18 特征趋势和 20 特征反弹 LightGBM 集成模型使用 1,260 交易日训练窗、季度重训、三个种子及按 4:3:2:1 加权的四个批次，各占一半资金，分别运行三个分仓、35 只标的、退出排名 70 的等权组合，收盘决策后于下一开盘执行，趋势模型的候选范围外哨兵值在选股前被排除。它是展示从数据到组合整条流程的示例，不声称优于市场。"
   },
   {
    "kind": "component",

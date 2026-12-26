@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
@@ -84,8 +84,9 @@ CODEX_READ_ROOM = 4_000
         ),
         ("missing_evidence", MAXIMUM_COVERAGE_LINES, "complete gap list"),
         ("unreported", MAXIMUM_UNREPORTED_NAMES, "complete issuer list"),
+        ("uncounted", MAXIMUM_UNREPORTED_NAMES, "All are in"),
     ],
-    ids=["unavailable", "gaps", "unreported"],
+    ids=["unavailable", "gaps", "unreported", "uncounted"],
 )
 @pytest.mark.parametrize("extra", [0, 1, 400], ids=["at-bound", "one-over", "long-list"])
 def test_every_cro_coverage_preview_retains_its_complete_list(
@@ -101,6 +102,15 @@ def test_every_cro_coverage_preview_retains_its_complete_list(
             ),
             findings=(),
         )
+    elif kind == "uncounted":
+        issuers = tuple(
+            _issuer(f"QAUN{index:04d}", weight_rank=index + 1).model_copy(
+                update={"missing_passages": 0, "filings_uncounted": 2}
+            )
+            for index in range(count)
+        )
+        dossier = _dossier(issuers=issuers, findings=())
+        values = tuple(f"{issuer.entity_id} (2)" for issuer in issuers)
     else:
         values = tuple(
             f"unit {index} (QAUN{index:04d}) is not reviewed: " + "Missing source evidence. " * 5
@@ -114,6 +124,7 @@ def test_every_cro_coverage_preview_retains_its_complete_list(
         "unavailable_reasons": "Unavailable units and issuers",
         "missing_evidence": "Analysis gaps",
         "unreported": "Issuers with no finding",
+        "uncounted": "Filings with no record",
     }[kind]
     _, overflow, entries = index.partition(f"\n## {heading} (")
     if extra:
@@ -127,6 +138,8 @@ def test_every_cro_coverage_preview_retains_its_complete_list(
         assert not overflow
         if kind == "unreported":
             assert f"- No finding was reported for {count} issuer(s): {', '.join(values)}." in index
+        elif kind == "uncounted":
+            assert f"from this many of its filings: {', '.join(values)}." in index
         elif kind == "missing_evidence":
             assert (
                 f"- The analysis records {count} gap(s) in what could be read, among them:" in index
@@ -338,6 +351,7 @@ def _packet(tmp_path: Path) -> AlternativeEvidencePacket:
 
 def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """requirement (S2): every excerpt under its alias, near-identical ones
     shown by the words that differ and still citable, the index first with
@@ -417,6 +431,69 @@ def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
         assert sorted(material_aliases) == sorted(
             alias for alias, span in aliases.items() if span.entity_id in scope
         )
+
+    from alphalattice.control.product_host.composition import evidence_tryout
+
+    example = packet.spans[0]
+    document = next(
+        document
+        for document in packet.document_set.documents
+        if document.semantic_handle == example.document_handle
+    )
+    handles = ("DOC-FIRST", "DOC-SECOND", "DOC-THIRD")
+    trial = replace(
+        packet,
+        document_set=packet.document_set.model_copy(
+            update={
+                "documents": tuple(
+                    document.model_copy(update={"semantic_handle": handle}) for handle in handles
+                )
+            }
+        ),
+        spans=tuple(
+            example.model_copy(
+                update={
+                    "document_handle": handle,
+                    "span_handle": f"SPAN-TRIAL-{index}",
+                    "excerpt": f"Filing {index}. " + ("River flows north. " * (index * 13)),
+                    "table_view": None,
+                }
+            )
+            for index, handle in enumerate(handles, 1)
+        ),
+    )
+    scope = evidence_tryout.TryoutEvidenceScope(
+        UUID(int=1),
+        date(2026, 9, 30),
+        (document.entity_id,),
+        (evidence_tryout.ReviewedHolding("listing", "Held", 0.2),),
+        ("Other",),
+        unranked=("SPCX",),
+    )
+    assert "SPCX" in scope.coverage() and "SPCX" not in replace(scope, unranked=()).coverage()
+    arguments = {"task_procedure": "Cite each fact.", "instructions": ()}
+    _, selected, limit = evidence_tryout.fit_tryout_bundle(trial, scope, **arguments)
+    assert selected == frozenset(handles) and limit == 3
+    for bound in (2, 1):
+        expected = frozenset(handles[:bound])
+        sized = render_analyst_bundle(
+            trial,
+            task_procedure=arguments["task_procedure"],
+            instructions=(scope.coverage(bound),),
+            document_handles=expected,
+        )
+        monkeypatch.setattr(
+            evidence_tryout,
+            "ANALYST_SESSION_BYTES",
+            sum(len(body.encode("utf-8")) for _, body in sized.files),
+        )
+        smaller, selected, limit = evidence_tryout.fit_tryout_bundle(trial, scope, **arguments)
+        assert (selected, limit) == (expected, bound)
+        assert scope.coverage(bound) in smaller.text("README.md")
+        assert f"Filing {bound + 1}." not in "\n".join(body for _, body in smaller.files)
+    monkeypatch.setattr(evidence_tryout, "ANALYST_SESSION_BYTES", 1)
+    with pytest.raises(ValueError, match=r"tryout\.review_too_large"):
+        evidence_tryout.fit_tryout_bundle(trial, scope, **arguments)
 
 
 CONTROLS = (
@@ -577,6 +654,7 @@ def test_the_review_bundle_states_the_holdings_once_and_packs_the_findings() -> 
     bundle = render_review_bundle(dossier, task_procedure="Review.")
     assert len(_within_bounds(bundle)) == 1
     text = bundle.text("README.md")
+    assert "your opinion for the book's owner" in " ".join(text.split())
     assert text.count("| AAPL |") == 1
     expected_held = sum(issuer.ending_weight > 0 for issuer in dossier.issuers)
     count = re.search(r"## Holdings \((\d+) held", text)

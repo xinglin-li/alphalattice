@@ -41,6 +41,7 @@ def host_sleeps(host: _Host) -> list[float]:
 
 class _Host:
     goal = None
+    workspace_purpose = None
     timeout = 60
 
     def __init__(
@@ -53,6 +54,7 @@ class _Host:
     ) -> None:
         self.workspace, self.clock, self.kind = workspace, clock, kind
         self.arrival, self.restart = arrival, restart
+        self.open_until = float("inf")  # when the person closes the Workbench
         self.reads: list[float] = []
         self.requests: list[dict[str, Any]] = []
         self.task, self.trial, self.goal_id = (str(uuid4()) for _ in range(3))
@@ -90,6 +92,11 @@ class _Host:
             }
         if self.kind == "committee":
             return {"status": "COMMITTEE_FLOOR", "for_you": [1] if arrived else []}
+        if self.kind == "question":
+            body = {"status": "PENDING_DECISIONS", "decision_id": self.task, "detail": "Asked."}
+            if arrived:
+                return {**body, "answered": {"choice": "approve", "road": "page"}}
+            return {**body, "workbench_open": self.open_until > self.clock.now}
         if self.kind == "trial":
             return {
                 "status": "FEATURE_TRIAL",
@@ -178,6 +185,36 @@ def test_every_cli_wait_reads_at_its_cap(
         assert all(0 < r["wait_seconds"] <= 20 for r in later), later
         assert all(r["goal_seen"] == "0" * 16 for r in later if kind == "goal")
         assert [s for s in clock.sleeps if s] == host_sleeps(host)
+
+
+@pytest.mark.proves("local_application.a_questions_wait_ends_by_itself")
+@pytest.mark.parametrize(
+    ("answered", "closed", "ends", "code"),
+    [
+        pytest.param(30.0, None, 40.0, 0, id="at-the-answer"),
+        pytest.param(None, 30.0, 40.0, 0, id="when-the-workbench-closes"),
+        pytest.param(None, None, 110.0, 3, id="at-its-two-minutes"),
+    ],
+)
+def test_a_questions_wait_ends_by_itself(
+    tmp_path, monkeypatch, capsys, answered, closed, ends, code, native_host_services
+) -> None:
+    """`decision wait` holds an agent's turn only while the answer can still come on the page,
+    inside a tool call's two minutes; each of its reads waits at the Host."""
+    clock = _Clock()
+    host = _Host(tmp_path, clock, "question", answered)
+    host.open_until = closed or float("inf")
+    _fake_time(monkeypatch, clock)
+    monkeypatch.setattr(client, "LocalResearchClient", lambda *_a, **_k: host)
+    command = ["decision", "wait", "--decision", host.task, "--view", "full"]
+    ended = cli.main(
+        ["--workspace", str(tmp_path), *command], serve=lambda _: pytest.fail("no serve")
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert (ended, clock.now) == (code, pytest.approx(ends)), answer
+    assert bool(answer["data"].get("answered")) is (answered is not None)
+    assert (answer["data"].get("wait_status") == "MAX_WAIT_REACHED") is (code == 3)
+    assert all(0 < r["wait_seconds"] <= 20 for r in host.requests)
 
 
 @pytest.mark.parametrize("kind", ["goal", "activity-task", "committee"])

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -24,10 +24,6 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceMaintenanceRequest,
     WorkspaceValuationGrant,
     WorkspaceValuationReceipt,
-    full_history_audit_requirement,
-)
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
 )
 from alphalattice.control.data_platform.preflight import (
     resolve_trading_session_authority,
@@ -181,24 +177,17 @@ class WorkspaceDataChanges:
         readiness: WorkspaceReadinessGate,
         observed_at: datetime,
         obligations: BookObligations,
-        valuation_grants: tuple[WorkspaceValuationGrant, ...] = (),
-        target_session: date | None = None,
     ) -> WorkspaceDataChange | None:
-        """Derive a universe change or verified full-history audit proposal from owner evidence.
+        """Derive a universe change from owner evidence; a changed price is the update's own work.
 
         Args:
             state: Current workspace input status against which a change is proposed.
             readiness: Owner that assesses current membership/source readiness.
             observed_at: Operational observation clock; callers supply an aware instant.
             obligations: Book-head identities and listing obligations retained by each book root.
-            valuation_grants: Existing held-listing valuation grants to preserve.
-            target_session: Market session targeted by this operation.
 
         Returns:
             A sealed change proposal, or None when no change is required.
-
-        Raises:
-            ValueError: Recorded full-history requirements cannot be verified.
         """
         market = readiness.market_data
         decision = readiness.assess(observed_at=observed_at)
@@ -227,56 +216,7 @@ class WorkspaceDataChanges:
                 if retained
                 else None,
             )
-        registry = DuckDbWorkspaceMaintenanceRegistry(
-            market.database.path, gate=self.gate, initialize=False
-        )
-        cycle = registry.latest_cycle(manifest.profile.market_profile_id)
-        required: set[str] = set()
-        if cycle is not None and cycle.failure_code == "data.full_history_audit_approval_required":
-            # The run this cycle keyed its listings under: a membership change's working child
-            # or a granted audit gives it an id its sealed request does not.
-            scope = registry.market_data_scope(cycle.cycle_id)
-            maintenance_id = (
-                scope["maintenance_id"]
-                if scope is not None
-                else current_universe_maintenance_id(
-                    market.load_universe_manifest_revision(cycle.request.membership_revision),
-                    as_of_session=cycle.request.target_market_session,
-                    authorized_full_history_listing_ids=cycle.request.full_history_listing_ids,
-                )
-            )
-            required.update(
-                v.listing_id
-                for v in market.current_universe_maintenance_listings(maintenance_id)
-                if v.failure_code == "data.full_history_audit_approval_required"
-            )
-            evidence = full_history_audit_requirement(cycle.request, tuple(required))
-            if not required or evidence not in cycle.effect_receipts:
-                raise ValueError("workspace_data_update.audit_requirement_unverified")
-        if target_session is not None:
-            scopes = [
-                build_quality_filtered_research_manifest(
-                    g.manifest, eligible_listing_ids=g.listing_ids
-                )
-                for g in valuation_grants
-            ]
-            formation = self.formation_scope(state)
-            if formation is not None:
-                scopes.append(formation)
-            for scope in scopes:
-                identity = current_universe_maintenance_id(scope, as_of_session=target_session)
-                required.update(
-                    v.listing_id
-                    for v in market.current_universe_maintenance_listings(identity)
-                    if v.failure_code == "data.full_history_audit_approval_required"
-                )
-        if not required:
-            return None
-        return WorkspaceDataChange.seal(
-            action="FULL_HISTORY_AUDIT",
-            full_history_listing_ids=tuple(sorted(required)),
-            book_heads=heads,
-        )
+        return None
 
     @staticmethod
     def valuation_scopes(plan: WorkspaceDataUpdatePlan) -> tuple[UniverseManifest, ...]:
@@ -571,7 +511,6 @@ class WorkspaceDataChanges:
             ValueError: Cancellation, required full-history approval or unavailable valuation
                 prevents completion.
         """
-        market = MarketDataRepository(self.root)
         receipts = []
         for manifest in self.valuation_scopes(plan):
             runner = self._quote_runner(plan, manifest, provider)
@@ -581,14 +520,7 @@ class WorkspaceDataChanges:
                     raise ValueError("workspace_data_update.valuation_cancelled")
                 outcome = runner.run(observed_at=observed_at, work_budget=1)
             if outcome.status is not CurrentUniverseMaintenanceStatus.COMPLETED or outcome.failed:
-                rows = market.current_universe_maintenance_listings(runner.maintenance_id)
-                raise ValueError(
-                    "data.full_history_audit_approval_required"
-                    if any(
-                        v.failure_code == "data.full_history_audit_approval_required" for v in rows
-                    )
-                    else "workspace_data_update.held_valuation_unavailable"
-                )
+                raise ValueError("workspace_data_update.held_valuation_unavailable")
             receipt = WorkspaceValuationReceipt.seal(
                 plan_hash=plan.content_hash,
                 manifest=manifest,
@@ -650,7 +582,8 @@ class WorkspaceDataChanges:
                     listing_id=v.listing_id,
                     provider=provider.name,
                     requested_as_of=plan.request.target_market_session,
-                    now=plan.request.request_clock,
+                    # as of when its price came, which is after the plan was made
+                    now=v.updated_at.replace(tzinfo=UTC),
                 )
                 is None
                 for v in rows
@@ -687,7 +620,6 @@ class WorkspaceDataChanges:
             max_workers=worker_width(2),
             mutation_gate=self.gate,
             full_audit_listing_ids=approved,
-            full_history_escalation_listing_ids=approved,
             trading_session_authority=resolve_trading_session_authority(
                 start=covered[0] if covered else plan.request.target_market_session,
                 end=plan.request.target_market_session,

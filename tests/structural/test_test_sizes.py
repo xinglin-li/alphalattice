@@ -36,6 +36,7 @@ PLAIN_LAYER_EXPECTED = {
 }
 # The cases needing their own session: a checkout, plugin, lane, timing probe or in-process check.
 OWN_SESSION = (
+    "builtin-",
     "fd-provenance",
     "inventory-",
     "load-",
@@ -307,6 +308,35 @@ def inventory_readers(tmp_path: Path, case: str, refused: bool) -> None:
         guard.references([reader])
 
 
+def unnamed_builtins(tmp_path: Path, case: str) -> None:
+    """A built-in that names no module is judged by its type's: a NamedTuple's constructor holds
+    the tuple's own, and a socket's or a database's stays refused, by name."""
+    import _socket
+    import sqlite3
+    from contextlib import closing
+    from typing import NamedTuple
+
+    from devtools.testing.contracts import LayerContract
+
+    guard = LayerContract("unit", tmp_path)
+
+    class Pair(NamedTuple):
+        left: int
+
+    with closing(_socket.socket()) as raw, closing(sqlite3.connect(":memory:")) as opened:
+        reached, module = {
+            "builtin-named-tuple": (Pair, None),
+            "builtin-socket-method": (raw.recv, "_socket"),
+            "builtin-socket-constructor": (_socket.socket.__new__, "_socket"),
+            "builtin-database-method": (opened.execute, "sqlite3"),
+        }[case]
+        if module is None:
+            guard.references([reached])
+        else:
+            with pytest.raises(AssertionError, match=f"unit dependency {module}"):
+                guard.references([reached])
+
+
 @pytest.mark.proves("testing.layer_contract")
 @pytest.mark.parametrize(
     "case,layer,header,body,refused",
@@ -338,6 +368,9 @@ def test_explicit_layers_refuse_resources_and_keep_their_execution_bound(
         return
     if case.startswith("inventory-"):
         inventory_readers(tmp_path, case, refused)
+        return
+    if case.startswith("builtin-"):
+        unnamed_builtins(tmp_path, case)
         return
     if case == "load-import-clock-threads":
         import_clock_threads(tmp_path, monkeypatch)
@@ -594,7 +627,9 @@ def _memory_checks_read_no_host():
                 "@pytest.hookimpl(wrapper=True, tryfirst=True)\n"
                 "def pytest_runtest_makereport(item, call):\n"
                 + f" call.duration = {{'setup': 0.4, 'call': {call_seconds}, "
-                "'teardown': 0.2}[call.when]\n return (yield)\n",
+                "'teardown': 0.2}[call.when]\n return (yield)\n"
+                "def pytest_runtest_logfinish():  # the record goes when the first case ends\n"
+                " open('node-seconds.json', 'w').close()\n",
                 encoding="utf-8",
             )
             phase_args += ["-p", "size_phase"]
@@ -640,11 +675,21 @@ def _memory_checks_read_no_host():
             shard = root / "scripts/release/public_test_shard.py"
             (tmp_path / shard.name).write_bytes(shard.read_bytes())
             phase_args += ["-p", shard.stem]
+    recorded = tmp_path / "node-seconds.json"
+    if "-nodes-" in case:  # the seconds the stage says this case takes on the nodes; its limit is 1
+        file = "test_other.py" if case.endswith("none") else target.name
+        rows = dict.fromkeys(
+            (f"tests/{layer}/{file}::test_sample{again}" for again in ("", "[1]", "[2]")),
+            1.1 if case.endswith("slow") else 0.2,
+        )
+        written = "{" if case.endswith("unreadable") else json.dumps({"nodes": rows})
+        recorded.write_text(written, encoding="utf-8")
     result = _layer_child(
         root,
         tmp_path,
         target,
         phase_args,
+        ALPHALATTICE_PIPELINE_NODE_SECONDS=str(recorded) if "-nodes-" in case else "",
         ALPHALATTICE_TEST_LANE="merge"
         if case in {"size-live-large-merge", "size-live-large-missing"}
         else "nightly"
@@ -754,7 +799,12 @@ def _memory_checks_read_no_host():
                 "size-live-factory-teardown",
                 "size-live-xdist",
                 "size-live-time-over",
+                "size-live-time-nodes-slow",
+                "size-live-time-nodes-none",
+                "size-live-time-nodes-unreadable",
             }
+            else "Timeout"
+            if case == "size-live-nodes-hang"
             else "test_size.admission_unmeasured"
             if case in {"size-live-skip", "size-live-skip-other"}
             else "testing.layer_contract"
@@ -847,9 +897,18 @@ def _memory_checks_read_no_host():
             assert rows[0]["database"] is True
         if case == "observe-network":
             assert rows[0]["network"] is True
-    if case in {"own-cpu-over", "size-live-time-over", "size-live-over"}:  # over on seconds only
+    if case.startswith("size-live-time-nodes-"):
+        said = "1.1 s here, 0.2 s on the nodes, limit 1 s"
+        noted = [p.get("value") for p in ET.parse(tmp_path / "child.xml").iter("property")]
+        fast = 2 if case.endswith("fast") else 0  # both cases, from the one reading of the record
+        assert noted.count(said) == fast and output.count(f"]: {said}") == fast, output
+        named = "test_size.node_seconds_unreadable" in output and str(recorded) in output
+        assert named == case.endswith("unreadable"), output
+    over = {"own-cpu-over", "size-live-time-over", "size-live-over"}  # the last on bytes
+    if case in over or case.startswith("size-live-time-nodes-"):
         logged = (tmp_path / "events.log").read_text("utf-8")
-        assert ('"event": "TIMEOUT"' in logged) == (case != "size-live-over"), logged
+        alone = case not in {"size-live-over", "size-live-time-nodes-fast"}  # measured again alone
+        assert ('"event": "TIMEOUT"' in logged) == alone, logged
         if case == "size-live-time-over":
             assert '"heavy_place_holders": [{"line": "probe", "path": "h"}]' in logged, logged
 
@@ -944,10 +1003,14 @@ def test_collection_resolves_owned_size_or_names_the_conflict(
         data = json.dumps(nodes)
         assert len(data) > 32767
         path.write_text(data, encoding="utf-8")
+        wide = tmp_path / "tests/test_wide.py"
+        wide.parent.mkdir()
+        wide.write_text("".join(f"def test_case_{i}(): pass\n" for i in range(1400)), "utf-8")
         monkeypatch.delenv("ALPHALATTICE_PIPELINE_EVENTS", raising=False)
         monkeypatch.delenv("WK_SUITE_PLUGIN", raising=False)
         monkeypatch.setenv("ALPHALATTICE_PIPELINE_REQUIRED_TESTS", "@" + str(path))
-        config = SimpleNamespace(option=SimpleNamespace(deselect=["tests/test_wide.py"]), stash={})
+        option = SimpleNamespace(deselect=["tests/test_wide.py"])
+        config = SimpleNamespace(option=option, stash={}, rootpath=tmp_path)
         with suppress(pytest.UsageError):
             collection.pytest_configure(config)
         assert config.stash.get(collection.REQUIRED) == (tuple(nodes), ("tests/test_wide.py",))
@@ -965,6 +1028,15 @@ def test_collection_resolves_owned_size_or_names_the_conflict(
         monkeypatch.setenv("ALPHALATTICE_PIPELINE_REQUIRED_TESTS", json.dumps(nodes[:1]))
         collection.pytest_configure(config)
         assert config.stash[collection.REQUIRED][0] == tuple(nodes[:1])
+        # 12-24: a test moved into a class was asked for by its old name, and two full runs filled
+        # their shared books for 13 and 25 minutes before a worker said so
+        wide.write_text("class TestWide:\n    def test_case_0(self, x): pass\n", "utf-8")
+        with pytest.raises(pytest.UsageError, match=r"missing tests/test_wide.py::test_case_0;"):
+            collection.pytest_configure(config)
+        moved = ["tests/test_wide.py::TestWide::test_case_0[1]"]
+        monkeypatch.setenv("ALPHALATTICE_PIPELINE_REQUIRED_TESTS", json.dumps(moved))
+        collection.pytest_configure(config)
+        assert config.stash[collection.REQUIRED][0] == tuple(moved)
         return
     if declared == ("commit-tier",):
         from devtools.testing import collection

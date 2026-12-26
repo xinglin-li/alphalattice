@@ -1,0 +1,228 @@
+"""A research as the log holds it: a goal's question, and what was tried for it.
+
+A try works for a goal when an idea stated on that goal is its own, or names it: a file another
+research had judged joins under a new idea and its entry never changes (`history_file_tries`).
+Everything here is read from the log, as it stood at any moment; nothing is stored, and what a
+result means is not said. The files a bar counts are the whole store's, whatever research asked.
+The studies run for the goal stand beside its files (`history_studies`), and an idea written on
+the goal that nothing was asked under is still to test.
+"""
+
+from __future__ import annotations
+
+import json
+from bisect import bisect_right
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from operator import itemgetter
+from typing import Any, Final, NamedTuple
+
+from alphalattice.foundation.data_layer import project
+from alphalattice.foundation.data_layer.history_file_results import TryResult, try_result
+from alphalattice.foundation.data_layer.history_file_tries import (
+    FIRST_STARTS,
+    METHOD,
+    require_goal,
+)
+from alphalattice.foundation.data_layer.history_studies import Study, studies
+from alphalattice.foundation.data_layer.log import HostLog
+
+_OPEN: Final = frozenset({"registered", "running"})
+_QUESTION: Final = (
+    "SELECT json_extract(e.attrs, '$.title'), x.text, o.recorded_us"
+    " FROM goal g JOIN event o ON o.seq = g.set_seq JOIN event e ON e.seq = (SELECT max(s.seq)"
+    " FROM event s WHERE s.type = 'goal.set' AND s.subject_id = g.goal_id AND s.seq <= ?)"
+    " LEFT JOIN event_text x ON x.seq = e.seq WHERE g.goal_id = ?"
+)
+"""A goal's title and question as they stood at an event, and when it was opened."""
+_BEGUN: Final = f"SELECT json_group_array(seq) FROM ({FIRST_STARTS})"
+_TRIES: Final = (
+    "SELECT json_group_array(json_object("
+    "'trial_id', t.trial_id, 'file', json_extract(r.params, '$.file'),"
+    " 'label', json_extract(t.context, '$.label'), 'idea', x.text,"
+    " 'parent', json_extract(t.context, '$.parent'),"
+    " 'joined', h.hypothesis_id <> t.hypothesis_id, 'asked_us', e.recorded_us,"
+    " 'asked_seq', e.seq, 'state', t.state, 'ended_seq', t.ended_seq,"
+    " 'started_seq', (SELECT min(b.seq) FROM event b WHERE b.type = 'trial'"
+    " AND b.subject_id = t.trial_id AND b.phase = 'started')))"
+    " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq JOIN event_text x ON x.seq = e.seq"
+    " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
+    " JOIN trial t ON t.trial_id = coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id'))"
+    " JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " WHERE h.goal_id IS ? AND e.workspace_id = ? AND r.method_id = ? AND e.seq <= ?"
+)
+
+
+_TO_TEST: Final = (
+    "SELECT json_group_array(json_array(x.text, e.recorded_us) ORDER BY e.seq)"
+    " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq JOIN event_text x ON x.seq = e.seq"
+    " WHERE h.goal_id = ? AND e.seq <= ?"  # the goal is the workspace's own: `require_goal`
+    " AND json_extract(e.attrs, '$.statement_id') IS NOT NULL"
+    " AND (h.standing = 'open' OR h.standing_seq > ?) AND NOT EXISTS (SELECT 1 FROM trial t"
+    " WHERE t.hypothesis_id = h.hypothesis_id AND t.registered_seq <= ?)"
+)
+_RESEARCHED: Final = (
+    "SELECT json_group_array(goal_id ORDER BY last DESC) FROM"
+    " (SELECT goal_id, max(seq) AS last FROM"
+    " (SELECT w.goal_id, t.registered_seq AS seq FROM trial_scope w"
+    " JOIN trial t ON t.trial_id = w.trial_id WHERE w.workspace_id = ?"
+    " UNION ALL SELECT h.goal_id, h.stated_seq FROM hypothesis h"
+    " JOIN event e ON e.seq = h.stated_seq WHERE e.workspace_id = ?) GROUP BY goal_id)"
+)
+
+
+_FILES: Final = (
+    "SELECT json_extract(r.params, '$.file'), (SELECT json_extract(p.params, '$.file')"
+    " FROM trial f JOIN recipe p ON p.recipe_key = f.recipe_key"
+    " WHERE f.trial_id = json_extract(t.context, '$.parent'))"
+    " FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " WHERE t.trial_id = ? AND s.workspace_id = ?"
+)
+
+
+_GOALS_OF: Final = (
+    "SELECT json_group_object(s.task_id, s.goal_id) FROM json_each(?) n"
+    " JOIN task_scope s ON s.task_id = n.value WHERE s.goal_id IS NOT NULL"
+)
+
+
+class Idea(NamedTuple):
+    """An idea written on a goal before anything was tried for it."""
+
+    text: str
+    stated_us: int
+
+
+class ResearchTry(NamedTuple):
+    """One file's try as a research holds it."""
+
+    trial_id: str
+    file: str
+    label: str
+    idea: str
+    """What this research asked it under."""
+    parent: str | None
+    """The try it was changed from."""
+    joined: bool
+    """Whether it was tried before this research asked it, and gave the result it had."""
+    asked_us: int
+    """When this research asked it."""
+    state: str
+    files_then: int | None
+    """How many files the store had tried when it started, itself among them; None until then."""
+    result: TryResult | None
+    """What it came to; None while it is open, and when a person stopped it."""
+
+
+@dataclass(frozen=True, slots=True)
+class Research:
+    """A goal's question and its tries, in the order they were asked; for no goal, the
+    workspace's loose tries."""
+
+    title: str | None
+    objective: str | None
+    began_us: int | None
+    """When its goal was opened; the first loose try's moment for no goal."""
+    files_now: int
+    tries: tuple[ResearchTry, ...]
+    studies: tuple[Study, ...] = ()
+    to_test: tuple[Idea, ...] = ()
+    """The ideas written on its goal that no try was asked under, in the order written."""
+
+
+def research(
+    log: HostLog,
+    workspace: str,
+    goal: str | None,
+    *,
+    known_us: int | None = None,
+    apart: Collection[str] = (),
+) -> Research:
+    """The research of `goal` in `workspace`, as the log stood at `known_us`, or stands. A study
+    whose method is in `apart` answers no question and is left out.
+
+    Raises:
+        DataError: The workspace held no such goal then.
+    """
+    with log.reading() as con:
+        until = con.execute(
+            "SELECT ifnull(max(seq), 0) FROM event WHERE ? IS NULL OR recorded_us <= ?",
+            (known_us, known_us),
+        ).fetchone()[0]
+        require_goal(con, workspace, goal, until)
+        method = project.lineage(con, "method", METHOD)
+        begun = sorted(json.loads(con.execute(_BEGUN, (method,)).fetchone()[0]))
+        asked = json.loads(con.execute(_TRIES, (goal, workspace, method, until)).fetchone()[0])
+        known = (as_known(row, begun, until) for row in sorted(asked, key=itemgetter("asked_seq")))
+        tries = tuple(
+            one if one.state in _OPEN else one._replace(result=try_result(con, one.trial_id))
+            for one in known
+        )
+        ran = studies(con, workspace, goal, until, apart=apart)
+        written = con.execute(_TO_TEST, (goal, until, until, until)).fetchone()[0]
+        tested = {one.idea for one in tries}
+        title, objective, began = (
+            (None, None, min((one.asked_us for one in (*tries, *ran)), default=None))
+            if goal is None
+            else con.execute(_QUESTION, (until, goal)).fetchone()
+        )
+    ideas = (Idea(*one) for one in json.loads(written))
+    return Research(
+        title=title,
+        objective=objective,
+        began_us=began,
+        files_now=bisect_right(begun, until),
+        tries=tries,
+        studies=ran,
+        to_test=tuple(one for one in ideas if one.text not in tested),
+    )
+
+
+def researched(log: HostLog, workspace: str) -> tuple[str | None, ...]:
+    """The goals of `workspace` something was tried or stated for, the one asked last first; None
+    among them stands for its loose tries."""
+    return tuple(json.loads(log.read(_RESEARCHED, (workspace, workspace))[0][0]))
+
+
+def goals_of(log: HostLog, tasks: Iterable[str]) -> dict[str, str]:
+    """The goal each of `tasks` ran for, its own or that of the Task around it; one that ran for
+    none is not there."""
+    found: dict[str, str] = json.loads(log.read(_GOALS_OF, (json.dumps(list(tasks)),))[0][0])
+    return found
+
+
+def files_of(log: HostLog, workspace: str, trial: str) -> tuple[str | None, str | None]:
+    """The file a try of `workspace` judged and the one it was changed from, each by its hash;
+    None for what it has none of."""
+    found = log.read(_FILES, (trial, workspace))
+    return (found[0][0], found[0][1]) if found else (None, None)
+
+
+def as_known(row: Mapping[str, Any], begun: Sequence[int], until: int) -> ResearchTry:
+    """A try as it stood at the event `until`, before its result is read. `begun` holds where each
+    file of the store first started, in order."""
+    started, ended = (
+        row[seq] is not None and row[seq] <= until for seq in ("started_seq", "ended_seq")
+    )
+    said = {name: row[name] for name in ("trial_id", "file", "label", "idea", "parent")}
+    return ResearchTry(
+        **said,
+        joined=bool(row["joined"]),
+        asked_us=row["asked_us"],
+        state=row["state"] if ended else "running" if started else "registered",
+        files_then=bisect_right(begun, row["started_seq"]) if started else None,
+        result=None,
+    )
+
+
+__all__ = [
+    "Idea",
+    "Research",
+    "ResearchTry",
+    "as_known",
+    "files_of",
+    "goals_of",
+    "research",
+    "researched",
+]

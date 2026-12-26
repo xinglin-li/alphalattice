@@ -1,9 +1,13 @@
 /* Exact-book review pages: owner facts and context-bound drafts, receipts and reads. */
 const LiveReview = (() => {
-  const pages=new Set(['books','evidence','evidence-stream','evidence-reading','report','handoff']);
+  const pages=new Set(['evidence','evidence-stream','evidence-reading','report','handoff']);
+  // the desk's own pages: at a plain address the first two show a review instead (LiveVerdict)
+  const here=()=>pages.has(app.page) && !(typeof LiveVerdict!=='undefined' && LiveVerdict.shows());
+  const deskKey=(page)=>['evidence','evidence-stream'].includes(page) ? '1' : '';
   const EVIDENCE_KIND='alternative_evidence.document_intelligence', REVIEW_KIND='chief_risk_officer.portfolio_review';
   const PREPARE_WORDS='Prepare exact evidence for external analysis.', PREPARE_BOOK_WORDS='Prepare exact evidence for every unit of the book.';
-  const preparing=(goal)=>goal===PREPARE_WORDS || goal===PREPARE_BOOK_WORDS; // one packet's preparation, or a book's coverage run (10.8)
+  const PREPARE_TRIAL_WORDS="Review the five-minute trial's ranked holdings.";
+  const preparing=(goal)=>goal===PREPARE_WORDS || goal===PREPARE_BOOK_WORDS || goal===PREPARE_TRIAL_WORDS;
   const DRAFT_CONTEXTS=16;
   const S={key:null,selector:null,pin:'',view:null,readPage:'',ledgers:new Map(),ledgerTopic:'',status:'empty',error:'',refusal:'',revision:0,bundleRev:0,busy:'',bookDate:'',
     preview:null,packet:null,dossier:null,role:'analyst',drafts:{analyst:'',cro:''},draftEdit:{analyst:0,cro:0},draftsPersisted:true,draftsNote:'',editorNote:'',lastRefusal:null,packetTask:'',packetUnit:'',finding:null,exportRequest:null,unitless:null,
@@ -120,10 +124,10 @@ const LiveReview = (() => {
   const prepareTasks=()=>evidenceTasks().filter(v=>v.total_stage_count===6 || preparing(v.goal_summary));
   function routeContext() {return S.selector ? {review_selector:JSON.stringify(S.selector),review_publication:S.pin,prepared_task:S.packetTask,prepared_unit:S.packetTask ? S.packetUnit : '',view_entity_id:S.viewFilter.entity,view_topic:S.viewFilter.topic,view_last_days:S.viewFilter.days,work:S.work?.task || '',review_lists:Object.keys(S.collections).length ? JSON.stringify(S.collections) : '',report_count:S.reportCount,report_conclusion:S.reportConclusion} : {work:S.work?.task || ''};}
   // the route rewritten in place: every review key is stated, so a cleared one leaves the route
-  const routeUpdate=(extra={})=>({review_selector:'',review_publication:'',prepared_task:'',prepared_unit:'',view_entity_id:'',view_topic:'',view_last_days:'',work:'',review_lists:'',report_count:'',report_conclusion:'',...routeContext(),...extra});
+  const routeUpdate=(extra={})=>({review_selector:'',review_publication:'',prepared_task:'',prepared_unit:'',view_entity_id:'',view_topic:'',view_last_days:'',work:'',review_lists:'',report_count:'',report_conclusion:'',parts:app.page==='report' ? hashParams().get('parts') || '' : '',reach:'',desk:deskKey(extra.page || app.page),...routeContext(),...extra}); // `parts`: a dated review's own parts, in place of the day's report
   /* The route (page and review keys) is remembered whenever this module writes it; a render
    * whose route differs was navigated by the reader and supersedes every pending intent. */
-  const routeSignature=()=>{const q=hashParams();return ['page','review_selector','review_publication','prepared_task','prepared_unit','view_entity_id','view_topic','view_last_days','work','review_lists','report_count','report_conclusion'].map(k=>q.get(k) || '').join('\u0001');};
+  const routeSignature=()=>{const q=hashParams();return ['page','desk','review_selector','review_publication','prepared_task','prepared_unit','view_entity_id','view_topic','view_last_days','work','review_lists','report_count','report_conclusion'].map(k=>q.get(k) || '').join('\u0001');};
   const repaintMain=()=>(typeof patchMain==='function' ? patchMain : render)(); // a read's start and finish repaint by the diff: the page never shakes (the user's reading, 2026-09-22)
   const writeRoute=(update)=>{replaceHash(update);S.routeSig=routeSignature();};
   /* A choice that changes what the page holds is a level: the address is pushed, so `<-` returns to the one before it (law 86, the way back). A view's filter or a search is not a level (writeRoute). Without a history (the harness) it is a replace. */
@@ -131,9 +135,9 @@ const LiveReview = (() => {
   function leaveReads(page) {
     if(!pages.has(page))return;
     S.nav++;S.bundleRev++;S.revision++; // every departed page's auxiliary reads lose their state-writing generation
-    if(S.readPage===page || !pages.has(app.page) || app.page==='books') {
+    if(S.readPage===page || !here()) {
       S.readPage='';
-      if(S.status==='loading' || S.status==='refreshing' || !pages.has(app.page) || app.page==='books')S.status='empty';
+      if(S.status==='loading' || S.status==='refreshing' || !here())S.status='empty';
     }
     S.previewPending=false;S.storagePending=false;S.exportPending=false;S.retainedPending=false;
     if(S.work)S.work.reading=false;
@@ -252,8 +256,6 @@ const LiveReview = (() => {
       // an identical projection is the same read: what was read under it (the dossier, the packet) stays bound; a changed one is a new read generation
       if(!S.view || JSON.stringify(view)!==JSON.stringify(S.view))S.readGen+=1;
       S.view=view;S.status='ready';const addressed=Data.navigationCurrent(navigation);adoptPacketRequest(view,addressed);if(addressed)navigation=Data.navigationIntent();if(view.book?.formation_session)S.bookDate=view.book.formation_session;
-      // law 123: a book page with no book chosen and none the owner defaults to opens Books, the Home
-      if(view.state==='NO_BOOK_TO_REVIEW' && !S.selector && Data.navigationCurrent(navigation) && pages.has(app.page) && app.page!=='books'){app.page='books';replaceHash({page:'books'});render();return;}
       // a cold link names the object read in the inspector (`review_item`): it opens once the view is here
       const linked=hashParams().get('review_item'); if(linked && Window.inspectorMode()!=='evidence') queueMicrotask(()=>{ if(S.view && ticket===S.revision && Data.navigationCurrent(navigation)) setItemQuiet(linked); });
       // the owner's default book becomes the exact selector of this page
@@ -271,7 +273,8 @@ const LiveReview = (() => {
   /* The route is the reader's exact selection (book, pin, prepared Task, followed Task); a
    * change to any is adopted, after an open only while its book and pin are still current. */
   function ensure() {
-    if(!pages.has(app.page) || app.page==='books' || Data.workspaceStatus!=='ready') return;
+    if(!here() || Data.workspaceStatus!=='ready') return;
+    if(typeof DayReport!=='undefined' && DayReport.on()) return; // a day's report is the one page shown, and reads itself
     const h=hashParams();
     let selector=null;
     try { selector=h.get('review_selector') ? JSON.parse(h.get('review_selector')) : Data.raw()?.reviewSelector || null; }
@@ -295,7 +298,7 @@ const LiveReview = (() => {
     if(S.selector && (task!==S.packetTask || unit!==S.packetUnit) && S.status==='ready'){S.packetTask=task;S.packetUnit=unit;S.packet=null;S.pending=null;S.reading=null;S.spanPage=0;loadDrafts();S.routeSig=routeSignature();render();}
     if(restoreLists() || viewChanged) repaintMain(); // Back/Forward may change only the view keys while the same cell stays open.
     if(work && work!==(S.work?.task || '') && !S.work?.reading){void watch(work,true);}
-    if(ready() && app.page==='report' && isUpdateBook() && S.deliveryAttempt!==S.key+'|'+(S.pin || workingPublication())) void assembleDelivery(true);
+    if(ready() && app.page==='report' && isUpdateBook() && S.deliveryAttempt!==deliveryAttemptKey()) void assembleDelivery(true);
     if(ready() && pages.has(app.page) && !S.preview && !S.previewPending && !historical() && !S.refusal) inspectSources(null,app.page!=='evidence-stream'); // every page's rail reads the store's state; one read at a time, or the patch -> ensure -> read chain never ends
     if(ready() && (app.page==='report' || (app.page==='handoff' && (reviewPublished() || historical()))) && !S.error && (!S.exportDoc || S.exportDoc.hash!==(S.pin || workingPublication())) && (workingPublication() || S.pin)) readExport(null,app.page!=='report'); // a painted report of another reading stays until this one's arrives; the Review page reads the published dispositions from it
   }
@@ -762,7 +765,7 @@ const LiveReview = (() => {
   function holdingsReading(o) {
     const h=o.holdings, docs=issuerDocs(o.id), candidates=(S.preview?.source_candidates || []).filter(c=>c.entity_id===o.id);
     const facts=kv([[t('Holding'),stateLine(h.state,{next:''})],...(h.unit ? [[t('Unit'),html`<span class="mono">${h.unit}</span>`]] : []),...(h.cik ? [[t('CIK'),html`<span class="mono">${h.cik}</span>`]] : []),[t('Held documents'),count(h.held)],...(h.types.length ? [[t('Filings'),typeWords(h.types)]] : []),...(h.latest ? [[t(h.live ? 'Latest accepted' : 'Latest available'),when(h.latest)]] : []),...(h.bytes ? [[t('Retained'),BYTE_WORDS(h.bytes)]] : [])]);
-    const deferred=h.deferred.length ? html`<h3>${t('Deferred')} <span class="num">${count(h.deferred.length)}</span></h3>${collectionTable('issuer-'+o.id+'-deferred',h.deferred,[{label:t('Document type'),type:'text'},{label:t('Accession'),type:'id'},{label:t('Reason'),type:'text',absorb:true}],d=>[d.form,d.accession,d.recheck_after ? t('{o} observed against a {c} cap; checked again after {d}',{o:BYTE_WORDS(d.observed_bytes),c:BYTE_WORDS(d.admitted_cap_bytes),d:when(d.recheck_after)}) : t('{o} observed against a {c} cap; it stands until a larger cap or an explicit scope retries it',{o:BYTE_WORDS(d.observed_bytes),c:BYTE_WORDS(d.admitted_cap_bytes)})])}` : '';
+    const deferred=h.deferred.length ? html`<h3>${t('Deferred')} <span class="num">${count(h.deferred.length)}</span></h3>${collectionTable('issuer-'+o.id+'-deferred',h.deferred,[{label:t('Document type'),type:'text'},{label:t('Accession'),type:'id'},{label:t('Reason'),type:'text',absorb:true}],d=>[d.form,d.accession,d.recheck_after ? t('{o} observed against a {c} cap; checked again after {d}',{o:BYTE_WORDS(d.observed_bytes),c:BYTE_WORDS(d.admitted_cap_bytes),d:when(d.recheck_after)}) : t('evidence.oversize.observed',{o:BYTE_WORDS(d.observed_bytes),c:BYTE_WORDS(d.admitted_cap_bytes)})])}` : '';
     const outcomes=docs.length ? html`<h3>${t('Last check')} <span class="num">${count(docs.length)}</span></h3><div class="card-list lines">${docs.map(d=>objectRow({state:String(d.outcome || '').toLowerCase(),name:html`${d.form} · <span class="mono">${d.accession}</span>`,why:html`${d.content_bytes ? BYTE_WORDS(d.content_bytes) : ''}${d.content_bytes && d.detail ? ' · ' : ''}${said(d.detail)}`,cls:'evidence-row'},{key:'check:'+d.accession}))}</div>` : '';
     const cands=candidates.length ? html`<h3>${t('Filings')} <span class="num">${count(candidates.length)}</span></h3><div class="card-list lines">${candidates.map(c=>evidenceRow('filing',c,{key:[c.entity_id,c.document_type,c.revision].join('·')}))}</div>` : '';
     return html`<h3>${t('Holdings')}</h3>${facts}${deferred}${outcomes}${cands}`;
@@ -887,7 +890,7 @@ const LiveReview = (() => {
     const version=v?.evidence_as_of ? html`${stateLine(word,{next:''})} <span class="sub-cell">${dayWord(v.evidence_as_of)} · ${t(word==='expired' ? 'expired {t}' : 'expires {t}',{t:dayWord(v.evidence_expires_at)})}</span>` : html`${stateLine('pending',{next:''})} <span class="sub-cell">${t('nothing prepared')}</span>`;
     const {deferred,due}=dueOf(p,inv);
     const standing=deferred.filter(d=>!d.recheck_after).length; // since W6 a deferral carries no recheck date (10.8)
-    const dueWords=due.length ? countText(due.length,'{n} deferred document past its recheck date','{n} deferred documents past their recheck date') : standing ? countText(standing,'{n} deferred until a larger cap or an explicit scope','{n} deferred until a larger cap or an explicit scope') : deferred.length ? t('{n} deferred, none due yet',{n:count(deferred.length)}) : inv?.live ? t('nothing is due') : hint(t('none'),t('a recorded package does not age; a new package is a new setup'));
+    const dueWords=due.length ? countText(due.length,'{n} deferred document past its recheck date','{n} deferred documents past their recheck date') : standing ? t('evidence.oversize.count',{n:count(standing)}) : deferred.length ? t('{n} deferred, none due yet',{n:count(deferred.length)}) : inv?.live ? t('nothing is due') : hint(t('none'),t('a recorded package does not age; a new package is a new setup'));
     const selection=(v?.eligible_versions || []).length>1 ? [[t('Selection'),html`${countText(v.eligible_versions.length,'{n} analysis eligible','{n} analyses eligible')} · ${btn(t('Choose the analysis'),'review-live-item','analysis','text-btn')}`]] : [];
     const reuse=p.reuse ? reuseWords(p.reuse) : hint(t('unchanged documents are reused'),t('unchanged documents are reused, not fetched again')); // the preparation's own accounting
     const facts=kv([[t('Version'),version],[t('Due'),dueWords],[t('Reuse'),reuse],...selection],'kv-columns');
@@ -1278,7 +1281,11 @@ const LiveReview = (() => {
     const stateKey=(i)=>REVIEW_STATE_KEY[String(i.review_state || '').toUpperCase()] || 'pending';
     const tally=new Map(); for(const i of issuers){ const k=stateKey(i); tally.set(k,(tally.get(k) || 0)+1); }
     const findingsOf=(id)=>(d.findings || []).filter(f=>(f.affected_entities || []).includes(id)).length;
-    const byIssuer=collectionTable('checks',issuers,[{label:t('Issuer'),type:'text',cls:'col-tight'},{label:t('State'),type:'text'},{label:t('Findings'),type:'num',cls:'col-tight'},{label:t('Topics without evidence'),type:'num',cls:'col-tight'},{label:t('Selection'),type:'text',absorb:true}],i=>[btnAttrs(entityNames(i.tickers) || i.entity_id,'review-live-item',i.entity_id,'text-btn','data-row-press'),t(stateOf(stateKey(i)).word),count(findingsOf(i.entity_id)),count(missingOf(i.entity_id)),i.selection_reason ? codeWords(i.selection_reason) : '']);
+    const gapsOf=(i)=>{ // what the texts read miss, as the record says; a review made before the count has none
+      if(i.missing_passages==null) return /^EXECUTED_/.test(i.review_state || '') ? [t('evidence.review.passages_unrecorded')] : [];
+      const said=(n,one,many)=>n ? [t(n===1 ? one : many,{n:count(n)})] : [];
+      return [...said(i.missing_passages,'evidence.review.passage_missing','evidence.review.passages_missing'),...said(i.filings_uncounted,'evidence.review.filing_uncounted','evidence.review.filings_uncounted')]; };
+    const byIssuer=collectionTable('checks',issuers,[{label:t('Issuer'),type:'text',cls:'col-tight'},{label:t('State'),type:'text'},{label:t('Findings'),type:'num',cls:'col-tight'},{label:t('Topics without evidence'),type:'num',cls:'col-tight'},{label:t('Selection'),type:'text',absorb:true}],i=>[btnAttrs(entityNames(i.tickers) || i.entity_id,'review-live-item',i.entity_id,'text-btn','data-row-press'),[t(stateOf(stateKey(i)).word),...gapsOf(i)].join(' · '),count(findingsOf(i.entity_id)),count(missingOf(i.entity_id)),i.selection_reason ? codeWords(i.selection_reason) : '']);
     const gaps=missing.length ? html`<details class="reveal-details"><summary>${t('What is missing, by issuer and topic')} <span class="num">${count(missing.length)}</span></summary>${collectionTable('check-gaps',gapLines(missing),[{label:t('Reason'),type:'text',absorb:true}],x=>[x])}</details>` : '';
     return panel(html`${t('Checks by issuer')} <span class="num">${count(issuers.length)}</span>`,[...tally].map(([k,n])=>`${t(stateOf(k).word)} ${count(n)}`).join(' · '),html`${byIssuer}${gaps}`,'','data-review="checks" data-box="table"');
   }
@@ -1601,7 +1608,7 @@ const LiveReview = (() => {
       if(r) return {count:html`<span class="tp-denom">${t('The owner has not counted this stage\'s work yet')}</span>`,bar:null,detail:t('Counted by the evidence owner across the book\'s groups as the run continues; not a time estimate.')};
       return {...workCount(s?.verified || 0,s?.groups || 0,t('groups verified')),detail:t('One unit a group; Task Control verifies each group of the book.')};
     },
-    aside:(b,v,state,shown,isCurrent)=>{if(!isCurrent){ const s=coverageRun(S.work?.view) ? v.stages.find(x=>x.stage_id===shown) : null; return s ? LiveWorkArea.factsShell(WORK,{label:t('Stage record'),title:t('Stage record'),caption:t('One unit a group; each group\'s evidence is its own Task Control record.'),facts:kv([[t('Groups verified'),`${count(s.verified)} / ${count(s.groups)}`],[t('Evidence'),countText(s.evidence_count,'{n} reference','{n} references')]]),rail:''}) : null; }const w=S.work,bookOf=w && S.taskBooks.get(w.task);const bookRow=bookOf ? html`${mono(bookOf.experiment_task_id || bookOf.update_task_id || bookOf.result_hash || bookOf.handoff_hash,SHORT.id)}${infoMark(t('the book the owner admitted this Task for'))}` : t('scope unresolved: no owner fact binds this Task to a book on this page');const rows=[[t('Task'),html`${codeWords(v.task_kind)} <span class="sub-cell">${v.status?.goal_summary || ''}</span>`],[t('Book'),bookRow],[t('Kind of work'),t(w?.kind===REVIEW_KIND ? 'independent CRO assessment sealed and published by the product' : preparing(w?.goal) ? (workMode().kind==='live' ? 'source preparation by admitted official acquisition; no analyst or CRO inference' : workMode().kind==='recorded' ? 'local source preparation over the recorded package; no analyst or CRO inference' : 'source preparation; its source mode is not stated on this page') : managedWork(w) ? 'analysis publication; whether an external answer or the configured actor produced it is not recorded on this page' : 'product validation and publication of an answer this page submitted')],[t('Liveness'),typeof LiveTasks!=='undefined' && LiveTasks.liveness ? (LiveTasks.liveness(v) || t('the Task is not executing; its lifecycle says where it stands')) : v.liveness?.status || '']];return LiveWorkArea.factsShell(WORK,{label:t('Task facts'),title:t('This Task'),caption:t('What Task Control records; completion of a Task never implies CRO clearance'),facts:kv(rows),rail:html`<section class="ui-log-rail prep-log-rail"><div><span>${t('Task')}</span><strong class="mono">${short(v.task_id)}</strong></div><div><span>${t('Task Control')}</span><strong>${v.verified_stage_count} / ${v.total_stage_count} ${t('verified')}</strong></div></section>`});},
+    aside:(b,v,state,shown,isCurrent)=>{if(!isCurrent){ const s=coverageRun(S.work?.view) ? v.stages.find(x=>x.stage_id===shown) : null; return s ? LiveWorkArea.factsShell(WORK,{label:t('Stage record'),title:t('Stage record'),caption:t('One unit a group; each group\'s evidence is its own Task Control record.'),facts:kv([[t('Groups verified'),`${count(s.verified)} / ${count(s.groups)}`],[t('Evidence'),countText(s.evidence_count,'{n} reference','{n} references')]]),rail:''}) : null; }const w=S.work,bookOf=w && S.taskBooks.get(w.task);const bookRow=bookOf ? html`${mono(bookOf.experiment_task_id || bookOf.update_task_id || bookOf.result_hash || bookOf.handoff_hash,SHORT.id)}${infoMark(t('the book the owner admitted this Task for'))}` : t('scope unresolved: no owner fact binds this Task to a book on this page');const rows=[[t('Task'),html`${codeWords(v.task_kind)} <span class="sub-cell">${t(v.status?.goal_summary || '')}</span>`],[t('Book'),bookRow],[t('Kind of work'),t(w?.kind===REVIEW_KIND ? 'independent CRO assessment sealed and published by the product' : preparing(w?.goal) ? (workMode().kind==='live' ? 'source preparation by admitted official acquisition; no analyst or CRO inference' : workMode().kind==='recorded' ? 'local source preparation over the recorded package; no analyst or CRO inference' : 'source preparation; its source mode is not stated on this page') : managedWork(w) ? 'analysis publication; whether an external answer or the configured actor produced it is not recorded on this page' : 'product validation and publication of an answer this page submitted')],[t('Liveness'),typeof LiveTasks!=='undefined' && LiveTasks.liveness ? (LiveTasks.liveness(v) || t('the Task is not executing; its lifecycle says where it stands')) : v.liveness?.status || '']];return LiveWorkArea.factsShell(WORK,{label:t('Task facts'),title:t('This Task'),caption:t('What Task Control records; completion of a Task never implies CRO clearance'),facts:kv(rows),rail:html`<section class="ui-log-rail prep-log-rail"><div><span>${t('Task')}</span><strong class="mono">${short(v.task_id)}</strong></div><div><span>${t('Task Control')}</span><strong>${v.verified_stage_count} / ${v.total_stage_count} ${t('verified')}</strong></div></section>`});},
     absorb:()=>{},completedNow:(b)=>Boolean(b?.done)};
   async function watch(task,quiet=false,mode='',initial=null) {
     if(!task) return;
@@ -1613,7 +1620,7 @@ const LiveReview = (() => {
   async function readWork(quiet=false,initial=null) {
     const w=S.work; if(!w || w.reading) return;
     const nav=S.nav,reading={};w.reading=reading;
-    const currentRead=()=>S.work===w && w.reading===reading && nav===S.nav && pages.has(app.page) && app.page!=='books';
+    const currentRead=()=>S.work===w && w.reading===reading && nav===S.nav && here();
     try {
       const view=initial || await Data.read('/api/tasks/recovery?'+new URLSearchParams({task_id:w.task}));
       if(!currentRead()) return;
@@ -1626,14 +1633,14 @@ const LiveReview = (() => {
       if(area) LiveWorkArea.noteTransition(bookView(view),area);
     } catch(e) {
       if(currentRead() && e.name!=='AbortError') { if(w.view) w.stale={since:w.readAt || Date.now(),error:e.message}; else w.error=e.message; }
-    } finally { if(S.work===w && w.reading===reading) { w.reading=false; if(nav===S.nav && pages.has(app.page) && app.page!=='books'){if(quiet && typeof patchMain==='function') patchMain(); else render();} } }
+    } finally { if(S.work===w && w.reading===reading) { w.reading=false; if(nav===S.nav && here()){if(quiet && typeof patchMain==='function') patchMain(); else render();} } }
   }
   /* While a preparation runs, the book's progress is re-read on the activity's beat (contract 10.9,
    * 10.10): its counts and its units' states patched in place, the page otherwise untouched; a new
    * state is a refresh. A pinned reading never moves. */
   let progressReading=false;
   async function readProgress() {
-    if(progressReading || S.busy || S.pin || S.view?.state!=='EVIDENCE_REFRESH_IN_PROGRESS' || !pages.has(app.page)) return;
+    if(progressReading || S.busy || S.pin || S.view?.state!=='EVIDENCE_REFRESH_IN_PROGRESS' || !here()) return;
     progressReading=true; const ticket=S.revision;
     try {
       const view=await Data.read('/api/evidence-cro?'+query({}));
@@ -1646,13 +1653,13 @@ const LiveReview = (() => {
   /* The book's own running Task, named by its projection (an owner fact), is followed on its page as
    * the data scenes follow theirs: its work area shows without a press; another followed Task stays. */
   function followBookTask() {
-    const v=S.view, id=v?.task_id; if(!id || S.pin || S.work || v.state!=='EVIDENCE_REFRESH_IN_PROGRESS' || !pages.has(app.page)) return;
+    const v=S.view, id=v?.task_id; if(!id || S.pin || S.work || v.state!=='EVIDENCE_REFRESH_IN_PROGRESS' || !here()) return;
     S.taskBooks.set(id,{...S.selector}); void watch(id,true);
   }
   function observe() {
     void readProgress();
     followBookTask();
-    const w=S.work; if(!w || !pages.has(app.page) || w.reading) return;
+    const w=S.work; if(!w || !here() || w.reading) return;
     const v=w.view, projection=taskOf(w.task);
     const differs=Boolean(v && projection && (projection.lifecycle!==v.lifecycle || projection.verified_stage_count!==v.verified_stage_count));
     if(v && !stateMoving(v.lifecycle) && !v.operation_running && !(projection && stateMoving(projection.lifecycle)) && !differs) return;
@@ -1769,12 +1776,13 @@ const LiveReview = (() => {
     catch(e){if(ticket===S.revision){S.error=e.message;S.riskLinks=[];S.riskLinkRefusals=[];}}
     finally{if(ticket===S.revision){S.busy='';render();if($('#dialog')?.open)deliveryDialog();}}
   }
+  function deliveryAttemptKey() { return S.key+'|'+(S.pin || workingPublication())+'|'+I18N.locale; }
   async function assembleDelivery(quiet=false) {
     const s=S.selector;
     const update=isUpdateBook();
     if(!ready() || !(update ? SELECTOR_FORMS.update.every(k=>named(s,k)) : s?.experiment_task_id && s.experiment_receipt_hash && s.portfolio_session))return;
-    S.busy='delivery';S.error='';S.deliveryRefusal=null;S.deliveryAttempt=S.key+'|'+(S.pin || workingPublication());const mutation={};S.deliveryMutation=mutation;const ticket=S.revision,risk=S.risk,comparison=S.comparison,question=S.question,intent=Data.navigationIntent();render();
-    const current=()=>ticket===S.revision && Data.navigationCurrent(intent);
+    S.busy='delivery';S.error='';S.deliveryRefusal=null;S.deliveryAttempt=deliveryAttemptKey();const mutation={};S.deliveryMutation=mutation;const ticket=S.revision,risk=S.risk,comparison=S.comparison,question=S.question,intent=Data.navigationIntent();render();
+    const locale=I18N.locale, current=()=>ticket===S.revision && Data.navigationCurrent(intent) && locale===I18N.locale;
     try{
       const payload=update ? Object.fromEntries(SELECTOR_FORMS.update.map(k=>[k,s[k]])) : {task_id:s.experiment_task_id,experiment_receipt_hash:s.experiment_receipt_hash,portfolio_session:s.portfolio_session};
       const review=S.pin || workingPublication(); if(review)payload.review_publication_hash=review;
@@ -1783,7 +1791,7 @@ const LiveReview = (() => {
       if(S.question.trim())payload.delivery_question=S.question.trim();
       const doc=await Data.postDocument('/api/research/delivery',payload);
       if(current() && risk===S.risk && comparison===S.comparison && question===S.question){
-        S.delivery={...doc,review:review || ''};const exported=doc.value?.sections?.evidence_cro?.value;
+        S.delivery={...doc,review:review || '',zh:I18N.zh};const exported=doc.value?.sections?.evidence_cro?.value;
         if(update && exported)S.exportDoc={value:exported,text:JSON.stringify(exported),hash:review};
         if(!quiet){closeDialog();notify(t('Delivery composed · export {hash}',{hash:short(doc.value?.export_hash || '', SHORT.hash)}));}
       }
@@ -1870,7 +1878,7 @@ const LiveReview = (() => {
     const d=deliveryOf();
     if(isUpdateBook() && d){
       const p=d.sections?.positions?.value || {},schedule=p.schedule || {},date=schedule.entry_session;
-      const rows=ReviewPositions.render(p,collectionTable,pctText);
+      const rows=ReviewPositions.render(p,collectionTable,pctText,I18N.zh ? d.presentation?.companies : undefined);
       const facts=factsRef(t('Facts'),kv([[t('Formation session'),schedule.formation_session || ''],[t('Entry session'),date || ''],[t('Holding end'),schedule.holding_end_session || ''],[t('Position basis'),codeWords(p.basis)],[t('Update publication'),hashCell(d.selection?.update_publication_hash)],[t('Review section'),t(SECTION_WORDS[d.sections?.evidence_cro?.status] || '')],[t('Export hash'),hashCell(d.export_hash)]]));
       return html`${stateLine('recorded',{word:codeWords(d.status),next:''})}${panel(date ? t('Positions for {date}',{date}) : t('Positions'),'',html`${rows}${facts}`,'','data-report-section="positions"')}${panel(t('Commentary'),'',html`${(d.commentary || []).map(c=>html`<article><h3>${c.attribution_word ? t(c.attribution_word,Object.fromEntries(Object.entries(c.attribution_words || {}).map(([k,v])=>[k,declaredCodeWord(v) ? codeWords(v) : v]))) : c.attribution}</h3><p class="owner-text">${c.question ?? (c.text_word ? t(c.text_word) : c.text)}</p>${c.question != null ? html`<p class="caption">${t(c.relay_word || '')}</p><p class="owner-text">${c.answer ?? t('Not yet given')}</p>` : ''}</article>`)}${factsRef(t('Facts'),kv([[t('Attribution'),codeWords(d.commentary_provenance?.attribution)]]))}`,'','data-report-section="commentary"')}<p class="caption">${said(d.claim)}</p>`;
     }
@@ -2158,6 +2166,7 @@ const LiveReview = (() => {
    * first, a run bound to this book marked -- the latest three, then all of them a table page at a time. */
   const ACTIVITY_SHOWN=3;
   function activityList() {
+    if(S.runsFocus){S.runsFocus=false;requestAnimationFrame(()=>document.querySelector('#main [data-overview="runs"]')?.scrollIntoView({block:'start'}));}
     const list=(typeof Data.runsOf==='function' ? Data.runsOf('task') : []).filter(r=>r.kind===EVIDENCE_KIND || String(r.kind || '').startsWith('chief_risk_officer'));
     return activityFeed({title:t('Activity'),list,shown:ACTIVITY_SHOWN,open:S.runsOpen,render:pagedRuns,more:'review-runs-all',attrs:'data-overview="runs"'});
   }
@@ -2176,10 +2185,10 @@ const LiveReview = (() => {
    * book's Report still composes its delivery (its review section absent, never clearance), and
    * Sources is the way (its setup checklist). */
   function notSetUp() {
-    return emptyState(t('Evidence is not set up for this workspace.'),link(t('Set up evidence'),'evidence-stream','button primary',S.selector ? {review_selector:JSON.stringify(S.selector)} : {}),'review-state page-empty');
+    return emptyState(t('Evidence is not set up for this workspace.'),link(t('Set up evidence'),'evidence-stream','button primary',{desk:'1',...(S.selector ? {review_selector:JSON.stringify(S.selector)} : {})}),'review-state page-empty');
   }
   function noBook() {
-    return emptyState(t('No book to review'),link(t('Choose a book'),'books','button primary'),'review-state page-empty'); // (rule 3): one sentence, one action; N3: the way is the Evidence Home
+    return emptyState(html`${t('No saved book yet')}${infoMark(t('A Portfolio study saves a book; its evidence is read here.'))}`,link(t('New experiment'),'lab','button primary'),'review-state page-empty');
   }
   function entry() {
     const v=S.view;
@@ -2600,30 +2609,11 @@ const LiveReview = (() => {
     handoff:'The Analyst\'s answer and the CRO\'s assessment over what the product composed for this book.',
     report:'The research report for this exact book and evidence version, with its limits and the delivery record. A delivered report is a readback, not permission to trade.'};
   const transport=(message)=>/^local_web\.service_(unreachable|answer_unreadable)/.test(String(message || ''));
-  /* Books (law 123): the Evidence Home -- every saved book the desk can read, one row each,
-   * opening its overview; the fact that tells two alike apart is the book's reference (law 134). */
-  // Discovery reads the Evidence owner's metadata summary in History; opening verifies it.
-  /* Books (law 123; F1, law 136): the Evidence Home as a lobby -- every saved book one row,
-   * grouped by its state (the books at work open, the published folded) or by its time; one line:
-   * its reference (what tells two alike apart), its name (law 134), its facts, its day; the row
-   * opens its overview (the next step is the book's page's). A book whose state is not read yet groups apart; grouped by state a row keeps its mark and the head says the word (not twice). */
-  function booksPage() {
-    const known=new Map(Data.history().filter(r=>r.raw?.book).map(r=>[key(r.raw.book),r]));
-    const items=books().map(v=>{const r=known.get(key(v.selector)),summary=r?.raw?.book_summary;return {v,r,state:summary?.state==='NOT_READ' ? 'metadata' : null,word:t('Not read yet'),kind:v.selector.experiment_task_id ? 'authored' : 'installed'};});
-    const stateWords=(b)=>b.word;
-    const row=(b,d)=>{const on=(k)=>d.props[k]!==false, lead=d.group==='state' ? {lead:b.state ? statusDot(b.state,stateWords(b)) : ''} : {state:b.state};
-      return objectRow({...lead,name:b.v.name,ref:b.v.ref,to:{page:'evidence',extra:{review_selector:JSON.stringify(b.v.selector)}}},{key:key(b.v.selector),word:b.word,columns:[...(!lead.state ? ['state'] : []),'kind','holdings','asof'],props:[...(!lead.state ? [''] : []),on('kind') ? ['',t(b.kind==='authored' ? 'authored book' : 'installed result'),'drop'] : '',on('holdings') && b.r?.holdingsSession ? html`${t('Holdings')} ${b.r.holdingsSession}` : '',''],time:b.r?.recordedAt || ''});};
-    const axes=[{key:'state',label:t('State'),group:()=>({key:'metadata',label:t('Not read yet'),rank:0,open:true})},
-      {key:'time',label:t('Time'),group:(b)=>timeGroup(b.r?.recordedAt || '')}];
-    const lobby=items.length ? Lobby.render('books',{items,row,axes,words:(b)=>[b.v.name,b.v.ref,stateWords(b)].join(' '),placeholder:t('Name or reference'),
-      filters:[{field:'kind',label:t('Kind'),multiple:true,options:[['authored',t('authored book')],['installed',t('installed result')]],test:(b,one)=>b.kind===one}],
-      properties:[['kind',t('Kind'),false],['holdings',t('Holdings session')],['asof',t('As-of')]]})
-      : emptyState(html`${t('No saved book yet')}${infoMark(t('A Portfolio study saves a book; its evidence is read here.'))}`,link(t('New experiment'),'lab','button primary'),'page-empty');
-    return html`<div class="es-page rc-desk">${objectHead(t('Books'),html`<p class="lede">${t('The saved books whose evidence is read here; a book opens at its overview.')}</p>`)}${lobby}</div>`;
-  }
+  /* The desk's three parts: what runs and what it found, the sources and their set-up, and the passages a prepared packet holds. */
+  const PARTS=[['evidence','Overview'],['evidence-stream','Sources'],['evidence-reading','Reading']];
+  const deskParts=()=>PARTS.some(([page])=>page===app.page) ? tabStrip(t(dockWord('evidence-reading')),PARTS.map(([page,word])=>({word:t(word),action:'review-step',value:page,on:page===app.page})),'page-tabs') : '';
   function page() {
-    if(app.page==='books') return booksPage();
-    const title=t(ROUTES[app.page]?.[1] || 'Evidence'); // law 87: the page's one word
+    const title=t(dockWord(deskKey(app.page) ? 'evidence-reading' : app.page)); // law 87: the page's one name
     const unresolved=S.unresolved ? noteLine(t('Task scope unresolved'),html`${t('Task')} <span class="mono">${S.unresolved.task}</span> · ${codeWords(S.unresolved.kind)} · ${S.unresolved.reason}`,'warning',btn(t('Read again'),'review-work-refresh','','button compact')) : '';
     // without a book, every review page is the one banner with the way in, never an empty desk
     const bookless=S.status==='ready' && S.view?.state==='NO_BOOK_TO_REVIEW' && !S.selector;
@@ -2645,7 +2635,7 @@ const LiveReview = (() => {
     const lede=html`<p class="lede">${c && c.sentence ? html`${c.sentence}${S.view?.explanation && c.tone==='warning' && !historical() ? html` <span class="muted">${said(S.view.explanation)}</span>` : ''}` : t(LEDES[app.page] || LEDES.evidence)}</p>`;
     // law 119: a book page's sentence is the path's (i) -- its state is the top row's, the Overview's its status box
     const viewInfo=withBook && c && c.sentence && !['evidence','handoff'].includes(app.page) ? lede : '';
-    return html`<div class="es-page rc-desk work-cro">${objectHead(withBook ? bookTitle() : title,withBook ? viewInfo : lede,headActions(),!withBook ? '' : headState(),tools,{object:withBook,scope:withBook ? {name:bookTitle(),href:routeUrl('evidence',S.selector ? {review_selector:JSON.stringify(S.selector)} : {}),self:app.page==='evidence'} : null,id,facts:headFacts,top:withBook ? '' : selectorBar(),subject:withBook ? readingChooser() : '',switcher:withBook ? bookSwitch() : ''})}${LiveTasks.currentGroup?.() || ''}${unresolved}${notice}${app.page==='report' ? body : html`<div class="lane-split${S.item ? ' has-reading' : ''}"><div class="lane-main"${transition ? ' aria-busy="true"' : ''}>${body}</div>${readingPaneMarkup()}</div>`}</div>`;
+    return html`<div class="es-page rc-desk work-cro">${objectHead(withBook ? bookTitle() : title,withBook ? viewInfo : lede,headActions(),!withBook ? '' : headState(),tools,{object:withBook,views:deskParts(),id,facts:headFacts,top:withBook ? '' : selectorBar(),subject:withBook ? readingChooser() : '',switcher:withBook ? bookSwitch() : ''})}${LiveTasks.currentGroup?.() || ''}${unresolved}${notice}${app.page==='report' ? body : html`<div class="lane-split${S.item ? ' has-reading' : ''}"><div class="lane-main"${transition ? ' aria-busy="true"' : ''}>${body}</div>${readingPaneMarkup()}</div>`}</div>`;
   }
   /* A file import belongs to the role, book, prepared Task and draft it was started for: it
    * lands only if nothing was typed there meanwhile, else it is dropped with a notice. */
@@ -2676,7 +2666,13 @@ const LiveReview = (() => {
   }
   function formatDraft(){ const text=S.drafts[S.role]; let value; try{value=JSON.stringify(JSON.parse(text),null,2);}catch{notify(t('Not valid JSON: nothing was formatted.'));return;} reply(value);const el=$('#reviewReply');if(el){el.value=value;CodeEditor.input(el);} }
   function reply(value){if(S.busy)return;S.importRefusal=null;S.editorNote='';S.drafts[S.role]=value;S.draftEdit[S.role]=++S.editSeq;saveDrafts();S.pending=null;followDraft(value);const slot=$('.review-answer-preview-slot');if(slot)slot.innerHTML=previewSlot(S.role);const note=$('.review-draft-note');if(note){note.textContent=S.draftsNote;note.hidden=!S.draftsNote;}else if(S.draftsNote)render();}
-  function downloadDoc(doc,format,name){if(!doc)return;download(format==='html' ? doc.value.html : doc.text,name+'.'+format,format==='html' ? 'text/html' : 'application/json');}
+  function downloadDoc(doc,format,name){
+    if(!doc)return;
+    const isHtml=format==='html';
+    const body=isHtml ? doc.value.html : doc.text;
+    // the page as its reader reads it stands beside the record, in the language it was asked in
+    download((isHtml && doc.zh===I18N.zh && doc.value.presentation?.html) || body,name+'.'+format,isHtml ? 'text/html' : 'application/json');
+  }
   return {pages,ensure,page,open,refresh,leaveReads,routeContext,collectionQuery,collectionPage,inspectSources,getBundle,confirm,commit,readExport,setItem,setFilter,clearFilter,addClause,next,evidenceReading,file,reply,formatDraft,observe,watch,dismissWork,openTask,spanOf,fold:(id)=>{if(S.folded.has(id))S.folded.delete(id);else S.folded.add(id);patchMain();},
     choose,working:()=>reread(''),selectPublication:v=>reread(v),
     // choosing a prepared Task is a new context: the pending confirmation, the read packet and
@@ -2687,13 +2683,21 @@ const LiveReview = (() => {
     step:page=>{if(!pages.has(page))return;S.nav+=1;app.page=page;pushRoute(routeUpdate({page}));render();queueMicrotask(ensure);},
     questions:()=>{S.nav+=1;S.questionsFocus=S.nav;app.page='handoff';pushRoute(routeUpdate({page:'handoff'}));render();queueMicrotask(ensure);}, // item 8: a Report question opens the Review at the open questions
     observeRoute,
+    showRuns:()=>{S.runsOpen=true;S.runsFocus=true;}, // the runs' own way in: the list opens whole and comes into view when it is drawn
     role:v=>{S.role=v==='cro' ? 'cro' : 'analyst';S.roleChosen=S.role;S.pending=null;render();},
     source:async h=>{const ticket=S.revision;if(!S.exportDoc)await readExport();if(ticket===S.revision)setItem(h);},
     dismissConfirmation:()=>{S.pending=null;},dismissRefusal:()=>{S.lastRefusal=null;render();},settleLegacy,settleUnitless,clearDraft:()=>{S.drafts[S.role]='';S.draftEdit[S.role]=++S.editSeq;saveDrafts();S.pending=null;render();},
     reconcile:async()=>{await Promise.all([Data.refreshHistory(),refresh()]);},
     taskFinished:id=>{if(S.work?.task===id)void readWork(true);},readWork:()=>S.unresolved ? openTask(S.unresolved.task) : readWork(false),
     exportReport:f=>downloadDoc(S.exportDoc,f,'AlphaLattice-review'),exportBundle:v=>downloadDoc(v==='cro' || (!v && S.role==='cro') ? S.dossier : S.packet,'json','AlphaLattice-'+(v==='cro' || (!v && S.role==='cro') ? 'cro-dossier' : 'analyst-packet')),
-    documentsPage,openAnswer,assembleDelivery,deliveryOptions,deliveryDialog,reportFacts,handoffFacts,sourcesFacts,handoffRecord,boundTasks,ledgerTopic:(v)=>{S.ledgerTopic=String(v || '');patchMain();},ledgerGroup:(v)=>{const k=String(v || '');if(S.ledgerOpen.has(k))S.ledgerOpen.delete(k);else S.ledgerOpen.add(k);patchMain();},ledgerPage:(v)=>{S.ledgerPage=Math.max(0,S.ledgerPage+(v==='prev' ? -1 : 1));patchMain();},readView,readPart,continueDialog,continueLimit,viewFilter,usePacket,readCell,readExcerpts:()=>getBundle('analyst',null,true),spanQuery:(v)=>{S.spanQuery=String(v || '');S.spanPage=0;if(typeof patchMain==='function')patchMain();},spanPage:(v)=>{S.spanPage=Math.max(0,S.spanPage+(v==='prev' ? -1 : 1));patchMain();},ledgerQuery:(v)=>{S.ledgerQuery=String(v || '');S.ledgerPage=0;if(typeof patchMain==='function')patchMain();},sourceQuery:(v)=>{S.sourceQuery=String(v || '');S.sourcePage=0;if(typeof patchMain==='function')patchMain();},sourcePage:(v)=>{S.sourcePage=Math.max(0,S.sourcePage+(v==='prev' ? -1 : 1));patchMain();},issuerQuery:(v)=>{S.issuerQuery=String(v || '');S.issuerPage=0;if(typeof patchMain==='function')patchMain();},issuerState:(v)=>{S.issuerState=['reviewed','held'].includes(v) ? v : '';S.issuerPage=0;patchMain();},issuerPage:(v)=>{S.issuerPage=Math.max(0,S.issuerPage+(v==='prev' ? -1 : 1));patchMain();},findingPage:(v)=>{S.findingPage=Math.max(0,S.findingPage+(v==='prev' ? -1 : 1));patchMain();},findingMore:(h)=>{const k=String(h || '');if(S.findingOpen.has(k))S.findingOpen.delete(k);else S.findingOpen.add(k);patchMain();},runPage:(v)=>{S.runPage=Math.max(0,S.runPage+(v==='prev' ? -1 : 1));patchMain();},runsAll:()=>{S.runsOpen=true;patchMain();},packetPage:(v)=>{S.packetPage=Math.max(0,S.packetPage+(v==='prev' ? -1 : 1));patchMain();},unitPage:(v)=>{S.unitPage=Math.max(0,S.unitPage+(v==='prev' ? -1 : 1));patchMain();},checksPage:(v)=>{S.checksPage=Math.max(0,S.checksPage+(v==='prev' ? -1 : 1));patchMain();},citePage:(v)=>{const [id,dir]=String(v || '').split('|');S.citePages.set(id,Math.max(0,(S.citePages.get(id) || 0)+(dir==='prev' ? -1 : 1)));patchMain();},execution:()=>{S.executionOpen=!S.executionShown;patchMain();},storageAgain:()=>{S.storage=null;patchMain();},issuerDocs:(v)=>{const k=String(v || '');if(S.docsOpen.has(k))S.docsOpen.delete(k);else S.docsOpen.add(k);patchMain();},cycle,storeWords,readingWords,readingFacts,viewClear,reviewWords,nameRisk,reportWords,readLedgers,exportDelivery:f=>downloadDoc(S.delivery,f,'AlphaLattice-delivery'),
+    documentsPage,openAnswer,assembleDelivery,deliveryOptions,deliveryDialog,reportFacts,handoffFacts,sourcesFacts,handoffRecord,boundTasks,ledgerTopic:(v)=>{S.ledgerTopic=String(v || '');patchMain();},ledgerGroup:(v)=>{const k=String(v || '');if(S.ledgerOpen.has(k))S.ledgerOpen.delete(k);else S.ledgerOpen.add(k);patchMain();},ledgerPage:(v)=>{S.ledgerPage=Math.max(0,S.ledgerPage+(v==='prev' ? -1 : 1));patchMain();},readView,readPart,continueDialog,continueLimit,viewFilter,usePacket,readCell,readExcerpts:()=>getBundle('analyst',null,true),spanQuery:(v)=>{S.spanQuery=String(v || '');S.spanPage=0;if(typeof patchMain==='function')patchMain();},spanPage:(v)=>{S.spanPage=Math.max(0,S.spanPage+(v==='prev' ? -1 : 1));patchMain();},ledgerQuery:(v)=>{S.ledgerQuery=String(v || '');S.ledgerPage=0;if(typeof patchMain==='function')patchMain();},sourceQuery:(v)=>{S.sourceQuery=String(v || '');S.sourcePage=0;if(typeof patchMain==='function')patchMain();},sourcePage:(v)=>{S.sourcePage=Math.max(0,S.sourcePage+(v==='prev' ? -1 : 1));patchMain();},issuerQuery:(v)=>{S.issuerQuery=String(v || '');S.issuerPage=0;if(typeof patchMain==='function')patchMain();},issuerState:(v)=>{S.issuerState=['reviewed','held'].includes(v) ? v : '';S.issuerPage=0;patchMain();},issuerPage:(v)=>{S.issuerPage=Math.max(0,S.issuerPage+(v==='prev' ? -1 : 1));patchMain();},findingPage:(v)=>{S.findingPage=Math.max(0,S.findingPage+(v==='prev' ? -1 : 1));patchMain();},findingMore:(h)=>{const k=String(h || '');if(S.findingOpen.has(k))S.findingOpen.delete(k);else S.findingOpen.add(k);patchMain();},runPage:(v)=>{S.runPage=Math.max(0,S.runPage+(v==='prev' ? -1 : 1));patchMain();},runsAll:()=>{S.runsOpen=true;patchMain();},packetPage:(v)=>{S.packetPage=Math.max(0,S.packetPage+(v==='prev' ? -1 : 1));patchMain();},unitPage:(v)=>{S.unitPage=Math.max(0,S.unitPage+(v==='prev' ? -1 : 1));patchMain();},checksPage:(v)=>{S.checksPage=Math.max(0,S.checksPage+(v==='prev' ? -1 : 1));patchMain();},citePage:(v)=>{const [id,dir]=String(v || '').split('|');S.citePages.set(id,Math.max(0,(S.citePages.get(id) || 0)+(dir==='prev' ? -1 : 1)));patchMain();},execution:()=>{S.executionOpen=!S.executionShown;patchMain();},storageAgain:()=>{S.storage=null;patchMain();},issuerDocs:(v)=>{const k=String(v || '');if(S.docsOpen.has(k))S.docsOpen.delete(k);else S.docsOpen.add(k);patchMain();},cycle,storeWords,readingWords,readingFacts,viewClear,reviewWords,nameRisk,reportWords,readLedgers,exportDelivery:f=>{
+      const doc=S.delivery;
+      if(doc?.value.presentation && f==='json'){
+        const {presentation,...sealed}=doc.value;
+        return downloadDoc({...doc,text:JSON.stringify(sealed)},f,'AlphaLattice-delivery');
+      }
+      return downloadDoc(doc,f,'AlphaLattice-delivery');
+    },
     reopenDelivery:()=>{const r=S.delivery?.value?.next_requests?.reopen;if(!r)return;S.risk=r.risk_report_hash || '';S.comparison=r.right_task_id && r.right_task_id!==r.task_id ? r.right_task_id : (r.left_task_id && r.left_task_id!==r.task_id ? r.left_task_id : '');S.question=r.delivery_question || '';S.delivery=null;render();return assembleDelivery();},
     selectRisk:v=>{S.risk=v;S.delivery=null;},selectComparison:v=>{S.comparison=v;S.delivery=null;},setQuestion:v=>{S.question=v;S.delivery=null;},
     proof:()=>html`${kv([[t('Book'),bookName()],[t('Holdings date'),session()],[t('Review publication'),S.pin || workingPublication() || '']])}<p>${said(S.view?.explanation || S.refusal || '')}</p>${S.view ? kv([[t('Evidence as-of'),S.view.evidence_as_of || ''],[t('Evidence expiry'),S.view.evidence_expires_at || ''],[t('Reviewer provenance'),attributionWords(S.view.review_attribution || [],{facts:true}) || '']]) : ''}`,

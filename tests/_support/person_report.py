@@ -7,7 +7,7 @@ from alphalattice.interface.local_application.message_catalog import catalog_wor
 
 def label(page: str, key: str) -> str:
     """One of the report's own words, in the language the page speaks."""
-    language = re.search(r'<html lang="([^"]+)"', page)
+    language = re.search(r'(?:<html lang="|html_open:)([\w-]+)', page)  # framed, or not yet
     assert language is not None
     return catalog_words()[f"report.{key}"][language[1]]
 

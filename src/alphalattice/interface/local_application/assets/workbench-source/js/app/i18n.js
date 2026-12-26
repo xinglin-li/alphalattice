@@ -261,18 +261,21 @@ const I18N = (() => {
   }
   function registeredSubjectSentence(s) {
     if (typeof MESSAGE_WORDS === 'undefined') return null;
-    for (const id of ['retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
+    for (const id of ['evidence.oversize.known', 'retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
       'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
       'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
       'goal.page_token_stale.detail',
       'goal.reference_operation_not_admitted.detail', 'goal.goal_id_required.detail',
       'research_workspace.data_root_conflict.detail',
       'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail',
+      'committee.lines.detail',
       'upgrade.in_progress', 'local_application.request_refused',
       'portfolio_update.revised_split_basis_requires_review', 'research_experiment.refused',
       'research_workspace.manifest_refused', 'storage.input_binding_missing',
       'task_control.wake_task_stopped', 'research_history.saved_result_unreadable',
-      'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified']) {
+      'strategy_activation.another_runs', 'strategy_activation.update_unfinished',
+      'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified',
+      'data.issues.decided_by_rule']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       // Every slot the sentence names is captured, and each Chinese slot takes its own value.
@@ -286,7 +289,7 @@ const I18N = (() => {
       const match = s.match(new RegExp(pattern));
       if (match) {
         return words['zh-CN'].replace(/\{\w+\}/g,
-          (slot) => slots.includes(slot) ? match[slots.indexOf(slot) + 1] : slot);
+          (slot) => slots.includes(slot) ? lookup(match[slots.indexOf(slot) + 1]) : slot);
       }
     }
     // The unit's recorded cause and way on follow this registered sentence.

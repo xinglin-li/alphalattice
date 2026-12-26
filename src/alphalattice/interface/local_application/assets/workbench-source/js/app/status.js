@@ -52,11 +52,6 @@ const STATES = {
   alternative_evidence_superseded: {word: 'Superseded', tone: TONE.attention, line: 'This analysis was superseded; a current review needs newer evidence. Its publications remain readable.', next: 'prepare newer evidence'},
   review_input_incomplete: {word: 'Review input incomplete', tone: TONE.attention, line: 'This book lacks a sealed preceding session or pretrade weights; it stays readable and missing changes are not zero.'},
   review_published: {word: 'Review published', tone: TONE.done, line: 'A CRO review is published for this exact book and evidence version.'},
-  // a book's positions, as Data.positionsState reads them for every page
-  positions_reviewed: {word: 'positions.reviewed', tone: TONE.done, line: 'positions.reviewed_line'},
-  positions_in_review: {word: 'positions.in_review', tone: TONE.active, line: 'positions.in_review_line', moving: true},
-  positions_not_reviewed: {word: 'Not reviewed', tone: TONE.rest, line: 'positions.not_reviewed_line'},
-  positions_unreadable: {word: 'Unreadable', tone: TONE.attention, line: 'positions.unreadable_line'},
   // the book's sources: an issuer's holding, a unit of a coverage run, a checked resource's outcome, a check's outcome
   held: {word: 'Held', tone: TONE.rest, line: 'The workspace holds this issuer\'s admitted documents; they are verified against their references at use, never assumed current.'},
   no_source: {word: 'No source', tone: TONE.attention, line: 'No admitted document is held for this issuer; nothing is invented for it.', next: 'prepare, or admit a source'},
@@ -123,10 +118,10 @@ const wayOn = (code, state) => STOP_WAYS[code] ? t(STOP_WAYS[code]) : stateOf(st
 function durationText(ms, coarse = false) {
   const s = Math.max(0, Math.round(Number(ms) / 1000));
   if (!Number.isFinite(s)) return '';
-  if (s < 60) return coarse ? t('under 1 min') : `${s} s`;
+  if (s < 60) return coarse ? t('under 1 min') : t('workbench.page.duration_seconds', {n: s});
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min`;
-  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  if (m < 60) return t('workbench.page.duration_minutes', {n: m});
+  return t('workbench.page.duration_hours', {h: Math.floor(m / 60), m: String(m % 60).padStart(2, '0')});
 }
 /* A moving run's elapsed time is the owner's finite nonnegative running_seconds, as of its
  * read; without that span nothing is inferred from the browser's clock. An ended run keeps

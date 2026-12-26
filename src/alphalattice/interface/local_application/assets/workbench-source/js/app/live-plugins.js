@@ -10,12 +10,12 @@ const LivePlugins = (() => {
   const STATE = {DISCOVERED: 'metadata', VERIFIED: 'verified', ACTIVE: 'succeeded', EVICTED: 'metadata'};
   const addressed = () => hashParams().get('capability') || '';
   const nameOf = (p) => html`<span class="mono">${p.capability}</span>`;
-  async function ensure() {
-    if (!pages.has(app.page) || S.body || S.loading || S.error) return;
+  async function ensure(asked = false) {
+    if (!asked && !pages.has(app.page) || S.body || S.loading || S.error) return;
     const ticket = ++S.ticket; S.loading = true;
     try { const b = await Data.read('/api/plugins'); if (ticket === S.ticket) S.body = b; }
     catch (e) { if (ticket === S.ticket) S.error = e.message; }
-    finally { if (ticket === S.ticket) { S.loading = false; render(); } }
+    finally { if (ticket === S.ticket) { S.loading = false; if (pages.has(app.page)) render(); else patchMain(); } }
   }
   function leave() { S.ticket++; S.body = null; S.error = ''; S.loading = false; S.receipt = null; S.refused = ''; }
   function refresh() { leave(); render(); void ensure(); }
@@ -90,5 +90,5 @@ const LivePlugins = (() => {
     }
   }
   function open(id) { S.receipt = null; S.refused = ''; navigate('plugins', {capability: id}, {replace: true}); }
-  return {pages, ensure, leave, refresh, page, open, run, answer, list: () => navigate('plugins', {capability: ''})};
+  return {pages, all: () => S.body ? S.body.capabilities || [] : S.error ? [] : null, ensure, leave, refresh, page, open, run, answer, list: () => navigate('plugins', {capability: ''})};
 })();

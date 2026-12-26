@@ -1,5 +1,5 @@
 # Research dependencies and results
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 
@@ -66,14 +66,50 @@ trials and notes. The list shows the reviewed subject, verdict, lessons,
 facts and whether those facts still stand. A Goal's `experience brief`
 reads its experiences before those of other Goals of the same kind and
 counts any left out by the budget. Use the brief's `--known-at` for an
-earlier cutoff. The [command reference](commands.md) also covers read-only
+earlier cutoff. `experience research` reads the strategy files and studies
+tried for a Goal, in order, with what each came to and the newest lesson saved;
+without `--goal` it reads those tried for none. The [command reference](commands.md) also covers read-only
 `experience sql`.
+
+## Find any earlier work
+
+Everything done in a workspace stands in one list: each research, each backtest,
+each factor screen and each day's positions. `record list` shows them all, the
+last moved first, with what was asked, the conclusion, what it taught and how it
+stands. Tell your agent which one by its name, as in "go on with the low
+volatility study", and `record show` opens it whole by its ID.
+
+```powershell
+alphalattice record list --kind research --words "low volatility"
+alphalattice record show 3f9a21bc --export
+```
+
+A page and a report show the last eight characters of the ID, and those are
+enough for the command. If two works end in the same eight, the command names
+both.
+
+`--export` writes the entry's report as one page in the workspace's `output`
+folder. Every report has the same parts: the question, the conclusion, what it
+rests on, what was not done, what it taught and the next steps. Work that
+stopped or was dropped has one too, which says where it stopped, why, and what
+to tell your agent to go on. A day's positions keep their own report.
+
+Some things are known only while the work happens, so they are kept as it
+happens: the sentence you typed, which program did the work and the model it
+reported, what was considered and not run, what was changed from an earlier
+strategy file, and which next step a later work took up. A day in the list says
+what its review came to, or that it was not reviewed. Your own sentence, and
+when you first opened a work in the Workbench, go into no report. What an earlier version did not keep reads as not known.
+
+Work done before this version is in the list too. For the first moments after an
+upgrade a goal may stand as still being read, until its own record has been
+opened.
 
 ## Read an installed strategy's book and positions
 
 A date's positions are reviewed on their own publication. Use `strategy-book review --update` to start or join the open review, then follow the directory and next step in the answer. The Host carries the review through Analysts and the CRO to publication and answers at each checkpoint. For historical evidence, the whole-support book's review replays the complete supported interval. [Review guide](../../AGENTS.md#review-the-dates-positions)
 
-An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, or on **Portfolio**. Activation binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result. A changed package needs a new whole book and activation.
+An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, or with **Stop** on the Workbench's **Performance** page. Activation binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result. A changed package needs a new whole book and activation.
 
 Before activation, inspect `strategy_dates.information_cutoff` and the conditional `first_actionable_session`. The cutoff combines required component information; an unknown cutoff stays `null`, with sources, detail and a known lower bound. The first forward decision can precede actionability. The first actionable session is the planned entry strictly after activation, or after the current clock in a conditional offer. Earlier forward sessions through the cutoff are causal replay inside the research window, never out-of-sample evidence.
 

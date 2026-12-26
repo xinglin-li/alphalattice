@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from threading import Lock
 from types import SimpleNamespace
 from urllib.error import HTTPError
 from uuid import UUID
@@ -249,12 +250,18 @@ def test_a_contract_failure_answers_one_located_shape(
     if seam == "live":
         app = build_local_web_application(
             operations=SimpleNamespace(
-                workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None)
+                workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
+                workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None),
             )
         )
     elif seam == "upgrade":
         app = LocalPortfolioWebSession._upgrade_web(
-            SimpleNamespace(workspace=tmp_path, host_instance=None), None
+            SimpleNamespace(
+                workspace=tmp_path,
+                host_instance=None,
+                workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
+            ),
+            None,
         )
     else:
         app = LocalWebApplication()
@@ -269,7 +276,9 @@ def test_a_contract_failure_answers_one_located_shape(
         monkeypatch.setattr(EvidenceReviewBundles, "agent_bundle", lambda *_: bundle)
         request = SimpleNamespace(bundle_directory=folder, agent_answer={}, committee_key=None)
         host = SimpleNamespace(
-            review=SimpleNamespace(_answer_turn=lambda _: nullcontext()),
+            review=SimpleNamespace(
+                _answer_turn=lambda _: nullcontext(), _answer_turns_lock=Lock(), _bundle_turns={}
+            ),
             goals=SimpleNamespace(store=SimpleNamespace(committee=lambda _: None)),
             roads=SimpleNamespace(
                 holding=lambda _: None, answer_received_elsewhere=lambda _: False

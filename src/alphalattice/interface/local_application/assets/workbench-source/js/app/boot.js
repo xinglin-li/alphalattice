@@ -1,15 +1,11 @@
 /* Boot: viewer preferences, listeners, first render, the workspace read. */
 (function boot() {
-  const entry = window.ALPHA_ENTRY || {page: 'overview'};
   const initial = hashParams();
 
   // Viewer preferences are independent of the route.
-  if (readPreference('opaqueControls')) document.body.classList.add('opaque-controls'); // law 150: the glass off (the parameters' `opaque` mode)
-  if (readPreference('wideScrollbars')) document.body.classList.add('wide-scrollbars');
-  if (readPreference('reduceFocusEffects')) document.body.classList.add('reduced-focus');
   const theme = initial.get('theme') || readPreference('theme') || app.theme;
   app.theme = THEMES.includes(THEME_ALIASES[theme] || theme) ? (THEME_ALIASES[theme] || theme) : 'follow';
-  if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (app.theme === 'follow') { applyTheme(); Window.renderTop(); } }); // following the host, live
+  if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (app.theme === 'follow') { applyTheme(); Window.renderSide(); } }); // following the host, live
   const lang = initial.get('lang') || readPreference('lang') || 'en';
   I18N.set(lang);
 
@@ -18,7 +14,7 @@
   Events.bind();
   LiveViews.bind(); LiveTasks.bind(); LiveWorkspace.bind();
 
-  if (!initial.has('page')) app.page = Data.entryPage(initial) || (ROUTES[entry.page] ? entry.page : 'overview');
+  if (!initial.has('page')) app.page = Data.entryPage(initial) || Window.leftAt(); // no address: the row last left, and what the workspace waits for still decides
   readRoute();
   // A zh reader's first paint waits for the dictionary the prelude asked for; an
   // English reader's does not wait for anything.

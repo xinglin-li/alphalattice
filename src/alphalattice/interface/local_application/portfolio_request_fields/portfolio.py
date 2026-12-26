@@ -10,6 +10,14 @@ from alphalattice.kernel.identity import BLAKE3_PATTERN
 from .contracts import RequestFieldModel
 
 
+class ConsideredIdea(RequestFieldModel):
+    """An idea that was weighed and not run."""
+
+    idea: str = Field(min_length=1, max_length=110)
+    why: str = Field(min_length=1, max_length=110)
+    """Why it was not run."""
+
+
 class RequestFields(RequestFieldModel):
     """Portfolio study and update fields for their operations."""
 
@@ -25,6 +33,10 @@ class RequestFields(RequestFieldModel):
     their defaults."""
     strategy_package_id: str | None = Field(default=None, min_length=1)
     """The installed strategy package, by its id."""
+    strategy_name: str | None = Field(default=None, min_length=1, max_length=160)
+    """The strategy to put to work, by its name."""
+    strategy_replaced: str | None = Field(default=None, min_length=1, max_length=160)
+    """The strategy that goes, by its name, where more than one runs."""
     recovery_task_id: UUID | None = None
     """The stopped Task whose owner replan this existing planner/admission continues."""
     recovery_task_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
@@ -50,6 +62,26 @@ class RequestFields(RequestFieldModel):
     before it."""
     formation_session: str | None = None
     """The session the scores are formed on, as YYYY-MM-DD."""
+    first_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    """The first day of the span a strategy's days are exported for, as YYYY-MM-DD."""
+    last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    """The span's last day, as YYYY-MM-DD: at the latest a year before the last session held."""
+    strategy_file: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    """The strategy: its file's name in the workspace's strategies/, without .py."""
+    strategy_idea: str | None = Field(default=None, min_length=1, max_length=300)
+    """The idea a new strategy file tries, in one sentence; written down before its first day."""
+    strategy_label: str | None = Field(default=None, min_length=1, max_length=60)
+    """A few words that name this version, as `10 names` or `Monthly rebalance`; two versions never
+    share one."""
+    strategy_chance: float | None = Field(default=None, ge=0, le=1)
+    """The chance, from 0 to 1, that the file beats holding its list after costs."""
+    changed_from: str | None = None
+    """The try this file was changed from, by the id its scorecard shows."""
+    strategy_change: str | None = Field(default=None, min_length=1, max_length=150)
+    """What was changed from that try, in one sentence."""
+    strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
+    """What was considered and not run, up to five ideas, each with why; an empty list says that
+    nothing was."""
     automation_enabled: bool | None = Field(default=None, strict=True)
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None

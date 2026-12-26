@@ -32,6 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.capabilities.domain_contracts.page_frame import (  # noqa: E402
+    DOCTYPE,
+    HTML_OPEN,
+    TITLE_OPEN,
+)
 from alphalattice.interface.local_application.message_catalog import catalog_words  # noqa: E402
 
 ASSETS = ROOT / "src/alphalattice/interface/local_application/assets"
@@ -69,9 +74,28 @@ APP_FILES = [
     "js/app/pages-history.js",
     "js/app/pages-settings.js",
     "js/app/pages-kit.js",
+    "js/app/board.js",
+    "js/app/chart.js",
+    "js/app/data-table.js",
+    "js/app/panel.js",
+    "js/app/reader.js",
+    "js/app/researches.js",
+    "js/app/live-tries.js",
+    "js/app/live-beside.js",
+    "js/app/live-factors.js",
+    "js/app/live-today.js",
+    "js/app/live-company.js",
+    "js/app/live-overview.js",
+    "js/app/live-strategies.js",
+    "js/app/live-holdings.js",
+    "js/app/live-verdict.js",
+    "js/app/live-ranking.js",
+    "js/app/live-prices.js",
+    "js/app/live-history.js",
+    "js/app/live-steps.js",
+    "js/app/live-record.js",
     "js/app/live-views.js",
     "js/app/live-workarea.js",
-    "js/app/input-summary.js",
     "js/app/live-workspace.js",
     "js/app/live-research.js",
     "js/app/live-features.js",
@@ -87,11 +111,16 @@ APP_FILES = [
     "js/app/live-tasks.js",
     "js/app/review-positions.js",
     "js/app/live-review.js",
+    "js/app/day-report.js",
     "js/app/live-study.js",
     "js/app/actions.js",
     "js/app/boot.js",
 ]
-FONT_FILES = ["fonts/geist-latin.woff2", "fonts/geist-mono-latin.woff2"]
+ZH_FONT = "fonts/noto-sans-sc.woff2"
+FIRST_FONTS = ["fonts/inter-latin.woff2", "fonts/geist-mono-latin.woff2"]
+"""The fonts every page draws with, fetched before the style sheet asks; the prelude fetches the
+Chinese one for a Chinese reader."""
+FONT_FILES = [*FIRST_FONTS, ZH_FONT]
 MANIFEST = "workbench-manifest.json"
 
 
@@ -270,15 +299,20 @@ def render_outputs(
     engines = concat(ENGINE_FILES, "engine")
     app = parameters_js(source_parameters) + labels_js() + messages_js() + concat(APP_FILES, "app")
     scripts = (
-        'window.ALPHA_PRODUCT=true; window.ALPHA_ENTRY={page:"history"};',
+        "window.ALPHA_PRODUCT=true;",
         engines,
         '(()=>{"use strict";\n' + app + "\n})();",
     )
-    outputs["workbench.js"] = "\n".join(scripts).encode("utf-8")
+    javascript = "\n".join(scripts).replace("{{title_open}}", TITLE_OPEN)
+    outputs["workbench.js"] = javascript.encode("utf-8")
 
     for name, data in list(outputs.items()):
         manifest[name] = hashed(name, data)
-    prelude = read("js/app/prelude.js").replace("{{zh_src}}", manifest["workbench.zh.js"])
+    prelude = (
+        read("js/app/prelude.js")
+        .replace("{{zh_src}}", manifest["workbench.zh.js"])
+        .replace("{{zh_font}}", manifest[ZH_FONT])
+    )
     outputs["workbench-prelude.js"] = prelude.encode("utf-8")
     manifest["workbench-prelude.js"] = hashed(
         "workbench-prelude.js", outputs["workbench-prelude.js"]
@@ -288,12 +322,15 @@ def render_outputs(
         [f'<script src="{manifest["workbench-prelude.js"]}"></script>']
         + [
             f'<link rel="preload" href="{manifest[rel]}" as="font" type="font/woff2" crossorigin>'
-            for rel in FONT_FILES
+            for rel in FIRST_FONTS
         ]
         + [f'<link rel="stylesheet" href="{manifest["workbench.css"]}">']
     )
     html = (
         read("shell.html")
+        .replace("{{doctype}}", DOCTYPE.replace("doctype", "DOCTYPE"))
+        .replace("{{html_open}}", HTML_OPEN)
+        .replace("{{title_open}}", TITLE_OPEN)
         .replace("{{head}}", head)
         .replace("{{scripts}}", f'<script src="{manifest["workbench.js"]}" defer></script>')
     )
@@ -346,6 +383,7 @@ def check():
         + "\n})();"
     )
     prelude = read("js/app/prelude.js").replace("{{zh_src}}", "/workbench.zh.js")
+    prelude = prelude.replace("{{zh_font}}", f"/{ZH_FONT}")
     zh = dictionary(read("js/data/zh.js"))
     with TemporaryDirectory(prefix="ui-syntax-") as directory:
         for label, code in [("engines", engines), ("app", app), ("prelude", prelude), ("zh", zh)]:

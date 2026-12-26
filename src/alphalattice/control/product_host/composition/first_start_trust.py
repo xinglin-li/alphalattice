@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
+from alphalattice.control.workspace_runtime.database import WORKSPACE_MARKET_DATA_DATABASE_FILENAME
 from alphalattice.foundation.data_layer.upgrade import InputStamp
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import FileDigestTrust, Stamp
 
 
@@ -13,6 +16,12 @@ def _examined(workspace: Path) -> list[object]:
     """Use the workspace ID and the folder identity for restores and manifest-less opens."""
     folder = workspace.stat()
     return [named_workspace_id(workspace), folder.st_dev, folder.st_ino]
+
+
+def _outside_market_store(workspace: Path) -> AbstractContextManager[None]:
+    """The reads of a workspace's files, its market store among them: Windows opens no store
+    beside a writable connection to it that this process keeps."""
+    return storage.outside(workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME)
 
 
 def _shared_content(path: Path, stamp: Stamp) -> str:

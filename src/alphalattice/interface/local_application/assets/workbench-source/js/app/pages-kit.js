@@ -1,11 +1,11 @@
 const Kit = (() => {
   const NOOP = 'kit-noop';
   const SAMPLE = 'Evidence review 2026 · 0123456789';
-  const STYLES = ['large-title', 'title-1', 'title-2', 'title-3', 'headline', 'body', 'callout', 'footnote', 'caption', 'figure'];
-  const INKS = ['text', 'muted', 'faint', 'ink-link', 'accent', 'disabled-ink', 'action-bg'];
-  const TONES = ['good', 'warning', 'danger', 'review', 'neutral', 'cyan'];
-  const GROUNDS = ['surface-page', 'surface-face', 'surface-box', 'surface-raised', 'surface-overlay', 'surface-well', 'subtle-surface', 'fill-selected', 'fill-highlight'];
-  const LINES = ['line', 'edge-hair', 'edge-card', 'edge-strong'];
+  const STYLES = ['text', 'aside', 'part', 'name', 'figure'];
+  const INKS = ['text', 'muted', 'accent', 'chosen-ink'];
+  const TONES = ['rise', 'fall', 'warning'];
+  const GROUNDS = ['sheet', 'ground', 'chosen', 'over'];
+  const LINES = ['line', 'line-strong'];
 
   const specimen = (name, body, o = {}) => html`<figure class="kit-specimen${o.wide ? ' kit-wide' : ''}" data-kit="${name}"${o.stackCaption ? ' data-stack-caption' : ''}><div class="kit-stage">${body}</div><figcaption><strong>${name}</strong>${o.note ? html`<span>${o.note}</span>` : ''}<span class="kit-measure" data-kit-measure="${o.measure || ''}"></span></figcaption></figure>`;
   const boxed = (x) => html`<section class="panel" data-box="table">${x}</section>`;
@@ -13,12 +13,12 @@ const Kit = (() => {
   const swatch = (name, prop = 'background') => html`<span class="kit-swatch"><i data-ui-style="${prop}: var(--${name})"></i><span class="mono">--${name}</span></span>`;
 
   function typeSection() {
-    return section('type', t('Text styles'), STYLES.map((s) => specimen(s, html`<span class="kit-type" data-ui-style="font-size: var(--style-${s}-size); line-height: var(--style-${s}-leading); letter-spacing: var(--style-${s}-tracking, 0)">${SAMPLE}</span>`, {measure: 'type'})));
+    return section('type', t('Text styles'), STYLES.map((s) => specimen(s, html`<span class="kit-type" data-ui-style="font-size: var(--style-${s}-size); line-height: var(--style-${s}-leading)">${SAMPLE}</span>`, {measure: 'type'})));
   }
   function colourSection() {
     return section('colour', t('Inks, grounds and lines'), [
       specimen('inks', INKS.map((n) => swatch(n)), {wide: true}),
-      specimen('tones · mark and ink', TONES.map((n) => html`${swatch(n)}${swatch(n + '-ink')}`), {wide: true}),
+      specimen('tones · mark and ink', TONES.map((n) => swatch(n)), {wide: true}),
       specimen('grounds and fills', GROUNDS.map((n) => swatch(n)), {wide: true}),
       specimen('lines', LINES.map((n) => swatch(n)), {wide: true}),
     ]);
@@ -41,10 +41,47 @@ const Kit = (() => {
       specimen('property chip', propertyChip(t('Session'), '2024-02-01', {note: t('Recorded by the owner; not editable here.')})),
       specimen('field', field(t('Name'), 'kitField', 'Synthetic single book'), {stackCaption: true}),
       specimen('field inline', html`<div class="flow">${field(t('Bytes'), 'kitInlineField', '21474836480', 'text', '', '', {inline: true})}${btn(t('Set'), NOOP, '', 'button compact')}${btn(t('Auto'), NOOP, '', 'button compact')}</div>`, {stackCaption: true}),
-      specimen('search', html`<input type="search" class="search-input" placeholder="${t('Find an issuer…')}" aria-label="${t('Find an issuer…')}">`),
+      specimen('search', html`<div class="search-field">${icon('search')}<input type="search" class="search-input" placeholder="${t('Find an issuer…')}" aria-label="${t('Find an issuer…')}"></div>`),
       specimen('stepper', stepper('3', NOOP, {label: t('Rows')})),
       specimen('keycap', keycap('Ctrl K')),
     ]);
+  }
+  /* Each control in every state it has, side by side. The states are the stylesheet's own: `stateSheet`
+   * copies its :hover, :focus-visible and :active rules once under `data-kit-state`, so what stands here
+   * is the rule a reader meets and never a drawing of it. */
+  /* The four series a chart may draw: each a colour and a mark of its own (the roles of `series-1` to `series-4`). */
+  const SERIES = [{key: 'a', cls: 'series', label: 'Study A'}, {key: 'b', cls: 'benchmark', label: 'Benchmark'}, {key: 'c', cls: 'series series-b', label: 'Study B'}, {key: 'd', cls: 'series series-c', label: 'Study'}];
+  const SERIES_ROWS = Array.from({length: 24}, (_, i) => ({date: `2026-01-${String(i + 1).padStart(2, '0')}`, a: 100 + i * 0.5 + Math.sin(i / 2), b: 100 + i * 0.2, c: 100 + i * 0.35 - Math.sin(i / 3), d: 100 - i * 0.15 + Math.cos(i / 2)}));
+  const CONTROL_STATES = [['', 'workbench.control_state.rest'], ['hover', 'workbench.control_state.hover'], ['focus', 'workbench.control_state.focus'], ['hover active', 'workbench.control_state.pressed'], ['off', 'Unavailable'], ['on', 'workbench.control_state.chosen']];
+  function controlStates() {
+    const button = (cls) => (state) => btnAttrs(t('Export'), NOOP, '', cls, state === 'off' ? 'disabled' : '');
+    const glyph = (state) => btnAttrs(icon('more'), NOOP, '', 'icon-btn', html`aria-label="${t('More')}"${state === 'off' ? ' disabled' : state === 'on' ? raw(' aria-pressed="true"') : ''}`);
+    const segment = (state) => html`<div class="ui-segments">${segBtn('3M', NOOP, 'a', state === 'on', state === 'off' ? 'disabled' : '')}</div>`;
+    const input = (type) => (state) => html`<input type="${type}" class="${type === 'search' ? 'search-input' : 'ui-field'}" value="${type === 'search' ? '' : 'AAPL'}" placeholder="${t('Find an issuer…')}" aria-label="${t('Name')}"${state === 'off' ? ' disabled' : ''}>`;
+    const well = (state) => html`<div class="search-field">${icon('search')}${input('search')(state)}</div>`;
+    const toggle = (cls) => (state) => html`<input type="checkbox" class="${cls}" aria-label="${t('Current')}"${state === 'off' ? ' disabled' : ''}${state === 'on' ? ' checked' : ''}>`;
+    const place = (state) => html`<a class="side-row" href="${railUrl('tasks')}"${state === 'on' ? raw(' aria-current="page"') : ''}><span>${t(dockWord('tasks'))}</span></a>`;
+    const option = (state) => menuRow({ic: 'link', word: t('Copy link'), action: NOOP, checked: state === 'on' ? true : null, disabled: state === 'off'});
+    const controls = [['button · primary', button('button primary')], ['button', button('button')], ['button · critical', button('button critical')], ['text button', button('text-btn')], ['icon button', glyph, true], ['segment', segment, true], ['field', input('text')], ['search', well], ['switch', toggle('switch'), true], ['checkbox', toggle(''), true], ['menu row', option, true], ['navigation row', place, true, true]];
+    const rows = controls.map(([name, draw, chosen, always]) => tr([html`<strong>${name}</strong>`, ...CONTROL_STATES.map(([state]) => (state === 'on' && !chosen) || (state === 'off' && always) ? '' : html`<span class="kit-state" data-kit-host="${state}">${draw(state)}</span>`)]));
+    return section('control-states', t('workbench.control_state.title'), [specimen('control states', boxed(table([t('workbench.control_state.control'), ...CONTROL_STATES.map(([, word]) => t(word))], rows)), {wide: true, stackCaption: true})]);
+  }
+  function stateSheet() {
+    if (stateSheet.done || typeof CSSStyleSheet !== 'function' || !document.adoptedStyleSheets) return;
+    stateSheet.done = true;
+    const STATE = /:(hover|focus-visible|focus-within|focus|active)(?![\w-])/g, NAMES = {hover: 'hover', active: 'active'};
+    const copy = (rules) => [...rules].map((rule) => {
+      if (rule.selectorText) return rule.selectorText.search(STATE) < 0 || rule.selectorText.includes('data-input=') ? '' : `${rule.selectorText.replace(STATE, (_, state) => `[data-kit-state~="${NAMES[state] || 'focus'}"]`)} {${rule.style.cssText}}`;
+      const inner = rule.cssRules && !/^@(-webkit-)?keyframes/.test(rule.cssText) ? copy(rule.cssRules) : '';
+      return inner ? `${rule.cssText.slice(0, rule.cssText.indexOf('{'))}{${inner}}` : '';
+    }).join('\n');
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync([...document.styleSheets].map((s) => { try { return copy(s.cssRules); } catch { return ''; } }).join('\n')); // a sheet of another origin is not readable, and none is ours
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
+  function showStates(main) {
+    stateSheet();
+    for (const host of main.querySelectorAll('[data-kit-host]')) if (host.dataset.kitHost) host.querySelector('button, a, input')?.setAttribute('data-kit-state', host.dataset.kitHost);
   }
   function stateSection() {
     const states = ['running', 'succeeded', 'failed', 'cancelled', 'waiting', 'recorded', 'blocked'];
@@ -64,13 +101,29 @@ const Kit = (() => {
     ]);
   }
   function formSection() {
-    const rows = html`${formRow({title: t('Appearance'), line: t('Light or dark; following the host takes its choice.'), control: picker('kitTheme', [['light', t('Light')], ['dark', t('Dark')]], {selected: 'light', label: t('Appearance'), action: NOOP})})}${formRow({title: t('Workspace'), detail: 'qa-evidence-integrated', mono: true})}${formRow({title: t('Keyboard shortcuts'), line: t('Every key the page answers'), action: NOOP})}${switchRow('kitSwitch', true, t('Wide scrollbars'))}`;
+    const rows = html`${formRow({title: t('Appearance'), line: t('workbench.page.settings_theme_system'), control: picker('kitTheme', [['light', t('Light')], ['dark', t('Dark')]], {selected: 'light', label: t('Appearance'), action: NOOP})})}${formRow({title: t('Workspace'), detail: 'qa-evidence-integrated', mono: true})}${formRow({title: t('Keyboard shortcuts'), line: t('Every key the page answers'), action: NOOP})}${switchRow('kitSwitch', true, t('Wide scrollbars'))}`;
     return section('forms', t('Forms'), [specimen('form group', formGroup(t('General'), rows), {wide: true, measure: 'rows', stackCaption: true})]);
+  }
+  /* The shared table with all it can do, and what one of its rows opens to. */
+  const TRIES = [{key: 'kit-a', name: 'Study A', t: 3.1, excess: 5.2, kind: 'passed'}, {key: 'kit-b', name: 'Study B', t: 1.4, excess: 0.8, kind: 'failed'}, {key: 'kit-c', name: 'Study C', t: null, excess: null, kind: 'short'}];
+  const INK = {'kit-a': 'var(--series-1)', 'kit-b': 'var(--series-3)', 'kit-c': 'var(--series-4)'};
+  const triesColumns = () => [{key: 'name', word: t('Study'), say: (x) => x.name, by: (x) => x.name}, {key: 'kind', word: t('State'), say: (x) => Board.judged({kind: x.kind})},
+    {key: 't', word: 't', sum: '\u2265 2.90', say: (x) => x.t, by: (x) => x.t, width: 'number'}, {key: 'excess', word: t('workbench.board.excess'), say: (x) => x.excess === null ? '' : signed(x.excess, 'percent'), by: (x) => x.excess, width: 'number', least: 1}];
+  function triesTable() {
+    const steps = [{key: 'made', ic: 'file', name: t('Study'), time: '12-09'}, {key: 'tried', ic: 'lab', name: 'Study A', time: '1.8 s', deep: 1}];
+    Panel.follow({tables: ['kit'], read: (key) => { const x = TRIES.find((one) => one.key === key); return x && {name: x.name, state: Board.state(x.kind, x.kind), measures: [['t', x.t ?? '\u2013'], [t('workbench.board.excess'), x.excess === null ? '\u2013' : signed(x.excess, 'percent'), 'gain', '12-24']],
+      body: x.key === 'kit-c' ? Panel.parts(Panel.tree(t('Study'), steps, Panel.part() || 'made'), Panel.section(t('Study'), html`<p>${SAMPLE}</p>`)) : html`${Panel.section(t('Study'), html`<p>${SAMPLE}</p>`, {tools: btnAttrs(t('Copy'), NOOP, '', 'text-btn')})}${Panel.section(t('Tables'), DataTable.render('kit-held', {label: t('Tables'), rows: TRIES, key: (one) => one.key, columns: triesColumns(), plain: true}), {n: TRIES.length})}${Panel.section(t('Properties'), html`<p>${SAMPLE}</p>`, {shut: true})}${Panel.section(t('Issuers'), '')}`,
+      aside: [{title: t('Properties'), rows: [[t('As-of'), '2026-08-13'], [t('Expires'), '2026-08-14'], ['ID', hashCell('b3457c87ea99470c9532c28178175ef7', Infinity)]]}, {title: t('Study'), rows: [[t('Name'), x.name]]}]}; }});
+    return DataTable.render('kit', {label: t('Tables'), rows: TRIES, key: (x) => x.key, columns: triesColumns(), open: true, order: ['t'], unit: '', find: {word: t('Study'), of: (x) => x.name}, compare: NOOP, ink: (x) => INK[x.key], eye: true, acts: () => [{ic: 'copy', word: t('Copy'), action: NOOP, value: ''}]});
   }
   function tableSection() {
     const heads = ['#', t('Issuer'), {label: t('Weight'), type: 'num'}, {label: t('Change (bps)'), type: 'num'}, t('Conclusion')];
     const data = [['1', 'AMZN', '17.8%', '+0.16', t('Concerns not adjudicated')], ['2', 'TSLA', '18.96%', '+0.07', t('Evidence gap')], ['3', 'AAPL', '21.86%', '-0.17', t('Concerns not adjudicated')]];
     return section('tables', t('Tables'), [
+      specimen('data table', triesTable(), {wide: true, measure: 'rows', stackCaption: true}),
+      specimen('data table · on its way', DataTable.render('kit-waiting', {label: t('Tables'), rows: null, columns: triesColumns(), short: 3}), {wide: true, stackCaption: true}),
+      specimen('state', ['passed', 'failed', 'running', 'waiting', 'short', 'none', 'stopped'].map((kind) => Board.state(kind, kind)), {wide: true}),
+      specimen('judged', TRIES.map((x) => html`<p>${Board.judged({...x, tries: 12, from: '2024-01', to: '2026-12'})}</p>`), {wide: true}),
       specimen('table', boxed(table(heads, data.map(tr))), {wide: true, measure: 'rows', stackCaption: true}),
       specimen('table · compact', boxed(table(heads, data.map(tr), '', 'compact')), {wide: true, measure: 'rows', stackCaption: true}),
     ]);
@@ -81,10 +134,12 @@ const Kit = (() => {
       specimen('banner', banner(t('Request an evidence refresh'), t('Reviewed ending-weight coverage is below the minimum this route requires.')), {wide: true, stackCaption: true}),
       specimen('refusal', refusal({reason: t('The owner did not answer.'), next_action: 'overview'}, TONE.failure), {wide: true, stackCaption: true}),
       specimen('empty state', emptyState(t('No records yet.'))),
+      specimen('empty page', emptyState(t('No records yet.'), '', 'page-empty', '', {ask: SAMPLE}), {wide: true, stackCaption: true}),
       specimen('figures', rail([stat(t('Issuers'), '5'), stat(t('Findings'), '7'), stat(t('review|Issues'), '6'), stat(t('Publications'), '2')]), {wide: true}),
       specimen('code cell', codeCell('chief_risk_officer.portfolio-evidence-review')),
       specimen('code editor', codeEditor('kitCode', '{\n  "assessment": "example"\n}', {lang: 'json', label: 'JSON'}), {wide: true}),
       specimen('properties', kv([[t('As-of'), '2026-08-13'], [t('Expires'), '2026-08-14'], [t('Analysis'), 'selected · 2026-08-13']])),
+      specimen('chart series', figureBox(t('Study'), chart('indexed', true, {id: 'kit', rows: SERIES_ROWS, lines: SERIES, title: t('Study')}), {legend: html`<span class="chart-legend">${SERIES.map((line) => html`<span><i class="legend-line ${line.cls.replace(/^series ?/, '')}"></i>${t(line.label)}</span>`)}</span>`}), {wide: true}),
       specimen('meter', html`${meter({kind: 'share', segments: [{n: 2, label: t('Checked'), tone: 'good'}, {n: 3, label: t('Not checked'), tone: 'neutral'}], mark: 0.6})}${meter({kind: 'progress', now: 3, max: 5, label: t('Progress')})}`),
     ]);
   }
@@ -124,6 +179,7 @@ const Kit = (() => {
   function measure() {
     const main = document.getElementById('main');
     if (!main || !main.querySelector('.kit-section')) return;
+    showStates(main);
     const px = (v) => Math.round(parseFloat(v) || 0);
     for (const line of main.querySelectorAll('[data-kit-measure]')) {
       const stage = line.closest('.kit-specimen')?.querySelector('.kit-stage');
@@ -139,7 +195,7 @@ const Kit = (() => {
   }
   function page() {
     requestAnimationFrame(() => requestAnimationFrame(measure));
-    return html`${objectHead(t('Component workshop'), html`<p class="lede">${t('Every component the pages compose, beside what it measures, and every parameter with its value.')}</p>`)}${controlSection()}${stateSection()}${rowSection()}${formSection()}${tableSection()}${boxSection()}${evidenceSection()}${typeSection()}${colourSection()}${parameterSection()}`;
+    return html`${objectHead(t('Component workshop'), html`<p class="lede">${t('Every component the pages compose, beside what it measures, and every parameter with its value.')}</p>`)}${controlSection()}${stateSection()}${rowSection()}${formSection()}${tableSection()}${controlStates()}${boxSection()}${evidenceSection()}${typeSection()}${colourSection()}${parameterSection()}`;
   }
   return {page, measure};
 })();

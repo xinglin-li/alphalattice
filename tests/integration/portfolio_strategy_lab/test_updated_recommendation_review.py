@@ -9,6 +9,7 @@ it is not another model fit or a claim about the admitted research corpus.
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -84,7 +85,11 @@ pytestmark = pytest.mark.usefixtures("review_on_the_store")  # its review runs o
     ids=("Return", "Balanced"),
 )
 def numerical(request):
-    recipe = request.param
+    return numerical_of(request.param)
+
+
+def numerical_of(recipe):
+    """The synthetic history a frozen recipe's update advances from."""
     package = _post_observed_package(authority=SimpleNamespace(authority_hash=HASH), recipe=recipe)
     return build_numerical(
         installed_package=package,
@@ -94,12 +99,23 @@ def numerical(request):
 
 
 def seed_update(
-    service, n, *, previous=None, observed=False, legacy_settlement=False, stored_before=False
+    service,
+    n,
+    *,
+    previous=None,
+    day=0,
+    observed=False,
+    legacy_settlement=False,
+    stored_before=False,
+    finished=True,
 ):
-    """Publish through existing owners, capture exact Task input and stage evidence."""
+    """Publish through existing owners, capture exact Task input and stage evidence.
+
+    An update not `finished` is admitted alone, its stages still to run: its Task is the answer.
+    """
     owner, registry = service.session.operations.updates, service.registry
     store = owner.store
-    index = n.first + int(observed)
+    index = n.first + day + int(observed)
     market = snapshot_for(n, index)
     prepared = None if observed else prepared_for(n, index)
     plan = PortfolioUpdatePlan.create(
@@ -164,6 +180,8 @@ def seed_update(
     task = registry.admit(
         input_envelope=envelope, goal=goal, plan=workflow, observed_at=_NOW
     ).record
+    if not finished:
+        return task.task_id
     compatibility = TaskExecutionCompatibility.create(
         task_contract_hash=canonical_hash(schema_structure(PortfolioUpdatePlan)),
         workflow_definition_hash=workflow.workflow_definition_hash,
@@ -215,31 +233,39 @@ def seed_update(
     return value, body["review_selector"]
 
 
-@pytest.fixture
-def updated(tmp_path, numerical, request):
-    workspace, _ = build_workspace(tmp_path)
+@contextmanager
+def update_host(path, numerical, *, stored_before=False):
+    """A live Host holding one published update, and what it was built from."""
+    workspace, _ = build_workspace(path)
     positions = tuple(
         SimpleNamespace(listing_id=v) for v in numerical.checkpoint.ordered_listing_ids
     )
     authority = build_authority(
-        tmp_path=tmp_path,
+        tmp_path=path,
         report=SimpleNamespace(window_end_book=SimpleNamespace(positions=positions)),
     )
-    service = start_service(workspace, authority, tmp_path)
+    service = start_service(workspace, authority, path)
     context = SimpleNamespace(
         service=service,
         authority=authority,
         workspace=workspace,
         n=numerical,
-        path=tmp_path,
+        path=path,
     )
     try:
         context.value, context.selector = seed_update(
-            service, numerical, stored_before=getattr(request, "param", False)
+            service, numerical, stored_before=stored_before
         )
         yield context
     finally:
         context.service.session.stop()
+
+
+@pytest.fixture
+def updated(tmp_path, numerical, request):
+    stored_before = getattr(request, "param", False)
+    with update_host(tmp_path, numerical, stored_before=stored_before) as context:
+        yield context
 
 
 def _held_by_a_road(service: Any, task: str, package: str, folder: object) -> None:
@@ -255,6 +281,15 @@ def _held_by_a_road(service: Any, task: str, package: str, folder: object) -> No
     )
 
 
+def ready_for_review(c):
+    """Read the update's evidence, and hold its date by a review road as the road's start does:
+    the CRO's review of a date is admitted, and recovered, only there."""
+    c.service.post("/api/evidence-refresh", c.selector)
+    c.service.drain()
+    package = c.n.checkpoint.package.strategy_id
+    _held_by_a_road(c.service, c.selector["update_task_id"], package, c.path / "road")
+
+
 def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypatch):
     c = updated
     service = c.service
@@ -264,6 +299,19 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     from alphalattice.interface.local_application.client import continued
 
     readback = service.get(update_url)
+    # Home shows the book before its review, and claims nothing of the review.
+    waiting = service.get("/api/workbench/today?language=zh")
+    assert (waiting["review"], waiting["verdict"], waiting["watch"]) == (
+        "REVIEW_UNFINISHED",
+        None,
+        [],
+    )
+    assert waiting["selector"] == c.selector and waiting["late"] == [
+        {"what": "open_passed", "words": "已过建仓时间"}
+    ]
+    shown = [row["now"] for row in waiting["holdings"] if row["move"] != "exited"]
+    assert sorted(shown) == sorted(row["weight"] for row in readback["position_rows"])
+    assert waiting["counts"]["exited"] == len(readback["exit_rows"])
     positions = portfolio_update_positions(c.value)
     expected_held = {
         k
@@ -481,6 +529,34 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     assert delivery["html"].index("All holdings") < delivery["html"].index("Full record")
     shares = [row["weight"] for row in readback["position_rows"]]
     assert all(f"<b>{share}</b>" in delivery["html"] for share in shares)
+    # The Workbench shows the page this export gives, byte for byte, and files nothing to show it.
+    application, asked = service.session.web.application, parse_qs(urlencode(export_selector))
+    route = application.routes[("GET", "/report/day")]
+    with monkeypatch.context() as reading:
+        for writes in ("unfiled", "delivery_completed"):
+            reading.setattr(committee, writes, _raise_interruption)
+        shown, chinese = (
+            application.dispatch(
+                AdmittedRequest(
+                    route=route,
+                    asset=None,
+                    query=asked | named,
+                    content_length=0,
+                    issues_session=False,
+                ),
+                b"",
+            )
+            for named in ({}, {"language": ["zh"]})
+        )
+    assert (shown.status, shown.framed) == (200, True)
+    assert shown.body.decode("utf-8") == delivery["html"]
+    assert '<html lang="zh' in chinese.body.decode("utf-8")  # as its reader chose in the page
+    # Its review published, the date still waits for the committee opened on it.
+    today = service.get("/api/workbench/today?language=zh")  # in the words of the first read
+    assert (today["review"], today["verdict"]) == ("COMMITTEE_OPEN", None)
+    assert today["reviewed"]["publication"] == published["review_publication_hash"]
+    assert today["holdings"] == [{**row, "why": "", "line": ""} for row in waiting["holdings"]]
+    assert f"<b>{today['top']['now']}</b>" in delivery["html"]
     code, body = service.request(
         "/api/research/delivery",
         method="POST",
@@ -686,12 +762,7 @@ def test_update_review_recovery_revalidates_its_exact_source(
 ):
     c = updated
     service = c.service
-    service.post("/api/evidence-refresh", c.selector)
-    service.drain()
-    # A review road on the date holds it, as its start records it: the CRO's review of the date
-    # is admitted, and recovered, only there.
-    task, package = c.selector["update_task_id"], c.n.checkpoint.package.strategy_id
-    _held_by_a_road(service, task, package, c.path / "road")
+    ready_for_review(c)
     if c.value.publication_hash is None:  # stored before the digest: its sealed review is read
         _read_a_review_sealed_before_the_digest(c)
         return

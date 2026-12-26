@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from pydantic import ValidationError
 
@@ -16,11 +17,13 @@ from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.answer_turns import (
     ANALYST_PART_ANSWERS,
     ANSWER_FILING,
+    ANSWER_PLACING,
     CURRENT_OPERATION,
     SUBMISSION_DEADLINE,
     SUBMISSION_WAIT_SECONDS,
+    AnswerFileUnsent,
     AnswerTurnBusy,
-    bounded_answer_turn,
+    bundle_turn,
     name_gate_holder,
 )
 from alphalattice.control.product_host.composition.committee_answer import (
@@ -53,6 +56,7 @@ from alphalattice.control.product_host.composition.roads import (
     folder_answer,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import GateBusy, current_deadline
+from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
 from alphalattice.evidence.alternative_evidence.analysis.packet import span_aliases
 from alphalattice.evidence.alternative_evidence.analysis.submissions import screen_analyst_answer
 from alphalattice.interface.local_application.cli_contract import worded
@@ -72,6 +76,9 @@ from alphalattice.protocols.actor_execution.answers import (
     answer_view,
 )
 from alphalattice.protocols.actor_execution.bundles import answer_read
+
+ANSWER_FILE_UNSENT: Final = "agent_bundle.answer_file_unsent"
+"""The folder of an answer handed to the server's tool holds another nobody has sent."""
 
 
 def answer_deadline() -> float:
@@ -117,19 +124,24 @@ def submit_agent_answer(
             and (received := _road_received(self, request, bundle)) is not None
         ):
             return received
-        binding = {"role": "bundle-submit", "bundle_reference": bundle.record_hash}
-        turn = (
-            self.review._answer_turn(binding)
-            if deadline is None
-            else bounded_answer_turn(self.review, binding, deadline)
-        )
-        with turn:
+        with bundle_turn(self.review, bundle.record_hash, deadline):
             # Files it names as read whole are its word, kept as provenance (OP11).
             answer, read = answer_read(request.agent_answer or {})
             agent_run = self._agent_run()
             store, who = self.goals.store, (bundle.role, bundle.record_hash, answer)
             if isinstance(thread := committee.admit(store, who, request.committee_key), dict):
                 return thread
+            # Its own member, admitted on its thread, in a bundle whose route is the server's
+            # tool: the one answer the Host writes. An answer file nobody sent is settled first.
+            folder, digest = Path(request.bundle_directory), answer_digest(answer)
+            handed = (
+                request.committee_key is not None
+                and isinstance(thread, committee.Floor)
+                and thread.route == committee.BY_TOOL
+            )
+            if handed and not _folder_takes(thread, folder, digest):
+                return agent_bundle_refusal(ANSWER_FILE_UNSENT, role=bundle.role)
+            taken = partial(_road_takes_accepted, self, request, bundle, thread, digest, handed)
             if request.committee_key is not None and isinstance(thread, committee.Floor):
                 replay = answer_replay(thread, who)
                 if replay is not None:
@@ -143,7 +155,7 @@ def submit_agent_answer(
                     ):
                         raise ValueError("agent_bundle.answer_replay_inconsistent")
                     retained: dict[str, object] = response
-                    return _road_takes_accepted(self, request, answer, retained)
+                    return taken(retained)
                 legacy = legacy_acceptance(thread, who)
                 if legacy is not None:
                     reference, task_id = legacy
@@ -184,21 +196,26 @@ def submit_agent_answer(
                     )
                     retained = replayed
                     return retained
+            placed = _placed_first(self, request, who, thread) if handed else nullcontext()
             if bundle.analyst_issuers:
-                return _submit_analyst_part(
-                    self, request, bundle, answer, read, agent_run, store, who, thread, selector_of
-                )
+                with placed:
+                    return _submit_analyst_part(
+                        *(self, request, bundle, answer, read, agent_run, store, who, thread),
+                        selector_of,
+                        handed,
+                    )
             if request.committee_key is not None and isinstance(thread, committee.Floor):
                 recovered = _cut_short(self, request, caller, bundle, answer, store, who, thread)
                 if recovered is not None:
-                    return recovered
-            with _named_first(self, request, store, who, thread):
+                    return taken(recovered)
+            with placed, _named_first(self, request, store, who, thread):
                 performed = _perform_answer(
                     self, request, caller, bundle, answer, read, agent_run, store, who, thread
                 )
-                return _road_takes_accepted(
-                    self, request, answer, cast(dict[str, object], performed)
-                )
+                return taken(cast(dict[str, object], performed))
+    except AnswerFileUnsent:
+        assert bundle is not None  # raised only for a bundle's own answer
+        return agent_bundle_refusal(ANSWER_FILE_UNSENT, role=bundle.role)
     except (AnswerTurnBusy, GateBusy) as busy:
         if isinstance(busy, GateBusy):
             name_gate_holder(busy.holder)
@@ -227,6 +244,7 @@ def _submit_analyst_part(
     who: Any,
     thread: Any,
     selector_of: Callable[[PortfolioResearchOperationRequest], BookSelector | None],
+    handed: bool,
 ) -> dict[str, object]:
     """Check a member's scoped answer and receive it without publishing unit analysis."""
     folder = str(request.bundle_directory)
@@ -238,7 +256,8 @@ def _submit_analyst_part(
         return agent_bundle_refusal(unavailable, role=bundle.role)
 
     if record is None:
-        if held is None or (current := folder_answer(folder)) is None or current[1] != digest:
+        holds = handed or ((now := folder_answer(folder)) is not None and now[1] == digest)
+        if held is None or not holds:
             return agent_bundle_refusal(unavailable, role=bundle.role)
         bound = validate_request_document(
             {**bundle.submission, ANSWER_FIELDS[bundle.role]: answer}
@@ -262,21 +281,23 @@ def _submit_analyst_part(
             bundle.record_hash, answer, screened, read_files=read, agent_run=agent_run
         )
         self.review._file_answer(record)
-        if record.verdict is AnswerVerdict.CORRECT:
-            corrected = agent_answer_result(
-                bundle.role, _answer_correction("alternative_evidence.answer_problems", record)
-            )
-            committee.answered(
-                store,
-                thread,
-                who,
-                corrected,
-                self.dispatcher.clock(),
-                self._file_floor,
-                correction_reference=record.record_hash,
-            )
-            return corrected
+    if record.verdict is AnswerVerdict.CORRECT:
+        corrected = agent_answer_result(
+            bundle.role, _answer_correction("alternative_evidence.answer_problems", record)
+        )
+        committee.answered(
+            store,
+            thread,
+            who,
+            corrected,
+            self.dispatcher.clock(),
+            self._file_floor,
+            correction_reference=record.record_hash,
+        )
+        return corrected
 
+    if handed:
+        _keep_answer(thread, request, digest)
     if held is not None:
         sender = declared_sender()
         if record.agent_run is not None:
@@ -303,19 +324,84 @@ def _submit_analyst_part(
 
 
 def _road_takes_accepted(
-    self: Any, request: Any, answer: Any, result: dict[str, object]
+    self: Any,
+    request: Any,
+    bundle: Any,
+    thread: Any,
+    digest: str,
+    handed: bool,
+    result: dict[str, object],
 ) -> dict[str, object]:
     """A keyed answer its thread accepted, kept in the inbox of the road holding its folder as
     it is accepted: the road files it with the others, moving on at the last one with no step
-    of its lead's, and that keyless filing of an accepted answer reads its receipt."""
-    folder = str(request.bundle_directory)
+    of its lead's, and that keyless filing of an accepted answer reads its receipt. One `handed`
+    to the server's tool is written to its folder first."""
+    folder, status = str(request.bundle_directory), result.get("status")
+    if handed and status in {"ACCEPTED", "DONE"}:
+        _keep_answer(thread, request, digest)
     if (
         request.committee_key is not None
-        and result.get("status") in {"ACCEPTED", "DONE"}
+        and status in {"ACCEPTED", "DONE"}
         and (held := self.roads.holding(folder)) is not None
     ):
-        self.roads.receive(*held, folder, answer_digest(answer), declared_sender(), accepted=True)
+        self.roads.receive(*held, folder, digest, declared_sender(), accepted=True)
     return result
+
+
+def _folder_takes(thread: Any, folder: Path, digest: str) -> bool:
+    """Whether a member's folder holds this answer or has room for it: it holds none, or one the
+    member's thread already has. An answer file nobody has sent is never written over."""
+    now = folder_answer(str(folder))
+    if now is None:
+        return not (folder / "answer.json").exists()
+    return now[1] == digest or any(m.get("answer_digest") == now[1] for m in thread.messages)
+
+
+def _keep_answer(thread: Any, request: Any, digest: str) -> bool:
+    """Write a member's answer to its bundle's folder, where the road reads every answer; whether
+    this call wrote it. A file put there meanwhile is kept, and the answer refused for it."""
+    folder = Path(request.bundle_directory)
+    if not _folder_takes(thread, folder, digest):
+        raise AnswerFileUnsent
+    if (now := folder_answer(str(folder))) is not None and now[1] == digest:
+        return False
+    body = json.dumps(request.agent_answer, ensure_ascii=False, indent=2) + "\n"
+    write_sealed_file(folder / "answer.json", body.encode("utf-8"))
+    return True
+
+
+@contextmanager
+def _placed_first(self: Any, request: Any, who: Any, thread: Any) -> Iterator[None]:
+    """While an answer handed to the Host is judged, its file takes its place before the answer is
+    filed, counted or admitted: one refused for its file settles nothing. Where the answer is then
+    not filed, the folder is as it was: the member's earlier answer, or none."""
+    path, digest = Path(request.bundle_directory) / "answer.json", answer_digest(who[2])
+    wrote: list[tuple[bool, bytes | None]] = []
+
+    def place() -> None:
+        if not wrote:  # its own judgment, never one the road makes next
+            before = path.read_bytes() if path.is_file() else None
+            wrote.append((_keep_answer(thread, request, digest), before))
+
+    placing = ANSWER_PLACING.set(place)
+    try:
+        yield
+    finally:
+        ANSWER_PLACING.reset(placing)
+        # A correction is named on its thread before its record is filed.
+        named = any(m.get("answer_digest") == digest for m in thread.messages)
+        pending = unfinished_answer(thread, who)
+        filed = named and (
+            pending is None or self.review.artifacts.exists(ANSWER_CATEGORY, pending[1])
+        )
+        if wrote and wrote[0][0] and not filed:
+            now, before = folder_answer(str(request.bundle_directory)), wrote[0][1]
+            if now is None or now[1] != digest:
+                pass  # no longer what this wrote
+            elif before is None:
+                path.unlink(missing_ok=True)
+            else:
+                write_sealed_file(path, before)
 
 
 def _road_received(self: Any, request: Any, bundle: Any) -> dict[str, object] | None:
@@ -617,6 +703,14 @@ def submit_evidence_analysis(
             answer=request.analysis_answer,
             caller=caller,
             unit_id=request.evidence_unit_id,
+            document_handles=(
+                None
+                if accepted_bundle is None or accepted_bundle.analyst_documents is None
+                else frozenset(accepted_bundle.analyst_documents)
+            ),
+            document_limit=None
+            if accepted_bundle is None
+            else accepted_bundle.analyst_document_limit,
             read_files=read_files,
             agent_run=agent_run,
             admit=admit_analysis if accepted_bundle is not None else None,

@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import governance, history, inputs, project
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.kernel.identity import blake3_filename, blake3_hex, integrity_blake3_path
 from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
@@ -103,6 +105,87 @@ def test_a_binding_is_kept_once_held_by_its_workspace_and_read_back_as_its_folde
     assert refused.value.failure.code == "data_layer.input_missing"
 
 
+@pytest.mark.proves("data_layer.a_kept_input_is_read_while_its_commit_places_it")
+@pytest.mark.parametrize("gone", [False, True], ids=["placed", "gone"])
+@pytest.mark.parametrize(
+    ("reader", "lookup", "at"),
+    [
+        ("hold", "_body", 1),  # the commit falls between the member list's lookup and its read
+        ("hold", "_listed", 1),  # and between each member's lookup and the document's read
+        ("carry", "_listed", 1),
+        ("carry without links", "_listed", 1),
+        ("view", "_listed", 1),
+        ("view through a carried door", "_body", 3),  # the first member's, before its proof
+        ("prove", "_body", 1),
+    ],
+)
+def test_a_kept_input_is_read_while_its_commit_places_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    reader: str,
+    lookup: str,
+    at: int,
+    gone: bool,
+) -> None:
+    """A body just kept waits under a staged name for its commit, which another thread may run
+    once a reader has looked that name up: the reader then uses the body in its place, and with
+    neither there the binding is refused by name."""
+    # Only this test commits: on a busy machine the log's own timer places a body before the lookup.
+    monkeypatch.setattr(HostLog, "open", partial(HostLog.open, seconds=3600.0))
+    log, root, binding = history.held(), history.data_root(), fixture_digest("a")
+    name = blake3_filename(binding)
+    files = {f"{name}/manifest.json": b"{}", f"{name}/market-data.duckdb": b"db"}
+    folder = _binding(tmp_path / "a", files)
+    laid_out = [(relative, folder / relative) for relative in files]
+    door, blobs = None, root / "blobs"
+    if "door" in reader:  # a workspace on another volume keeps the bodies in its own folder
+        monkeypatch.setattr(inputs, "on_another_volume", lambda folder, root: True)
+        history.open_history("w", "w", tmp_path / "w")
+        request.addfinalizer(history.close_history)
+        log, door = history.held(), tmp_path / "w" / inputs.DOOR
+        blobs = door / "blobs"
+    holder = None if reader == "hold" else "w"
+    inputs.keep_binding(root, log, binding, laid_out, workspace=holder, durable=False)
+    looked_up, waited = getattr(inputs, lookup), []
+
+    def then_placed(*args: Any, **kwargs: Any) -> Any:
+        found = looked_up(*args, **kwargs)
+        waited.append(len(list(blobs.glob(f".*{inputs.STAGED}"))))
+        if len(waited) == at:
+            log.flush()
+        if gone and len(waited) == at:
+            for body in blobs.iterdir():
+                body.unlink()
+        return found
+
+    def no_links(_source: Path, _target: Path) -> None:
+        raise OSError(errno.ENOTSUP, "hard links are unavailable")
+
+    def read() -> dict[str, bytes] | set[bytes] | bool:
+        if reader == "hold":
+            inputs.hold(root, log, binding, "w")
+            return _holders(log, binding) == [("workspace", "w")]
+        if reader.startswith("carry"):
+            inputs.carry(log.read, root, "w", tmp_path / "copy")
+            return {b"{}", b"db"} <= set(_tree(tmp_path / "copy" / inputs.CARRIED).values())
+        if reader == "prove":
+            return inputs.manifest_held(root, log.read, binding, b"{}")
+        reads = "w" if door is None else "-"
+        return _tree(inputs.view(root, log.read, binding, reads, door=door)) == files
+
+    monkeypatch.setattr(inputs, lookup, then_placed)
+    if reader == "carry without links":
+        monkeypatch.setattr(inputs.os, "link", no_links)
+    if gone:
+        with pytest.raises(DataError, match=binding) as refused:
+            read()
+        assert refused.value.failure.code == "data_layer.input_missing"
+    else:
+        assert read()
+    assert waited[at - 1] == 3  # two files and their list were staged at that lookup
+
+
 @pytest.mark.proves("data_layer.research_input_held_by_each_workspace_binding_it")
 @pytest.mark.parametrize("volume", ["the data root's", "another"])
 def test_a_second_workspace_binding_a_kept_input_holds_it_too(
@@ -186,13 +269,11 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
         (outside / within / name / "extra.json").write_bytes(b"{}")
         (outside / "staged").mkdir()
         (outside / "staged" / "kept.json").write_bytes(b"{}")
-        staged = within / f".{name}.{os.getpid()}{inputs.STAGED}"
         kept_outside, linked = _tree(outside), []
         for part, target in (
             (inputs.DOOR, inputs.DOOR),  # the door itself, its bodies matching their seals
             (inputs.DOOR / "views", inputs.DOOR / "views"),
             (within / "databases", within / "databases"),  # the pooled paths
-            (staged, Path("staged")),  # the staging sibling
             (within / name / "nested", Path("staged")),  # a folder nested in the view's binding
         ):
             copy = shutil.copytree(unknown, tmp_path / f"linked-{len(linked)}")
@@ -208,6 +289,8 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
         # the door its folder carries, verified as an unknown copy's; a linked door is refused.
         known = shutil.copytree(unknown, tmp_path / "known")
         history.workspace_on_log(known, "known", "known")
+        shutil.rmtree(known / within / name)  # laid out again beside a link no stage is named as
+        _junction(outside / "staged", known / within / f".{name}.{os.getpid()}{inputs.STAGED}")
         assert history.research_input_kept(binding, known)
         seen = history.research_input_root(binding, known)
         assert seen.is_relative_to(known) and _tree(seen / name) == files

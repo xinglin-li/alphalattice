@@ -96,6 +96,14 @@ def recording_provider(
     )
 
 
+def trial_provider(*, now: datetime, start: date) -> RecordingProvider:
+    """The five-minute trial's shipped stocks. A trial compares no sectors."""
+    from alphalattice.foundation.market_data_ops.sources.tryout import TRYOUT_LISTINGS
+
+    names = tuple(row.symbol for row in TRYOUT_LISTINGS)
+    return recording_provider(now=now, symbols=(*names, "SPY"), start=start)
+
+
 class HeldDataProvider:
     """A copy's own data served back as its provider would, and quiet sessions after it.
 

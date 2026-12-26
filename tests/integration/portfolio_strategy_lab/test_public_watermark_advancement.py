@@ -71,6 +71,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioSupportCoverage,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.workspace_reporting import report_workspace
 from tests.portfolio_strategy_lab.local_web_support import _resolved, _Resolver
 
 # A synthetic calendar with no historical shape in it: not 1,260, not 494, not
@@ -416,7 +417,7 @@ def test_a_study_window_change_asks_no_owner_for_anything(tmp_path: Path) -> Non
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    with WorkspaceApplicationSession.acquire(workspace) as session:
+    with WorkspaceApplicationSession.acquire(report_workspace(workspace)) as session:
         resolver = _Resolver(_resolved())
         application = PortfolioResearchApplication(
             workspace_id="synthetic",
@@ -466,7 +467,7 @@ def test_a_result_can_name_the_task_that_produced_it(tmp_path: Path) -> None:
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    with WorkspaceApplicationSession.acquire(workspace) as session:
+    with WorkspaceApplicationSession.acquire(report_workspace(workspace)) as session:
         application = PortfolioResearchApplication(
             workspace_id="lineage",
             workspace=workspace,
@@ -490,7 +491,7 @@ def test_the_service_refuses_an_operation_it_was_not_wired_for(tmp_path: Path) -
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    with WorkspaceApplicationSession.acquire(workspace) as session:
+    with WorkspaceApplicationSession.acquire(report_workspace(workspace)) as session:
         service = LocalPortfolioResearchService(
             application=PortfolioResearchApplication(
                 workspace_id="unwired",

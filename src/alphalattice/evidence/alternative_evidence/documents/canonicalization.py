@@ -12,7 +12,9 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
 from alphalattice.evidence.live_evidence.online_sources import (
     PARSE_MEMO_ENTRY_BYTES,
+    FilingText,
     extract_canonical_markdown,
+    extract_filing,
 )
 from alphalattice.kernel.identity import blake3_digest
 
@@ -93,16 +95,16 @@ class SecTableCarry:
         return False
 
 
-type FullFilingMemo = BoundedMemo[tuple[str, str], bytes | tuple[str, str]]
-"""One unit's full-filing canonical texts, or their settled refusals as (code, message), by
+type FullFilingMemo = BoundedMemo[tuple[str, str], FilingText | tuple[str, str]]
+"""One unit's full-filing texts, or their settled refusals as (code, message), by
 source-content commitment and form."""
 
 _FULL_FILINGS: ContextVar[FullFilingMemo | None] = ContextVar("unit_full_filings", default=None)
 
 
-def full_filing_size(_key: tuple[str, str], payload: bytes | tuple[str, str]) -> int:
+def full_filing_size(_key: tuple[str, str], payload: FilingText | tuple[str, str]) -> int:
     """Count a held canonical text, or a refusal's code and message, and the entry that keeps it."""
-    held = (payload,) if isinstance(payload, bytes) else payload
+    held = (payload.markdown,) if isinstance(payload, FilingText) else payload
     return sum(getsizeof(value) for value in held) + cast(int, PARSE_MEMO_ENTRY_BYTES)
 
 
@@ -118,7 +120,7 @@ def use_unit_full_filings(memo: FullFilingMemo) -> Iterator[None]:
 
 def full_filing_markdown(
     document: AcquiredEvidenceDocument, *, input_cap_bytes: int = MAXIMUM_SOURCE_BYTES
-) -> bytes:
+) -> FilingText:
     """Extract an HTML document read whole, carrying an SEC filing's disclosure tables.
 
     Within a unit (`use_unit_full_filings`) the citation's excerpt and the canonical
@@ -128,24 +130,23 @@ def full_filing_markdown(
     """
     memo = _FULL_FILINGS.get()
     key = (document.source_content_hash, document.document_type)
-    held: bytes | tuple[str, str] | None = None if memo is None else memo.get(key)
+    held: FilingText | tuple[str, str] | None = None if memo is None else memo.get(key)
     if held is not None and len(document.content) <= input_cap_bytes:
         if isinstance(held, tuple):
             raise LiveEvidenceError(held[1], code=held[0])
         return held
     try:
-        payload = cast(
-            bytes,
-            extract_canonical_markdown(
+        payload = (
+            extract_filing(
                 document.content,
                 input_cap_bytes=input_cap_bytes,
-                tables=(
-                    SecTableCarry(document.document_type)
-                    if document.source_name == "SEC_EDGAR"
-                    else None
-                ),
-                whole_document=document.source_name == "SEC_EDGAR",
-            ),
+                tables=SecTableCarry(document.document_type),
+            )
+            if document.source_name == "SEC_EDGAR"
+            else FilingText(
+                extract_canonical_markdown(document.content, input_cap_bytes=input_cap_bytes),
+                missing_passages=None,
+            )
         )
     except LiveEvidenceError as refused:
         if memo is not None and len(document.content) <= input_cap_bytes:
@@ -162,7 +163,7 @@ def canonicalize_source_documents(
     *,
     reading_depth: AlternativeEvidenceReadingDepth = AlternativeEvidenceReadingDepth.FULL_FILING,
     sec_section_discovery: SecSectionDiscoveryPort | None = None,
-    known_canonical: Callable[[AcquiredEvidenceDocument], bytes | None] | None = None,
+    known_canonical: Callable[[AcquiredEvidenceDocument], FilingText | None] | None = None,
 ) -> tuple[
     tuple[AlternativeEvidenceCanonicalDocument, ...],
     tuple[AlternativeEvidenceDocumentRejection, ...],
@@ -208,13 +209,14 @@ def canonicalize_source_documents(
             validate_source_document(document)
             known = None if known_canonical is None else known_canonical(document)
             if known is not None and _full_narrative_applies(document, reading_depth):
-                payload, section_labels, scope_limitations = known, *_FULL_NARRATIVE
+                read, section_labels, scope_limitations = known, *_FULL_NARRATIVE
             else:
-                payload, section_labels, scope_limitations = _canonical_markdown(
+                read, section_labels, scope_limitations = _canonical_markdown(
                     document,
                     reading_depth=reading_depth,
                     sec_section_discovery=sec_section_discovery,
                 )
+            payload = read.markdown
             text = payload.decode("utf-8")
             validate_canonical_text(text)
             admitted.append(
@@ -240,6 +242,7 @@ def canonicalize_source_documents(
                     canonical_content_hash=blake3_digest(payload),
                     character_count=len(text),
                     byte_count=len(payload),
+                    missing_passages=read.missing_passages,
                 )
             )
         except AlternativeEvidenceDocumentQualityError as error:
@@ -268,7 +271,7 @@ def _canonical_markdown(
     *,
     reading_depth: AlternativeEvidenceReadingDepth,
     sec_section_discovery: SecSectionDiscoveryPort | None,
-) -> tuple[bytes, tuple[str, ...], tuple[str, ...]]:
+) -> tuple[FilingText, tuple[str, ...], tuple[str, ...]]:
     if document.media_type == "text/html":
         if (
             reading_depth is AlternativeEvidenceReadingDepth.MATERIAL_SECTIONS
@@ -299,7 +302,7 @@ def _canonical_markdown(
             labels = tuple(section.item_label for section in selected)
             payload = b"\n".join(section.canonical_markdown.rstrip() for section in selected)
             return (
-                payload.rstrip() + b"\n",
+                FilingText(payload.rstrip() + b"\n", missing_passages=None),
                 labels,
                 ("Default reading scope is limited to pre-registered material SEC sections.",),
             )
@@ -312,7 +315,8 @@ def _canonical_markdown(
             "source document is not strict UTF-8",
         ) from error
     canonical = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    return (canonical + "\n").encode("utf-8"), ("ALL_NARRATIVE",), ()
+    kept = FilingText((canonical + "\n").encode("utf-8"), missing_passages=0)
+    return kept, ("ALL_NARRATIVE",), ()
 
 
 _FULL_NARRATIVE: tuple[tuple[str, ...], tuple[str, ...]] = (

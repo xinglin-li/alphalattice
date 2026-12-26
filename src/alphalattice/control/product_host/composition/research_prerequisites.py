@@ -128,6 +128,18 @@ _WAY: Final[Mapping[str, str]] = {
 }
 
 
+def no_tryout_book() -> dict[str, Any]:
+    """The book-review prerequisite read for a five-minute trial."""
+    return {
+        "flow": "BOOK_REVIEW",
+        "needs": [],
+        "present": {},
+        "missing": [],
+        "detail": "The five-minute trial has no book to review.",
+        "next_requests": {},
+    }
+
+
 def holdings(
     tasks: Iterable[Any],
     plan_of: Callable[[Any], Any],
@@ -308,4 +320,12 @@ def prerequisites(
     }
 
 
-__all__ = ["FLOWS", "FLOW_OF_KIND", "FLOW_OF_REFUSAL", "Flow", "holdings", "prerequisites"]
+__all__ = [
+    "FLOWS",
+    "FLOW_OF_KIND",
+    "FLOW_OF_REFUSAL",
+    "Flow",
+    "holdings",
+    "no_tryout_book",
+    "prerequisites",
+]

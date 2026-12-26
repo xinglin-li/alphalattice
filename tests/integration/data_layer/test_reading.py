@@ -216,6 +216,9 @@ def test_experience_returns_each_trial_with_its_measures_and_no_body(
                 == trials[:2]
             )
             assert reading.experience(session, goal="absent", limit=50) == []
+            own = reading.study_measures(session, workspace="w1", metrics=["sharpe_ratio"])
+            assert own == {None: {"sharpe_ratio": 0.9}}  # its trials ran in no Task
+            assert reading.study_measures(session, workspace="w2", metrics=["sharpe_ratio"]) == {}
             collected = next(trial for trial in trials if trial["trial_id"] == "t3")
             assert collected["body_state"] == "collected" and len(collected["measures"]) == 3
             assert collected["goal_conclusions"] == ["The goal's conclusion."]

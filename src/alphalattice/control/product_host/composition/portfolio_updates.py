@@ -51,6 +51,7 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskReplan,
     WorkItemDefinition,
+    failure_code_from,
 )
 from alphalattice.control.task_control.runner import (
     StageDisposition,
@@ -81,6 +82,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     require_proposal_position,
     source_revision_impact,
     transition_decision_checkpoint,
+    update_claim,
     verify_issued_continuation,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
@@ -247,6 +249,16 @@ def update_refusal(
     return body
 
 
+_OVERTAKEN = frozenset(
+    {
+        "portfolio_update.parent_advanced",
+        "portfolio_update.source_changed_before_seal",
+        "portfolio_update.market_snapshot_changed",
+    }
+)
+"""Another update moved the data after this plan: running it again never helps, a new plan does."""
+
+
 class PortfolioUpdateApplication:
     """Own admitted decision updates and durable issued-observation readback."""
 
@@ -344,6 +356,25 @@ class PortfolioUpdateApplication:
                 ids,
             )
         return result
+
+    def closing(self) -> tuple[str, ...]:
+        """The strategies another one took the place of, whose rows still stand."""
+        rows = self.manifest.decision_updates or ()
+        return tuple(v.strategy_package_id for v in rows if v.closes_after is not None)
+
+    def owes(self, package_id: str) -> bool:
+        """Whether a closing strategy still has a session to decide, enter or settle."""
+        closes = self.manifest.closes_after(package_id)
+        if closes is None:
+            return False
+        history = self.history(self._checkpoint(package_id, current=False).content_hash)
+        latest = history[-1] if history else None
+        return (
+            latest is None
+            or latest.observed_through < closes
+            or latest.pending_proposal is not None
+            or latest.active_entry is not None
+        )
 
     def _checkpoint(self, package_id: str, *, current: bool = True) -> PortfolioDecisionCheckpoint:
         bindings = [
@@ -725,10 +756,12 @@ class PortfolioUpdateApplication:
             )
         return checkpoint
 
-    def _publication(self, plan: PortfolioUpdatePlan) -> PortfolioUpdatePublication | None:
-        value = self.store.decision_successor(
-            self.store.load_decision_checkpoint(plan.checkpoint_hash).history_hash, plan.parent_hash
-        )
+    def _publication(
+        self, plan: PortfolioUpdatePlan, checkpoint: PortfolioDecisionCheckpoint | None = None
+    ) -> PortfolioUpdatePublication | None:
+        """The plan's committed publication; `checkpoint` is the plan's own, where it is open."""
+        checkpoint = checkpoint or self.store.load_decision_checkpoint(plan.checkpoint_hash)
+        value = self.store.decision_successor(checkpoint.history_hash, plan.parent_hash)
         if value is not None and (
             value.plan_hash != plan.plan_hash
             or value.observed_through != plan.observed_through
@@ -890,72 +923,81 @@ class PortfolioUpdateApplication:
             work_item: Exact workflow stage.
 
         Returns:
-            Ready stage result with exact plan, observation or publication evidence.
+            Ready stage result with exact plan, observation or publication evidence, or BLOCKED by
+            the code of what overtook the plan (`_OVERTAKEN`).
 
         Raises:
-            ValueError: Stage is unknown, parent advanced, input is stale or exact snapshot binding
-                differs.
+            ValueError: Stage is unknown or its retained data is invalid.
         """
         plan, stage = self._plan_of(task), work_item.stage_id
-        if stage == STAGES[0]:
-            self._require_fresh(plan)
-            content = plan.plan_hash
-        elif stage == STAGES[1]:
-            self._require_fresh(plan)
-            raw = self._market(self._checkpoint(plan.strategy_package_id), plan.observed_through)
-            history = self.history(plan.checkpoint_hash)
-            previous = history[-1] if history else None
-            observed = self.continued_market(raw, previous)
-            if plan.raw_market_hash is not None and raw.content_hash != plan.raw_market_hash:
-                raise ValueError("portfolio_update.market_snapshot_changed")
-            if observed.content_hash != plan.market_hash:
-                if plan.raw_market_hash is not None:
-                    self.store.publish_decision_observations(raw)
-                raise ValueError("portfolio_update.market_snapshot_changed")
-            sources = (raw, observed) if plan.raw_market_hash is not None else (observed,)
-            self.store.publish_decision_observations(*sources)
-            content = observed.content_hash
-        elif stage == STAGES[2]:
-            value = self._publication(plan)
-            if value is None:
+        try:
+            if stage == STAGES[0]:
+                self._require_fresh(plan)
+                content = plan.plan_hash
+            elif stage == STAGES[1]:
+                self._require_fresh(plan)
+                raw = self._market(
+                    self._checkpoint(plan.strategy_package_id), plan.observed_through
+                )
                 history = self.history(plan.checkpoint_hash)
                 previous = history[-1] if history else None
-                if (None if previous is None else previous.content_hash) != plan.parent_hash:
-                    raise ValueError("portfolio_update.parent_advanced")
-                observed = self._observed(plan)
-                prepared = (
-                    None
-                    if plan.prepared_input_hash is None
-                    else self.calibration.published_input(plan.prepared_input_hash)
+                observed = self.continued_market(raw, previous)
+                if plan.raw_market_hash is not None and raw.content_hash != plan.raw_market_hash:
+                    raise ValueError("portfolio_update.market_snapshot_changed")
+                if observed.content_hash != plan.market_hash:
+                    if plan.raw_market_hash is not None:
+                        self.store.publish_decision_observations(raw)
+                    raise ValueError("portfolio_update.market_snapshot_changed")
+                sources = (raw, observed) if plan.raw_market_hash is not None else (observed,)
+                self.store.publish_decision_observations(*sources)
+                content = observed.content_hash
+            elif stage == STAGES[2]:
+                value = self._publication(plan)
+                if value is None:
+                    history = self.history(plan.checkpoint_hash)
+                    previous = history[-1] if history else None
+                    if (None if previous is None else previous.content_hash) != plan.parent_hash:
+                        raise ValueError("portfolio_update.parent_advanced")
+                    observed = self._observed(plan)
+                    prepared = (
+                        None
+                        if plan.prepared_input_hash is None
+                        else self.calibration.published_input(plan.prepared_input_hash)
+                    )
+                    value = publish_decision_successor(
+                        self.store,
+                        MarketDataRepository(self.session.workspace),
+                        checkpoint=self._checkpoint(plan.strategy_package_id),
+                        previous=previous,
+                        prepared=prepared,
+                        observed=observed,
+                        raw=self.store.load_decision_observation(
+                            plan.raw_market_hash or plan.market_hash
+                        ),
+                        basis=None if previous is None else self.raw_basis(previous),
+                        plan_hash=plan.plan_hash,
+                        published_at=self.clock(),
+                    )
+                record_forward_days(opened_log(), (value,))
+                from alphalattice.control.product_host.composition.rolling_portfolio_report import (
+                    publish_rolling_report_heads,
                 )
-                value = publish_decision_successor(
-                    self.store,
-                    MarketDataRepository(self.session.workspace),
-                    checkpoint=self._checkpoint(plan.strategy_package_id),
-                    previous=previous,
-                    prepared=prepared,
-                    observed=observed,
-                    raw=self.store.load_decision_observation(
-                        plan.raw_market_hash or plan.market_hash
-                    ),
-                    basis=None if previous is None else self.raw_basis(previous),
-                    plan_hash=plan.plan_hash,
-                    published_at=self.clock(),
-                )
-            record_forward_days(opened_log(), (value,))
-            from alphalattice.control.product_host.composition.rolling_portfolio_report import (
-                publish_rolling_report_heads,
-            )
 
-            checkpoint = self._checkpoint(plan.strategy_package_id)
-            publish_rolling_report_heads(
-                application=self.application,
-                checkpoint=checkpoint,
-                publications=self.history(checkpoint.history_hash),
+                checkpoint = self._checkpoint(plan.strategy_package_id)
+                publish_rolling_report_heads(
+                    application=self.application,
+                    checkpoint=checkpoint,
+                    publications=self.history(checkpoint.history_hash),
+                )
+                content = value.content_hash
+            else:
+                raise ValueError("portfolio_update.stage_unknown")
+        except ValueError as error:
+            if str(error) not in _OVERTAKEN:
+                raise
+            return StageExecutionResult(
+                StageDisposition.BLOCKED, failure_code=failure_code_from(error)
             )
-            content = value.content_hash
-        else:
-            raise ValueError("portfolio_update.stage_unknown")
         return StageExecutionResult(StageDisposition.READY, evidence=self._evidence(stage, content))
 
     def _observed(
@@ -1317,7 +1359,8 @@ def _realized_performance(
     value: PortfolioUpdatePublication,
     prefix: tuple[PortfolioUpdatePublication, ...],
 ) -> dict[str, object]:
-    """Project only sealed outcomes on one contiguous one-session return axis."""
+    """Project only sealed outcomes on one contiguous one-session return axis: those since the
+    last one worked out afterwards, whose positions were published once their entry had opened."""
     if (
         not prefix
         or prefix[-1].content_hash != value.content_hash
@@ -1334,6 +1377,14 @@ def _realized_performance(
         for event in publication.events
         if event.phase == "OUTCOME_SETTLED"
     ]
+    in_time = {
+        v.pending_proposal.content_hash
+        for v in prefix
+        if v.pending_proposal is not None
+        and update_claim(v.pending_proposal, v.published_at) == "TIMELY_RESEARCH_NOT_TRADE_ADVICE"
+    }
+    late = [i for i, (_, event) in enumerate(outcomes) if event.proposal_hash not in in_time]
+    outcomes = outcomes[late[-1] + 1 :] if late else outcomes
     positions = {day: i for i, day in enumerate(checkpoint.formation_sessions)}
     daily = all(
         event.entry.schedule.actual_session_span == 2

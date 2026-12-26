@@ -132,14 +132,18 @@ def test_admitted_network_work_names_whose_setting_allowed_it(
     admitted = {"status": "ADMITTED", "task_id": "t1"}
     control = lambda: {"workspace": tmp_path, "now": now}
     delegated = {"delegation": "first-use-goal:g", "until": now + timedelta(hours=1)}
+    trial = {**delegated, "delegation": "tryout-goal:g"}
     yes = {"relayed": ("claude-code:s", "Yes.", "Keep the network on?")}
     for setting, under in (
         (yes, "RELAYED_YES"),
         (delegated, "FIRST_USE_DELEGATION"),
+        (trial, "TRYOUT_DELEGATION"),
         ({}, "PERSON"),
     ):
         (tmp_path / CONTROL_PATH).unlink(missing_ok=True)
-        set_network_access(tmp_path, enabled=True, now=now, **setting)
+        shown = set_network_access(tmp_path, enabled=True, now=now, **setting).body()
+        # A trial has no daily question, so only a first use's opening speaks of one.
+        assert ("daily_question" in shown) is (setting is delegated)
         answer = disclosed(admitted, "RESEARCH_UPDATE_RUN", control)
         assert answer["network_use"]["under"] == under
         assert answer["ask_now"] == [answer["network_use"]["words"]]  # said, as the guide says

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -82,10 +83,19 @@ def _kinds(**owners: object) -> dict[str, dict[str, object]]:
     return {str(item["kind"]): item for item in answer["decisions"]}  # type: ignore[attr-defined]
 
 
+def _standing(**owners: object) -> dict[str, dict[str, object]]:
+    answer = pending_decisions(tasks=(), awaiting={}, data_issues={}, overview={}, **owners)
+    assert answer["decisions"] == [] and answer["counts"] == {}
+    assert answer["detail"] == "Nothing waits on a person."
+    standing = answer["standing"]
+    assert isinstance(standing, list)
+    return {str(item["kind"]): item for item in standing}
+
+
 def test_the_workspace_state_waits_on_a_person_from_its_owners_answers() -> None:
     """requirement: a workspace with no verified input and no preparation under way waits
-    for its preparation; data past the newest input's end waits for a new input version; each
-    names the request that takes it, and a preparation under way or refused is no decision."""
+    for its preparation, and one under way or refused is no decision; data past the newest
+    input's end stands apart, with its request, and waits on nobody."""
 
     unprepared = _kinds(preparation={"status": "NOT_PREPARED"}, inputs={"inputs": []})
     assert unprepared["WORKSPACE_PREPARATION"]["next_requests"] == {
@@ -93,13 +103,13 @@ def test_the_workspace_state_waits_on_a_person_from_its_owners_answers() -> None
     }
     for preparation in ({"status": "RUNNING", "task_id": "t"}, {"status": "REFUSED"}):
         assert not _kinds(preparation=preparation, inputs={"inputs": []})
-    behind = _kinds(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-03"}})
+    behind = _standing(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-03"}})
     assert behind["INPUT_VERSION"]["input_through"] == "2026-08-01"
     assert behind["INPUT_VERSION"]["next_requests"] == {
         "plan": {"operation": "RESEARCH_INPUT_PLAN", "research_input_id": "us-core"}
     }
-    assert not _kinds(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-01"}})
-    assert not _kinds(inputs=INPUTS)  # a data update not read is no decision, never an empty one
+    assert not _standing(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-01"}})
+    assert not _standing(inputs=INPUTS)  # a data update not read says nothing
 
 
 def test_each_item_says_whom_it_waits_on_and_only_the_persons_are_counted() -> None:
@@ -112,15 +122,23 @@ def test_each_item_says_whom_it_waits_on_and_only_the_persons_are_counted() -> N
         "previews": [{"plan_hash": "a" * 64, "study_kind": "k", "previewed_by": "AGENT"}],
         "inputs": INPUTS,
         "data_update": {"inputs": {"market_through": "2026-08-03"}},
+        "held_days": {
+            "BOOK": {
+                "failure_code": "research_update.date_behind_update:2026-08-03",
+                "next_requests": {"task": {"operation": "STATUS", "task_id": "t3"}},
+            }
+        },
     }
     answer = pending_decisions(tasks=(), data_issues={}, overview={}, **owners)  # type: ignore[arg-type]
     waits = {str(item["kind"]): item["waits_on"] for item in answer["decisions"]}  # type: ignore[attr-defined]
     assert waits == {
-        "INPUT_VERSION": "PERSON",
+        "DAILY_WAITS_FOR_EARLIER_DAY": "PERSON",
         "PLAN_PREVIEW": "AGENT",
         "CURATION": "AGENT",
         "PROMOTION": "AGENT",
     }
+    standing = answer["standing"]
+    assert isinstance(standing, list) and [row["kind"] for row in standing] == ["INPUT_VERSION"]
     assert answer["detail"] == "1 decision waits on a person."
     unprepared = {"preparation": {"status": "NOT_PREPARED"}, "inputs": {"inputs": []}}
     assert _kinds(**unprepared)["WORKSPACE_PREPARATION"]["waits_on"] == "PERSON"
@@ -269,7 +287,8 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         },
     }
     canonical = (stopped, study, review)
-    reads = []
+    reads, asked, given = [], [], []
+    answers = {"WORKSPACE_PREPARE_READBACK": {"status": "NOT_PREPARED"}, "RESEARCH_INPUTS": {}}
 
     def collection():
         reads.append("tasks")
@@ -310,15 +329,20 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         readers.setattr(
             PortfolioResearchOperations,
             "data_issues",
-            property(lambda _: SimpleNamespace(readback=lambda **_: {"next_requests": offers})),
+            property(
+                lambda _: SimpleNamespace(
+                    offered_choices=lambda batch, manifest: (
+                        given.append((batch.records, manifest))
+                        or {"next_requests": offers, "on_holdings": {case_token: "HELD"}}
+                    )
+                )
+            ),
         )
         readers.setattr(
             PortfolioResearchOperations,
             "execute",
             lambda _self, request, **_: (
-                {"status": "NOT_PREPARED"}
-                if request.operation == "WORKSPACE_PREPARE_READBACK"
-                else {}
+                asked.append(request.operation) or answers[request.operation]
             ),
         )
         overview = {
@@ -349,6 +373,10 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         )
         answer = operations.pending_decisions()
         assert reads == ["tasks"], "the pending operation reads canonical Tasks once"
+        # No input version: whether the workspace was ever prepared is asked, its data is not.
+        assert asked == ["RESEARCH_INPUTS", "WORKSPACE_PREPARE_READBACK"]
+        # The data issues are offered over that one reading; no data head was read for them here.
+        assert given == [(canonical, None)]
         items = {
             item["kind"]: item
             for item in answer["decisions"]
@@ -373,10 +401,13 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         }
         assert cases[case_token]["goal_ids"] == [str(first.goal_id)]
         assert cases[unbound_token]["goal_ids"] == []
-        assert cases[case_token]["waits_on"] == "PERSON"
-        assert sum(item["waits_on"] == "PERSON" for item in answer["decisions"]) == 3
+        # A person is asked only where the choice changes what they hold, the company named.
+        asked_of = {token: case["waits_on"] for token, case in cases.items()}
+        assert asked_of == {case_token: "PERSON", unbound_token: "AGENT"}
+        assert "a company you hold" in cases[case_token]["detail"]
+        assert ": HELD." in cases[case_token]["detail"]
+        assert sum(item["waits_on"] == "PERSON" for item in answer["decisions"]) == 2
         assert shown["detail"] == answer["detail"]
-        assert all(case["waits_on"] == "PERSON" for case in cases.values())
         first_use = open_goal("FIRST_USE")
         delegated = operations.pending_decisions()
         item = next(item for item in delegated["decisions"] if item["kind"] == "FIRST_USE")
@@ -395,8 +426,50 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         assert delegated_cases.keys() == cases.keys()
         for token, item in delegated_cases.items():
             assert item["waits_on"] == "AGENT"
-            assert item["detail"] == cases[token]["detail"]
+            assert item["detail"] == cases[unbound_token]["detail"]
             assert item["next_requests"] == cases[token]["next_requests"]
+
+        # With an input version only how far the data goes is asked; a refused head says nothing.
+        answers["RESEARCH_INPUTS"] = INPUTS
+        readers.setattr(
+            operations,
+            "workspace_manifest",
+            SimpleNamespace(data_update=object(), workspace_id="w"),
+        )
+        # Its manifest, read inside the boundary, is the one the data issues are offered under.
+        head = {"manifest_revision": "9" * 64, "data_through": "2026-08-03"}
+        held = object()
+        for state, kinds in (
+            ({"inputs": head, "manifest": held}, 1),
+            ({"inputs": None, "manifest": None}, 0),
+        ):
+            asked.clear()
+            readers.setattr(
+                PortfolioResearchOperations,
+                "data_update",
+                property(lambda _, state=state: SimpleNamespace(published_state=lambda: state)),
+            )
+            answered = operations.pending_decisions()
+            counted = answered["counts"]
+            assert asked == ["RESEARCH_INPUTS"] and given[-1][1] is state["manifest"]
+            assert len(answered["standing"]) == kinds and "INPUT_VERSION" not in counted
+            assert "WORKSPACE_PREPARATION" not in counted
+
+
+@pytest.mark.proves("product_host.what_waits_is_read_beside_other_reads")
+def test_what_waits_is_read_while_another_reader_has_the_task_log(live, monkeypatch) -> None:
+    """The owners answer, some proving data, and no page waits for them to read a Task."""
+    operations, seen = live.operations, []
+    with ThreadPoolExecutor(1) as elsewhere:
+
+        def owner(*_, **__):
+            tasks = operations.workspace_session.task_control_registry.tasks
+            seen.append(elsewhere.submit(tasks).result(timeout=5))
+            return {}
+
+        monkeypatch.setattr(type(operations), "execute", owner)
+        operations.pending_decisions()
+    assert len(seen) == 2, "each owner's answer came while the Tasks were read elsewhere"
 
 
 @pytest.mark.parametrize("stopped", [TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED])
@@ -735,7 +808,7 @@ def test_input_version_follows_only_the_task_that_published_current_data(changed
         data_update=update,
         goal_attribution={("task_id", task): {goal}},
     )
-    decision = next(row for row in answer["decisions"] if row["kind"] == "INPUT_VERSION")
-    assert decision["goal_ids"] == ([goal] if changed is None else [])
-    assert decision.get("task_id") == (task if changed is None else None)
-    assert decision["waits_on"] == "PERSON"
+    [stands] = answer["standing"]
+    assert stands["kind"] == "INPUT_VERSION" and "waits_on" not in stands
+    assert stands["goal_ids"] == ([goal] if changed is None else [])
+    assert stands.get("task_id") == (task if changed is None else None)

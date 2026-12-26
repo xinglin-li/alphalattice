@@ -26,6 +26,12 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
 )
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
+from alphalattice.foundation.feature_engine.contracts import (
+    FeatureBuildOutcome,
+    FeatureBuildRequest,
+    FeatureBuildStatus,
+)
+from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as Request,
@@ -123,7 +129,7 @@ def _stop_change(tmp_path_factory, workspace: Path) -> dict[str, object]:  # typ
     market = MarketDataRepository(workspace)
     prior = market.current_quality_filtered_research_manifest(market_profile_id=PROFILE)
     sessions = market.raw_bar_sessions(prior.listing_for_symbol(MEMBERS[1]).listing_id)
-    # A restated bar inside the rolling audit's reach owes a full-history audit.
+    # A restated bar inside the rolling audit's reach has the update read the whole history.
     restated = next(
         session
         for session in sessions
@@ -144,13 +150,7 @@ def _stop_change(tmp_path_factory, workspace: Path) -> dict[str, object]:  # typ
         task_id = _json(live, "/api/data-update/confirm", method="POST", payload=confirm)["task_id"]
         _json(live, "/api/data-update/run", method="POST", payload=confirm)
         live.dispatcher.drain_for_tests(timeout=300)
-        seen["first_stop"] = _json(live, f"/api/status?task_id={task_id}")
-        seen["first_active"] = market.readiness.load(PROFILE).active_manifest_revision
-        seen["audit"] = audit = _agent(live, {"operation": "DATA_UPDATE_PLAN"})
-        seen["admitted"] = admitted = _agent(live, audit["next_requests"]["confirm"])
-        _agent(live, admitted["next_requests"]["run"])
-        live.dispatcher.drain_for_tests(timeout=300)
-        seen["second_stop"] = _json(live, f"/api/status?task_id={task_id}")
+        seen["stop"] = _json(live, f"/api/status?task_id={task_id}")
         seen["readback"] = _agent(live, {"operation": "DATA_UPDATE_READBACK", "task_id": task_id})
         cycle = _registry(live).latest_cycle(PROFILE).cycle_id  # type: ignore[union-attr]
         seen["working"] = _registry(live).working_manifest(cycle)
@@ -170,7 +170,7 @@ def _stop_change(tmp_path_factory, workspace: Path) -> dict[str, object]:  # typ
 
 @pytest.fixture(scope="module")
 def stopped_change_seed(tmp_path_factory, golden_cache) -> SimpleNamespace:  # type: ignore[no-untyped-def]
-    """A stock-list change with two short-tailed leavers, a sectorless joiner and an owed audit,
+    """A stock-list change with two short-tailed leavers, a sectorless joiner and a restated bar,
     stopped on the Panel's coverage floor after its cycle made its own Sector-reduced membership
     active, with every step's answer kept. The Host run (about 40 s) happens once per session
     across workers; each worker gets its own copy, the same binding, provider and source."""
@@ -224,7 +224,6 @@ def stopped_change_seed(tmp_path_factory, golden_cache) -> SimpleNamespace:  # t
         cycle_id=built["cycle_id"],
         journal=journal,
         prior=prior,
-        audited=prior.listing_for_symbol(MEMBERS[1]),
         active=built["active"],
         seen=built["seen"],
     )
@@ -238,26 +237,15 @@ def stopped_change(stopped_change_seed: SimpleNamespace) -> SimpleNamespace:
 
 
 def test_a_stopped_membership_change_resumes_through_the_membership_its_cycle_made(
-    stopped_change, tmp_path
+    stopped_change, tmp_path, monkeypatch
 ):
     """regression (a stopped stock-list change): a change stopped after its cycle made a derived
     membership active resumes through its own cycle's record across a Host restart, as the same
-    Task, with the audit it owed admitted onto that Task."""
+    Task."""
     seen = stopped_change.seen
     task_id, journal = stopped_change.task_id, stopped_change.journal
-    first = seen["first_stop"]
-    assert (first["lifecycle"], first["latest_failure_code"]) == (
-        "BLOCKED",
-        "data.full_history_audit_approval_required",
-    )
-    assert seen["first_active"] == journal.next_manifest_revision
-    audit = seen["audit"]
-    assert audit["change"]["action"] == "FULL_HISTORY_AUDIT"
-    assert audit["change"]["full_history_listing_ids"] == [stopped_change.audited.listing_id]
-    admitted = seen["admitted"]
-    assert (admitted["status"], admitted["task_id"]) == ("APPROVED", task_id)
-    second = seen["second_stop"]
-    assert second["latest_failure_code"] == "feature.panel_coverage_not_ready", second
+    stop = seen["stop"]
+    assert stop["latest_failure_code"] == "feature.panel_coverage_not_ready", stop
     # The floor is missed by the leavers' disclosed tails: AAA's rejected last row and CCC's
     # source that stopped short, which admitted nothing and no longer stops the update.
     tails = seen["readback"]["removed_member_tails"]
@@ -271,6 +259,18 @@ def test_a_stopped_membership_change_resumes_through_the_membership_its_cycle_ma
     assert stopped_change.active != journal.next_manifest_revision
     assert seen["working"] == stopped_change.active
 
+    # The first stop was a real build's; the resumed one answers the same, computing nothing twice.
+    asked: list[str] = []
+
+    def stops_again(
+        _self: FeatureFoundationService, request: FeatureBuildRequest, **_named: object
+    ) -> FeatureBuildOutcome:
+        asked.append(request.manifest_revision)
+        stopped = FeatureBuildStatus.BLOCKED
+        code = "feature.panel_coverage_not_ready"
+        return FeatureBuildOutcome(stopped, request.request_hash, None, {}, failure_code=code)
+
+    monkeypatch.setattr(FeatureFoundationService, "build", stops_again)
     workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
     with _host(
         workspace, stopped_change.binding, stopped_change.provider, stopped_change.source
@@ -281,7 +281,8 @@ def test_a_stopped_membership_change_resumes_through_the_membership_its_cycle_ma
         live.dispatcher.drain_for_tests(timeout=300)
         resumed = _json(live, f"/api/status?task_id={task_id}")
         tasks = live.session.task_control_registry.tasks()
-    # The same Task ran the same cycle to the same coverage floor; the audit was not owed again.
+    # The same Task ran the same cycle, on the membership it had made, to the same coverage floor.
+    assert set(asked) == {stopped_change.active}
     assert resumed["latest_failure_code"] == "feature.panel_coverage_not_ready", resumed
     assert [t.task_id for t in tasks if t.task_kind == "workspace_data_update"] == [UUID(task_id)]
 
@@ -312,6 +313,7 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
     assert [b.owner_task for b in binds[-2:]] == [stopped_change.task_id, "another-task"]
 
 
+@pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")
 @pytest.mark.parametrize("owner", ["CANCELLED", "BLOCKED", "DEFERRED", "UNPROVED", "AMBIGUOUS"])
 def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
     stopped_change, tmp_path, owner
@@ -363,7 +365,13 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
                 live.operations.data_update.plan()
         # the next plan offers a stopped Task's cancel, and only one that would give the list back
         assert stopped_holder(registry, tasks) is (task if owner == "BLOCKED" else None)
+        # A plain plan finds the stopped Task while a rerun resumes it and it holds the list.
+        holds = live.operations.data_update.holds_list
+        stored = live.session.task_control_registry.task(UUID(stopped_change.task_id))
+        stopped = stored.model_copy(update={"failure_code": "data.truth_review_required"})
+        assert holds(stopped) is (owner not in {"UNPROVED", "AMBIGUOUS"}) and not holds(stored)
         restored = restore_orphaned_membership(registry, tasks, later)
+        assert holds(stopped) is (owner in {"BLOCKED", "DEFERRED"})
         again = restore_orphaned_membership(registry, tasks, later)
         active = market.readiness.load(PROFILE)
     expected = (panel, "RESEARCH_READY") if owner == "CANCELLED" else (candidate, record.status)

@@ -76,9 +76,17 @@
  "upgrade.backup_space": {"detail": "Writing this upgrade's backups would leave less free space than the floor, so nothing was written. Free space where the plan names, then start the Host again.", "next_action": "FREE_SPACE_AND_START_AGAIN"},
  "workspace_database.runtime_extension_refused": {"detail": "Workspace connections use the installed data dependencies. Runtime extension installation and loading through a workspace connection are unavailable.", "next_action": "RESTORE_LOCKED_DATA_DEPENDENCIES"},
  "data_layer.extension_unavailable": {"detail": "An installed data extension could not load. Reinstall the product the way it was installed, then retry.", "next_action": "RESTORE_LOCKED_DATA_DEPENDENCIES"},
+ "data_layer.file_entry_invalid": {"detail": "The strategy file's entry is not in its form, so nothing was written and the file was not judged. The answer names the field at fault.", "message_id": "data_layer.file_entry_invalid", "next_action": "CORRECT_THE_NAMED_FIELD_AND_SEND_IT_AGAIN"},
+ "data_layer.file_ledger_closed": {"detail": "The Host's research history is not open, so this strategy file could not be entered and was not judged.", "message_id": "data_layer.file_ledger_closed", "next_action": "RESTORE_THE_HOST_HISTORY"},
+ "data_layer.file_try_not_open": {"detail": "This run has no open entry for these bytes in this workspace, so no day was judged. Judge the file again: the same command enters it or goes on with its try.", "message_id": "data_layer.file_try_not_open", "next_action": "JUDGE_THE_FILE_AGAIN"},
  "data_layer.history_unavailable": {"detail": "The Host's history is unavailable, so this Portfolio result cannot be published. Restore the Host history and try again.", "next_action": "RESTORE_THE_HOST_HISTORY"},
  "experience.trial_unknown": {"detail": "That trial is not in the Host's history.", "next_action": "NAME_A_TRIAL_FROM_AN_EXPERIENCE_READ"},
  "experience.class_width_unknown": {"detail": "A class's width is recipe, method_version or method.", "next_action": "NAME_THE_CLASS_WIDTH"},
+ "record.cursor_unknown": {"detail": "Read the list from its start: this cursor is not one it gave.", "next_action": "READ_THE_RECORD_FROM_ITS_START"},
+ "goal.step_unknown": {"detail": "No finished work here left that next step. `record show` lists each step of a work by its name in `steps`.", "next_action": "READ_THE_RECORD"},
+ "record.id_unknown": {"detail": "Nothing on this computer has that ID. Read the list for what there is.", "next_action": "READ_THE_RECORD"},
+ "record.id_ambiguous": {"detail": "Two pieces of work end in these characters. Give the whole ID of the one you mean.", "next_action": "GIVE_THE_WHOLE_ID"},
+ "record.in_another_workspace": {"detail": "That ID is another workspace's on this computer. Open that workspace to read it.", "next_action": "OPEN_THE_WORKSPACE_THAT_DID_IT"},
  "experience.goal_unknown": {"detail": "That goal is not in the Host's history as known then.", "next_action": "NAME_A_GOAL_THE_HISTORY_HELD"},
  "experience.brief_budget_invalid": {"detail": "A brief's budget is 100 to 32,000 tokens.", "next_action": "GIVE_A_BUDGET_IN_RANGE"},
  "experience.known_at_invalid": {"detail": "Use an ISO-8601 time with its offset for experience_known_at, for example 2026-12-18T00:00:00+00:00.", "message_id": "experience.known_at_invalid", "next_action": "GIVE_THE_TIME_WITH_ITS_OFFSET"},
@@ -92,6 +100,48 @@
  "experience.note_incomplete": {"detail": "A note says its hypothesis, method and conclusion, each a sentence, and each lesson is a sentence.", "next_action": "COMPLETE_THE_NOTE_AND_RECORD_AGAIN"},
  "experience.layer_unknown": {"detail": "A note reviews a trial, a Task or a goal.", "next_action": "NAME_WHAT_THE_NOTE_REVIEWS"},
  "experience.verdict_unknown": {"detail": "A verdict is success, failure or inconclusive.", "next_action": "NAME_THE_VERDICT"},
+ "strategy_file.invalid": {"detail": "The file is no strategy as it stands.", "next_action": "CORRECT_THE_FILE_THEN_CHECK_IT"},
+ "strategy_file.not_checked": {"detail": "The file has changed since its last passed check, or was never checked.", "next_action": "CHECK_THE_FILE"},
+ "strategy_check.file_absent": {"detail": "There is no such file in the workspace's strategies folder.", "next_action": "WRITE_IT_WITH_STRATEGY_NEW"},
+ "task_control.strategy_memory_unheld": {"detail": "This Linux cannot hold a strategy's process to its memory, so none of the file was run and its try stays open.", "next_action": "JUDGE_AGAIN_UNDER_A_SYSTEMD_USER_SESSION"},
+ "task_control.strategy_no_room": {"detail": "This computer has no memory free for a strategy's process now; nothing was started.", "next_action": "JUDGE_AGAIN_WHEN_OTHER_WORK_HAS_FINISHED"},
+ "strategy_judge.entry_needed": {"detail": "A file is entered before its first day: give its idea, a label and the chance it beats holding its list.", "next_action": "GIVE_IDEA_LABEL_AND_CHANCE"},
+ "strategy_judge.list_not_held": {"detail": "The file names a list this workspace does not hold.", "next_action": "NAME_A_LIST_THE_WORKSPACE_HOLDS"},
+ "strategy_judge.no_past_scores": {"detail": "The file asks for a model's scores, which no past day holds.", "next_action": "WORK_FROM_FACTORS_RANKS_AND_RETURNS"},
+ "strategy_judge.history_too_short": {"detail": "The workspace holds too little history to judge a file.", "next_action": "FETCH_MORE_HISTORY"},
+ "strategy_judge.list_cannot_be_held": {"detail": "The list itself cannot be held over this span, so nothing can be judged beside it.", "next_action": "REPAIR_THE_LISTS_PRICES"},
+ "strategy_judge.stopped": {"detail": "The judgement stopped; its try is open and the same command goes on.", "next_action": "JUDGE_AGAIN"},
+ "strategy_judge.refused": {"detail": "The file could not be entered; nothing was started.", "next_action": "JUDGE_AGAIN"},
+ "strategy_judge.another_try": {"detail": "This run is of another strategy file, list or span than the try it was entered under, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
+ "strategy_judge.another_list": {"detail": "The prices or the days read are of another list than the try was entered on, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
+ "strategy_run.symbol_of_two_names": {"detail": "On one day a name the strategy still held and another on its list went by one symbol, so the file could not tell them apart.", "next_action": "JUDGE_THE_FILE_ON_ANOTHER_LIST"},
+ "evidence_search.question_invalid": {"detail": "The question cannot be asked as it is written: a phrase is 3 to 120 characters with no quotation mark or wildcard, the forms are 10-K, 10-Q or 8-K, and the days run in order from 2001.", "next_action": "WORD_THE_QUESTION_AGAIN"},
+ "evidence_search.list_unknown": {"detail": "The workspace holds no such list of companies. Name SP500, NASDAQ100 or DJIA as it was prepared, or give the tickers.", "next_action": "NAME_A_LIST_OR_GIVE_TICKERS"},
+ "evidence_search.list_too_long": {"detail": "The list names more companies than one search holds. Ask about a part of it.", "next_action": "ASK_ABOUT_A_PART_OF_THE_LIST"},
+ "evidence_search.source_in_use": {"detail": "An Evidence Task is reading the SEC now, and one reads at a time. Ask the same question again when it ends.", "next_action": "ASK_AGAIN_WHEN_THE_EVIDENCE_TASK_ENDS"},
+ "evidence_search.budget_spent": {"detail": "The SEC budget the person agreed to is spent. Everything read is kept; only they can agree to more.", "next_action": "ASK_THE_PERSON_FOR_MORE_SEC_BUDGET"},
+ "evidence_search.source_not_open": {"detail": "The SEC may not be read from this workspace: its network is off, or the person has not agreed to SEC filings. Ask them once, in one line.", "next_action": "ASK_THE_PERSON_TO_ALLOW_SEC_FILINGS"},
+ "evidence_search.sec_did_not_answer": {"detail": "The SEC's search did not answer. Every page read is kept: ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
+ "evidence_search.not_found": {"detail": "No finished search here has that id. Ask the question first, and read it to its end.", "next_action": "ASK_THE_QUESTION_FIRST"},
+ "evidence_search.enough_filings_opened": {"detail": "This search has opened the 25 filings it may. Ask a narrower question for more.", "next_action": "ASK_A_NARROWER_QUESTION"},
+ "evidence_search.filing_not_in_search": {"detail": "This search did not find that filing.", "next_action": "USE_AN_ACCESSION_THE_SEARCH_GAVE"},
+ "evidence_search.filing_not_read": {"detail": "The filing could not be read, so it places no company on the list.", "next_action": "TRY_IT_AGAIN_OR_LEAVE_IT_OUT"},
+ "evidence_search.sentence_not_in_filing": {"detail": "The filing does not hold that sentence letter for letter, so its company is not on the list. Copy it from the filing's file.", "next_action": "COPY_THE_SENTENCE_FROM_THE_FILING"},
+ "evidence_search.failed": {"detail": "The filing search stopped. Every page read is kept: ask again.", "next_action": "ASK_AGAIN"},
+ "alternative_evidence.sec_search_form_changed": {"detail": "The SEC's search answered in a form this version does not know, so nothing of it was used or kept. The SEC's own search page still answers a person.", "next_action": "SEARCH_ON_THE_SEC_PAGE"},
+ "alternative_evidence.sec_search_incomplete": {"detail": "The SEC's search said its own answer was incomplete, so it was not used. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
+ "alternative_evidence.sec_header_invalid": {"detail": "A filing's own header does not say when the SEC accepted it. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
+ "strategy_days.workspace_not_prepared": {"detail": "The workspace holds no list of names yet.", "next_action": "PREPARE_THE_WORKSPACE"},
+ "strategy_days.not_a_closed_session": {"detail": "A strategy's day is a session that has closed.", "next_action": "NAME_A_CLOSED_SESSION"},
+ "strategy_days.no_factor_values": {"detail": "The workspace holds no factor values on that day.", "next_action": "START_THE_SPAN_LATER"},
+ "strategy_days.symbol_not_known": {"detail": "A name on that day's list had no symbol when the day was read.", "next_action": "READ_A_LATER_DAY"},
+ "strategy_days.sector_not_kept": {"detail": "The sector a name had that day was not kept.", "next_action": "READ_A_LATER_DAY"},
+ "strategy_days.history_not_open": {"detail": "This machine's market history is not open here.", "next_action": "START_THE_HOST"},
+ "strategy_days.year_kept_shut": {"detail": "The last year judges a strategy once, so an export ends a year before the last session.", "next_action": "END_THE_SPAN_EARLIER"},
+ "strategy_days.span_empty": {"detail": "No session lies between the two days.", "next_action": "GIVE_THE_FIRST_AND_THE_LAST_DAY"},
+ "strategy_days.day_invalid": {"detail": "A day of the span is not a date.", "next_action": "GIVE_DAYS_AS_YYYY_MM_DD"},
+ "strategy_days.export_failed": {"detail": "The export stopped; nothing was left under its name.", "next_action": "EXPORT_AGAIN"},
+ "feature.past_row_unavailable": {"detail": "A factor value of that day can no longer be given back as it stood.", "next_action": "READ_A_LATER_DAY"},
  "experience.unit_unknown": {"detail": "That trial or Task is not in the Host's history.", "next_action": "NAME_A_TRIAL_OR_TASK_OF_THIS_WORKSPACE"},
  "experience.trials_malformed": {"detail": "A review task's note names its trials as a list of trial ids.", "next_action": "LIST_THE_TRIALS_REVIEWED"},
  "data_layer.review_trials_need_a_review_task": {"detail": "Only a Task of kind review names the trials it reviewed; a single trial is reviewed on its own.", "next_action": "REVIEW_EACH_TRIAL_OR_OPEN_A_REVIEW_TASK"},
@@ -286,6 +336,11 @@
  "agent_bundle.analyst_unit_required": {
   "detail": "This preparation is a coverage run, whose packets are one unit's each: give the `evidence_unit_id` of a unit named after the colon, as its `packet_<unit>` request writes it. Nothing was prepared.",
   "next_action": "GIVE_THE_PACKETS_TASK_AND_UNIT"
+ },
+ "agent_bundle.answer_file_unsent": {
+  "message_id": "agent_bundle.answer_file_unsent",
+  "detail": "This bundle's folder holds another answer file that nobody has sent, and the Host never writes over one. Nothing was submitted. Tell your lead which bundle; once that file is moved away, make the same call again.",
+  "next_action": "TELL_YOUR_LEAD"
  },
  "agent_bundle.answer_settled": {
   "detail": "This bundle's corrections ran out: the Host kept the acceptable part of the last answer they allowed and reads no other. Nothing was submitted; return your receipt to your lead (the same answer sent again reads it).",
@@ -516,9 +571,9 @@
   "next_action": "READ_WORKSPACE_SHOW_OR_RESTORE_A_BACKUP"
  },
  "data.full_history_audit_approval_required": {
-  "message_id": "data.full_history_audit.confirm",
-  "detail": "data.full_history_audit.confirm",
-  "next_action": "PLAN_AGAIN_THEN_CONFIRM_THE_AUDIT",
+  "message_id": "data.full_history_audit.rerun",
+  "detail": "data.full_history_audit.rerun",
+  "next_action": "PLAN_THE_UPDATE_AGAIN",
   "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}
  },
  "data.truth_review_required": {
@@ -652,9 +707,19 @@
   "detail": "The case names a workspace manifest revision that cannot be read. Inspect the workspace (`alphalattice workspace show`) and its kept backups (`alphalattice backup list`); restore a generation that holds the recorded manifest into a new directory before reading this case there.",
   "next_action": "INSPECT_WORKSPACE_AND_RESTORE_RECORDED_MANIFEST"
  },
+ "goal.already_open_revise_it": {
+  "message_id": "goal.already_open_revise_it.detail",
+  "detail": "This Goal ID already has a declaration. Read the existing Goal before revising it, or open a new Goal for different work.",
+  "next_action": "READ_THE_GOAL_BEFORE_REVISING_OR_OPEN_A_NEW_GOAL"
+ },
  "goal.closed_open_a_follow_up": {
   "detail": "This goal is closed; its sealed record is unchanged. Read the goal with its offered request. Where a retry is offered, send it without the global --goal selector to use the session's own goal. For an operation on the closed goal itself, use the schema to open a follow-up with `parent_goal_id`.",
   "next_action": "READ_THE_GOAL_OR_OPEN_A_FOLLOW_UP"
+ },
+ "goal.lead_step_not_covered": {
+  "message_id": "goal.lead_step_not_covered",
+  "detail": "This step runs unasked only for the session that leads the workspace's open first use, within 24 hours of its opening. That does not hold for this call, so it was not run. Run the command instead, which the person approves.",
+  "next_action": "RUN_THE_COMMAND_FOR_THE_PERSON_TO_APPROVE"
  },
  "goal.page_token_invalid": {
   "message_id": "goal.page_token_invalid.detail",
@@ -675,6 +740,89 @@
   "message_id": "goal.reference_operation_not_admitted.detail",
   "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
   "next_action": "READ_CAPABILITIES_SCHEMA"
+ },
+ "tryout.fetch_incomplete": {
+  "message_id": "tryout.fetch_incomplete",
+  "detail": "tryout.fetch_incomplete",
+  "next_action": "CONTINUE_THE_TRIAL_PREPARATION"
+ },
+ "tryout.insufficient_listings": {
+  "message_id": "tryout.insufficient_listings",
+  "detail": "tryout.insufficient_listings",
+  "next_action": "READ_TRIAL_PREPARATION"
+ },
+ "tryout.goal_is_not_revised": {
+  "message_id": "tryout.goal_is_not_revised.detail",
+  "detail": "A five-minute trial keeps the person's sentence as they gave it, so its goal is not revised, and no goal becomes one. Submit or abandon it; the next trial opens from their next sentence.",
+  "next_action": "SUBMIT_OR_ABANDON_THE_TRIAL"
+ },
+ "tryout.not_first_use": {
+  "message_id": "tryout.not_first_use.detail",
+  "detail": "This workspace holds a five-minute trial. Use a research workspace for first use.",
+  "next_action": "SELECT_A_RESEARCH_WORKSPACE_FOR_FIRST_USE"
+ },
+ "tryout.first_use_workspace": {
+  "message_id": "tryout.first_use_workspace.detail",
+  "detail": "Run alphalattice tryout run from the project to select its five-minute trial workspace.",
+  "next_action": "RUN_TRYOUT_WITHOUT_A_WORKSPACE_OPTION"
+ },
+ "tryout.prices_not_ready": {
+  "message_id": "tryout.prices_not_ready.detail",
+  "detail": "The five-minute trial needs its prices before it can rank. Run alphalattice preparation plan in the trial workspace and confirm the offered plan.",
+  "next_action": "WORKSPACE_PREPARE_PLAN",
+  "next_requests": {
+   "prepare": { "operation": "WORKSPACE_PREPARE_PLAN" }
+  }
+ },
+ "tryout.ranking_not_ready": {
+  "message_id": "tryout.ranking_not_ready.detail",
+  "detail": "This Goal has no ranking to review. Run the five-minute trial through ranking.",
+  "next_action": "RUN_TRYOUT_WITHOUT_A_WORKSPACE_OPTION"
+ },
+ "tryout.rule_unreadable": {
+  "message_id": "tryout.rule_unreadable.detail",
+  "detail": "The five-minute trial could not read its shipped illustrative ranking rule. Report the release and this code.",
+  "next_action": "REPORT_RELEASE_SETUP_PROBLEM"
+ },
+ "tryout.write_refused": {
+  "message_id": "tryout.write_refused.detail",
+  "detail": "A five-minute trial can write its report in its own workspace. Use a research workspace to write a book or an activation.",
+  "next_action": "SELECT_A_RESEARCH_WORKSPACE_FOR_BOOK_OR_ACTIVATION"
+ },
+ "tryout.ranking_unreadable": {
+  "message_id": "tryout.ranking_unreadable.detail",
+  "detail": "The five-minute trial could not read its named ranking. Read the trial's ranking result to get its exact reference.",
+  "next_action": "READ_THE_TRIAL_RANKING"
+ },
+ "tryout.review_holdings_unmapped": {
+  "message_id": "tryout.review_holdings_unmapped.detail",
+  "detail": "The five-minute trial could not match all eight selected holdings to issuers. Report the review's coverage limit.",
+  "next_action": "REPORT_THE_TRIAL_REVIEW_LIMIT"
+ },
+ "tryout.review_too_large": {
+  "message_id": "tryout.review_too_large.detail",
+  "detail": "The five-minute trial's review exceeds one Analyst bundle even with one document per issuer.",
+  "next_action": "REPORT_THE_TRIAL_REVIEW_LIMIT"
+ },
+ "tryout.no_book": {
+  "message_id": "tryout.no_book.detail",
+  "detail": "The five-minute trial has no book to review. Follow the trial ranking's Evidence request.",
+  "next_action": "FOLLOW_THE_TRIAL_RANKING"
+ },
+ "tryout.analyst_directory_not_offered": {
+  "message_id": "tryout.analyst_directory_not_offered.detail",
+  "detail": "The five-minute trial gives its single Analyst bundle in the offered directory. Send that request as shown.",
+  "next_action": "PREPARE_THE_OFFERED_ANALYST_BUNDLE"
+ },
+ "tryout.committee_report_required": {
+  "message_id": "tryout.committee_report_required.detail",
+  "detail": "Read this five-minute trial's closed committee report and cite it for the review criteria.",
+  "next_action": "READ_THE_TRIAL_COMMITTEE_REPORT"
+ },
+ "research_workspace.purpose_immutable": {
+  "message_id": "research_workspace.purpose_immutable.detail",
+  "detail": "A workspace keeps the purpose it was created with. Open a separate workspace for the other work.",
+  "next_action": "OPEN_A_SEPARATE_WORKSPACE"
  },
  "goal.first_use_after_preparation": {
   "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",
@@ -1245,9 +1393,14 @@
   "detail": "The workspace's manifest does not read as its contract says (`{subject}`: each field refused and its rule), so nothing in it runs; restore the workspace from a backup that holds a readable manifest (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
+ "research_workspace.copy_of_an_open_workspace": {
+   "message_id": "research_workspace.copy_of_an_open_workspace.detail",
+   "detail": "{copy} holds a copy of the workspace this data root last had open in {original}, so nothing was opened or changed here. To work in the original, run `next_commands`.original. To make this folder the workspace instead, ask the person first; on their yes run `next_commands`.use_this_copy. A copy cannot become a separate workspace with its own data: back up the original (`alphalattice backup --help`) and restore that backup into a new folder.",
+   "next_action": "WORK_IN_THE_ORIGINAL_OR_ASK_THE_PERSON"
+ },
  "research_workspace.data_root_conflict": {
    "message_id": "research_workspace.data_root_conflict.detail",
-   "detail": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
+   "detail": "This workspace uses {root}, and this command names another data root. Retry it without `--data-root`, or with ALPHALATTICE_DATA_ROOT unset.",
    "next_action": "USE_THE_WORKSPACES_DATA_ROOT"
  },
  "research_workspace.data_root_redirected": {
@@ -1282,8 +1435,8 @@
  },
  "local_client.research_workspace_unrecorded": {
   "message_id": "local_client.research_workspace_unrecorded.detail",
-  "detail": "No first use is recorded in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
-  "next_action": "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
+  "detail": "None is recorded in {project}, the folder the agent opened: start its workspace first, with the `mcp_tool` call, then fill the two blanks of `next_command` and run it.",
+  "next_action": "START_THE_FIRST_USE"
  },
  "local_client.research_workspace_record_unreadable": {
   "message_id": "local_client.research_workspace_record_unreadable.detail",
@@ -1464,6 +1617,10 @@
   "detail": "task_control.child_stop_deadline",
   "next_action": "READ_THE_RECOVERY_VIEW"
  },
+ "host.resource_left_open": {
+  "detail": "This stage did its work but left something it had opened unclosed, so its result was not accepted. The fault is AlphaLattice's own, never your data's. Verified stages are kept; resume this Task as its recovery view offers, and it runs only this stage again. If it stops here twice, report it with this code.",
+  "next_action": "RESUME_THE_TASK_AS_ITS_RECOVERY_OFFERS"
+ },
  "task_control.child_start_failed": {
   "detail": "The operating system could not start the Task's child process. Free system resources (including commit memory on Windows), then inspect this Task's recovery view and resume it there; its verified stages are kept.",
   "next_action": "FREE_SYSTEM_RESOURCES_AND_READ_TASK_RECOVERY"
@@ -1559,7 +1716,8 @@
   "next_action": "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
  },
  "workspace_data_update.stale_plan": {
-  "detail": "The workspace's data changed since this update was planned; plan it again and run the new plan.",
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
   "next_action": "DATA_UPDATE_PLAN"
  },
  "workspace_data_update.transition_not_verified": {
@@ -1962,6 +2120,14 @@
   "detail": "This configured project has no native session binding. Start its workspace Host, then run the session command's bind action with the directory in --workspace inside the intended native agent session.",
   "next_action": "SERVE_THE_WORKSPACE_THEN_BIND_THE_NATIVE_SESSION"
  },
+ "goal.research_without_a_judged_try": {
+  "detail": "No strategy file or study of this research has a result this folder can read, so there is nothing to cite. Judge one with `alphalattice strategy judge` in the session that holds this goal, or stop the research with `alphalattice goal abandon`.",
+  "next_action": "JUDGE_A_FILE_FOR_THIS_RESEARCH"
+ },
+ "goal.research_of_another_goal": {
+  "detail": "A goal cites its own research alone. Read it with `alphalattice experience research --goal <goal-id>`, and ask the same file again under this goal to have it count here.",
+  "next_action": "CITE_THIS_GOALS_OWN_RESEARCH"
+ },
  "goal.reference_not_found": {
   "detail": "The saved Goal revision has no reference with this ID. Read its narrative (the goal command's narrative action with the goal hash in --revision) and choose a reference recorded there.",
   "next_action": "READ_THE_SAVED_REVISION_AND_CHOOSE_A_REFERENCE"
@@ -2163,8 +2329,14 @@
   "next_action": "ASK_THE_PERSON_ABOUT_THIS_DECISION"
  },
  "person_confirmation.beyond_its_question": {
-  "detail": "The daily network question's yes answers only turning the network on and SEC filings at the default budget, so nothing was done. Ask the person about this decision in its own line, and relay that yes with this request.",
+  "message_id": "person_confirmation.beyond_its_question",
+  "detail": "person_confirmation.beyond_its_question",
   "next_action": "ASK_THE_PERSON_ABOUT_THIS_DECISION"
+ },
+ "person_confirmation.network_comes_last": {
+  "message_id": "person_confirmation.network_comes_last",
+  "detail": "person_confirmation.network_comes_last",
+  "next_action": "SEND_THE_REQUESTS_PRINTED_WITH_THE_QUESTION_IN_ORDER"
  },
  "person_confirmation.already_used": {
   "detail": "That yes was already used for this decision, and each is used once. Ask the person again in one line; on a clear yes, send it with --repeat {subject}.",
@@ -2254,7 +2426,7 @@
  "committee.message_refused": {
   "stop_detail": "Committee rules: ROLE/MEMBER/KEY, own role/session/key; STANCES/DEBATE/CLOSED/LATE, stage or time; ENDED, changed work after end; STANCE_IN, one stance; CAP, three challenges/replies; TARGET/REPLY_TO, valid alias/message; SHAPE, permitted fields; NUMBER, aliases only; AGENDA, raise one below-line point per PM reply first. Read `alphalattice committee show`, then correct the message and replace typed figures with floor aliases. Rule:{subject}",
   "detail": "The committee's floor refused this by its rule {subject}: ROLE, a member who does not send it or a key not that member's own; STANCES, DEBATE or CLOSED, a stage that does not take it; STANCE_IN, one stance each; LATE, a specialist's stance after its window or its turn after the discussion window; CAP, three challenges or replies after the stance; TARGET, an alias the floor lacks; REPLY_TO, nothing it can answer; SHAPE, an outcome or reply its kind does not take; NUMBER, a digit typed outside an alias; AGENDA, an unraised below-line point or more than one point raised by a PM reply. For review and committee members: MEMBER, a missing own session or bundle key; KEY, another member's key; ENDED, changed work after the thread ends. Read the floor with `alphalattice committee show`. For NUMBER, resubmit the same message with each typed figure or reference replaced by its alias shown on the floor.",
-  "next_action": "READ_THE_FLOOR"
+  "next_action": "REVISE_THE_MESSAGE"
  },
  "committee.session_required": {
   "detail": "A committee is opened from an agent session, whose goal holds its floor; open it from the lead's own session.",
@@ -2496,5 +2668,49 @@
   "message_id": "road.operation_unknown",
   "detail": "road.operation_unknown",
   "next_action": "READ_CAPABILITIES_SCHEMA"
+ },
+ "research_update.source_changed_before_admission": {
+  "detail": "The workspace's data has moved on since this plan was made, as it does once the daily update has begun. Plan the same strategy again and run the new plan; an update already under way is joined, never repeated.",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "portfolio_calibration.stale_plan": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_AGAIN_AND_RUN_THE_NEW_PREVIEW"
+ },
+ "strategy_score.stale_plan": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_AGAIN_AND_RUN_THE_NEW_PREVIEW"
+ },
+ "portfolio_update.parent_advanced": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "portfolio_update.source_changed_before_seal": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "portfolio_update.market_snapshot_changed": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "research_update.parent_advanced": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "research_update.source_changed_before_readback": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "research_update.source_changed_before_seal": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
  }
 }

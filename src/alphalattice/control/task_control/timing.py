@@ -28,6 +28,7 @@ from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLattic
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
+    TaskSafeProjection,
     WorkItemLifecycle,
     WorkItemState,
 )
@@ -137,6 +138,12 @@ def _seconds(start: datetime, end: datetime) -> float:
     return round(max(0.0, (end - start).total_seconds()), 3)
 
 
+def seconds_running(projection: TaskSafeProjection, now: datetime) -> float | None:
+    """How long a Task has run as of ``now``; None before it starts and once its clock stopped."""
+    started = projection.running_since
+    return None if started is None or projection.lifecycle in _ENDED else _seconds(started, now)
+
+
 def task_timing(
     record: TaskRecord,
     items: Sequence[WorkItemState],
@@ -188,4 +195,10 @@ def task_timing(
     }
 
 
-__all__ = ["read_stage_spans", "record_stage_spans", "stage_spans_path", "task_timing"]
+__all__ = [
+    "read_stage_spans",
+    "record_stage_spans",
+    "seconds_running",
+    "stage_spans_path",
+    "task_timing",
+]

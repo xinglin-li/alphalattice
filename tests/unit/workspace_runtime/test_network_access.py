@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,7 @@ from alphalattice.control.workspace_runtime.network_access import (
     CONTROL_PATH,
     network_access,
     set_network_access,
+    standing_access,
 )
 
 TEST_SOURCE = "src/alphalattice/control/workspace_runtime/network_access.py"
@@ -88,6 +90,35 @@ def test_anything_but_a_version_one_mapping_with_a_boolean_reads_closed(
     path.write_text(document, encoding="utf-8")
     access = network_access(tmp_path, environment={}, now=datetime.now(UTC))
     assert access.decided_by == "WORKSPACE_CONTROL" and not access.allowed
+
+
+@pytest.mark.proves("workspace_runtime.network_control_obeys_the_operator_switch")
+def test_the_persons_standing_setting_is_compared_and_answered_from_one_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """regression: a repeated yes read the control once to compare it and again to answer."""
+
+    now = datetime(2026, 9, 11, tzinfo=UTC)
+    switch = {"ALPHALATTICE_NETWORK_DISABLED": "1"}
+    set_network_access(tmp_path, enabled=True, now=now)
+    reads: list[Path] = []
+    read_text = Path.read_text
+
+    def counted(path: Path, *args: Any, **kwargs: Any) -> str:
+        reads.append(path)
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    held = standing_access(tmp_path, enabled=True, now=now, environment=switch)
+    assert reads == [tmp_path / CONTROL_PATH]
+    # The setting stands, and the answer still names the switch that holds the network now.
+    assert held is not None and held.decided_by == "OPERATOR_OFFLINE_SWITCH" and not held.allowed
+    assert standing_access(tmp_path, enabled=False, now=now, environment={}) is None
+    (tmp_path / CONTROL_PATH).unlink()
+    set_network_access(
+        tmp_path, enabled=True, delegation="first-use-goal:g", until=now + timedelta(1), now=now
+    )
+    assert standing_access(tmp_path, enabled=True, now=now, environment={}) is None
 
 
 @pytest.mark.proves("workspace_runtime.network_delegation_holds_until_its_end")

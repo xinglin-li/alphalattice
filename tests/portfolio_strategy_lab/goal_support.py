@@ -14,6 +14,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.workspace_reporting import report_workspace
 
 NOW = datetime(2026, 9, 15, tzinfo=UTC)
 
@@ -63,7 +64,7 @@ def goal_app(tmp_path, monkeypatch):
         read,
         lambda _: NOW + timedelta(seconds=10),
         tasks.get,
-        workspace=tmp_path,
+        workspace=report_workspace(tmp_path, workspace_id="workspace"),
     )
     opened = app.operate(
         Request(

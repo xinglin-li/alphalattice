@@ -7,7 +7,7 @@ import json
 import os
 from hashlib import sha256
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -261,14 +261,18 @@ def test_bundle_routes_use_the_serving_installations_launcher(tmp_path, monkeypa
     """A wheel Host emits its own executable beside a stale discovered tool."""
     from alphalattice.kernel.config import Change, override
 
-    script = "alphalattice.exe" if os.name == "nt" else "alphalattice"
+    # No .exe on any OS: a held new one can be missing from the installation's file list.
+    script = "alphalattice"
+    system = ModuleType("os")
+    vars(system).update(vars(os), name="posix")
+    monkeypatch.setattr(layout, "os", system)
     tools = tmp_path / "old-tool"
     scripts = tmp_path / "release" / "Scripts"
     tools.mkdir()
     scripts.mkdir(parents=True)
     stale = tools / script
     release = scripts / script
-    python = scripts / ("python.exe" if os.name == "nt" else "python")
+    python = scripts / "python"
     for file in (stale, python):
         file.touch()
         file.chmod(0o755)
@@ -310,7 +314,19 @@ def test_bundle_routes_use_the_serving_installations_launcher(tmp_path, monkeypa
             assert command_prefix(environment={"PATH": str(tools)}) == (str(release),)
         finally:
             layout.RELEASE_ROUTE_COMMANDS.reset(token)
+        # A uvx run started by its full path names its own launcher, never an older one on PATH,
+        # and hands it on: a command it forwards starts the same one. A caller that hands on none
+        # keeps its own PATH's, and so does a run whose record proves no launcher.
+        monkeypatch.setattr(layout, "installation", lambda: "uvx")
+        monkeypatch.setattr(layout, "own_launch", layout.own_launch.__wrapped__)
+        monkeypatch.setattr(layout.shutil, "which", lambda *_, **__: str(stale))
+        assert command_prefix() == (str(release),)
+        sent = {"PATH": str(tools), layout.INSTALLATION_SETTING: "uvx"}
+        launch = {LAUNCH_SETTING: json.dumps(layout.own_launch())}
+        assert command_prefix(environment=sent | launch) == (str(release),)
+        assert command_prefix(environment=sent) == (str(stale),)
         release.write_bytes(b"?" + registered[1:])
+        assert command_prefix() == (str(stale),)
         with pytest.raises(ValueError, match=r"^local_client\.bundle_launcher_unavailable$"):
             command_prefix(action=action)
 
@@ -502,7 +518,7 @@ def test_an_inherited_data_root_that_names_no_absolute_folder_is_refused(tmp_pat
     [
         pytest.param("uvx", tuple(UVX), None, tuple(UVX), id="read from its parents"),
         pytest.param("uvx", None, json.dumps(UVX), tuple(UVX), id="handed on by its launcher"),
-        pytest.param("uvx", None, None, None, id="neither: the tool's command"),
+        pytest.param("uvx", None, None, ("own",), id="neither: its own launcher"),
         pytest.param("wheel", tuple(UVX), json.dumps(UVX), None, id="no uvx run"),
     ],
 )
@@ -514,5 +530,6 @@ def test_a_host_whose_launcher_has_gone_keeps_the_persons_uvx_line(
 
     monkeypatch.setattr(layout, "installation", lambda: kind)
     monkeypatch.setattr(layout, "launch_from_parents", lambda: parents)
+    monkeypatch.setattr(layout, "bundle_tool_command", lambda: ("own",))
     with override(Change("test", {LAUNCH_SETTING: handed})):
         assert layout.own_launch.__wrapped__() == launch

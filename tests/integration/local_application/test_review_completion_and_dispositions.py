@@ -31,10 +31,8 @@ from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
 from tests.alternative_evidence_desk.portfolio_coverage_support import (
-    COVERAGE_BOOK_SIZE,
     COVERAGE_ENTITIES,
     COVERAGE_TOPICS,
-    UNIT_COUNT,
     ClaimCitingActor,
     answer_unit,
     build_coverage_workspace,
@@ -49,8 +47,11 @@ from tests.pytest_environment import upgraded
 
 pytestmark = pytest.mark.usefixtures("review_on_the_store")  # its review runs on the Host's store
 
+BOOK_SIZE, UNIT_COUNT = 24, 3
+ISSUERS = COVERAGE_ENTITIES[:BOOK_SIZE]
 QUIET = "QA05"
 MISSING = "QA17"
+RISKY = "QA18"  # a medium position, as each is in a wide book: a high one asks a person
 
 
 @pytest.fixture(scope="module")
@@ -58,8 +59,10 @@ def built_book(tmp_path_factory: pytest.TempPathFactory) -> Any:
     """The book, built once on a data root of its own, its Portfolio results carried in its folder
     for each copy."""
     with history.own_root(tmp_path_factory.mktemp("completion-root")):
-        workspace, report = build_coverage_workspace(tmp_path_factory.mktemp("completion-book"))
-        history.carry_results(workspace, workspace)
+        workspace, report = build_coverage_workspace(
+            tmp_path_factory.mktemp("completion-book"), top_k=BOOK_SIZE, universe=57
+        )
+        assert history.carry_results(workspace, workspace) > 0
     return workspace, report
 
 
@@ -93,7 +96,8 @@ def test_a_quiet_issuer_is_checked_and_a_sourceless_issuer_is_not_counted_as_rev
 
     workspace, report = book
     documents = coverage_documents(
-        tuple(entity for entity in COVERAGE_ENTITIES if entity != MISSING),
+        tuple(entity for entity in ISSUERS if entity != MISSING),
+        revisions=("release",),
         quiet=frozenset({QUIET}),
     )
     authority = coverage_authority(
@@ -116,7 +120,7 @@ def test_a_quiet_issuer_is_checked_and_a_sourceless_issuer_is_not_counted_as_rev
         states = {issuer.entity_id: issuer.review_state for issuer in dossier.issuers}
         assert states[QUIET] == "EXECUTED_NO_FINDINGS"
         assert states[MISSING] == "SOURCE_MISSING"
-        assert states[COVERAGE_ENTITIES[0]] == "EXECUTED_WITH_FINDINGS"
+        assert states[RISKY] == "EXECUTED_WITH_FINDINGS"
         assert set(states.values()) == {
             "EXECUTED_WITH_FINDINGS",
             "EXECUTED_NO_FINDINGS",
@@ -125,7 +129,7 @@ def test_a_quiet_issuer_is_checked_and_a_sourceless_issuer_is_not_counted_as_rev
         assert not any(QUIET in finding.affected_entities for finding in dossier.findings)
         # Reviewed weight counts the executed issuers only; the missing one is named.
         assert dossier.coverage.selected_issuer_coverage == pytest.approx(
-            (COVERAGE_BOOK_SIZE - 1) / COVERAGE_BOOK_SIZE
+            (BOOK_SIZE - 1) / BOOK_SIZE
         )
         assert dossier.coverage.reviewed_ending_weight_coverage < 1.0
         assert any(
@@ -138,8 +142,8 @@ def test_a_quiet_issuer_is_checked_and_a_sourceless_issuer_is_not_counted_as_rev
         # other findings. The review judges what it read: the sourceless
         # issuer is a stated limit and an evidence gap, never a gate, and the
         # review's state is partial.
-        answer = controlled_answer(dossier, ControlledRisk(COVERAGE_ENTITIES[0]))
-        assert answer.risks, "the controlled reviewer names the first issuer's finding"
+        answer = controlled_answer(dossier, ControlledRisk(RISKY))
+        assert answer.risks, "the controlled reviewer names that issuer's finding"
         schema = dossier_body["assessment_schema"]
         assert "finding_dispositions" not in json.dumps(schema)
         reviewed = service.post(
@@ -175,7 +179,7 @@ def test_a_quiet_issuer_is_checked_and_a_sourceless_issuer_is_not_counted_as_rev
         }
         assert conclusions[MISSING] == "EVIDENCE_GAP"
         assert view.recommendation.route in {"MATERIAL_OBJECTION", "ACCEPT_WITH_LIMITS"}
-        assert conclusions[COVERAGE_ENTITIES[0]] in {"ISSUE_STANDS", "ISSUE_NOTED_WITHIN_LIMITS"}
+        assert conclusions[RISKY] in {"ISSUE_STANDS", "ISSUE_NOTED_WITHIN_LIMITS"}
         assert view.receipt.outcome.review_state == "PARTIAL"
         assert any(MISSING in value for value in view.recommendation.limitations)
         assert view.receipt.outcome.disposition_completeness == "UNSTATED"
@@ -200,7 +204,7 @@ def test_a_quiet_issuer_is_checked_and_a_sourceless_issuer_is_not_counted_as_rev
         historical = json.loads(json.dumps(export, default=str))
         historical["review"]["receipt"].pop("answer")
         historical["review"]["receipt"]["outcome"].pop("disposition_completeness", None)
-        rendered = render_review_export(historical, None)
+        rendered = render_review_export(historical, None, workspace=service.session.workspace)
         assert "Finding dispositions: UNSTATED" in rendered
         assert "historical reading sealed before dispositions were required" in rendered
     finally:

@@ -21,20 +21,22 @@ const LiveResearch = (() => {
     INVALID:'The workspace moved beneath this PLAN; PLAN it again explicitly.',
     MISSING:'This service holds no preview under this hash: it expired, was displaced by newer previews, or the service restarted. Only an explicit new PLAN recreates it.',
     ADMITTED_AS_TASK:'This PLAN was already admitted as a Task; read the Task, not the preview.'};
-  async function inspectShared(hash, wanted=()=>true) {
-    if(!hash || !wanted()) return false;
+  /* The panel is its read's: the latest one says there what came, whatever the person did meanwhile. `free` is
+   * asked only before the reader opens over their page. */
+  async function inspectShared(hash, free=()=>true) {
+    if(!hash || !free()) return false;
     const ticket=++S.sharedTicket;
     S.shared={hash,ticket,loading:true,body:null,error:''};
     S.initialized=true; app.page='lab'; replaceHash({page:'lab',plan:hash}); dropReview(); paint();
     try {
       const body=await Data.read('/api/experiments/preview?'+new URLSearchParams({experiment_plan_hash:hash}));
-      if(ticket!==S.sharedTicket || !wanted()) return false; // a later inspect or manual choice owns the panel
+      if(ticket!==S.sharedTicket) return false; // a later inspect or manual choice owns the panel
       S.shared={hash,ticket,loading:false,body,error:''};
-      if(body?.status==='AVAILABLE') openReader(); // what is new for the person comes first — the reader opens on the shared PLAN
-      return true;
-    } catch(e) { if(ticket===S.sharedTicket) S.shared={hash,ticket,loading:false,body:null,error:e.message}; }
-    if(ticket===S.sharedTicket && wanted()) paint();
-    return wanted();
+    } catch(e) { if(ticket!==S.sharedTicket) return false; S.shared={hash,ticket,loading:false,body:null,error:e.message}; }
+    if(app.page!=='lab') return false; // they went elsewhere: the panel is settled for their return
+    if(S.shared.body?.status==='AVAILABLE' && free()) openReader(); // what is new for the person comes first — the reader opens on the shared PLAN
+    else paint();
+    return true;
   }
   function dismissShared() { S.shared=null; S.sharedTicket++; replaceHash({plan:''}); dropReview(); paint(); }
   /* An adoption review is one transaction: the exact shared answer (hash + ticket), the draft

@@ -1,336 +1,237 @@
+// The portfolio's group (Holdings, Performance, Compare), the reads it opens and the replay's chart window.
 const assert = require('node:assert/strict');
 const library = require('./workbench_library.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-
 const appDir = process.argv[2];
-const app = {page:'portfolio',tab:'holdings',session:'2024-08-12',holdingsSort:'listing-asc',holdingsQuery:'',holdingsPage:0,chart:'indexed'};
-const raw = {
-  subject:{task_id:'book',title:'Book',input_date:'2024-08-01',cost_per_side:'5',support:{start:'2024-08-05',end:'2024-08-12'}},
-  position:{holdingCount:113,session:'2024-08-12'},
-  holdings_basis:{basis:'HISTORICAL_REPLAY',comparison_basis:'PRECEDING_FORMATION',preceding_formation_session:'2024-07-29',formation_session:'2024-08-12'},
-  holdings:[{listing_id:'A',ticker:'AAA',name:'Alpha',target:2,executed:99,current_weight:0.015,preceding_weight:0.01,weight_change:0.005,disposition:'INCREASED',sector:null,mapped:null},...Array.from({length:128},(_,i)=>({listing_id:`exit-${i}`,ticker:`EXIT${i}`,current_weight:0,weight_change:-0.01,sector:null,mapped:null}))],
-  forward_holdings:{status:'RECORDED_FORWARD_HOLDINGS',available:true,basis:'CONDITIONAL_ESTIMATE',comparison_basis:'FORMATION_CLOSE_ESTIMATE',formation_session:'2024-08-19',entry_session:'2024-08-20',holding_count:1,holdings:[{listing_id:'A',ticker:'AAA',name:'Alpha',target:null,executed:null,current_weight:0.025,preceding_weight:0.02,weight_change:0.005,disposition:null,sector:null,mapped:null}]},
-  forward_performance:{available:true,status:'INSUFFICIENT_REALIZED_OBSERVATIONS',cost_bps_per_side:5,selected_window_metrics:{},selected_window_metric_provenance:{observation_count:0,selected_start:null,selected_end:null}},
-  metrics:{},series:[],sessions:['2024-08-05','2024-08-12'],notice:'Owner readback',
-};
-const Data = {
-  raw:()=>raw, subject:()=>raw.subject, sessions:()=>raw.sessions, history:()=>[], notice:()=>raw.notice,
-  holdings:()=>raw.holdings, series:()=>raw.series, metrics:()=>({}), performanceMode:()=>mode,
-  rollingPerformance:()=>null, forwardPerformance:()=>raw.forward_performance,
-  portfolioReading:()=>false, portfolioSession:()=>app.session,
-  // the one positions reader, as its owner answers for a book no daily update runs forward
-  bookPositions:()=>null,
-  positionsState:(selector,date,standing)=>({date,selector,review:{REVIEWED:'reviewed',NOT_REVIEWED:'not_reviewed'}[standing?.status]||''}),
-};
-let mode='historical', headDetails, headStanding;const statTiles=[];
-const html = (parts,...values) => parts.reduce((out,part,index)=>out+part+(index<values.length?String(values[index] ?? ''):''),'');
-const t = (word,args={}) => String(word).replace(/\{([^}]+)\}/g,(_,key)=>args[key] ?? '');
-const button = (label,action,value='',cls='') => `<button class="${cls}" data-action="${action}" data-value="${value}">${label}</button>`;
-const tabStrip = (label,items,cls='') => `<div class="tabs ${cls}"><div class="tabs-list" role="tablist" aria-label="${label}">${items.map(item=>`<button role="tab" aria-selected="${item.on?'true':'false'}" data-action="${item.action}" data-value="${item.value}">${item.word}${item.count||''}</button>`).join('')}</div></div>`;
-const table = (headers,rows,_note,options={}) => `<table><thead><tr>${headers.map(h=>`<th>${h.label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot>${options.foot||''}</tfoot></table>`;
-const c = {
-  app,Data,raw,html,t,tabStrip,PAGES:{},ACTIONS:{},ON_INPUT:{},ON_CHANGE:{},
-  queueMicrotask:()=>{},window:{ALPHA_PRODUCT:true},
-  btn:(label,action,value,cls)=>button(label,action,value,cls),
-  btnAttrs:(label,action,value,cls)=>button(label,action,value,cls),
-  segBtn:(label,action,value,pressed)=>button(label,action,value,pressed?'on':'off'),
-  icon:(name)=>`<i>${name}</i>`, picker:(id)=>`<select id="${id}"></select>`,
-  objectHead:(name,_meta,_actions,state,_tools,details)=>{headDetails=details;headStanding=state;return `<header class="object-head">${name}</header>`;},
-  badge:()=>'', codeWords:(value)=>value, link:()=>'',
-  LiveViews:{bookWords:()=>'',bookTools:()=>'',researchTiming:()=>'',portfolioDetails:()=>'<div>Diagnostics</div>',metricAbsence:()=>null},
-  LiveActivation:{ensure:()=>{},panel:()=>''},
-  LiveTasks:{currentGroup:()=>''},
-  Data,
-  displayState:(_name)=>({order:'listing-asc',group:'none',props:{}}), setDisplay:()=>{}, displayOptions:()=>'',
-  searchBar:()=>'<div class="search"></div>', detailSplit:(body)=>body,
-  table,pager:()=>'', pageOf:(values)=>({shown:values,start:0,page:0,pages:1}), stateLine:(key,o={})=>`${key}:${o.word || ''}`,
-  num:(value,kind)=>kind==='percent'&&value!=null?`${Number(value).toFixed(1)}%`:String(value??''),
-  signed:(value,kind)=>`${value>0?'+':value<0?'−':''}${Math.abs(Number(value)).toFixed(2)} ${kind==='pp'?'pp':''}`.trim(),
-  fmt:(value)=>String(value??''), count:(value)=>String(value??''), dateRange:(a,b)=>a&&b?`${a} — ${b}`:'', when:()=>'',
-  stat:(label,value,note)=>{const key=String(value).match(/data-risk="([^"]+)"/)?.[1];if(key)statTiles.push({key,value:String(value).replace(/<[^>]*>/g,'')});return `<div class="stat"><span>${label}</span><b>${value}</b><small>${note}</small></div>`;},
-  hint:(term,note)=>`${term} ${note}`, emptyState:(line,way='')=>`<div class="section-empty" data-empty="elsewhere"><p>${line}</p>${way}</div>`,
-  joinMarkup:(parts,separator='')=>parts.join(separator), sectionHead:()=>'', kv:rows=>rows.flat().join(' '),
-  panel:(title,_note,body)=>`<section>${title}${body}</section>`,
-  tr:cells=>cells.join(' '),
-  pctFraction:value=>value==null?'':`${Number(value)*100}%`,coded:value=>String(value),declaredCodeWord:()=>'',
-  LEGEND:{fold:8,shown:6},
-  figureBox:(title,drawing,options)=>`<section class="${options.cls}" data-box="figure">${title}${options.info}${drawing}</section>`,
-  meter:(options)=>`<div class="composition">${options.slices.map(([label,value])=>`${label}:${value}`).join('|')}</div>`, infoMark:(note)=>`<span class="source">${note}</span>`,
-  METRIC_STATS:undefined,
-  standingPanel:()=>'',
-  stackSlot:(id,content)=>`<div id="${id}">${content}</div>`,
-  positionsName:(p)=>p?.date?t('Positions for {date}',{date:p.date}):'', positionsReview:(p)=>p?.review?`positions_${p.review}:`:'',
-  Inspect:{observationDock:()=>'',window:()=>[0,0],presetsFor:()=>[],setWindow:()=>{}},
-  chartHead:()=>'<div class="chart-headline"></div>', chart:()=>'<svg></svg>',
-};
-library.context(c);
-vm.runInContext(fs.readFileSync(path.join(appDir,'pages-portfolio.js'),'utf8'),c,{filename:'pages-portfolio.js'});
-
-const render = () => {statTiles.length=0;return c.PAGES.portfolio();};
-let markup=render();
-assert.ok(markup.indexOf('id="portfolioHeader"') < markup.indexOf('id="portfolioPerformance"') && markup.indexOf('id="portfolioPerformance"') < markup.indexOf('class="panel portfolio-detail-surface'),'date summary precedes performance, then holdings');
-assert.equal(headDetails.subject,undefined,'the book head does not own the holdings date picker');
-assert.equal(headStanding,'');raw.review_standing={status:'NOT_REVIEWED'};render();assert.equal(headStanding,'NOT_REVIEWED:NOT_REVIEWED');delete raw.review_standing;
-assert.match(markup,/Holdings113/,'the Historical badge uses the owner current holding count, not the 129-row replay union');
-assert.equal(raw.holdings.length,129,'the fixture contains exit rows in addition to the owner holding count');
-assert.ok(markup.indexOf('class="tabs portfolio-tabs"') < markup.indexOf('class="holdings-toolbar"'));
-assert.ok(markup.indexOf('class="holdings-toolbar"') < markup.indexOf('id="portfolioDetail"'));
-assert.match(markup,/Replay weight/);
-assert.match(markup,/Change \(pp\)/);
-assert.doesNotMatch(markup,/Execution weight|<th>Target weight/);
-assert.match(markup,/1\.5%/);
-assert.match(markup,/\+0\.50 pp/);
-assert.match(markup,/Historical replay weights at 2024-08-12/);
-assert.match(markup,/not actual trades/);
-assert.ok(markup.indexOf('class="tabs performance-tabs"') < markup.indexOf('data-box="figure"'),'Historical source tabs sit outside the chart figure');
-assert.doesNotMatch(markup.slice(markup.indexOf('class="tabs performance-tabs"'), markup.indexOf('data-box="figure"')),/data-box=/);
-
-mode='forward';
-markup=render();
-assert.match(markup,/class="tabs performance-tabs"/);
-assert.match(markup,/aria-selected="true" data-action="portfolio-performance" data-value="forward"/);
-assert.match(markup,/Proposed weight/);
-assert.match(markup,/2\.5%/);
-assert.doesNotMatch(markup,/1\.5%|Execution weight|<th>Target weight/);
-assert.match(markup,/Conditional estimated weights at 2024-08-19; they are not actual fills/);
-assert.match(markup,/Change compares formation-close estimates/);
-const emptyPerformance=markup.slice(markup.indexOf('<div id="portfolioPerformance">'),markup.indexOf('class="panel portfolio-detail-surface'));
-assert.match(emptyPerformance,/data-empty="elsewhere"/,'zero observations retain an ordinary owner absence state after the source tabs');
-assert.match(emptyPerformance,/Fewer than two settled outcomes were recorded/);
-assert.match(emptyPerformance,/0 observations/,'the scope retains the owner-reported observation count');
-assert.doesNotMatch(emptyPerformance,/Underlying values|data-box=|metric-basis|performance-surface|chart-under/,'zero observations do not fabricate a performance figure or its controls');
-assert.doesNotMatch(markup,/chart-toolbar|chart-headline|<svg|stat-strip rail five/);
-assert.doesNotMatch(markup,/Realized window\s+—/);
-assert.doesNotMatch(markup,/data-action="chart-data"/);
-assert.doesNotMatch(markup,/class="chart-under"><span>/);
-assert.doesNotMatch(markup,/holdingsSession|Holdings session/,'Forward does not offer the historical holdings-date picker');
-assert.match(markup,/Formation 2024-08-19 · Entry 2024-08-20/,'Forward shows its own read-only formation and entry dates');
-assert.match(markup,/Holdings1/,'Forward badge uses the owner holding count');
-raw.forward_holdings.date_risk={risk_status:'EVALUATED',risk_as_of:'2024-08-16',sessions_before_the_positions:1,covered_weight:0.8,volatility_per_session:0.01,volatility_annualized:0.16,systematic_share:0.6,specific_share:0.4,top_contributors:[{alias:'H1',name:'Alpha',weight:0.025,share:0.21}]};
-raw.forward_holdings.review_standing={status:'REVIEWED'};
-markup=render();
-assert.equal(headStanding,'positions_reviewed:');delete raw.forward_holdings.review_standing;
-assert.ok(markup.includes(t('Positions for {date}',{date:raw.forward_holdings.entry_session})));
-// the forward tab names the publication whose holdings it shows: a book answer read on an earlier day never outranks it
-Data.bookPositions=()=>({date:'2024-08-13',selector:{update_publication_hash:'day-one'},review:'reviewed'});
-raw.forward_holdings.review_selector={update_publication_hash:'day-two'};raw.forward_holdings.review_standing={status:'NOT_REVIEWED'};
-markup=render();
-assert.ok(markup.includes(t('Positions for {date}',{date:raw.forward_holdings.entry_session}))&&!markup.includes('2024-08-13'),'the head names the forward publication, not the earlier book answer');
-assert.equal(headStanding,'positions_not_reviewed:','the head says the forward publication\'s own standing');
-Data.bookPositions=()=>null;delete raw.forward_holdings.review_selector;delete raw.forward_holdings.review_standing;
-// a direct open of the historical tab: the book read's held standing goes to the book's positions, which keep it where it names the delivery
-const held={status:'NOT_REVIEWED',book_selector:{update_publication_hash:'delivered'}};let given;
-Data.bookPositions=(_book,standing)=>{given=standing;return {date:'2024-08-20',selector:{update_publication_hash:'delivered'},review:{NOT_REVIEWED:'not_reviewed'}[standing?.status]||''};};
-raw.forward_holdings.review_standing=held;mode='historical';markup=render();
-assert.equal(given,held,'the historical tab passes the standing its book read holds');assert.equal(headStanding,'positions_not_reviewed:','the historical head says that standing');
-Data.bookPositions=()=>null;delete raw.forward_holdings.review_standing;mode='forward';markup=render();
-assert.deepEqual(Object.fromEntries(statTiles.map(x=>[x.key,x.value])),{volatility_per_session:'1%',volatility_annualized:'16%',systematic_share:'60%',specific_share:'40%',covered_weight:'80%',sessions_before_the_positions:'1'});
-for(const value of ['2024-08-16','H1','Alpha','80%','21%'])assert.ok(markup.includes(value),value);
-raw.forward_holdings.date_risk={risk_status:'NOT_EVALUATED',reason:'risk_research.installed_risk_surface_absent',covered_weight:0.5};
-markup=render();
-assert.ok(markup.includes('data-date-risk="NOT_EVALUATED"') && markup.includes(raw.forward_holdings.date_risk.reason) && markup.includes('50%'));
-assert.ok(!markup.includes('data-risk="volatility_per_session"'));
-delete raw.forward_holdings.date_risk.covered_weight;markup=render();assert.ok(!markup.includes('data-risk="covered_weight"') && !markup.includes(t('Not recorded')));
-delete raw.forward_holdings.date_risk;
-assert.doesNotMatch(markup,/performance-surface/,'the zero-observation Forward view has no performance box wrapper');
-
-// Both modes use the existing figure/meter builder, with their own owner weights, sealed
-// classification source and dates. Changing the selected mode never borrows Historical sectors.
-raw.holdings[0].sector='Historical only';
-raw.sectors={status:'UNAVAILABLE'};
-raw.forward_holdings.holdings[0].sector='Technology';
-raw.forward_holdings.holdings.push(
-  {listing_id:'B',ticker:'BBB',current_weight:0.015,sector:'Technology'},
-  {listing_id:'C',ticker:'CCC',current_weight:0.05,sector:'Health Care'},
-);
-raw.forward_holdings.holding_count=3;
-raw.forward_holdings.sectors={status:'BOOK_EXECUTION',sector_revision:'forward-sealed-sector'};
-markup=render();
-assert.match(markup,/class="sector-exposure" data-box="figure"/);
-assert.match(markup,/Technology:4\|Health Care:5|Health Care:5\|Technology:4/,'the Forward composition sums Forward owner weights by sector');
-assert.match(markup,/book weight at 2024-08-19 · 2 sectors/,'a proposal uses its own formation date');
-assert.match(markup,/Sector map sealed with its Panel/,'Forward uses its own sealed sector source status');
-assert.doesNotMatch(markup,/Historical only|Sector source not resolved/);
-assert.ok(markup.indexOf('class="sector-exposure"') < markup.indexOf('class="holdings-box"'),'sector exposure is above Forward holdings');
-assert.equal((markup.match(/class="sector-exposure"/g)||[]).length,1,'Forward has one sector figure');
-mode='historical';
-markup=render();
-assert.match(markup,/Historical only:1\.5/);
-assert.match(markup,/book weight at 2024-08-12 · 1 sectors/);
-assert.match(markup,/Sector source not resolved/,'Historical uses its own sector source status');
-assert.doesNotMatch(markup,/Technology:4|Health Care:5/);
-mode='forward';
-raw.forward_holdings.basis='OBSERVED_RESEARCH_ENTRY';
-raw.forward_holdings.comparison_basis='OBSERVED_PRETRADE_WEIGHTS';
-raw.forward_holdings.entry_session='2024-08-20';
-markup=render();
-assert.match(markup,/Research-entry weight/);
-assert.match(markup,/Observed research-entry weights come from daily-bar QA, not actual fills/);
-assert.match(markup,/Change compares the observed pretrade weights/);
-assert.match(markup,/book weight at 2024-08-20 · 2 sectors/,'observed entry weights use the publication entry date');
-for(const holding of raw.forward_holdings.holdings)holding.sector=null;
-raw.forward_holdings.sectors={status:'UNAVAILABLE'};
-markup=render();
-assert.doesNotMatch(markup,/class="sector-exposure"|Historical only/,'an unclassified Forward publication cannot borrow Historical sectors');
-
-// A realized publication with observations retains the normal chart and its reading controls.
-raw.series=[{date:'2024-08-20',daily:0.1},{date:'2024-08-21',daily:0.2}];
-raw.forward_performance.selected_window_metric_provenance={observation_count:2,selected_start:'2024-08-20',selected_end:'2024-08-21'};
-markup=render();
-assert.match(markup,/Forward realized performance|chart-toolbar|id="performanceChart"/);
-assert.match(markup,/2 observations/);
-assert.match(markup,/data-action="chart-data"/);
-
-// U158/F16: use the production Portfolio.page -> performancePanel producer and the
-// actual empty-state, bounded-code and en/zh readers. These are markup conditions;
-// the parent browser walk owns viewport geometry and painted theme verification.
 const portfolioSource=fs.readFileSync(path.join(appDir,'pages-portfolio.js'),'utf8');
-const componentsSource=fs.readFileSync(path.join(appDir,'components.js'),'utf8');
-const viewsSource=fs.readFileSync(path.join(appDir,'live-views.js'),'utf8');
-const strategyFactsFrom=viewsSource.indexOf('  function studyFacts('),strategyFactsTo=viewsSource.indexOf('  /* A history date',strategyFactsFrom);
-assert.ok(strategyFactsFrom>=0&&strategyFactsTo>strategyFactsFrom,'the actual shared study naming reader remains available');
-const ownerLabels=Object.fromEntries(JSON.parse(fs.readFileSync(path.resolve(appDir,'../../../..','labels.json'),'utf8')).labels.map(v=>[v.id,v]));
-const emptyFrom=componentsSource.indexOf('function emptyState(');
-const emptyTo=componentsSource.indexOf('/* A refusal or a failure',emptyFrom);
-const wordsFrom=componentsSource.indexOf('const labelOf =');
-const wordsTo=componentsSource.indexOf('/* A feature by its name',wordsFrom);
-const codedSource=componentsSource.match(/^const coded = .*$/m)?.[0];
-assert.ok(emptyFrom>=0 && emptyTo>emptyFrom && wordsFrom>=0 && wordsTo>wordsFrom && codedSource,'the actual display helpers remain available');
-const headFrom=componentsSource.indexOf('function contextFacts(');
-const headTo=componentsSource.indexOf('/* Attributes a builder is handed',headFrom);
-assert.ok(headFrom>=0 && headTo>headFrom,'the actual object-head facts builder remains available');
-const inputHeads=process.argv[3] ? JSON.parse(process.argv[3]).portfolio_heads : null;
-assert.ok(Array.isArray(inputHeads)&&inputHeads.length===3,'the shared producer supplies every owner input-head case');
-const oldBranch="    if (noForwardObservations) return html`<div id=\"portfolioPerformance\">${controls}</div>`;";
-const branchAnchor='    const noForwardObservations=forward && Data.series().length===0;';
-assert.ok(portfolioSource.includes(branchAnchor),'the negative control reinserts the exact former tabs-only branch');
-const oldPortfolioSource=portfolioSource.replace(branchAnchor,branchAnchor+'\n'+oldBranch);
-const historicalRows=[{date:'2024-08-05',daily:99},{date:'2024-08-12',daily:98}];
-function performanceReader(source,locale,theme,width) {
-  const owner=JSON.parse(JSON.stringify(raw));
-  let selectedMode='forward';
-  const view={...c,app:{...app},PAGES:{},ACTIONS:{},ON_INPUT:{},ON_CHANGE:{},
-    innerWidth:width,window:{ALPHA_PRODUCT:true},document:{documentElement:{lang:'en'},body:{dataset:{theme}}},
-    raw:(markup)=>markup,isBlank:(markup)=>!String(markup ?? '').trim(),railTools:()=>'',Inspect:{...c.Inspect,hasFacts:()=>false},
-    CODE_WORDS:{},STATES:{},stageWord:()=>null,catalogWord:()=>'',LABELS:ownerLabels,
-    LiveViews:{...c.LiveViews},
-    Data:{...Data,raw:()=>owner,subject:()=>owner.subject,forwardPerformance:()=>owner.forward_performance,
-      performanceMode:()=>selectedMode,series:()=>selectedMode==='forward' ? owner.forward_performance?.available===true ? owner.forward_performance.series || [] : [] : historicalRows},
-  };
-  library.context(view);
-  vm.runInContext(fs.readFileSync(path.join(appDir,'..','data','zh.js'),'utf8'),view,{filename:'zh.js'});
-  vm.runInContext(fs.readFileSync(path.join(appDir,'i18n.js'),'utf8'),view,{filename:'i18n.js'});
-  vm.runInContext(componentsSource.slice(emptyFrom,emptyTo)+componentsSource.slice(wordsFrom,wordsTo)+codedSource+componentsSource.slice(headFrom,headTo),view,{filename:'components-performance-readers.js'});
-  vm.runInContext(viewsSource.slice(strategyFactsFrom,strategyFactsTo)+'\nglobalThis.strategyFacts=studyFacts;',view,{filename:'shared-study-naming.js'});
-  // a result entry's reference is itself typed (`result:blake3:<hex>`): its row reads the hex handle, never `blake3`
-  {const hex='ab'.repeat(32),{short}=library(appDir);view.shortRef=(v)=>short(v,8);view.REFERENCE_WORDS={};assert.equal(view.strategyFacts(null,{entry_id:'result:blake3:'+hex}).ref,hex.slice(0,8),'a typed result reference reads its hex handle');delete view.shortRef;delete view.REFERENCE_WORDS;}
-  view.LiveViews.studyFacts=view.strategyFacts;
-  vm.runInContext('globalThis.translate=t;globalThis.chooseLocale=I18N.set;',view);
-  view.chooseLocale(locale);
-  vm.runInContext(source,view,{filename:'pages-portfolio.js'});
-  const fragment=()=>{
-    const page=String(view.PAGES.portfolio()),start=page.indexOf('<div id="portfolioPerformance">'),end=page.indexOf('class="panel portfolio-detail-surface');
-    assert.ok(start>=0 && end>start,'the actual performance producer precedes holdings');
-    return page.slice(start,end);
-  };
-  return {owner,fragment,page:()=>String(view.PAGES.portfolio()),studyFacts:view.strategyFacts,translate:view.translate,setMode:(next)=>{selectedMode=next;}};
-}
-const zeroOwner=()=>({available:true,status:'RECORDED_REALIZED_FORWARD_WINDOW',cost_bps_per_side:'5',selected_window_metrics:{},
-  selected_window_metric_provenance:{status:'INSUFFICIENT_REALIZED_OBSERVATIONS',selected_start:null,selected_end:null,observation_count:0,observed_through:'2024-08-21',published_at:'2026-10-05T12:00:00Z'},series:[]});
-function assertEmptyPerformance(reader,reason) {
-  const fragment=reader.fragment();
-  assert.match(fragment,/aria-selected="true" data-action="portfolio-performance" data-value="forward"/);
-  assert.match(fragment,/data-empty="elsewhere"/,'the selected zero-observation tab explains its owner absence');
-  assert.ok(fragment.includes(reader.translate(reason).replace(/[.。]\s*$/,'')),'the exact typed owner absence reads in the selected language');
-  assert.doesNotMatch(fragment,/performanceChart|chart-toolbar|chart-data|chart-under|stat-strip|data-box=/,'no chart, metrics or chart controls are fabricated');
-  assert.doesNotMatch(fragment,/2024-08-05|2024-08-12|99|98/,'an empty Forward window cannot borrow Historical observations');
-  return fragment;
-}
-let performanceConditions=0;
-for(const locale of ['en','zh-CN'])for(const theme of ['light','dark'])for(const width of [1470,900]) {
-  const reader=performanceReader(portfolioSource,locale,theme,width),translate=reader.translate;
-  const originalSubject=reader.owner.subject;
-  const installedLabel=Object.values(ownerLabels).find(v=>v.kind==='strategy');
-  for(const packageId of ['QA_UNLABELLED_STRATEGY',installedLabel.id]) {
-    reader.owner.subject={...originalSubject,source_kind:'INSTALLED_RESULT',title:packageId};
-    const page=reader.page(),head=page.slice(0,page.indexOf('<div id="portfolioPerformance">'));
-    const word=packageId===installedLabel.id ? locale==='zh-CN' ? installedLabel.title_zh : installedLabel.title : translate('Installed strategy result');
-    assert.ok(head.includes(word),'the installed head uses the shared declared title or naming absence in either language');
-    assert.ok(!head.includes(translate('Word not declared')),'an unknown package code is not the installed book title');
-    assert.equal(reader.owner.subject.title,packageId,'rendering preserves the exact owner package code for its recorded facts');
-    assert.equal(reader.owner.subject.task_id,originalSubject.task_id,'naming preserves the exact saved object');
-    const review=reader.studyFacts(null,{kind:'CRO_REVIEW',strategy_package_id:packageId});
-    assert.equal(review.words,word,'a published review retains the same declared or unnamed installed-book title');
-    assert.equal(review.summary,packageId,'the review retains the exact owner package code as metadata');
+
+// The portfolio's group through its production sources: the Host's day value, the book's own dated read, the
+// address and the one switcher. A labelled transport answers; nothing below reads a private function.
+const {makeContext,connect,settle,clone,markupNodes}=require('./workbench_route_context.cjs'),{RAN}=require('./workbench_day.cjs');
+const BOOK='00000000-0000-0000-0000-000000000001',OTHER='00000000-0000-0000-0000-000000000002',H=c=>c.repeat(64);
+const DAYS={'2026-12-21':{update:null,asked:''},'2026-12-18':{update:'update-18',asked:'2026-12-18'}};
+const NEWER='2026-12-22'; // a day only another strategy's book ran
+const SESSIONS=['2026-12-14','2026-12-15'];
+const SECTORS={TXN:'Technology',MPC:'Energy',ACN:'Technology',KEY:'Financial Services'};
+const held=(ticker,name,before,now,extra={})=>({ticker,name,before,now,was:parseFloat(before)||0,held:parseFloat(now)||0,points:Number(((parseFloat(now)||0)-(parseFloat(before)||0)).toFixed(4)),move:'kept',sector:SECTORS[ticker]||'',level:'quiet',reason:'',ranks:'',top:false,marked:false,why:'',line:'',...extra});
+const WHY='An investigation was opened in Washington.';
+const VALUES={
+ '2026-12-21':{verdict:{words:'Passed review',tone:'good'},late:[{what:'open_passed',words:'Entry time has passed'},{what:'expired',words:'Review evidence expired'}],notices:['Reviewed on 2026-12-22, after the holding day: 1 of 3 findings uses a later filing.'],picked:'2026-12-18',review:'DELIVERED',reviewed:{at:'2026-12-21T16:12:31Z',publication:H('p')},
+  holdings:[held('TXN','Texas Instruments','1.98%','2.47%',{move:'increased',ranks:'momentum 3'}),held('MPC','Marathon Petroleum','2.44%','2.43%'),held('ACN','Accenture','0.41%','0.92%',{move:'increased',level:'watch'}),held('KEY','KeyCorp','0.51%','0.00%',{move:'exited',level:''})],
+  counts:{held:3,before:4,net:-1,increased:2,exited:1},reviewed_as:{...RAN.reviewed_as,companies:[{ticker:'ACN',tickers:['ACN'],name:'Accenture',share:'0.92%',form:'10-Q',filed:'2026-12-17',against:0,said:[],line:'An investigation was opened.',risks:[{title:'An investigation was opened.',why:WHY,next:'Read the next filing.',quote:null}]}],groups:[{kind:'watch',count:1,share:'0.92%'},{kind:'quiet',count:2,share:'4.90%'}]}},
+ '2026-12-18':{verdict:null,late:[],notices:[],review:'REVIEW_UNFINISHED',reviewed:null,holdings:[held('MPC','Marathon Petroleum','2.45%','2.44%'),held('KEY','KeyCorp','0.50%','0.51%')],counts:{held:2,before:2,net:0},reviewed_as:null},
+};
+// The report's one fixed sentence, as its projection writes it.
+const projected=fs.readFileSync(path.resolve(__dirname,'../../src/alphalattice/interface/local_application/workbench_projection.py'),'utf8').match(/"notice":\s*\(\s*"(Published historical research[^"\n]*)"\s*"([^"\n]*)"\s*\)/);
+const NOTICE=projected[1]+projected[2];
+// The risk of the days it ran, as the read of the day's companies gives it: one day's model could not be worked out.
+const RISKS={'2026-12-21':{day:'1.39%',year:'22.1%',market:'95%',as_of:'2026-12-18'},'2026-12-18':{why:'risk_research.installed_risk_surface_absent'}};
+const outcome=(entry,end,value)=>({formation_session:'2026-12-01',entry_session:entry,holding_end_session:end,net_simple_return:value});
+function transport(state) {
+ return url=>{
+  const u=new URL(url,'http://localhost'),q=u.searchParams;
+  if(u.pathname==='/api/workbench/today'){
+   if(state.noBook)return {status:'NO_BOOK',date:null};
+   const update=q.get('update'),named=q.get('date')||update&&'2026-12-'+update.slice(-2),other=update?update.startsWith('other-'):state.second&&q.get('book')!==BOOK,ran=other?[NEWER,'2026-12-21']:Object.keys(DAYS),date=named||(state.waiting?'2026-12-18':ran[0]);
+   if(!ran.includes(date))return {status:'NO_BOOK',date,days:ran,said:'No positions for '+date};
+   return {...clone(RAN),newer:null,status:'TODAY',date,book_task_id:other?OTHER:BOOK,days:ran,earlier_update:other?null:DAYS[date].update,latest:!state.waiting&&date===NEWER,selector:{update_task_id:(other?'other-':'update-')+date.slice(-2),update_publication_hash:H('u'),position_basis:'CONDITIONAL_ESTIMATE'},compared:{session:'12-18',words:'the close of 12-18'},...clone(other?{...VALUES['2026-12-18'],holdings:[held('OTHR','Another strategy\'s','0.00%','9.99%',{move:'opened'})]}:VALUES[date])};
   }
-  const authoredReview=reader.studyFacts(null,{kind:'CRO_REVIEW',book:{experiment_task_id:'authored-book'}});
-  assert.equal(authoredReview.words,'','a review with no strategy package retains its existing naming fallback');
-  assert.equal(authoredReview.summary,'','an authored review does not invent an installed strategy identifier');
-  reader.owner.subject={...originalSubject,title:null};
-  assert.ok(reader.page().includes(translate('Portfolio study')),'an authored unnamed book retains its existing title fallback');
-  reader.owner.subject=originalSubject;
-  if(inputHeads) {
-    // The real installed-book projection is read through Portfolio.page and its shared
-    // head builder. Unknown input names stay absent; a recorded name keeps its spelling.
-    for(const [index,subject] of inputHeads.entries()) {
-      reader.owner.subject=subject;
-      const page=reader.page(),head=page.slice(0,page.indexOf('<div id="portfolioPerformance">'));
-      const inputKey=`<span class="context-key">${translate('Input')}</span>`;
-      if(index===0) {
-        assert.doesNotMatch(head,/Input not recorded|Input Input/,'an absent owner input is not a fabricated name or repeated placeholder');
-        assert.ok(!head.includes(inputKey),'an unknown input leaves no labelled placeholder in either language');
-      } else {
-        assert.ok(head.includes(inputKey),'a known input retains its translated property label');
-        assert.ok(head.includes(index===1 ? 'recorded-input' : translate('Bound historical input')),'the owner input name or bound-input distinction stays intact');
-      }
-    }
-    reader.owner.subject=JSON.parse(JSON.stringify(raw.subject));
+  if(u.pathname==='/api/controls')return {activation:{status:'ACTIVE',book_task_id:BOOK,next_requests:{}}};
+  const nothing={strategies:{status:'STRATEGIES',names:['Strategy','S&P 500'],strategies:[]},record:{status:'RECORD',total:0,counts:{},next:null,entries:[]},researches:{researches:[]}}[u.pathname.split('/').at(-1)];
+  if(u.pathname==='/api/workbench/companies')return {status:'COMPANIES',date:q.get('date'),days:[],moves:[],risk:RISKS[q.get('date')],rows:VALUES[q.get('date')].holdings.map(one=>({id:one.ticker,ticker:one.ticker,name:one.name,sector:one.sector,close:[],before:one.was,now:one.held,risk:q.get('date')==='2026-12-21'?one.held:null,ranks:[],said:''}))};
+  if(u.pathname!=='/api/workbench/portfolio')return nothing||{};
+  const task=q.get('task_id'),day=q.get('update_task_id')==='update-18'?'2026-12-18':'2026-12-21',session=q.get('portfolio_session')||SESSIONS[1];
+  const row=(ticker,sector,before,now,move)=>({ticker,name:state.labels?.[ticker]??null,listing_id:'L-'+ticker,sector,mapped:null,target:null,executed:null,preceding_weight:before,current_weight:now,weight_change:now-before,disposition:null,move});
+  const body={schema:'verified-portfolio-display',subject:{task_id:task,session,source_kind:'INSTALLED_RESULT',strategy_package_id:'PACKAGE',title:'PACKAGE',result_hash:H('c'),input_id:'input',input_hash:H('i'),input_date:'2026-12-17',support:{start:SESSIONS[0],end:SESSIONS[1]},cost_per_side:'5'},
+   ...(state.companies?{presentation:{companies:state.companies}}:{}),notice:NOTICE,series:SESSIONS.map((date,i)=>({date,daily:i,value:100+i,benchmark:100,benchmarkDaily:0})),sessions:SESSIONS,metrics:{annual:21.27,vol:22.7,drawdown:25.7,sharpe:0.96,sortino:1.38},metricAbsences:{},universe:{},limitations:[],declaration:{top_k:1},source:{},bookPolicy:{},positionClock:{},
+   holdings_basis:{basis:'HISTORICAL_REPLAY',preceding_formation_session:session===SESSIONS[1]?SESSIONS[0]:'2026-12-11',formation_session:session,counts:{held:3,before:4,net:-1,opened:0,increased:1,reduced:1,exited:1}},sectors:{weights:[{sector:'Technology',weight:0.0152}]},position:{session,holdingCount:3,netReturn:2.175,turnover:15.3229,costFraction:0.0153},
+   holdings:[row('MU','Technology',0.0097,0.0152,'increased'),row('EQIX','Real Estate',0.0144,0.0149,'kept'),{...row('MU','Energy',0.02,0.0101,'reduced'),listing_id:'L-MU-2'},row('COF','Financial Services',0.0051,0,'exited')],
+   review_standing:{status:'NOT_REVIEWED'},rolling_performance:{formation_range:{start:SESSIONS[0],end:'2026-12-16'},outcomes_observed_through:'2026-12-18',observation_count:3,metrics:{cumulative_return:0.796},head_hash:H('h'),open_positions:[{status:'ENTRY_SETTLED_OUTCOME_PENDING',entry_session:'2026-12-18',holding_end_session:'2026-12-21'},{status:'PROPOSAL_NOT_YET_SETTLED',entry_session:'2026-12-21',holding_end_session:'2026-12-22'}]}};
+  if(q.get('performance')==='latest'){
+   body.forward_holdings={available:true,basis:'CONDITIONAL_ESTIMATE',formation_session:'2026-12-17',entry_session:day,holding_end_session:'2026-12-22',holding_count:VALUES[day].counts.held,counts:VALUES[day].counts,sectors:{weights:[{sector:'Technology',weight:0.0341},{sector:'Energy',weight:0.0243}]},
+    holdings:VALUES[day].holdings.slice(0,q.get('update_task_id')==='update-21-first'?2:9).map(one=>row(one.ticker,SECTORS[one.ticker],one.was/100,one.held/100,one.move))};
+   body.forward_performance={status:'RECORDED_REALIZED_FORWARD_WINDOW',available:true,cost_bps_per_side:'5',selected_window_metrics:state.outcomes.length?{cumulative_return:0.0178}:{},selected_window_metric_provenance:{selected_start:'2026-12-17',selected_end:'2026-12-18',observation_count:state.outcomes.length,claim:'POST_OBSERVED_QA_NOT_TIMELY_ADVICE'},series:state.outcomes};
   }
-  reader.owner.forward_performance=zeroOwner();
-  let fragment=assertEmptyPerformance(reader,'Fewer than two settled outcomes were recorded');
-  assert.ok(fragment.includes(translate('{n} observations',{n:'0'})));
-  assert.ok(fragment.includes(translate('Net of {c} bps per side',{c:'5'})));
-  assert.ok(fragment.includes(translate('Observed through {date}; published {published}',{date:'2024-08-21',published:'2026-10-05T12:00:00Z'})),'the empty state retains the actual owner dates');
-  assert.ok(fragment.indexOf('class="tabs performance-tabs"')<fragment.indexOf('data-empty="elsewhere"'));
-  assert.doesNotMatch(fragment,/Realized window\s+—|已实现窗口\s+—/,'missing window endpoints leave no invented range');
-
-  reader.owner.forward_performance={available:false,status:'NO_REALIZED_FORWARD_PUBLICATION'};
-  fragment=assertEmptyPerformance(reader,'No realized forward publication is available for this book and cost lane.');
-  assert.doesNotMatch(fragment,/2024-|2026-|\d+ observations|\d+ 个观测/,'a missing publication invents neither dates nor a count');
-  reader.owner.forward_performance={available:false,status:'NO_INSTALLED_STRATEGY'};
-  assertEmptyPerformance(reader,'Needs an installed strategy result');
-
-  reader.owner.forward_performance=zeroOwner();
-  reader.owner.forward_performance.selected_window_metric_provenance.status='UNDECLARED_REALIZED_OWNER_STATUS';
-  fragment=reader.fragment();
-  assert.match(fragment,/data-empty="elsewhere"/);
-  assert.match(fragment,/data-tip="UNDECLARED_REALIZED_OWNER_STATUS"/,'an unknown status retains the exact owner code');
-  assert.ok(fragment.includes(translate('Word not declared')),'the unknown code uses the existing bounded display in either language');
-  assert.doesNotMatch(fragment,/Fewer than two settled outcomes were recorded|记录的已结算结果少于两个|performanceChart|chart-toolbar|stat-strip/);
-
-  reader.owner.forward_performance={...zeroOwner(),selected_window_metric_provenance:{status:'DERIVED_FROM_SEALED_REALIZED_NET_RETURN_PATH',selected_start:'2024-08-20',selected_end:'2024-08-21',observation_count:2},series:[{date:'2024-08-20',daily:0.1},{date:'2024-08-21',daily:0.2}]};
-  fragment=reader.fragment();
-  assert.match(fragment,/id="performanceChart"/);
-  assert.match(fragment,/data-action="chart-data"/);
-  assert.ok(fragment.includes(translate('Realized window {from} — {to} · {n} observations · {c} bps per side',{from:'2024-08-20',to:'2024-08-21',n:'2',c:'5'})));
-  assert.doesNotMatch(fragment,/data-empty=|2024-08-05|2024-08-12/);
-
-  reader.setMode('historical');
-  fragment=reader.fragment();
-  assert.match(fragment,/aria-selected="true" data-action="portfolio-performance" data-value="historical"/);
-  assert.match(fragment,/stat-strip rail five|id="performanceChart"/);
-  assert.ok(fragment.includes(translate('Whole report {from} — {to} · net of {c} bps per side',{from:'2024-08-05',to:'2024-08-12',c:'5'})));
-  assert.doesNotMatch(fragment,/data-empty=|2024-08-20|2024-08-21/,'Historical retains its own axis after Forward selection');
-
-  const former=performanceReader(oldPortfolioSource,locale,theme,width);
-  former.owner.forward_performance=zeroOwner();
-  assert.throws(()=>assertEmptyPerformance(former,'Fewer than two settled outcomes were recorded'),{code:'ERR_ASSERTION'},'the former controls-only branch fails the same absence assertion');
-  performanceConditions++;
+  return body;
+ };
 }
-console.log(`portfolio empty performance: ${performanceConditions} locale/theme/width markup conditions with old-branch negative controls`);
-console.log('portfolio layout and holdings basis assertions passed');
+async function groupPages(lang) {
+ const state={outcomes:[outcome('2026-12-17','2026-12-18',0.0178)],noBook:false,gate:null,second:false,waiting:false};
+ const answer=transport(state),history=[[NEWER,'c'],['2026-12-21','a'],['2026-12-18','b']].map(([positions_session,id])=>({entry_id:'update:'+id,task_id:'update-'+positions_session.slice(-2),kind:'CONTINUOUS_UPDATE',status:'SUCCEEDED',final_delivery:true,positions_session,recorded_at:positions_session+'T16:00:00Z',strategy_package_id:'PACKAGE'}));
+ const saved=[BOOK,OTHER].map((task_id,i)=>({entry_id:'result:'+H(String(i+1)),task_id,kind:'INSTALLED_RESULT',status:'SUCCEEDED',recorded_at:'2026-12-16T12:00:00Z',strategy_package_id:'PACKAGE-'+i,book:{result_hash:H(String(i+1))}}));
+ const c=makeContext({hash:'#page=portfolio',realData:true,rawHistory:[...history,...saved],body:async url=>{const value=answer(url);if(state.gate&&state.gate.test(url))await state.gate.promise;return value;}});
+ c.AbortController=AbortController;c.queueMicrotask=fn=>{void Promise.resolve().then(fn);};vm.runInContext("I18N.set('"+lang+"');globalThis.words=t;globalThis.group=LiveHoldings;globalThis.day=LiveToday;globalThis.codes=codeWords;",c);
+ const {Data:D}=c.probe,word=(key,args)=>c.words(key,args),q=()=>new URLSearchParams(c.location.hash.slice(1));
+ const calm=async()=>{for(let i=0;i<14;i++)await settle();};
+ const text=markup=>String(markup).replace(/<template[^>]*>|<\/template>/g,' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replaceAll(' %','%').trim();
+ const draw=async()=>{const markup=String(c.probe.LiveViews.page());await calm();return markup;};
+ const page=async()=>{await draw();await draw();return draw();};
+ const go=async address=>{c.setRoute(address);return page();};
+ // Each row of one of the day's tables by its company: every holding, or with `moved` what the day changed.
+ const rows=(markup,table='held')=>[...(markup.split(`data-table="${table}"`)[1]?.split('</section>')[0]||'').matchAll(/<tr data-key="[^":]*:([^"]*)"[^>]*>([\s\S]*?)<\/tr>/g)].map(([,key,row])=>[key,text(row)]);
+ const press=async(name,value='')=>{const run=c.probe.ACTIONS[name]||c.probe.PRODUCT_ACTIONS[name];assert.equal(typeof run,'function',name+' has a handler');await run(value);await calm();return page();};
+ // A press on the arrow to the day before or after, as the page draws it.
+ const arrow=(markup,side)=>markupNodes(markup).find(n=>n.attrs['data-action']==='holdings-day'&&n.attrs['aria-label']===word('workbench.board.'+side));
+ const turn=async side=>{const one=arrow(await draw(),side);assert.ok(one?.attrs['data-value'],side);return press('holdings-day',one.attrs['data-value']);};
+ const choices=markup=>markupNodes(markup).filter(n=>/picker-option/.test(n.attrs.class)&&/\d{4}-\d\d-\d\d$/.test(n.attrs['data-value'])).map(n=>n.attrs['data-value']);
+ return {c,D,state,word,q,go,page,press,arrow,turn,text,rows,choices};
+}
+async function holdingsAnswerTheDay(lang) {
+ const {c,D,state,word,q,go,page,press,arrow,turn,text,rows}=await groupPages(lang);await connect(c);
+ // The day's companies are what the page shows: the whole book, which is slow to read, is asked for once they have come.
+ const read=()=>c.records.requests.filter(r=>r.startsWith('/api/workbench/portfolio')).length;let come;state.gate={test:url=>url.includes('/companies?'),promise:new Promise(done=>{come=done;})};
+ await go('#page=portfolio');assert.equal(read(),0);state.gate=null;come();
+ // The group with no book named opens the running strategy's, on its latest day.
+ let markup=await go('#page=portfolio');assert.equal(read(),1);
+ assert.deepEqual([q().get('book'),q().get('performance'),q().get('date')],[BOOK,'forward',null]);
+ const listed=rows(markup),energy=word('workbench.sector.energy');
+ assert.deepEqual(listed.map(([key])=>key),['TXN','MPC','ACN'],'by weight, every holding in one list');
+ assert.ok(listed[0][1].startsWith('Texas Instruments TXN '+word('workbench.sector.technology')+' momentum 3 2.47% +0.49'),listed[0][1]);
+ assert.ok(listed[1][1].startsWith('Marathon Petroleum MPC '+energy+' \u2013 2.43% \u22120.01'),listed[1][1]);
+ assert.ok(listed[2][1].endsWith(word('workbench.page.review_level_watch')),'what the review came to on it: '+listed[2][1]);
+ // One state in the bar; what else has passed is in the facts panel, beside the day's dates.
+ const said=text(markup),facts=()=>c.group.facts().map(one=>text(one.title)+' '+text(one.body)).join(' ');
+ assert.ok(said.includes('Passed review')&&!said.includes('Entry time has passed')&&!said.includes('Review evidence expired'));
+ for(const fact of ['Entry time has passed','Review evidence expired','after the holding day: 1 of 3 findings uses a later filing','2026-12-22','2026-12-17'])assert.ok(facts().includes(fact),fact);
+ // What the day is exposed to: the likely move and how much of it is shared.
+ for(const value of ['1.39% '+word('workbench.page.holdings_risk_year',{value:'22.1%'}),'95% '+word('workbench.page.holdings_risk_rest')])assert.ok(said.includes(value),value+' in '+said.slice(0,900));
+ // What the day changed stands on its own list: what left the book is there, each with its weight before and now.
+ const changes=await go('#page=portfolio&list=changes');
+ assert.deepEqual(rows(changes,'moved').map(([key])=>key),['ACN','KEY','TXN'],'the furthest gone first, either way');assert.deepEqual(rows(changes),[]);
+ assert.ok(rows(changes,'moved')[1][1].includes('0.51 \u2192 \u2013'),rows(changes,'moved')[1][1]);
+ // A holding opens the day's words on it over what the book's own read records.
+ let opened;const open=c.probe.Window.openInspector;c.probe.Window.openInspector=value=>{opened=value;};await go('#page=portfolio&card=held:ACN');
+ assert.ok(text(opened.title).includes('Accenture')&&text(opened.body).includes(WHY)&&text(opened.body).endsWith('2026-12-18 '+word('workbench.page.holdings_entered')+' 2026-12-21 '+word('workbench.page.today_rank')+' 3 / 3')&&opened.by[1]==='held:ACN',text(opened.body));c.probe.Window.openInspector=open;markup=await go('#page=portfolio');
+ // Another day: the one shown stays whole and says it is being read until that day answers; then all of it moves.
+ let release;state.gate={test:url=>url.includes('/today?date=2026-12-18'),promise:new Promise(done=>{release=done;})};
+ markup=await turn('before');
+ assert.ok(/class="page-column" aria-busy="true"/.test(markup)&&rows(markup).length===3&&text(markup).includes('Passed review'),'never one day\'s shares under another\'s name');
+ assert.deepEqual(['before','after'].map(side=>arrow(markup,side).attrs['data-value']),[SESSIONS[1],'ran:2026-12-21'],'a further press goes on from the day asked for');
+ release();state.gate=null;for(let i=0;i<6;i++)markup=await page();
+ assert.deepEqual([q().get('date'),q().get('forward_update'),D.portfolioUpdate()],['2026-12-18','update-18','update-18']);
+ assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.44%','KEY0.51%']);
+ assert.ok(text(markup).includes(word('workbench.page.today_review_unfinished')),'a day not reviewed yet says so');
+ assert.ok(text(markup).includes(c.codes('risk_research.installed_risk_surface_absent'))&&!text(markup).includes('1.39%'),'a day with no risk read says why and draws no figure');
+ // A link that names the newest day's own update reads that day once and stays at it.
+ vm.runInContext("replaceHash({date:'2026-12-21'})",c);const before=read();void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-21');
+ for(let i=0;i<8;i++)markup=await page();assert.deepEqual([read()-before,q().get('forward_update'),rows(markup).length],[1,'update-21',3]);
+ // One that names an update a later one took the place of keeps it, with no word of the later one's review, until another day is chosen.
+ const once=read();void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-21-first');for(let i=0;i<8;i++)markup=await page();
+ const kept=()=>[q().get('date'),q().get('forward_update'),D.portfolioUpdate(),rows(markup).length,text(markup).includes('Passed review')];
+ assert.deepEqual([read()-once,...kept()],[1,'2026-12-21','update-21-first','update-21-first',2,false]);await D.reload();markup=await page();assert.deepEqual(kept(),['2026-12-21','update-21-first','update-21-first',2,false]);
+ markup=await turn('before');for(let i=0;i<4;i++)markup=await page();assert.deepEqual([q().get('date'),q().get('forward_update')],['2026-12-18','update-18']);
+ markup=await turn('after');for(let i=0;i<4;i++)markup=await page();assert.deepEqual([q().get('date'),rows(markup).length,text(markup).includes('Passed review')],['2026-12-21',3,true],'the day chosen is the day as it stands');
+ vm.runInContext("replaceHash({date:'2026-12-18'})",c);void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-18');for(let i=0;i<8;i++)markup=await page();
+ // Before the days it ran stand its replay's: each figure and each move as that session's read gives them.
+ markup=await turn('before');const replayed=rows(markup);
+ assert.deepEqual([q().get('session'),q().get('performance'),q().get('date'),q().get('forward_update')],[SESSIONS[1],null,null,null]);
+ assert.deepEqual(replayed.map(([key])=>key),['L-MU','L-EQIX','L-MU-2'],'two listings under one ticker stay two holdings');
+ assert.ok(replayed[0][1].endsWith('1.52% +0.55')&&replayed[1][1].endsWith('1.49% +0.05'),replayed[1][1]);
+ assert.ok(text(markup).includes(word('workbench.page.holdings_stocks',{n:'3'})+' ')&&text(markup).includes(word('workbench.page.holdings_fewer',{n:'1'})),'how many, and how many fewer than the day before');
+ assert.ok(replayed[2][1].includes(energy)&&text(markup).includes(word('workbench.page.holdings_replayed')));
+ for(const value of ['+2.18%','15.32%','0.02%'])assert.ok(text(markup).includes(value),value);
+ assert.ok(!text(markup).includes('1.39%'),'a replayed day borrows no risk of the days it ran');
+ // A company stands by the name the Host gives in the reader's language: one Today does not hold, one whose book keeps an old label. The book's label shows only where the Host gives none; the row keeps its ticker.
+ const [micron,equinix]=lang==='en'?['Micron','Equinix']:['美光科技','易昆尼克斯'];
+ state.companies={'L-MU':micron,'L-EQIX':equinix};state.labels={EQIX:'An old label',MU:'Another Micron'};await D.reload();const local=new Map(rows(await page()));
+ for(const [key,name] of [['L-MU',micron+' MU '],['L-EQIX',equinix+' EQIX '],['L-MU-2','Another Micron MU ']])assert.ok(local.get(key).startsWith(name),local.get(key));
+ const other=lang==='en'?'zh-CN':'en';const books=read();c.refreshToast=()=>{};vm.runInContext("setLocale('"+other+"')",c);await page();
+ assert.ok(read()>books,'another language reads the book again, for its names');
+ vm.runInContext("setLocale('"+(lang==='en'?'en':'zh-CN')+"')",c);state.companies=state.labels=null;await D.reload();await page();
+ markup=await turn('after');assert.equal(q().get('date'),'2026-12-18');
+ markup=await turn('after');assert.deepEqual([q().get('date'),rows(markup).length],['2026-12-21',3]);
+ assert.equal(arrow(markup,'after').attrs['data-value'],'','nothing after the latest');
+}
+// A page asked for a day shows that day's own figures under its date, or says that it has none: never another day's.
+async function aDayStandsUnderItsOwnDate(lang) {
+ const {c,D,word,go,page,text,rows,choices}=await groupPages(lang);await connect(c);const NONE='2026-12-16',REPLAYED=SESSIONS[0];
+ const open=async address=>{await go(address);return page();},headOf=markup=>/id="(?:holdingsSession|todayDate)"[^]*?class="num">(\d{4}-\d\d-\d\d)</.exec(markup)?.[1];
+ const REBALANCE='#page=portfolio&list=changes',ranOn=day=>'&book='+BOOK+'&performance=forward&date='+day,held=markup=>[...rows(markup),...rows(markup,'moved')].length;
+ // The day in the head is the day the figures are of, as their own read says it.
+ for(const day of Object.keys(DAYS)){
+  let markup=await open('#page=portfolio'+ranOn(day));assert.deepEqual([headOf(markup),D.today().value.date,held(markup)>0],[day,day,true]);
+  markup=await open(REBALANCE+ranOn(day));assert.equal(headOf(markup),day);
+  if(rows(markup,'moved').length)assert.ok(text(markup).includes('\u2192 '+day.slice(5)),'the rebalance names the day it led to: '+text(markup).slice(0,300));
+  assert.deepEqual(choices(markup),Object.keys(DAYS).map(one=>'ran:'+one),'what a day changed is told of the days it ran alone');
+ }
+ // A day it did not run is said on every page a day is asked of, however the address asks.
+ for(const at of ['#page=overview','#page=portfolio',REBALANCE,'#page=evidence'])for(const asks of ['&date='+NONE,ranOn(NONE)]){
+  const markup=await open(at+asks);assert.deepEqual([headOf(markup),held(markup)],[NONE,0],at+asks);
+  assert.ok(text(markup).includes('No positions for '+NONE)&&!text(markup).includes('Passed review'),at+asks+': '+text(markup).slice(0,300));
+ }
+ // A day of the backtest has its holdings, and no rebalance.
+ const session=async address=>{await go(address+'&book='+BOOK+'&session='+REPLAYED);await D.openPortfolio(BOOK,REPLAYED,'portfolio');return page();};
+ let markup=await session('#page=portfolio');
+ assert.deepEqual([headOf(markup),D.raw().holdings_basis.formation_session,rows(markup).length],[REPLAYED,REPLAYED,3]);assert.ok(!text(markup).includes(word('workbench.page.today_whole')),'and no report of another day');
+ markup=await session(REBALANCE);
+ assert.deepEqual([headOf(markup),held(markup)],[REPLAYED,0]);assert.ok(text(markup).includes(word('workbench.page.holdings_changes_none',{date:c.day.dayOnly(REPLAYED)})),text(markup).slice(0,300));
+}
+// Two strategies run, on dates that overlap: the book in view offers and opens its own days alone.
+async function aBookKeepsItsOwnDays(lang) {
+ const {c,D,state,word,q,go,page,turn,rows,choices}=await groupPages(lang);state.second=true;await connect(c);
+ let markup=await go('#page=portfolio&performance=forward&book='+BOOK);markup=await page(); // the day answered is the other book's, then its own
+ assert.deepEqual(choices(markup),['ran:2026-12-21','ran:2026-12-18',...[...SESSIONS].reverse()],'never a day only the other book ran');
+ const own=[['TXN','2.47%'],['MPC','2.43%'],['ACN','0.92%']],now=markup=>rows(markup).slice(0,3).map(([key,words])=>[key,words.match(/[\d.]+%/g)[0]]);
+ assert.deepEqual([D.today().value.book_task_id,D.today().value.date,now(markup)],[BOOK,'2026-12-21',own],'its latest day, though another strategy ran a later one');
+ markup=await turn('before');
+ assert.deepEqual([q().get('book'),q().get('date'),D.portfolioUpdate(),rows(markup).map(([key])=>key)],[BOOK,'2026-12-18','update-18',['MPC','KEY']]);
+ // A day both ran is the open book's, by a link as by the switcher.
+ markup=await go('#page=portfolio&performance=forward&date=2026-12-21&book='+BOOK);assert.deepEqual(now(markup),own);
+ markup=await turn('before');markup=await turn('after');assert.deepEqual([q().get('date'),now(markup)],['2026-12-21',own]);
+ // An update named without its book is that update's own day, though the other strategy ran on the same date.
+ for(const [update,book] of [['update-21',BOOK],['other-21',OTHER]]){await go('#page=portfolio&performance=forward&forward_update='+update);assert.deepEqual([D.today().value.selector.update_task_id,D.today().value.date,q().get('book'),D.portfolioUpdate()],[update,'2026-12-21',book,update]);}
+ // Today keeps the day its address names, of the book it names, until that is the one it would open by itself.
+ await go('#page=overview&performance=forward&book='+BOOK+'&date=2026-12-21');assert.deepEqual([D.today().value.book_task_id,q().get('book'),q().get('date')],[BOOK,BOOK,'2026-12-21']);
+ const asked=()=>c.records.requests.filter(url=>url.startsWith('/api/workbench/today')).length,before=asked();
+ await go('#page=overview&performance=forward&forward_update=other-22');assert.deepEqual([D.today().value.date,[...q().keys()],asked()-before],[NEWER,['page'],1],'the latest one leaves the address, and is read once');
+ // Its latest day still waits for its review: the group opens on the one before, and the switcher reaches it by name.
+ state.second=false;state.waiting=true;markup=await go('#page=portfolio');
+ assert.deepEqual([D.today().value.date,rows(markup).length],['2026-12-18',2]);
+ markup=await turn('after');assert.deepEqual([q().get('date'),D.today().value.date,rows(markup).length],['2026-12-21','2026-12-21',3],word('workbench.page.today_review_unfinished'));
+}
+async function performanceSaysHowItDid(lang) {
+ const {c,D,state,word,q,go,page,press,turn,text}=await groupPages(lang);await connect(c);await go('#page=portfolio');
+ // A page of the same group keeps the book in view and its day.
+ vm.runInContext('globalThis.route=routeUrl;',c);
+ await turn('before');const carried=new URLSearchParams(c.route('performance').slice(1));
+ assert.deepEqual([carried.get('book'),carried.get('date'),carried.get('performance'),carried.get('forward_update')],[BOOK,'2026-12-18','forward','update-18']);
+ let markup=await go('#page=performance&book='+BOOK+'&performance=forward');await D.openPortfolio(BOOK,null,'performance',null,null,'forward');markup=await page();
+ assert.equal(D.raw().notice,NOTICE);assert.equal(D.notice(),word(NOTICE));assert.equal(D.notice()===NOTICE,lang==='en','the report\'s fixed sentence reads in the page\'s language, its record as written');
+ const said=()=>text(markup),none=word('workbench.page.holdings_none_realized');
+ assert.ok(said().includes('+1.78% 1 '+word('workbench.page.holdings_days_one'))&&said().includes(word('workbench.page.holdings_pending'))&&said().includes(word('workbench.page.holdings_proposed')),said().slice(0,600));
+ assert.ok(!markup.includes('data-chart-id="realized"'),'one day is a figure, never a chart');
+ // Under five days the past replay stands open under its own name, with the sealed report's own metrics.
+ const fold=action=>{const tag=[...markup.matchAll(/<button[^>]*>/g)].map(m=>m[0]).find(one=>one.includes('data-action="'+action+'"')&&one.includes('perf-fold'));assert.ok(tag,action);return /aria-expanded="(\w+)"/.exec(tag)[1];};
+ assert.equal(fold('portfolio-performance'),'true');assert.ok(said().includes('21.27%')&&!said().includes('79.6%'),'the continued path is never the replay\'s figure');
+ assert.ok(!text(c.group.facts().map(one=>String(one.body)).join(' ')).includes('79.6%'),'nor a fact of its day: a strategy\'s measures stand on its page, beside whether it passed');
+ assert.equal(fold('portfolio-tab'),'false');markup=await press('portfolio-tab','diagnostics');assert.equal(fold('portfolio-tab'),'true');
+ for(const heading of ['Research diagnostics','Linked Risk reports'])assert.ok(said().includes(word(heading)),heading);
+ // Four days have no chart yet: each stays in the list, whatever still waits beside them.
+ state.outcomes=[1,2,3,4].map(i=>outcome('2026-12-0'+i,'2026-12-0'+(i+1),0.001*i));await D.reload();markup=await page();
+ for(const value of ['+0.10%','+0.20%','+0.30%','+0.40%',word('workbench.page.holdings_pending'),word('workbench.page.holdings_proposed')])assert.ok(said().includes(value),value+' in '+said().slice(0,700));
+ // From five days on their chart takes that place; a reader's own choice of the replay holds.
+ state.outcomes=[1,2,3,4,5].map(i=>outcome('2026-12-0'+i,'2026-12-0'+(i+1),0.001*i));await D.reload();markup=await page();
+ assert.ok(markup.includes('data-chart-id="realized"')&&!markup.includes('id="performanceChart"'));assert.equal(fold('portfolio-performance'),'false');
+ markup=await press('portfolio-performance','historical');assert.ok(markup.includes('id="performanceChart"'));assert.equal(fold('portfolio-performance'),'true');
+ markup=await press('portfolio-performance','forward');assert.equal(fold('portfolio-performance'),'false');
+ let table;c.openDialog=(...parts)=>{table=parts.map(String).join(' ');};await press('chart-data','forward');assert.ok(table.includes('0.5')&&text(table).includes('2026-12-06'));
+ // No day realized yet says so and draws nothing; a replayed day is the replay's alone.
+ state.outcomes=[];await D.reload();markup=await page();assert.ok(said().includes(none)&&!markup.includes('perf-total')&&!markup.includes('data-chart-id="realized"'));
+ await D.openPortfolio(BOOK,SESSIONS[0],'performance');markup=await page();assert.ok(!said().includes(none)&&markup.includes('id="performanceChart"'));
+}
+async function compareAddsASecondBook(lang) {
+ const {c,D,q,go,text}=await groupPages(lang);await connect(c);
+ const markup=await go('#page=compare');
+ assert.deepEqual([q().get('book'),D.subject().task_id],[BOOK,BOOK],'the book in view is the first');
+ const choices=[...markup.matchAll(/href="([^"]*compare=[^"]*)"/g)].map(m=>new URLSearchParams(m[1].replaceAll('&amp;','&').slice(1)));
+ assert.deepEqual(choices.map(one=>[one.get('page'),one.get('book'),one.get('compare')]),[['compare',BOOK,OTHER]],'with none chosen the choice stands open');
+ assert.ok(!markup.includes('data-action="compare-export"'));
+ // Nothing runs forward and no book is named: the first of the two is chosen from the saved ones.
+ const bare=await groupPages(lang);bare.state.noBook=true;await connect(bare.c);
+ const one=text(await bare.go('#page=compare'));assert.ok(one.includes(H('1').slice(0,8))&&one.includes(H('2').slice(0,8)),one.slice(0,300));
+}
 
 // Exercise the production open/read path: only a same-book, changed-session Historical request
 // may use scope=holdings, and the retained rolling/forward facts require exact saved-result identity.
@@ -350,7 +251,7 @@ async function transportAssertions() {
     Inspect:{reopenFromAddress:()=>{},resetWindow:()=>{},selectObservation:()=>{},},
     LiveResearch:{ready:()=>{}},
     Portfolio:{refreshSessionSurface:()=>{},refreshPerformanceSurface:()=>{}},
-    scrollX:0,scrollY:0,URLSearchParams,console,
+    URLSearchParams,console,lanePlace:()=>({x:0,y:0}),
   };
   library.context(transport);
   vm.runInContext(fs.readFileSync(path.join(appDir,'data.js'),'utf8'),transport,{filename:'data.js'});
@@ -401,7 +302,7 @@ async function overlappingPerformanceReads() {
     replaceHash:()=>{},hashParams:()=>new URLSearchParams(),refresh:()=>{},render:()=>{},notify:()=>{},
     Window:{inspectorMode:()=>'',closeInspector:()=>{}},Inspect:{reopenFromAddress:()=>{},resetWindow:()=>{},selectObservation:()=>{}},
     LiveResearch:{ready:()=>{}},Portfolio:{refreshSessionSurface:()=>{},refreshPerformanceSurface:()=>{}},
-    scrollX:0,scrollY:0,URLSearchParams,console,
+    URLSearchParams,console,lanePlace:()=>({x:0,y:0}),
   };
   library.context(transport);
   vm.runInContext(fs.readFileSync(path.join(appDir,'data.js'),'utf8'),transport,{filename:'data.js'});
@@ -459,9 +360,11 @@ function navigatorFixture(source=portfolioSource) {
   const range=node({value:'all'}), charts=new Map([['portfolio',{
     rows:drawnRows,window:[1,2],kind:'indexed',lines:[{key:'value',daily:'daily',cls:'series',label:'Study'}],
   }]]);
-  const view={...c,app:{...app,page:'portfolio'},PAGES:{},ACTIONS:{},ON_INPUT:{},ON_CHANGE:{},
-    Data:{...Data,series:()=>currentRows},CHART_ROWS:charts,fitCharts:()=>0,
-    Inspect:{...c.Inspect,observation:1,window:n=>[0,Math.max(0,n-1)],
+  const html=(parts,...values)=>parts.reduce((out,part,i)=>out+part+(values[i]??''),'');
+  const view={app:{page:'performance',chart:'indexed'},PAGES:{},ACTIONS:{},ON_CHANGE:{},html,t:word=>word,fmt:String,num:String,signed:String,dateRange:(a,b)=>a+b,
+    Data:{series:()=>currentRows},CHART_ROWS:charts,fitCharts:()=>0,
+    chartX:vm.runInNewContext(`(${fs.readFileSync(path.join(appDir,'components.js'),'utf8').match(/^const chartX = (.*);$/m)[1]})`), // the chart's own geometry
+    Inspect:{observation:1,window:n=>[0,Math.max(0,n-1)],
       syncObservation(){},readingsMarkup:(rows,a,b)=>rows.slice(a,b+1).map(row=>row.date).join('|'),
       presetActive:(_key,rows,a,b)=>a===0&&b===rows.length-1,
     },
@@ -528,171 +431,11 @@ assert.deepEqual(navigatorReader.snapshot(),lastValidNavigator);
 navigatorReader.mount(true,false);navigatorReader.queueResize();
 assert.doesNotThrow(()=>navigatorReader.flushFrames(),'a navigator without its mounted plot cannot borrow a stale chart registration');
 assert.deepEqual(navigatorReader.snapshot(),lastValidNavigator);
-const mountedRowsClause=`    // A pending view read keeps the prior chart mounted. Its navigator measures the rows
-    // and window that chart drew, as fitCharts does, until the accepted surface replaces it.
-    const rows = drawn?.rows, [a, b] = drawn?.window || [];
-    if (!Array.isArray(rows) || !rows.length || !Number.isInteger(a) || !Number.isInteger(b)
-      || a < 0 || b < a || b >= rows.length || !rows[a]?.date || !rows[b]?.date) return;
-    const n = rows.length;`;
-assert.ok(portfolioSource.includes(mountedRowsClause),'the negative control restores only the former live-series layout binding');
-const formerNavigator=navigatorFixture(portfolioSource.replace(mountedRowsClause,
-  '    const rows = Data.series(), n = rows.length, [a, b] = Inspect.window(n);'));
-formerNavigator.setCurrent([]);formerNavigator.queueResize();
-assert.throws(()=>formerNavigator.flushFrames(),/Cannot read properties of undefined \(reading 'date'\)/,
-  'the former live-series binding reproduces the reported error while the Historical navigator remains mounted');
-console.log('portfolio navigator: mounted/pending series, accepted window, invalid endpoints and queued unmount with former-binding negative control');
 
-async function runPortfolioTransportAssertions() {
-  let watchdog;
-  try {
-    await Promise.race([
-      (async()=>{await transportAssertions();await overlappingPerformanceReads();})(),
-      new Promise((_,reject)=>{watchdog=setTimeout(()=>reject(new Error('Portfolio owner transport harness did not settle')),5000);}),
-    ]);
-  } finally { if(watchdog)clearTimeout(watchdog); }
-}
-{
-  const {makeContext,connect,settle,clone,markupNodes}=require('./workbench_route_context.cjs');
-  const finish=library.guard('portfolio layout');
-const H=c=>c.repeat(64),SESSIONS=['2024-08-05','2024-08-12'];
-const view = (task, session) => ({schema: 'verified-portfolio-display',
-  subject: {task_id: task, result_hash: H('c'), source_kind: 'INSTALLED_RESULT', receipt_hash: H(task.at(-1)), title: 'Portfolio · 40 / 3 · ew', input_id: 'factor-development', input_hash: 'hash-a', input_date: '2026-08-03', session, support: {start: '2019-08-05', end: '2024-08-12', as_of: {session: '2026-08-03', phase: 'OFFICIAL_CLOSE'}}, cost_per_side: '5'},
-  notice: 'Published historical research; not independent validation, current advice or trade authority.', seriesBasis: 'index',
-  series: [{date: SESSIONS[0], daily: 0.1, benchmarkDaily: null, value: 100.1, benchmark: null}, {date: SESSIONS[1], daily: -0.1, benchmarkDaily: null, value: 100, benchmark: null}], sessions: SESSIONS,
-  metrics: {total: 1, annual: 2, vol: 3, drawdown: -1, sharpe: 0.5, sortino: 0.6, informationRatio: null, turnover: 12.5, costBps: 4},
-  metricProvenance: {status: 'ARCHIVED_BASE', report_hash: H('x'), window_hash: H('y')},
-  holdings_basis: {basis:'HISTORICAL_REPLAY',comparison_basis:'PRECEDING_FORMATION',preceding_formation_session:'2024-07-29',formation_session:session,entry_session:null,observed_through:session},
-  holdings: [{ticker: 'ABC', name: 'abc-one', listing_id: 'L-1', sector: null, mapped: null, target: 2.0, executed: 1.5,current_weight:0.015,preceding_weight:0.01,weight_change:0.005,disposition:'INCREASED'}, {ticker: 'DEF', name: 'def-two', listing_id: 'L-2', sector: null, mapped: null, target: 2.5, executed: 2.4,current_weight:0.024,preceding_weight:0.025,weight_change:-0.001,disposition:'REDUCED'}],
-  universe: {eligible: 457, total: 466, quarantine: 9, definition: 'notice'}, limitations: ['DEVELOPMENT_EVIDENCE_ONLY'], reviewSelector: null,
-  declaration: {top_k: 40, tranches: 3, exit_rank: 70, weight_rule: 'ew', cost_bps_per_side: '5', unavailable_return_policy: 'quarantine_listings'},
-  source: {task_id: task, receipt_hash: H(task.at(-1)), input_binding_hash: 'hash-a', alpha_task_id: null, candidate_id: 'cand-' + task, target_recipe_id: 'TARGET', foundation_admission_hash: null, origin_task_id: null}});
-async function projectionAssertions() {
- const rollingReads=[],forwardReads=[];let forwardScenario='recorded';
- const body=endpoint=>{
-  if(!endpoint.startsWith('/api/workbench/portfolio'))return {};
-  const u=new URL(endpoint,'http://localhost'),task=u.searchParams.get('task_id');
-  if(!['book-b','book-c'].includes(task))return {};
-    const body=view(task,u.searchParams.get('portfolio_session') || SESSIONS[1]);
-    if (task === 'book-b' && u.searchParams.get('performance') !== 'latest' && u.searchParams.get('scope') !== 'holdings') {
-      rollingReads.push({task, session: u.searchParams.get('portfolio_session') || SESSIONS[1]});
-      const revision=rollingReads.length;
-      body.rolling_performance={head_hash:H(String(revision%9+1)),base_report_hash:H('r'),base_result_hash:H('s'),head_storage:'SEALED',formation_range:{start:SESSIONS[0],end:'2024-08-19',base_end:SESSIONS[1]},outcomes_observed_through:`2024-08-${String(12+revision).padStart(2,'0')}`,claim:'DEVELOPMENT_EVIDENCE_WITH_POST_OBSERVED_QA_EXTENSION',execution_basis:'DAILY_BAR_QA_NOT_VERIFIED_VENUE_EXECUTION',cost_bps_per_side:5,metrics:{cumulative_return:0.12,annualized_return:0.1+revision*0.01,annualized_volatility:0.2,maximum_drawdown:-0.08,sharpe:0.7,sortino:0.9},metric_absences:{},curve:[{formation_session:SESSIONS[0],net_simple_return:0.01+revision*0.001,benchmark_simple_return:0.002,value:100.1,benchmark:100.2},{formation_session:SESSIONS[1],net_simple_return:-0.02,value:98.098,benchmark:100.1,benchmarkDaily:-0.001},{formation_session:'2024-08-19',net_simple_return:0.03,value:101.04094,benchmark_simple_return:null,benchmark:null}],open_positions:[{status:'ENTRY_SETTLED_OUTCOME_PENDING',formation_session:'2024-08-19',entry_session:'2024-08-20',holding_end_session:'2024-08-26'},{status:'PROPOSAL_NOT_YET_SETTLED',formation_session:'2024-08-26',entry_session:'2024-08-27',holding_end_session:'2024-09-02'}],observation_count:10+revision,outcome_count:revision};
-    }
-    if(u.searchParams.get('performance')==='latest') {
-      forwardReads.push(task);
-      const revision=forwardReads.length;
-      if(task==='book-b') body.forward_holdings={status:'RECORDED_FORWARD_HOLDINGS',available:true,basis:'CONDITIONAL_ESTIMATE',comparison_basis:'FORMATION_CLOSE_ESTIMATE',formation_session:'2024-08-19',entry_session:'2024-08-20',holding_end_session:'2024-08-26',observed_through:'2024-08-20',publication_hash:H('4'),position_hash:H('5'),checkpoint_hash:H('6'),source_book_task_id:task,strategy_package_id:'pkg',cash:null,holdings:[{ticker:'ABC',name:'abc-one',listing_id:'L-1',sector:null,mapped:null,target:null,executed:null,current_weight:0.025,preceding_weight:0.02,weight_change:0.005,disposition:null}]};
-      body.forward_performance=task==='book-b' && forwardScenario==='zero' ? {available:true,status:'INSUFFICIENT_REALIZED_OBSERVATIONS',cost_bps_per_side:'5',selected_window_metrics:{},selected_window_metric_absences:Object.fromEntries(['cumulative_return','annualized_return','annualized_volatility','maximum_drawdown','sharpe','sortino'].map((key)=>[key,{reason:'INSUFFICIENT_REALIZED_OBSERVATIONS',detail:'At least two settled one-session outcomes are needed for these metrics. Published proposals are not realized returns.'}])),selected_window_metric_provenance:{status:'INSUFFICIENT_REALIZED_OBSERVATIONS',selected_start:null,selected_end:null,observation_count:0,return_unit:'FRACTION',source_book_task_id:task,publication_hash:H('8'),window_hash:H('7'),claim:'POST_OBSERVED_QA_NOT_TIMELY_ADVICE',execution_basis:'DAILY_BAR_QA_NOT_VERIFIED_VENUE_EXECUTION'},series:[]} : task==='book-b' ? {available:true,status:'RECORDED_REALIZED_FORWARD_WINDOW',cost_bps_per_side:'5',selected_window_metrics:{annualized_return:0.2+Math.max(0,revision-1)*0.01,annualized_volatility:0.1,maximum_drawdown:-0.05,sharpe:1.25,sortino:1.5},selected_window_metric_absences:{},selected_window_metric_provenance:{status:'RECORDED_REALIZED_FORWARD_WINDOW',selected_start:SESSIONS[0],selected_end:SESSIONS[1],observation_count:2,return_axis:'CONTIGUOUS_ONE_SESSION_ENTRY_OPEN_TO_HOLDING_END_OPEN',return_unit:'FRACTION',annualization_sessions_per_year:252,volatility_degrees_of_freedom:1,sharpe_cash_return_per_session:0,sortino_downside_threshold:0,strategy_package_id:'pkg',strategy_package_hash:H('a'),checkpoint_hash:H('b'),source_book_task_id:task,publication_hash:H(String(revision%9+1)),history_prefix_hash:H('d'),settlement_path_hash:H('e'),source_snapshot_hash:H('f'),observed_through:SESSIONS[1],published_at:'2026-10-04T16:00:00Z',claim:'POST_OBSERVED_QA_NOT_TIMELY_ADVICE',execution_basis:'DAILY_BAR_QA_NOT_VERIFIED_VENUE_EXECUTION',window_hash:H('1'),net_return_field:'net_simple_return',cost_assumption_hash:H('2'),cost_bps_per_side:'5',platform_one_way_cost_bps:'5'},series:[{session:SESSIONS[0],formation_session:SESSIONS[0],entry_session:SESSIONS[0],holding_end_session:SESSIONS[0],net_simple_return:0.01+Math.max(0,revision-1)*0.001},{session:SESSIONS[1],formation_session:SESSIONS[0],entry_session:SESSIONS[1],holding_end_session:SESSIONS[1],net_simple_return:-0.02}]} : {available:false,status:'NO_REALIZED_FORWARD_PUBLICATION'};
-    }
-
-  return body;
- };
- const c=makeContext({hash:'#page=overview',realData:true,body});
- const {Data:D,app,LiveViews:V}=c.probe;c.AbortController=AbortController;
- await connect(c);c.setRoute('#page=portfolio&book=book-b');
- await D.openPortfolio('book-b',SESSIONS[1]);app.tab='holdings';
- const read=expression=>clone(vm.runInContext(expression,c));
- const render=()=>String(c.probe.PAGES.portfolio());
- const text=markup=>markup.replace(/<[^>]*>/g,'');
- const performance=()=>{const markup=render();return markup.slice(markup.indexOf('id="portfolioPerformance"'),markup.indexOf('class="panel portfolio-detail-surface'));};
- const selectedSource=()=>[...performance().matchAll(/<button([^>]*)>(.*?)<\/button>/gs)].filter(([,attrs])=>attrs.includes('role="tab"')&&attrs.includes('aria-selected="true"')).map(([,attrs,body])=>text(body));
- const hasClass=(node,name)=>node.attrs.class?.split(' ').includes(name);
- const performanceNodes=()=>markupNodes(performance());
- const holdingCells=()=>[...render().match(/<tr data-holding-row="L-1"[^]*?<\/tr>/)[0].matchAll(/<td class="num[^"]*">(.*?)<\/td>/g)].map(([,value])=>text(value));
- const word=(key,args={})=>{c.fixtureKey=key;c.fixtureArgs=args;return vm.runInContext('t(fixtureKey,fixtureArgs)',c);};
- const factValues=()=>{const page=render(),start=page.indexOf('metric-basis'),text=page.slice(start,page.indexOf('</div>',start));return [...text.matchAll(/<span class="context-key">([^<]*)<\/span>\s*<b[^>]*>(.*?)<\/b>/g)].map(([,label,value])=>({label,value:value.replace(/<[^>]*>/g,"" )}));};
- assert.equal(D.metrics().annual,(0.1+rollingReads.length*0.01)*100);
- assert.deepEqual(selectedSource(),['Historical report']);
- assert.deepEqual(read('({annual:Data.raw().metrics.annual,result:Data.raw().subject.result_hash,rolling:Data.raw().rolling_performance.base_result_hash})'),{annual:2,result:H('c'),rolling:H('s')});
- assert.equal(D.series().length,3);
- assert.deepEqual(clone(D.series().map(({date,daily,value,benchmark,benchmarkDaily})=>({date,daily,value,benchmark,benchmarkDaily}))),[{date:SESSIONS[0],daily:0.011*100,value:100.1,benchmark:100.2,benchmarkDaily:0.2},{date:SESSIONS[1],daily:-2,value:98.098,benchmark:100.1,benchmarkDaily:-0.001},{date:'2024-08-19',daily:3,value:101.04094,benchmark:null,benchmarkDaily:null}]);
- assert.deepEqual(clone(D.raw().holdings_basis),view('book-b',SESSIONS[1]).holdings_basis);
- assert.deepEqual(holdingCells().slice(1),['1.5%','+0.50 pp']);
- const firstRollingDate=D.raw().rolling_performance.outcomes_observed_through,rollingFirstReads=rollingReads.length;
- assert.deepEqual(factValues(),[{label:'Formation range',value:'2024-08-05 — 2024-08-19'},{label:'Outcomes through',value:firstRollingDate},{label:'Cost',value:'5 bps per side'}]);
- const proof=()=>String(V.proofBody('annual'));
- let markup=render(),nodes=markupNodes(markup);
- assert.equal(nodes.filter(node=>node.attrs.class?.split(' ').includes('rolling-open-periods')).length,1);
- for(const key of ['Entry settled; outcome pending','Proposal not yet settled'])assert.ok(markup.includes(word(key)));
- assert.match(text(markup),/Open periods.*Entry settled; outcome pending.*Formation\s*2024-08-19.*Entry\s*2024-08-20.*Holding end\s*2024-08-26/s);
- assert.match(text(markup),/Proposal not yet settled.*Formation\s*2024-08-26.*Entry\s*2024-08-27.*Holding end\s*2024-09-02/s);
- assert.equal(nodes.filter(node=>node.attrs.class?.split(' ').includes('rolling-provenance')).length,0);
- assert.ok(!markup.includes(H('r').slice(0,12))&&!markup.includes('Head storage'));
- assert.ok(proof().includes(word('Owner-reported metric for rolling outcomes')));
- assert.match(text(proof()),/Rolling head.*Base report.*Base result/s);
- assert.ok(proof().includes(firstRollingDate)&&!proof().includes(H('x').slice(0,12)));
- for(const key of ['Development evidence extended with post-observed QA outcomes','Daily-bar QA; venue execution is not verified'])assert.ok(proof().includes(word(key)));
- vm.runInContext('I18N.set("zh")',c);
- assert.deepEqual(factValues(), [
-    {label:'形成日范围',value:'2024-08-05 — 2024-08-19'},
-    {label:'结果观测截至',value:firstRollingDate},
-    {label:'成本',value:'5 每边 bps'},
-  ]);
- assert.match(render().replace(/<[^>]*>/g,''),/未结束的期间.*已结算.*形成日 2024-08-19/s);
- assert.match(proof().replace(/<[^>]*>/g,''),/滚动结果指标由所有者报告/);
- assert.match(proof().replace(/<[^>]*>/g,''),/开发证据.*事后观测 QA/);
- assert.match(proof().replace(/<[^>]*>/g,''),/日线 QA.*未经交易场所执行验证/);
- for(const [key,value] of [
- ["The daily checkpoint's source book has no readable publishing Task. Read the saved studies to confirm the Task; if its retained record is missing, restore a verified workspace backup and read again.","每日检查点的来源账本没有可读取的发布任务。请读取已保存的研究以确认该任务；如果保留记录缺失，请恢复经过验证的工作区备份后重新读取。"],
- ["This book's declared cost has no sealed daily return lane. Daily updates record 5 or 10 bps per side; read a book with one of those declared costs, or report the unavailable lane. Do not substitute another cost.","此账本声明的成本没有已封存的日收益档位。每日更新记录每侧 5 或 10 个基点；请读取声明了其中一种成本的账本，或报告该档位不可用。请勿替换为其他成本。"],
- ["The rolling report's sealed base, update, or link does not match its declared identity or date axis, so no performance values are shown. Restore a verified workspace backup, then read the saved study again.","滚动报告的已封存基准、更新或链接与声明的身份或日期轴不符，因此不显示绩效数值。请恢复经过验证的工作区备份，然后重新读取已保存的研究。"]])assert.equal(word(key),value);
- vm.runInContext('I18N.set("en")',c);
- const firstMetric=D.metrics().annual;
- D.setTasks([{task_id:'portfolio-history-refresh-probe',lifecycle:'RUNNING'}]);D.setTasks([{task_id:'portfolio-history-refresh-probe',lifecycle:'SUCCEEDED'}]);await settle();
- assert.ok(rollingReads.length>rollingFirstReads&&D.metrics().annual>firstMetric);
- assert.equal(D.subject().task_id,'book-b');assert.equal(D.subject().session,SESSIONS[1]);assert.equal(D.performanceMode(),'historical');
- assert.notEqual(D.raw().rolling_performance.outcomes_observed_through,firstRollingDate);
- assert.equal(D.metrics().annual,(0.1+rollingReads.length*0.01)*100);
- assert.equal(markupNodes(render()).filter(node=>node.attrs.class?.split(' ').includes('stat')&&node.parent?.attrs.class?.split(' ').includes('five')).length,5);
- await D.openPortfolio('book-b',SESSIONS[1],'portfolio',null,null,'forward');
- assert.equal(D.performanceMode(),'forward');assert.equal(D.forwardPerformance().available,true);
- assert.ok(c.records.requests.some(endpoint=>new URL(endpoint,'http://local').searchParams.get('performance')==='latest'));
- assert.equal(D.metrics().annual,20);
- assert.deepEqual(selectedSource(),['Forward realized']);
- assert.deepEqual(read('({raw:Data.series()[0].net_simple_return,display:Data.series()[0].daily})'),{raw:0.01,display:1});
- assert.equal(D.raw().forward_holdings.holdings[0].current_weight,0.025);
- assert.deepEqual(holdingCells().slice(1),['2.5%','+0.50 pp']);
- assert.match(text(performance()),new RegExp(SESSIONS[0]+'.*'+SESSIONS[1]));
- assert.ok(text(performance()).includes(read("codeWords('POST_OBSERVED_QA_NOT_TIMELY_ADVICE')")));
- assert.equal(performanceNodes().filter(node=>hasClass(node,'stat-strip')&&hasClass(node,'five')).length,0);
- assert.equal(performanceNodes().filter(node=>hasClass(node,'rolling-provenance')).length,0);
- assert.equal(markupNodes(render()).filter(node=>node.attrs['data-navigator']).length,0);
- const firstForwardReads=forwardReads.length;
- D.setTasks([{task_id:'portfolio-refresh-probe',lifecycle:'RUNNING'}]);D.setTasks([{task_id:'portfolio-refresh-probe',lifecycle:'SUCCEEDED'}]);await settle();
- assert.ok(forwardReads.length>firstForwardReads);
- assert.equal(performanceNodes().filter(node=>hasClass(node,'stat-strip')&&hasClass(node,'five')).length,0);
- assert.ok(Math.abs(D.metrics().annual-(0.2+Math.max(0,forwardReads.length-1)*0.01)*100)<1e-8);
- assert.ok(Math.abs(D.series()[0].daily-(0.01+Math.max(0,forwardReads.length-1)*0.001)*100)<1e-8);
- forwardScenario='zero';await D.reload();
- assert.equal(D.forwardPerformance().status,'INSUFFICIENT_REALIZED_OBSERVATIONS');assert.equal(D.series().length,0);
- assert.deepEqual(read('({metrics:Data.metrics(),rows:Data.series().length,historyAnnual:Data.raw().metrics.annual})'),{metrics:{},rows:0,historyAnnual:2});
- const empty=text(performance());
- assert.match(empty,/Fewer than two settled outcomes were recorded/);
- assert.match(empty,/0 observations.*Net of 5 bps per side/);
- assert.ok(!empty.includes(read("codeWords('POST_OBSERVED_QA_NOT_TIMELY_ADVICE')")));
- assert.doesNotMatch(empty,/No published observations|Realized window|2024-08-05|2024-08-12/);
- assert.equal(performanceNodes().filter(node=>hasClass(node,'performance-surface')||node.attrs['data-box']).length,0);
- assert.equal(performanceNodes().filter(node=>hasClass(node,'stat-strip')&&hasClass(node,'five')).length,0);
- assert.equal(performanceNodes().filter(node=>node.attrs['data-empty']==='elsewhere').length,1);
- for(const name of ['chart-toolbar','chart-headline','chart-under'])assert.equal(performanceNodes().filter(node=>hasClass(node,name)).length,0);
- assert.equal(performanceNodes().filter(node=>node.tag==='svg'&&(()=>{for(let p=node.parent;p;p=p.parent)if(p.attrs.id==='performanceChart')return true;return false;})()).length,0);
- assert.match(D.forwardPerformance().selected_window_metric_absences.annualized_return.detail,/At least two settled one-session outcomes/);
- assert.equal(performanceNodes().filter(node=>node.attrs['data-action']==='chart-data').length,0);
- const beforeHistoricalSelection=c.records.requests.length;
- await D.openPortfolio('book-b',SESSIONS[1],'portfolio',null,null,'historical');
- assert.equal(D.metrics().annual,(0.1+rollingReads.length*0.01)*100);
- assert.equal(D.raw().metrics.annual,2);
- assert.equal(performanceNodes().filter(node=>hasClass(node,'stat')&&hasClass(node.parent,'five')).length,5);
- assert.ok(c.records.requests.slice(beforeHistoricalSelection).map(endpoint=>new URL(endpoint,'http://local')).some(u=>u.pathname==='/api/workbench/portfolio'&&u.searchParams.get('task_id')==='book-b'&&u.searchParams.get('portfolio_session')===SESSIONS[1]&&u.searchParams.get('performance')!=='latest'));
- assert.equal(D.performanceMode(),'historical');
- await D.openPortfolio('book-c',SESSIONS[1],'portfolio',null,null,'forward');
- assert.equal(D.forwardPerformance().status,'NO_REALIZED_FORWARD_PUBLICATION');
- assert.deepEqual(read('({mode:Data.performanceMode(),metrics:Data.metrics(),historyAnnual:Data.raw().metrics.annual})'),{mode:'forward',metrics:{},historyAnnual:2});
-}
 async function coverageAssertions() {
  const cv={mapping:'100.000%',reviewed_ending_weight:'44.000%',reviewed_absolute_change:'0.000%',selected_issuers:'100.000%'};
  let projection={explanation:'',review_attribution:[],available_actions:[],required_actions:[],issuer_rows:[],issue_cards:[],citations:[],claim_limits:[],reasons:[],rule_ids:[],gaps:[],eligible_versions:[],scope_coverage:{attainable_below_minimum:false,book_positions:2,unmapped_positions:0,minimum_required_weight:'60.000%',whole_book_reviewed_weight:'44.000%'},coverage:{...cv,nothing_filed_ending_weight:'56.000%',unreached_ending_weight:'0.000%',accounted_ending_weight:'100.000%',nothing_filed_window_days:30},task_id:null,task_lifecycle:null,book:{result_hash:H('r'),formation_session:SESSIONS[1],held_count:2},evidence_as_of:'2026-10-02T16:00:00Z',evidence_expires_at:'2026-10-03T16:00:00Z',review_publication_hash:H('p'),review_state:'COMPLETE',disposition:'NO_MATERIAL_OBJECTION',policy_version:'v1',state:'REVIEW_PUBLISHED'};
- const c=makeContext({hash:'#page=books',realData:true,body:url=>url.startsWith('/api/evidence-cro?')?projection:{}}),review=c.probe.LiveReview;
+ const c=makeContext({hash:'#page=evidence&desk=1',realData:true,body:url=>url.startsWith('/api/evidence-cro?')?projection:{}}),review=c.probe.LiveReview;
  c.AbortController=AbortController;await connect(c);await review.open({result_hash:H('r')});
  const render=()=>String(review.page()),text=markup=>markup.replace(/<[^>]*>/g,''),classes=node=>node.attrs.class?.split(' ')||[];
  const word=key=>{c.fixtureKey=key;return vm.runInContext('t(fixtureKey)',c);};
@@ -706,6 +449,8 @@ async function coverageAssertions() {
  assert.match(words,/44(?:\.000)?%/);assert.match(words,/floor comparison is unavailable/);
  assert.equal(markupNodes(markup).filter(node=>classes(node).includes('coverage-meter')).length,0);
 }
-  (async()=>{await runPortfolioTransportAssertions();await projectionAssertions();await coverageAssertions();finish();})()
-    .catch(error=>{console.error(error);process.exitCode=1;});
-}
+(async()=>{
+ const finish=library.guard('portfolio layout');
+ for(const lang of ['en','zh']){await holdingsAnswerTheDay(lang);await aDayStandsUnderItsOwnDate(lang);await aBookKeepsItsOwnDays(lang);await performanceSaysHowItDid(lang);await compareAddsASecondBook(lang);}
+ await transportAssertions();await overlappingPerformanceReads();await coverageAssertions();finish();
+})().catch(error=>{console.error(error);process.exitCode=1;});

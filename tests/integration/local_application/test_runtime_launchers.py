@@ -38,6 +38,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.interface.local_application import client as local_client
 from alphalattice.interface.local_application.web import OPEN_THE_WORKBENCH
 from alphalattice.kernel.clock import ReplayClock
+from tests._support.hang_guard import suite_bound
 from tests._support.process_starts import observe_starts
 
 WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="Windows process control")
@@ -247,7 +248,7 @@ watcher.join()
     ],
 )
 def test_attached_launcher_stops_on_explicit_stdin_or_eof(
-    tmp_path, monkeypatch, capsys, lines, during
+    tmp_path, monkeypatch, capsys, lines, during, request
 ):
     if lines == "ctrl-c":
         _check_attached_stop_deadline(tmp_path, monkeypatch)
@@ -261,11 +262,11 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.interface.local_application.cli import main
 
-    calls, launched = [], threading.Event()
+    calls, launched, bound = [], threading.Event(), suite_bound(request)
 
     class Input(StringIO):  # the stop arrives once the launch lines are out, or during the start
         def __next__(self):
-            launched.wait(0 if during else 30)
+            launched.wait(0 if during else bound)
             return super().__next__()
 
     def shown_then_stoppable(*text, **options):
@@ -292,7 +293,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
                 calls.append("stopped" if self.stop_requested() else "missed")
             if not during and lines != "ignored\nstop\n":  # one real child per ending
                 root = resolve_playpen_root(Path(__file__))
-                with spawn.InteractiveSession(timeout=30, stop_scope="tree") as owner:
+                with spawn.InteractiveSession(timeout=bound, stop_scope="tree") as owner:
                     host = owner.start(
                         [sys.executable, "-c", _WATCHED_STDIN, str(root)],
                         stdout=subprocess.PIPE,
@@ -302,7 +303,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
                     assert host.stdout.readline().strip() == "started"
                     owner.send("noise\n" + lines)
                     owner.close_input()
-                    assert host.wait(timeout=30) == 0
+                    assert host.wait(timeout=bound) == 0
                     owner.check()
             calls.append("start")
             return "http://127.0.0.1:12345/"
@@ -415,8 +416,9 @@ def _check_attached_stop_deadline(tmp_path, monkeypatch):
 
 
 @WINDOWS
-def test_attached_retrieval_host_ends_when_its_cli_parent_is_terminated(tmp_path):
-    """A forced retrieval-forwarded Host and its children die with their CLI parent."""
+def test_attached_retrieval_host_ends_when_its_cli_parent_is_terminated(tmp_path, request):
+    """A forced retrieval-forwarded Host and its children die with their CLI parent, at any speed:
+    a loaded machine's cold start alone took over 45 s."""
     import threading
 
     import psutil
@@ -461,7 +463,13 @@ raise SystemExit(entry.main(sys.argv[1:]))
     )
     arguments = ["--workspace", str(workspace), "serve", "--no-browser", "--stop-on-stdin"]
     output = (tmp_path / "host-output.log").open("w", encoding="utf-8")
-    with spawn.InteractiveSession(timeout=120, stop_scope="tree") as process_owner:
+    bound = suite_bound(request)
+    ends = time.monotonic() + bound
+
+    def left():
+        return max(1.0, ends - time.monotonic())
+
+    with spawn.InteractiveSession(timeout=bound, stop_scope="tree") as process_owner:
         parent = process_owner.start(
             [_PYTHON, "-c", script, *arguments],
             stdin=subprocess.PIPE,
@@ -482,10 +490,12 @@ raise SystemExit(entry.main(sys.argv[1:]))
                     if line:
                         lines.append(line)
                         if line.startswith("Loopback only."):
-                            ready.set()
-                            return
+                            break
+                    elif parent.poll() is not None:  # it ended: its lines say why
+                        break
                     else:
                         finished.wait(0.05)
+            ready.set()
 
         reader = threading.Thread(target=read_ready, daemon=True)
         reader.start()
@@ -500,15 +510,16 @@ raise SystemExit(entry.main(sys.argv[1:]))
                 owned.append((child.pid, handle))
 
         try:
-            assert ready.wait(45), "".join(lines)
+            assert ready.wait(left()), "".join(lines)
+            assert lines and lines[-1].startswith("Loopback only."), "".join(lines)
             host = LocalResearchClient(workspace).activity(limit=1)["observer"]["host"]
             capture()
             assert host["pid"] in {pid for pid, _ in owned}
             parent.terminate()
             assert not parent.stdin.closed
-            parent.communicate(input=b"", timeout=5)
+            parent.communicate(input=b"", timeout=left())
             for _, handle in owned:
-                assert kernel.WaitForSingleObject(handle, 5000) == 0
+                assert kernel.WaitForSingleObject(handle, int(left() * 1000)) == 0
         finally:
             if not owned:
                 with contextlib.suppress(psutil.NoSuchProcess):
@@ -516,7 +527,7 @@ raise SystemExit(entry.main(sys.argv[1:]))
             with contextlib.suppress(OSError):
                 parent.terminate()
             if parent.poll() is None:
-                parent.communicate(input=b"", timeout=5)
+                parent.communicate(input=b"", timeout=left())
             for _, handle in owned:
                 kernel.TerminateProcess(handle, 1)
                 kernel.WaitForSingleObject(handle, 5000)
@@ -527,7 +538,7 @@ raise SystemExit(entry.main(sys.argv[1:]))
             output.close()
 
 
-def _attached_handle_journey(tmp_path, method, noninheritable):
+def _attached_handle_journey(tmp_path, method, noninheritable, bound):
     stray = tmp_path / "unrelated"
     stray.write_bytes(b"unrelated")
     child = """
@@ -597,7 +608,7 @@ with open(sys.argv[1], 'rb') as stray:
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=20,
+        timeout=bound,
         creationflags=_FLAGS,
     )
 
@@ -607,9 +618,9 @@ def attached_handle_journeys(tmp_path_factory):
     """Observe each launch method and stream inheritance mode once."""
 
     @cache
-    def journey(method, noninheritable):
+    def journey(method, noninheritable, bound):
         return _attached_handle_journey(
-            tmp_path_factory.mktemp("attached-handles"), method, noninheritable
+            tmp_path_factory.mktemp("attached-handles"), method, noninheritable, bound
         )
 
     return journey
@@ -619,10 +630,10 @@ def attached_handle_journeys(tmp_path_factory):
 @pytest.mark.parametrize("method", ["legacy", "attached"])
 @pytest.mark.parametrize("noninheritable", [False, True, "collision"])
 def test_attached_child_preserves_streams_and_refuses_unrelated_handles(
-    method, noninheritable, attached_handle_journeys
+    method, noninheritable, attached_handle_journeys, request
 ):
     """A real Windows launch inherits only its owned input and output streams."""
-    result = attached_handle_journeys(method, bool(noninheritable))
+    result = attached_handle_journeys(method, bool(noninheritable), suite_bound(request))
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
     assert seen["stdin"] == "owned-input\n"
@@ -633,6 +644,16 @@ def test_attached_child_preserves_streams_and_refuses_unrelated_handles(
 
 IDLE_TIME = SimpleNamespace(ticks=0.0, wall=datetime(2026, 10, 9, tzinfo=UTC))
 IDLE_CLOCK = ReplayClock(IDLE_TIME.wall, ticks=lambda: IDLE_TIME.ticks, wall=lambda: IDLE_TIME.wall)
+
+
+def _wait_for_rest(door) -> None:
+    """An answer reaches its caller before its request's scope ends, and the Host's own idle work
+    may outlast that end: what follows reads a Host at rest, however slow the machine."""
+    served = threading.Event()
+    door.watch_foreground_idle(served.set)
+    assert served.wait(10)
+    with door._lock:
+        assert door._lock.wait_for(lambda: not door._idle_busy(), 10)
 
 
 @pytest.mark.parametrize(
@@ -716,11 +737,7 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
                 assert lease.held
                 ownership = contextlib.nullcontext()
                 if stop_form != "awake":
-                    # The answer reaches this caller before its served request's scope ends;
-                    # that end is the idle signal the resident launcher itself waits on.
-                    served = threading.Event()
-                    live.dispatcher.watch_foreground_idle(served.set)
-                    assert served.wait(10)
+                    _wait_for_rest(live.dispatcher)
                     IDLE_TIME.ticks += 120
                     assert live.trim_idle() and not lease.held
                     ownership = contextlib.closing(WorkspaceWriterLease.acquire(live.workspace))
@@ -764,13 +781,7 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
             if held and self.turn == 2:
                 owner.held_host.run_once()
                 assert ran == [1]
-            # An answer reaches its caller before its request's scope ends: the look that
-            # follows this wait reads a Host at rest, however slow the machine.
-            door, served = live.dispatcher, threading.Event()
-            door.watch_foreground_idle(served.set)
-            assert served.wait(10)
-            with door._lock:
-                assert door._lock.wait_for(lambda: not door._idle_busy(), 10)
+            _wait_for_rest(live.dispatcher)
             return False
 
     if selection == "attached":
@@ -1331,7 +1342,7 @@ def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace
 @pytest.mark.parametrize("lang", ["en", "zh"])
 @pytest.mark.parametrize("panel_host", [None, "claude-code", "codex"])
 def test_a_detached_launch_refuses_what_it_cannot_serve(
-    tmp_path, monkeypatch, capsys, escape, lang, panel_host, native_host_services
+    tmp_path, monkeypatch, capsys, escape, lang, panel_host, native_host_services, request
 ):
     """Detached refusals keep ownership checks and offer the agent panel before a person act."""
     from alphalattice.control.product_host import serving as web_launcher
@@ -1426,7 +1437,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             env={**cli_environment(), "ALPHALATTICE_DATA_ROOT": str(data)},
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=suite_bound(request),
         )
         assert result.returncode == 2, result.stderr
         refused = json.loads(result.stdout)
@@ -1493,11 +1504,12 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             for forwarded in (False, True):
                 with history.own_root(tmp_path / "conflicting"):
                     plain = [*chinese[:-2], "schema", "show", "WORKSPACE_SHOW"]
-                    assert invoke(plain, forwarded=forwarded) == 0
-                    capsys.readouterr()
+                    assert invoke(plain, forwarded=forwarded) == 2  # inherited, as named
+                    inherited = json.loads(capsys.readouterr().out)
                     wrong = ["--data-root", str(tmp_path / "conflicting"), *chinese]
                     assert invoke(wrong, forwarded=forwarded) == 2
                 refused = json.loads(capsys.readouterr().out)
+                assert inherited["failure_code"] == refused["failure_code"]
                 assert refused["failure_code"] == conflict
                 assert refused["recorded_data_root"] == str(replacement)
                 assert "required_options" not in refused
@@ -1667,6 +1679,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             with monkeypatch.context() as codex_start:
                 codex_start.setenv("CODEX_THREAD_ID", "test-codex-session")
                 codex_start.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+                codex_start.delenv(DATA_ROOT_ENV)  # the shell names no root beside the recorded one
                 codex_start.setattr(entry, "serve", web_launcher.main)
                 codex_start.setattr(subprocess, "run", implicit_launch)
                 selected.mkdir(exist_ok=True)
@@ -1825,6 +1838,37 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         words = runtime_json("config/registries/messages.json")["entries"][answer["message_id"]]
         assert answer["detail"] == words["words"]["zh-CN" if lang == "zh" else "en"]
         assert "private" not in json.dumps(answer)
+
+
+@pytest.mark.proves("local_application.a_foreground_host_finds_the_bundled_openmp")
+@pytest.mark.parametrize(
+    ("late", "options", "served"),
+    [(True, [], "again"), (True, ["--detach"], "here"), (False, [], "here")],
+    ids=["a-mac-with-none", "detached", "found"],
+)
+def test_a_foreground_host_starts_again_only_where_it_missed_the_openmp_folder(
+    late, options, served, tmp_path, monkeypatch
+):
+    """A Mac reads the folder as a process starts: the Host a person's terminal holds then starts
+    again in place, so its Ctrl-C reaches no parent; a detached Host started with it already."""
+    from alphalattice.control.product_host import serving as web_launcher
+    from alphalattice.control.product_host.composition import entry
+    from alphalattice.interface.local_application import retrieval_environment
+
+    ran = []
+    monkeypatch.setattr(retrieval_environment, "interpreter_path", lambda: tmp_path / "none")
+    monkeypatch.setattr(web_launcher, "openmp_search_is_late", lambda: late)
+    monkeypatch.setattr(
+        web_launcher, "started_again", lambda command, env: ran.append(("again", command)) or 7
+    )
+    monkeypatch.setattr(
+        web_launcher, "main", lambda arguments, **_: ran.append(("here", arguments)) or 7
+    )
+    given = ["--workspace", str(tmp_path / "new"), "--no-browser", *options]
+    assert entry.serve(given) == 7
+    ((where, command),) = ran
+    assert where == served and command[-len(given) :] == given
+    assert served == "here" or command[0] == sys.executable
 
 
 def test_the_launchers_module_loads_no_numerical_library() -> None:

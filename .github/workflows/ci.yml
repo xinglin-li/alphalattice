@@ -141,9 +141,6 @@ jobs:
         run: uv sync --locked --all-extras
       - name: Build Local Web
         run: uv run python scripts/build_local_web_ui.py --product
-      - name: Install OpenMP on macOS
-        if: runner.os == 'macOS'
-        run: brew install libomp
       - name: Install the locked Workbench browser tooling
         working-directory: third_party/playwright
         env:
@@ -200,6 +197,13 @@ jobs:
           name: fresh-install-${{ matrix.os }}
           path: ${{ runner.temp }}/fresh-install.json
           if-no-files-found: error
+      - name: Train a model from the documented launch, with no OpenMP runtime in its reach
+        if: runner.os == 'macOS'
+        run: |
+          wheels=("$RUNNER_TEMP"/dist/alphalattice-*-py3-none-any.whl)
+          test "${#wheels[@]}" -eq 1
+          uv run --locked python -m scripts.release.install_smoke --train-model \
+            --wheel "${wheels[0]}" --out "$RUNNER_TEMP/trained-model.json"
       - name: Cache the locked dependencies for offline first use
         run: |
           wheels=("$RUNNER_TEMP"/dist/alphalattice-*-py3-none-any.whl)

@@ -1146,16 +1146,8 @@ def test_workbench_verification_needs_the_private_ui_qa_kit(path):
             "requires the private UI QA browser and kit from its embedded Node.js program",
         ),
         (
-            "tests/integration/portfolio_strategy_lab/test_workbench_portfolio_provenance.py",
-            "runs the private Portfolio provenance harness and UI QA page census",
-        ),
-        (
             "tests/integration/task_control/test_workbench_recovery_stack.py",
             "runs the private recovery-stack harness and UI QA stack census",
-        ),
-        (
-            "tests/portfolio_strategy_lab/workbench_portfolio_provenance.cjs",
-            "reads the private UI QA page census and pinned-browser runtime",
         ),
         (
             "tests/portfolio_strategy_lab/workbench_recovery_stack.cjs",
@@ -1672,9 +1664,13 @@ def test_a_stalled_shard_keeps_the_failure_that_preceded_worker_session_finish(t
     # Import and syntax errors reach pytest as text alone; their own error names the line.
     (tmp_path / "test_broken.py").write_text("import child_output_stays_out\n", encoding="utf-8")
     (tmp_path / "test_syntax.py").write_text("def broken(:\n", encoding="utf-8")
+    # The suite's own conftest refuses a product module that was loaded before its lock recorder.
     (tmp_path / "conftest.py").write_text(
+        "import sys\n"
         "from threading import Event\n"
         "import pytest\n\n"
+        "early = [name for name in sys.modules if name.startswith('alphalattice')]\n"
+        "assert not early, early\n\n"
         "@pytest.hookimpl(tryfirst=True)\n"
         "def pytest_sessionfinish(session):\n"
         "    if hasattr(session.config, 'workerinput'):\n"

@@ -10,6 +10,61 @@
 "count": 1,
 "description": "Keep the existing 128 KiB limit for bundle workspace locators and earlier README markers."
 },
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::FIRST_YEAR::2001": {
+"class": "METHOD",
+"count": 1,
+"description": "The SEC's full-text search holds filings from 2001."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::HEADER_BYTES::1000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most bytes read of a filing's own header; one is about 16 KB."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_COMPANIES::520": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Companies one search address holds; 500 were answered whole on 2026-12-24."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_FILINGS::200": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most filings one search answers; how many more it found is said."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_PAGES::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Pages read for one phrase, a thousand documents; how many were not read is said."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_ROLL_ROUNDS::30": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Rounds of asking again without the companies already answered; those left are named as not settled."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::PAGE::100": {
+"class": "METHOD",
+"count": 1,
+"description": "The documents one page of the SEC's search holds."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::SEARCH_PAGE_BYTES::2000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most bytes read of one page of the search; a full one is about 100 KB."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::max_length::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The forms a question may name: 10-K, 10-Q and 8-K."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::max_length::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most phrases one question words."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::sentences::2": {
+"class": "METHOD",
+"count": 1,
+"description": "A sentence begins two marks after the end of the one before: its full stop and the space."
+},
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::_companyfact_fields::10": {
 "class": "LIMIT",
 "count": 1,
@@ -59,6 +114,81 @@
 "class": "LIMIT",
 "count": 1,
 "description": "Hold at most two MiB of original wires per Task stage, and per call, to reuse a digest by comparing the same bytes."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_book.py::_NOTHING::1e-12": {
+"class": "EXECUTION",
+"count": 1,
+"description": "A share this small is what rounding leaves of a name that was sold."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_book.py::_SAME::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "Two shares this close are one share: a file that hands back what it holds leaves its part alone."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_run.py::ASKED_AGAIN::64": {
+"class": "METHOD",
+"count": 1,
+"description": "Days of a run asked again in another order, which finds a file that answers one day in twenty differently 96 times in a hundred."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::JUDGE::1": {
+"class": "METHOD",
+"count": 1,
+"description": "The judge's version: one that would say something else of the same file takes the next."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::COST_BPS_PER_SIDE::5": {
+"class": "METHOD",
+"count": 1,
+"description": "What a trade costs a judged file and its list, the platform's own default."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py::keep::4": {
+"class": "METHOD",
+"count": 1,
+"description": "A day's row for one name: its place on the axis, and what was held, asked and got."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::judged_span::1000000": {
+"class": "METHOD",
+"count": 1,
+"description": "Microseconds in a second."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::days::3": {
+"class": "METHOD",
+"count": 1,
+"description": "Calendar days read for each session wanted, which holds that many sessions whatever the holidays."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_PRINTED::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The digits a path's figure is printed with, which its lead is worked out from."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_in_words::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The place, after the lead's, of the sentence on the word the lead would get today."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_points::100": {
+"class": "METHOD",
+"count": 1,
+"description": "Points in a whole return."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::tried::1000000.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Microseconds in a second."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::TOGETHER::21": {
+"class": "METHOD",
+"count": 1,
+"description": "Sessions kept together in the error of a lead, the engine's own block; they cover books of 21 parts over ten years."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::SPOKEN_FROM::504": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest sessions a word is spoken over: the shortest of the spans measured at which luck passes the first file's bar as often as is said."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::_LUCK::0.05": {
+"class": "METHOD",
+"count": 1,
+"description": "The chance that luck alone gets any of the files tried called better."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/evaluation/walk_forward.py::stop::21": {
 "class": "LIMIT",
@@ -155,6 +285,11 @@
 "count": 2,
 "description": "Keep nine installed arithmetic families and room for external owner tuples in each of the two method identity caches."
 },
+"src/alphalattice/investment/alpha_research/evaluation/metrics.py::HELD_NAMES::35": {
+"class": "METHOD",
+"count": 1,
+"description": "The best-scored names a study reads against the rest: as many as the frozen book takes from one score."
+},
 "src/alphalattice/investment/alpha_research/experiments/campaign_evidence.py::maxsize::8": {
 "class": "LIMIT",
 "count": 1,
@@ -244,6 +379,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The UTC Unix epoch for exact conversion of the selection cutoff to a decision time."
+},
+"src/alphalattice/foundation/market_data_ops/storage/world_reads.py::MOMENTS::32": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Moments one market read sees at once, each a bit of a row's mark; what each moment held is the same at any number."
 },
 "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::cutoff::1970": {
 "class": "METHOD",
@@ -1891,9 +2031,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/contracts.py::DEFAULT_SOURCE_DOCUMENT_BYTES::10000000": {
+"src/alphalattice/evidence/alternative_evidence/contracts.py::DEFAULT_SOURCE_DOCUMENT_BYTES::20000000": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "A request that names no cap reads a filing of up to 20 MB, the same as the ceiling."
 },
 "src/alphalattice/evidence/alternative_evidence/sources/admission.py::REQUESTS_PER_DOCUMENT::2": {
 "class": "METHOD",
@@ -1919,9 +2060,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/contracts.py::MAXIMUM_SOURCE_DOCUMENT_BYTES::10000000": {
+"src/alphalattice/evidence/alternative_evidence/contracts.py::MAXIMUM_SOURCE_DOCUMENT_BYTES::20000000": {
 "class": "LIMIT",
-"count": 1
+"count": 1,
+"description": "The largest annual report read off the SEC's index on 2026-12-23 was 18.3 MB; 20 MB reads it."
 },
 "src/alphalattice/evidence/alternative_evidence/contracts.py::WHOLE_FILING_BYTES::100": {
 "class": "METHOD",
@@ -2290,6 +2432,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Refuse a whole filing's text that leaves more than a tenth of the filing's shown letters past its end (healthy filings leave at most 0.7%, lost bodies 30% to 92%)."
+},
+"src/alphalattice/evidence/live_evidence/online_sources.py::_PASSAGE_LETTERS::80": {
+"class": "METHOD",
+"count": 1,
+"description": "Compare a passage of a filing with its extracted text only when it holds at least eighty letters and digits; a shorter line is no measure of a reading."
 },
 "src/alphalattice/evidence/live_evidence/online_sources.py::_lost_body::12": {
 "class": "METHOD",
@@ -2792,10 +2939,6 @@
 "count": 1
 },
 "src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::average_ranks_over_rows::2.0": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::averages::2.0": {
 "class": "METHOD",
 "count": 1
 },
@@ -4586,6 +4729,56 @@
 "class": "EXECUTION",
 "count": 1
 },
+"src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py::_PART::64": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Days in one file of an exported table, and what an export holds at once; the rows are the same at any size."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py::day::28": {
+"class": "METHOD",
+"count": 1,
+"description": "A leap day's year before ends its open span on 28 February."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py::wider::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Doubles the room the export keeps for what each name's returns showed last."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::RETURNS::252": {
+"class": "METHOD",
+"count": 1,
+"description": "A strategy's day holds the last 252 scheduled sessions' returns, about one year."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::_BATCH::64": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Days whose factor rows are read at once; a day's bytes are the same at any size."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::14": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Calendar days read past a session to find the next one's open; the exchanges never close for so long."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::closed_sessions::2": {
+"class": "METHOD",
+"count": 1,
+"description": "A session counts once both listed exchanges, Nasdaq and the NYSE, have closed."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::2": {
+"class": "EXECUTION",
+"count": 2,
+"description": "With 3, calendar days for sessions: the days read back for 252 of them, and the longest stretch one read of factor rows spans; neither changes a value."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::3": {
+"class": "EXECUTION",
+"count": 2,
+"description": "With 2, calendar days for sessions: the days read back for 252 of them, and the longest stretch one read of factor rows spans; neither changes a value."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::30": {
+"class": "EXECUTION",
+"count": 1,
+"description": "With 3 over 2, the calendar days read back to be sure of 252 sessions; only the last 252 are used."
+},
 "src/alphalattice/foundation/feature_engine/runtime/service.py::PREPARATION_HOST_LISTINGS::17": {
 "class": "LIMIT",
 "count": 1,
@@ -4873,6 +5066,16 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/foundation/market_data_ops/runtime/hydration.py::DEFAULT_HYDRATION_RETRIES::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "Ask the provider for one listing's history twice at most."
+},
+"src/alphalattice/foundation/market_data_ops/storage/filing_lists.py::_FIRST_FILING_REVISION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Revision one names the workspace list and revision two is its first admitted filing."
+},
 "src/alphalattice/foundation/market_data_ops/sources/membership.py::_membership_clocks::2": {
 "class": "METHOD",
 "count": 1
@@ -4943,6 +5146,16 @@
 "src/alphalattice/foundation/market_data_ops/sources/universe.py::minimum_history_calendar_years::10": {
 "class": "LIMIT",
 "count": 1
+},
+"src/alphalattice/foundation/market_data_ops/sources/tryout.py::minimum_history_calendar_years::1": {
+"class": "LIMIT",
+"count": 1,
+"description": "The trial's rule reads twelve months of prices, so its list needs no longer history."
+},
+"src/alphalattice/foundation/market_data_ops/sources/tryout.py::days::400": {
+"class": "LIMIT",
+"count": 1,
+"description": "The trial's price window holds the 253 sessions its 12-minus-1 rule reads, with about three weeks to spare."
 },
 "src/alphalattice/foundation/market_data_ops/storage/action_audit.py::changed::1e-12": {
 "class": "METHOD",
@@ -5257,6 +5470,36 @@
 "src/alphalattice/investment/alpha_research/evaluation/metrics.py::values::2": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_CHANCE::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The t under which a model's mean rank IC, or a change of it, cannot be told from chance."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_FIRST::10": {
+"class": "METHOD",
+"count": 1,
+"description": "How many of the names a model rates highest a page lists."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_RECENT::6": {
+"class": "METHOD",
+"count": 1,
+"description": "How many of a model's last scored months say how it ranks now, beside those before them."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_TENTHS::10": {
+"class": "METHOD",
+"count": 1,
+"description": "The equal groups a day's ranking is cut into, to see whether a higher score earned more."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_mean::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest sessions a mean and its t are read from; one session has no spread."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::tenth::0.5": {
+"class": "METHOD",
+"count": 1,
+"description": "A name's rank is read at its middle, so the last of one group is not the first of the next."
 },
 "src/alphalattice/investment/alpha_research/evaluation/stability.py::DEGENERATE_ABS_TOL::1e-12": {
 "class": "METHOD",
@@ -11734,6 +11977,11 @@
 "count": 1,
 "description": "The shipped research standard's Factor listing floor, read by the Factor experiment's evidence and redundancy policies."
 },
+"src/alphalattice/foundation/market_data_ops/sources/tryout.py::minimum_factor_listings::80": {
+"class": "METHOD",
+"count": 1,
+"description": "The trial ranks at least 80 of the Nasdaq-100 stocks on its list, since only those too new to rank may be left out."
+},
 "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::_cutoff_us::1000000": {
 "class": "METHOD",
 "count": 1,
@@ -11758,6 +12006,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Convert a document's availability time from seconds to the store's microsecond known time."
+},
+"src/alphalattice/capabilities/data/calendar.py::_FIRST_DAY::1993": {
+"class": "LIMIT",
+"count": 1,
+"description": "The fixed first year of every exchange calendar, before the oldest fund filing a named list holds."
 },
 "src/alphalattice/capabilities/data/calendar.py::capacity::3": {
 "class": "LIMIT",
@@ -12063,6 +12316,11 @@
 "class": "LIMIT",
 "count": 1,
 "description": "A process keeps the closures of at most 128 recent role inputs, evicting the least recently used."
+},
+"src/alphalattice/capabilities/domain_contracts/source_identity.py::capacity::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "A process keeps the listing of the folder of source forms for at most two roots, the checkout's own and one a test names."
 },
 "src/alphalattice/capabilities/domain_contracts/source_identity.py::capacity::2048": {
 "class": "LIMIT",
@@ -13229,6 +13487,56 @@
 "count": 1,
 "description": "A stored file's name is a valid digest only at 64 lowercase hex characters, the length of a SHA-256 digest."
 },
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::110": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters an idea that was not run may take, and those of why it was not."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::120": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters an answer to one try of the brief may take."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::150": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters that say what a file was changed in from its parent, one sentence."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::300": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters a strategy file's idea may take, one sentence."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::60": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters of the label an agent gives a strategy file's idea."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_MOST_ANSWERS::3": {
+"class": "LIMIT",
+"count": 1,
+"description": "The tries a brief shows at most, so the answers an entry holds."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_MOST_BYTES::2048": {
+"class": "LIMIT",
+"count": 1,
+"description": "The bytes a trial's context may take as it is written, the log's own bound on it in characters."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_MOST_CONSIDERED::5": {
+"class": "LIMIT",
+"count": 1,
+"description": "The ideas not run that one entry or submission names at most."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::moved_on_a_month::12": {
+"class": "METHOD",
+"count": 2,
+"description": "The months of a year, to count one calendar month on."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::span::8": {
+"class": "METHOD",
+"count": 1,
+"description": "The bytes of a span id, as OpenTelemetry sizes it."
+},
 "src/alphalattice/foundation/data_layer/history_forward_record.py::SCORED_COST_BPS::5": {
 "class": "METHOD",
 "count": 1,
@@ -13484,6 +13792,11 @@
 "count": 1,
 "description": "The artifact.produced version from which a stored profile's optional machine text is read as its JSON shape."
 },
+"src/alphalattice/foundation/data_layer/project.py::FILE_TRIAL_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The trial.registered version whose context is a strategy file's entry: its label and the tries it names."
+},
 "src/alphalattice/foundation/data_layer/project.py::ROAD_ANSWER_TEXT_VERSION::2": {
 "class": "METHOD",
 "count": 1,
@@ -13733,6 +14046,16 @@
 "class": "METHOD",
 "count": 1,
 "description": "The admission commit info version from which its owed events are read as a list, one per admission."
+},
+"src/alphalattice/foundation/data_layer/history_entries.py::_answered::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The arguments of the SQL function that says whether the reader's list holds a goal."
+},
+"src/alphalattice/foundation/data_layer/history_entries.py::_answered::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The arguments of the SQL function that names a goal's kind."
 },
 "src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::17": {
 "class": "METHOD",

@@ -694,7 +694,6 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
             max_workers=1,
             adjusted_tolerance=1e-6,
             rebase_agreement=(1e-6, 1e-12),
-            full_history_escalation_listing_ids=frozenset() if noise else frozenset({listing}),
         ).run(observed_at=clock)
         assert (outcome.status, outcome.failed) == (CurrentUniverseMaintenanceStatus.COMPLETED, 0)
         if noise:

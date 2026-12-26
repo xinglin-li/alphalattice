@@ -5,8 +5,6 @@
 const Controls = (() => {
   const REASONS = {
     'research-confirm': 'The declaration changed. Create a new PLAN before confirming.',
-    'session-prev': 'This is the earliest saved holdings session.',
-    'session-next': 'This is the latest saved holdings session.',
   };
   let seq = 0;
   /* `source` is the English reason; the visible note and title are rendered in the current locale. */
@@ -58,7 +56,7 @@ const Controls = (() => {
     }
   }
 
-  const FOLD_AT = 90, FOLD_LINES = '.caption, .table-note, .form-line, .form-note, .note-line > span, .data-readiness-line > span, .section-empty > p, .kv > dd, .term-list dd, .sub-cell, .stat-basis > span, .field > small, .panel-body > p:not([class]), .proof-intro';
+  const FOLD_AT = 90, FOLD_LINES = '.caption, .table-note, .form-line, .form-note, .note-line > span, .data-readiness-line > span, .section-empty > p, .kv > dd, .term-list dd, .sub-cell, .field > small, .panel-body > p:not([class]), .proof-intro';
   const FOLD_ROOTS = ['#main', '#inspector', '#dialog'].map((r) => `${r} :is(${FOLD_LINES})`).join(', ');
   // every repaint is folded, whichever path painted it: the observer coalesces a paint's mutations into one pass
   let foldQueued = false;
@@ -126,27 +124,13 @@ const Controls = (() => {
       if (b.disabled) {
         b.dataset.uiState = 'disabled';
         if (b.hasAttribute('data-reason')) setReason(b, b.dataset.reason, true);
-        else if (b.dataset.action === 'session-prev' || b.dataset.action === 'session-next') {
-          setReason(b, REASONS[b.dataset.action], false);
-          const parent = b.closest('.session-selector');
-          if (parent) {
-            let s = parent.querySelector('.session-limit');
-            if (!s) {
-              s = document.createElement('small');
-              s.className = 'session-limit';
-              parent.append(s);
-            }
-            s.textContent = t(REASONS[b.dataset.action]);
-          }
-        } else if (b.dataset.action === 'research-confirm') setReason(b, REASONS['research-confirm'], true);
+        else if (b.dataset.action === 'research-confirm') setReason(b, REASONS['research-confirm'], true);
         else if (!b.getAttribute('aria-describedby')) setReason(b, b.dataset.tip || b.title || 'This control is unavailable in the current product state.', true);
       } else if (b.dataset.uiState === 'disabled') {
         delete b.dataset.uiState;
         clearReason(b);
       }
     }
-    const selector = $('.session-selector');
-    if (selector && !selector.querySelector('button:disabled')) selector.querySelector('.session-limit')?.remove();
     for (const el of root.querySelectorAll('select:disabled,input:disabled,textarea:disabled')) {
       if (!el.getAttribute('aria-describedby')) {
         const factor = el.matches('[data-factor],#factorLimits');
@@ -274,30 +258,23 @@ const Controls = (() => {
     {group: 'General', keys: '?', single: '?', words: 'Keyboard shortcuts', run: () => Inspect.openShortcuts()},
     {group: 'General', keys: '/', single: '/', words: 'Search this page', run: () => focusSearch()},
     {group: 'General', keys: 'Esc', words: 'Back one layer'},
-    {group: 'General', keys: 'Ctrl \\', words: 'Show or hide the navigation'},
     {group: 'General', keys: 'Ctrl ]', words: 'Show or hide the inspector'},
     {group: 'General', keys: 'Ctrl =', words: 'Larger text'},
     {group: 'General', keys: 'Ctrl −', words: 'Smaller text'},
     {group: 'General', keys: 'Ctrl 0', words: 'Reset text size'},
-    {group: 'General', keys: 'Ctrl Enter', words: 'Save the goal'}, // the composer's own (live-goals)
-    {group: 'General', keys: '← / →', words: 'Resize the navigation from its focused edge'}, // the edge's own (Window.keyResize)
-    // one chord for every place the dock lists, in its order, named by the dock's word (the sheet
-    // composes `Go to <word>`); the letters kept where the place kept its meaning (2026-09-25: the
-    // map still said the Lab, Team, Portfolio and Evidence of rounds before, and five lists had none)
+    {group: 'General', keys: 'Ctrl Enter', on: 'goals', words: 'Save the goal'}, // the composer's own (live-goals)
+    // a chord for each row of the side, in its order and by its word; every other page is a press or Ctrl K away
     {group: 'Navigation', keys: 'G then O', chord: 'g o', page: 'overview'},
-    {group: 'Navigation', keys: 'G then K', chord: 'g k', page: 'tasks'},
-    {group: 'Navigation', keys: 'G then D', chord: 'g d', page: 'data'},
-    {group: 'Navigation', keys: 'G then G', chord: 'g g', page: 'goals'},
+    {group: 'Navigation', keys: 'G then B', chord: 'g b', page: 'portfolio-studies'},
     {group: 'Navigation', keys: 'G then F', chord: 'g f', page: 'factor'},
-    {group: 'Navigation', keys: 'G then N', chord: 'g n', page: 'foundation'},
     {group: 'Navigation', keys: 'G then A', chord: 'g a', page: 'alpha'},
-    {group: 'Navigation', keys: 'G then R', chord: 'g r', page: 'risk'},
+    {group: 'Navigation', keys: 'G then S', chord: 'g s', page: 'strategies'},
     {group: 'Navigation', keys: 'G then P', chord: 'g p', page: 'portfolio'},
-    {group: 'Navigation', keys: 'G then E', chord: 'g e', page: 'books'},
-    {group: 'Navigation', keys: 'G then T', chord: 'g t', page: 'team-sessions'},
-    {group: 'Navigation', keys: 'G then H', chord: 'g h', page: 'history'},
+    {group: 'Navigation', keys: 'G then C', chord: 'g c', page: 'changes'},
+    {group: 'Navigation', keys: 'G then E', chord: 'g e', page: 'evidence'},
+    {group: 'Navigation', keys: 'G then H', chord: 'g h', page: 'requests'},
+    {group: 'Navigation', keys: 'G then D', chord: 'g d', page: 'data'},
     {group: 'Navigation', keys: 'G then ,', chord: 'g ,', page: 'settings'},
-    {group: 'Navigation', keys: 'G then L', chord: 'g l', page: 'lab', words: 'New experiment'},
     {group: 'Lists', keys: 'J / ↓', words: 'Next row'},
     {group: 'Lists', keys: 'K / ↑', words: 'Previous row'},
     {group: 'Lists', keys: 'Home / End', words: 'First / last row'},
@@ -323,8 +300,8 @@ const Controls = (() => {
     {group: 'Menus', keys: 'Enter', words: 'Choose'},
     {group: 'Menus', keys: 'Esc', words: 'Close the menu'},
   ];
-  for (const row of KEYMAP) if (row.page) row.run = () => { if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.(); navigate(row.page); };
-  const keymap = () => KEYMAP;
+  for (const row of KEYMAP) if (row.page) row.run = () => $(`#side [data-entry="${row.page}"]`)?.click(); // the side's own row, with the day it keeps
+  const keymap = () => KEYMAP.filter((r) => !r.on || r.on === app.page); // a page's own keys are said on it alone
   const chordFor = (page) => KEYMAP.find((r) => r.page === page)?.keys || '';
   const SEARCH = '#inspector input[type="search"], #main input.search-input, #main input[type="search"], #main .es-search input, #main .search-wrap input';
   const inField = () => { const a = document.activeElement, tag = a?.tagName || ''; return Boolean(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tag))); };
@@ -338,6 +315,7 @@ const Controls = (() => {
   let chord = '', chordTimer = 0;
   const clearChord = () => { chord = ''; clearTimeout(chordTimer); delete document.body.dataset.chord; };
   function keys(e) {
+    if (typeof LiveToday !== 'undefined' && (Chart.keys(e) || Panel.keys(e) || Reader.keys(e) || LiveSteps.keys(e))) { e.preventDefault(); return true; }
     if (e.altKey || e.ctrlKey || e.metaKey) return false;
     if (inField()) {
       // Esc leaves the page's search field (the walk and the chords never read inside a field)
@@ -371,7 +349,6 @@ const Controls = (() => {
     if (e.key !== 'Escape' || $('#dialog')?.open) return false;
     if (Inspect.peekOpen()) { e.preventDefault(); Inspect.closePeek(); return true; }
     if (Window.detailOpen()) { e.preventDefault(); Window.closeDetail(); return true; } // The inspector and reading pane share one detail layer.
-    if (!Window.docked() && Window.sideOpen()) { e.preventDefault(); Window.closeSideOverlay(); return true; } // the side's overlay
     if (Inspect.focus) { e.preventDefault(); Inspect.toggleFocus(); return true; }
     return false;
   }
@@ -384,6 +361,7 @@ const Geometry = (() => {
   let geometry = null;
   let quiet = false;
   /* What a Tab can land on; a landmark or heading focused for reading is not revealed by centering. */
+  const SCROLL_KEYS = new Set([' ', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
   const REVEALED = 'a[href],button,input,select,textarea,summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
   /* Focus put back by the product itself -- a repaint returning it to the same control, a
    * remembered place on return -- must not move the reader: the reveal on focus below is for
@@ -393,27 +371,8 @@ const Geometry = (() => {
     try { el.focus({preventScroll: true}); } finally { quiet = false; }
   }
 
-  // row once the page scrolls, and until then (opened near the list's top, under the page's head) its
-  // foot stays in view -- `--detail-top`, in layout px like `--vh`, held by the lane so a reading a
-  // repaint draws anew stands at its height from its first frame (never the pinned height for one).
-  let fitTicket = 0;
-  function fitDetails() {
-    fitTicket = 0;
-    const pane = document.querySelector('#main .reading-pane'), main = document.getElementById('main');
-    if (pane && main) main.style.setProperty('--detail-top', Math.max(0, Math.round(layoutRect(pane).top)) + 'px');
-    // a detail over the lane (the page's Facts or Record) stands under the page's head, as a reading does
-    const shell = document.getElementById('inspector');
-    if (shell?.dataset.open) {
-      // the page's head: its header, then its facts line and its tabs that follow it
-      let last = [...document.querySelectorAll('#main .object-header')].find((x) => x.getClientRects().length && !x.closest('.lane-split')) || null;
-      for (let n = last?.nextElementSibling; n && n.matches('.object-context, .tabs, [role="tablist"]'); n = n.nextElementSibling) if (n.getClientRects().length) last = n;
-      shell.style.setProperty('--detail-under', last ? Math.max(0, Math.round(layoutRect(last).bottom)) + 'px' : '0px');
-    }
-  }
-  const scheduleFit = () => { if (!fitTicket) fitTicket = requestAnimationFrame(fitDetails); };
   function update() {
     ticket = 0;
-    fitDetails();
     const b = document.body;
     const main = $('#main');
     const wrap = $('.lane-frame');
@@ -432,7 +391,6 @@ const Geometry = (() => {
     ro.observe($('#main'));
     ro.observe($('#top'));
     window.addEventListener('resize', schedule, {passive: true});
-    window.addEventListener('scroll', scheduleFit, {passive: true});
     document.addEventListener('visibilitychange', () => {
       document.body.dataset.pageHidden = String(document.hidden);
     });
@@ -441,11 +399,20 @@ const Geometry = (() => {
     // under the sticky header or the dock). A pointer focuses what it clicked, already in view;
     // a click on blank space focuses `#main` or a sectioning element with tabindex="-1", and
     // centering one of those (taller than the window) is the page jumping for no reason.
-    let pointer = false;
+    let pointer = false, leaving = 0;
     // The body says which kind of input came last: a focus the page restores after a
     // pointer interaction shows no ring; the first key press brings the rings back.
-    document.addEventListener('pointerdown', () => { pointer = true; document.body.dataset.input = 'pointer'; }, true);
-    document.addEventListener('keydown', () => { pointer = false; document.body.dataset.input = 'keyboard'; }, true);
+    document.addEventListener('pointerdown', () => {
+      pointer = true; document.body.dataset.input = 'pointer';
+      clearTimeout(leaving); // each press has its own hold: the one before it, on a busy page, may not have ended yet
+      if (document.activeElement?.closest('.today-search')) document.body.dataset.leavingSearch = ''; // an open field holds still until the press that leaves it has reached its control
+    }, true);
+    for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, () => { leaving = setTimeout(() => { delete document.body.dataset.leavingSearch; }, 0); }, true);
+    // the window does not scroll, so a scroll key pressed with nothing focused is the page's
+    document.addEventListener('keydown', (event) => {
+      pointer = false; document.body.dataset.input = 'keyboard';
+      if (document.activeElement === document.body && SCROLL_KEYS.has(event.key)) focusQuietly($('#main'));
+    }, true);
     document.addEventListener('focusin', (event) => {
       const el = event.target;
       if(quiet || pointer || !el.closest?.('#main') || !el.matches?.(REVEALED)) return;
@@ -461,7 +428,6 @@ const Geometry = (() => {
     schedule,
     bind,
     focusQuietly,
-    fit: fitDetails,
     get geometry() {
       return geometry;
     },
@@ -498,7 +464,7 @@ const Places = (() => {
         focus.end = active.selectionEnd;
       }
     }
-    views.set(rendered, {y: scrollY, x: scrollX, scrolls, details, focus});
+    views.set(rendered, {...lanePlace(), scrolls, details, focus});
   }
   function restore(k, focus = false) {
     const p = views.get(k);
@@ -528,7 +494,7 @@ const Places = (() => {
         }
       }
     }
-    scrollTo({top: p.y, left: p.x, behavior: 'instant'});
+    laneTo(p);
     restoring = false;
   }
   /* Called at the end of render(): remember the new key and restore a known place. */

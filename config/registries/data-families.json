@@ -1178,6 +1178,22 @@
         "product_host.plugins.registry"
       ]
     },
+    "workspace-strategies": {
+      "summary": "a strategy's file, written into the workspace's strategies folder, and the exact bytes each passing check kept",
+      "class": "authority-setting",
+      "tier": 4,
+      "home": "outside the data layer: strategies/<name>.py in the workspace folder, the person's own source, and strategies/.checked/<hash>.py, the bytes a check passed, which are the ones that run",
+      "location": "workspace-file",
+      "bytes": null,
+      "writers": [
+        "task_control.strategy_authoring:new_strategy",
+        "task_control.strategy_file:keep"
+      ],
+      "readers": [
+        "task_control.strategy_authoring",
+        "task_control.strategy_file"
+      ]
+    },
     "plugin-runs": {
       "summary": "a verified capability's Arrow transfer and a staging capability's files before the Host checks and commits them",
       "class": "cache-scratch",
@@ -2866,6 +2882,70 @@
         "product_host.composition.portfolio_research_operations"
       ]
     },
+    "filing-searches": {
+      "summary": "each question asked of a list's SEC filings: the pages read, the filings opened and the sentences kept, so a stopped search goes on",
+      "class": "derived",
+      "tier": 4,
+      "home": "runtime/filing-searches/<search id>.json, with the words of each filing opened, under the digest that file names, in runtime/filing-searches/<search id>/<accession>.txt; an agent reads a copy in output/filing-searches/<search id>/<accession>.txt; each written beside itself and renamed whole",
+      "location": "workspace-file",
+      "bytes": null,
+      "retire": "the newest 20 searches stay; an older one goes with the words it opened and their copies when another ends",
+      "writers": [
+        "product_host.composition.filing_search_operations:_written"
+      ],
+      "readers": [
+        "product_host.composition.filing_search_operations"
+      ]
+    },
+    "strategy-days": {
+      "summary": "the days of a list as a strategy knows them, exported for the person's own research",
+      "class": "derived",
+      "tier": 4,
+      "home": "output/strategy-days/<first>-<last>-<made>: Parquet tables and about.json, staged beside it and renamed whole; the log's strategy_days.exported marks what was handed out",
+      "location": "workspace-file",
+      "bytes": null,
+      "retire": "the person's own copy: nothing in the product reads it back, and a stopped export's partial folder is removed by the next",
+      "writers": [
+        "feature_engine.runtime.strategy_day_export:_write",
+        "feature_engine.runtime.strategy_day_export:publish_days"
+      ],
+      "readers": []
+    },
+    "strategy-answers": {
+      "summary": "what a strategy's file answered on each day of a judgement that has not ended, one line a day, so a stopped one goes on from there",
+      "class": "cache-scratch",
+      "tier": 4,
+      "home": "strategies/.judging/<try id>/answers.jsonl in the workspace folder",
+      "location": "workspace-file",
+      "bytes": null,
+      "retire": "removed with its folder when the try ends, with a scorecard or as a file that did not run",
+      "writers": [
+        "portfolio_strategy_lab.application.strategy_run:KeptAnswers"
+      ],
+      "readers": [
+        "portfolio_strategy_lab.application.strategy_run"
+      ]
+    },
+    "strategy-scorecards": {
+      "summary": "the scorecard each judged strategy file ended with: its measures beside its list's, and each day's return of both",
+      "class": "sealed-result",
+      "tier": 4,
+      "home": "Content-addressed documents named by their try's result on the log",
+      "location": "workspace-artifacts",
+      "bytes": null,
+      "covers": [
+        "artifacts:artifacts/strategy-judge"
+      ],
+      "authority_owners": [
+        "product_host.composition.strategy_judge_task.StrategyJudgeCommand"
+      ],
+      "writers": [
+        "workspace_runtime.content_store:ContentAddressedStore"
+      ],
+      "readers": [
+        "product_host.composition.strategy_judge_task"
+      ]
+    },
     "strategy-activation": {
       "summary": "Verified activation and first-update answers for Strategy Activation Tasks",
       "class": "backup-install",
@@ -3667,7 +3747,9 @@
         "local_application.client:_Chain",
         "local_application.client:_write_bundle",
         "local_application.client:_write_new",
-        "local_application.mcp_stdio:_Resources"
+        "local_application.mcp_stdio:_Resources",
+        "product_host.composition.host_answer_submission:_keep_answer",
+        "product_host.composition.host_answer_submission:_placed_first"
       ],
       "readers": [
         "local_application.answers",
@@ -4019,6 +4101,7 @@
     "data_layer.history_runtime:held": "opens the data root through HostLog.open, whose class is the data-root family's writer",
     "data_layer.history_runtime:store": "opens the Host's catalog through StorePort.open, whose class is the data-root family's writer",
     "data_layer.log:attach": "opens log.sqlite read-only (mode=ro), so SQLite refuses its writes",
+    "data_layer.root:last_opened_folder": "reads one workspace row of log.sqlite with mode=ro, or immutable=1 when no process has it open; SQLite refuses writes and makes no file beside it",
     "data_layer.root:require_log_schema": "reads the log schema version through SQLite in mode=ro before any writer opens",
     "data_layer.root:hold_catalog": "keeps catalog.sqlite open idle for StorePort, holding no transaction and writing no row; its close only checkpoints what the writer committed"
   }

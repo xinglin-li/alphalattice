@@ -20,6 +20,21 @@ if TYPE_CHECKING:
 PROJECT_ROOT: ContextVar[Path | None] = ContextVar("pytest_project_root", default=None)
 
 
+def require_search_models(reviews: bool = True) -> None:
+    """Refuse by name, before anything is built, a case that `reviews` recorded Evidence where
+    the model store lacks a search model: a served Host reads its filings with the real ones."""
+    from alphalattice.capabilities.knowledge import model_store
+
+    store = model_store.default_store_root()
+    for pack in model_store.RETRIEVAL_STORE_PACKS if reviews else ():
+        if not model_store.pack_directory(store, pack).is_dir():
+            raise RuntimeError(
+                f"tests.search_models_missing: {store} holds no {pack.directory_name}; set "
+                "ALPHALATTICE_MODEL_STORE and ALPHALATTICE_TEST_MODEL_KIT to one store that "
+                'does (a node leg\'s "profile": "nightly" sets both)'
+            )
+
+
 @contextmanager
 def setup_done(root: Path) -> Iterator[dict[str, str]]:
     """Provide the CLI, in-process retrieval loaders and a subprocess stub environment."""

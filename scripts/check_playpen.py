@@ -85,6 +85,7 @@ them side by side. Measured on the 32-core workshop host, staged, with the slowe
 first: one at a time 112 to 123 s, four 56 to 59 s, six 26 to 34 s, eight 28 to 33 s; six ends
 near the slowest step. ALPHALATTICE_GUARD_WORKERS overrides it."""
 SLOWEST_FIRST = (
+    "callers",
     "scoped-structural",
     "test-shape",
     "source-semgrep",
@@ -267,7 +268,8 @@ def admit(
 def unchecked_owed(paths: Iterable[str], *, skipped: Iterable[str]) -> list[str]:
     """What the commit stage judges that the hook did not, each from that check's own selection
     inputs: each check the hook skipped (``skipped``, its one admission decision), the stage's
-    source ratchets for any file under src/ or scripts/ or a registry edit (RATCHET_INPUTS), its
+    source ratchets for any file under src/ or scripts/ or a registry edit (RATCHET_INPUTS), the
+    callers a source change or a join leaves unfit, its
     whole structural suite (with the command that asks it now) for a source, script or registry,
     and its census's read of every module's imports when a package policy changed."""
     sys.path.insert(0, str(ROOT / "src"))  # the hook's own process, as its steps import devtools
@@ -286,6 +288,8 @@ def unchecked_owed(paths: Iterable[str], *, skipped: Iterable[str]) -> list[str]
         owed.append("tests/structural, which the stage runs whole: pytest tests/structural -n 4")
     if changed := sorted(paths & set(POLICY_PATHS)):
         owed.append(f"the census over every module's imports, since {', '.join(changed)} changed")
+    if any(path.startswith("src/") and path.endswith(".py") for path in paths):
+        owed.append("callers, the types of every module that calls what this commit changes")
     return owed
 
 
@@ -832,7 +836,11 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
         sys.path.pop(0)
     # These reports only read and write their named source and report files. They also run
     # on a bare interpreter while bootstrapping a checkout.
-    file_only = {"check_ui_parameters.py", "count_ui_laws.py", "test_durations.py"}
+    file_only = {
+        "check_ui_parameters.py",
+        "count_ui_laws.py",
+        "test_durations.py",
+    }
     paths = tuple((root / "scripts").iterdir())
     release = root / "scripts/release"
     if release in paths:  # The published checkout can omit the release tools.
@@ -855,15 +863,12 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
         )
     }
     # The gates launch product children through the native leg's owned roots.
-    # Replay reads named files under its run and never opens the product's roots; the step fork
-    # reads a recorded transcript and denies the fork's first tool request before it runs.
+    # Replay reads named files under its run and never opens the product's roots.
     owned_run_modules = {
         modules / relative
         for relative in (
             "evaluation/gates.py",
             "evaluation/request_replay.py",
-            "evaluation/step_fork.py",
-            "evaluation/text_loop.py",
         )
     }
 
@@ -1326,7 +1331,7 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     sys.path.insert(0, str(ROOT / "src"))
     try:
         from devtools.architecture.git_inputs import read_blobs
-        from devtools.pipeline.stage import undeclared_tree_readers
+        from devtools.pipeline.stage import undeclared_inputs, undeclared_tree_readers
     finally:
         sys.path.pop(0)
 
@@ -1335,26 +1340,27 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     candidates = set(named)
     if policy_path in named:
         before = json.loads(_git_text("show", f"{'HEAD' if staged else since}:{policy_path}"))
-        current = {row["pattern"]: row.get("inputs") for row in policy["reach"]}
-        candidates.update(
-            row["pattern"].partition("::")[0]
-            for row in before["reach"]
-            if row.get("inputs") != current.get(row["pattern"])
+        was, now = (
+            {
+                (row["pattern"], row.get("per_file") is True, tuple(row.get("inputs") or ()))
+                for row in each["reach"]
+            }
+            for each in (before, policy)
         )
-    tests_to_read = sorted(
+        candidates.update(pattern.partition("::")[0] for pattern, *_ in was ^ now)
+    whole = {row["pattern"].removesuffix("::*") for row in policy["reach"]}
+    tests_to_read = {
         path
         for path in candidates
         if path.startswith("tests/")
-        and not path.startswith("tests/structural/")
+        and (path in whole or not path.startswith("tests/structural/"))
         and path.endswith(".py")
-    )
+    }
     tracked: list[str] = []
     if tests_to_read:
         list_files = ("ls-files",) if staged else ("ls-tree", "-r", "--name-only", "HEAD")
-        tracked = _git_text(
-            "-c", "core.quotepath=off", *list_files, "--", *tests_to_read
-        ).splitlines()
-    specs = {f"{revision}:{path}": path for path in tracked}
+        tracked = _git_text("-c", "core.quotepath=off", *list_files).splitlines()
+    specs = {f"{revision}:{path}": path for path in tracked if path in tests_to_read}
     readers = {
         specs[spec]: text for spec, text in read_blobs(list(specs), ROOT, timeout=60).items()
     }
@@ -1365,6 +1371,14 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
         for node in missing:
             print(
                 f"test_size.reach_undeclared: {node}: declare reach in test-sizes.json",
+                flush=True,
+            )
+        return False
+    if missing := undeclared_inputs(readers, tracked, policy):
+        for name in missing:
+            print(
+                f"test_size.input_undeclared: {name}: name it in the row's inputs in "
+                "test-sizes.json, since the file runs at commit only where an input changes",
                 flush=True,
             )
         return False
@@ -1690,6 +1704,30 @@ def _check_develop_conflict(*, staged: bool, base_ref: str = "develop") -> bool:
         )
     print(f"PLAYPEN_GATE_TIMING develop-conflict {perf_counter() - started:.3f}s", flush=True)
     return not files
+
+
+def _check_callers(head: str) -> bool:
+    """Refuse a caller that the stage's head leaves unfit for what it calls, in itself against
+    this tree's HEAD, its base, or once joined with the stage's target. The workshop names one
+    cache folder for all its checkouts."""
+    started = perf_counter()
+    kept = os.environ.get("MYPY_CACHE_DIR") or str(ROOT / ".mypy_cache")
+    cache = os.environ.get("ALPHALATTICE_CALLERS_CACHE_DIR") or str(Path(kept) / "callers")
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture import callers
+
+        target = os.environ.get("ALPHALATTICE_STAGE_TARGET")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            callers.warm(ROOT, "HEAD", head, target, Path(cache), pool.map)
+        code = callers.main(
+            ["--root", str(ROOT), "--base", "HEAD", "--head", head, "--cache", cache]
+            + (["--target", target] if target else [])
+        )
+    finally:
+        sys.path.pop(0)
+    print(f"PLAYPEN_GATE_TIMING callers {perf_counter() - started:.3f}s", flush=True)
+    return code == 0
 
 
 def _check_test_shape(
@@ -2263,6 +2301,15 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         (
             "develop-conflict",
             lambda: _check_develop_conflict(staged=args.staged, base_ref=args.base),
+        ),
+        # the stage's own: whole-source mypy takes seconds more than the hook's budget
+        *(
+            [("callers", lambda: _check_callers(stage_head))]
+            if (stage_head := os.environ.get("ALPHALATTICE_STAGE_HEAD", ""))
+            and args.staged
+            and args.fast
+            and not args.hook
+            else []
         ),
         # the hook's own: the stage runs the workshop's ratchets on the card's whole change
         *([("source-ratchets", _check_source_ratchets)] if args.hook else []),

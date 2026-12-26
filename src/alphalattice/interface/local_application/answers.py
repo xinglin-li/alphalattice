@@ -152,6 +152,9 @@ class TaskStatusAnswer(_Answer):
     """A succeeded strategy activation's verified result: the reviewed book and bound models,
     calibration seed and decision checkpoint, the first dated update's plan and run or hold,
     and the update, deactivation and review offers the activation supplied."""
+    scorecard: dict[str, Any] | None = None
+    """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
+    it."""
     timing: dict[str, Any] | None = None
     """Task Control's recorded queued/running spans and stage timings at this read."""
     preview: dict[str, Any] | None = None
@@ -334,6 +337,17 @@ class Decision(_Answer):
     the person, including advice it reports."""
 
 
+class Standing(_Answer):
+    """Something that stands and asks nothing, with the request that would act on it."""
+
+    kind: str
+    """What stands: `INPUT_VERSION` for prices past the newest research input."""
+    detail: str
+    """What it is, in words."""
+    next_requests: dict[str, Any]
+    """The request that would act on it, ready to send when someone wants it."""
+
+
 class PendingDecisionsAnswer(_Answer):
     """What waits on a person, and what the agent carries, in one read."""
 
@@ -341,10 +355,18 @@ class PendingDecisionsAnswer(_Answer):
     """The answer's status."""
     decisions: list[Decision]
     """Each decision that waits, with the requests that take it."""
+    standing: list[Standing]
+    """What stands and waits on nobody: it is no decision and is not counted."""
     counts: dict[str, int]
     """How many decisions wait, by kind."""
     detail: str
-    """How many decisions wait on a person, in one line; the agent's are not counted."""
+    """How many decisions wait on a person, in one line; the agent's are not counted. Of one
+    question, its answer or what it waits for."""
+    answered: dict[str, str] | None = None
+    """Of one question, the person's answer: its `choice`, its `road` (`page` or
+    `conversation`) and `answered_at`."""
+    workbench_open: bool | None = None
+    """Of one open question, whether the Workbench is open, where the person can answer it."""
 
 
 class RefusalCount(_Answer):
@@ -543,7 +565,16 @@ class ExperienceAnswer(_Answer):
     """A bounded page of recorded trials and their attribution."""
 
     trials: list[dict[str, Any]]
-    """Trials with their trial and trace IDs, selections, measures and conclusions."""
+    """Trials with their trial and trace IDs, selections, measures and conclusions. `prediction`
+    says whether a study's score ranked the returns that followed: MEASURED (its `ic_mean`, `ic_t`
+    and `n_obs` say how well and over how many sessions; `names` tells the names the model ranked
+    from all of them, its screen included; `held_excess` and `held_excess_t` say what the 35
+    best-scored names earned above the rest, in the study's own return units, since a score can
+    choose its first names well and order the others no better than chance; `n_obs` counts the
+    sessions of each apart, `counted` for the order and `held` for those names),
+    COULD_NOT_BE_MEASURED, NOT_MEASURED (an older study, or a factor, risk or portfolio one) or
+    PREDICTS_NOTHING. A t between about -2 and 2 cannot be told from chance, one below -2 says
+    that the score ranks backwards, and the bar rises with the number of studies compared."""
     notes: list[dict[str, Any]]
     """Bounded conclusions and lessons recorded about goals, including those without trials."""
     experiences: list[dict[str, Any]] = Field(default_factory=list)
@@ -613,6 +644,185 @@ class ExperienceClassAnswer(_Answer):
     completed and failed."""
 
 
+class ExperienceResearchAnswer(_Answer):
+    """A research from its question to its last try, as the history knew it at a time."""
+
+    model_config = ConfigDict(extra="forbid")
+    goal_id: str | None
+    """The goal whose research it is; null for the tries made for no goal."""
+    title: str | None
+    """The goal's title."""
+    question: str | None
+    """What the goal was opened to find out."""
+    began_at: str | None
+    """When the goal was opened; for no goal, when the first try was asked."""
+    known_at: str | None
+    """The known time read; null for now."""
+    tried: int
+    """How many tries this research made, files and studies together."""
+    measured: int
+    """How many of them came to a result this folder can read: a goal cites its research by them."""
+    passed: int
+    """How many of them came out better, each past its own mark when it ended."""
+    passed_today: int
+    """How many still are, past the mark of every try made since."""
+    files_tried_in_all: int
+    """How many files this machine had tried by then, for every research: the count a bar rises
+    with."""
+    lesson: dict[str, Any] | None
+    """The newest note saved on the research, one of its tries or the Task that ran one: its first
+    lesson, else its conclusion; when it was saved, and the experience it stands in. Null when none
+    was saved."""
+    to_test: list[dict[str, Any]]
+    """Each idea written on the goal that no try was asked under yet, and when it was written."""
+    tries: list[dict[str, Any]]
+    """Each try, in the order this research asked it. A study has its method, its list and its span
+    in place of a file; one that ended has its word and its `measure`: how its score ranked the
+    returns that followed, that measure in errors as `t`, and the `mark` it had to pass, which
+    counts the tries of its own idea alone. A file has its number here and among every file this
+    machine tried; its trial, its label and its idea, and its `name`: the label where that names it
+    alone, what its file calls itself where versions share one; the trial it was changed from; when
+    it was asked, and whether another research had tried it before; and its state, `unreadable`
+    with its `why` where this workspace does not hold its scorecard. One that ended has the
+    span it was measured on, its word, its lead with the error and the lead it needed to be better,
+    and its deepest fall, or what stopped it. `t` is its lead in errors, `mark` what that had to
+    pass when it was judged and `mark_today` what it would now. A span too short to tell has none
+    of the three, and one of less than a year has its own lead, `over_the_span`, and no yearly. A
+    lead whose error is zero, as a file that holds its list has, has no `t`."""
+
+
+class RecordRow(_Answer):
+    """One entry of the record: a research, a backtest, a factor's screen or a day."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    """Its goal's, its day's Task's or its try's uuid. A person sees its last eight characters, and
+    `record show` takes either."""
+    kind: str
+    """`research`, `backtest`, `factor` or `day`."""
+    title: str | None
+    """Its goal's or its file's title; a day's strategy and session."""
+    asked: str | None
+    """What was asked, in the words it was asked in; null where nothing was written."""
+    conclusion: str | None
+    """What it came to: its submission's summary, a day's verdict, else its review's conclusion,
+    else the word its file's result gets today; null where none was written."""
+    conclusion_in_report: bool
+    """Whether its conclusion stands only in its day's report, which this read does not open."""
+    outcome: str | None
+    """What its submission answered: `ACHIEVED`, `PARTLY_ACHIEVED` or `NOT_ACHIEVED`."""
+    lesson: str | None
+    """The first lesson of its current review; null where none was written."""
+    state: str
+    """`running` (a Task of it runs, or it moved in the last 15 minutes), `open` (nobody closed it
+    and nothing works on it), `reading` (its own record is still to be read after an upgrade),
+    `finished`, `stopped`, `dropped` or `unreadable`."""
+    reason: str | None
+    """Why it stopped, was dropped or cannot be read, in words."""
+    reason_code: str | None
+    """The same as its code."""
+    word: str
+    """What its tries came to by the files tried until today: `passed` when one led its list by
+    more than luck, `failed`, `short` when no span is long enough to tell, `none`."""
+    tries: int
+    """How many strategy files it asked."""
+    passed: int
+    """How many of them pass today."""
+    opened_at: str
+    """When it was opened."""
+    moved_at: str
+    """When something of it last happened: what the list is ordered by."""
+    finished_at: str | None
+    """When it ended; null while it is open."""
+
+
+class RecordListAnswer(_Answer):
+    """A page of everything done in the workspace, the last moved first."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`RECORD`."""
+    total: int
+    """How many entries the filter found."""
+    counts: dict[str, int]
+    """How many of each kind the workspace holds, whatever was asked for."""
+    next: str | None
+    """Where the next page goes on, as `--cursor`; null on the last."""
+    entries: list[RecordRow]
+    """The page's entries."""
+
+
+class RecordEntryAnswer(RecordRow):
+    """One entry whole."""
+
+    status: str
+    """`RECORD_ENTRY`."""
+    rests_on: list[dict[str, Any]]
+    """Its figures, its tries, its studies and the reads its goal holds as evidence, each with its
+    kind (`figure`, `try`, `study`, `filing` or `report`), its name, its value in words where it
+    has one, a try's word, and the request that opens it; a filing its form, its date and its page
+    at the SEC."""
+    not_done: list[str]
+    """Each condition it did not meet or did not judge, and each problem it left."""
+    considered: list[dict[str, str]] | None
+    """What was weighed and not run, each an `idea` and `why`; empty where nothing was, null where
+    nobody said."""
+    found: list[str]
+    """Its findings."""
+    taught: list[dict[str, Any]]
+    """Each lesson of its current review, and when that was written."""
+    next: list[str]
+    """What its submission says comes next."""
+    steps: list[dict[str, str | None]]
+    """The same steps, each with the `name` a later goal takes it up by
+    (`goal open --from-step <from_step>`) and the id of the goal that did (`taken_up_by`), null for
+    one still open."""
+    took_up: str | None
+    """The earlier work's step it was opened for, by its name; null for none."""
+    stopped: dict[str, Any] | None
+    """Where it stopped, was dropped or cannot be read (`where`, and its `step` as the records name
+    it), why, what the person says to have it go on (`go_on`) and the request that does; null for
+    one under way or finished."""
+    sentence: str | None = None
+    """The person's own sentence that asked for it, as they typed it; null where nobody gave it. No
+    report carries it."""
+    opened_by: str | None
+    """Who opened its goal: `person`, `agent`, or `host` for one opened by itself at a session's
+    first request; null for what is no goal."""
+    opened_in_workbench_at: str | None = None
+    """When it, its day or its review was first opened in the Workbench; null where that is not
+    known. No report carries it."""
+    by: dict[str, Any] | None
+    """The program whose session did it (`host`), and the `model` that session reported, null for
+    one that reported none; null where the record names no program."""
+    lists: list[str] = Field(default_factory=list)
+    """The lists of stocks its files and its studies read, by the names the workspace gave them."""
+    span: dict[str, str] | None = None
+    """The first and the last day (`from`, `to`) its files were judged on and its studies read; null
+    where there was neither, and for a day, whose `title` names its own."""
+    sessions: list[dict[str, str]] = Field(default_factory=list)
+    """The agents' conversations it was done in, each its `host` and its `session`, as the host
+    names it."""
+    conversation: dict[str, Any] | None = None
+    """How many `steps` of those conversations the product kept, and the `request` that reads them;
+    null where it kept none."""
+    to_test: list[dict[str, str]] = Field(default_factory=list)
+    """The ideas written on it that nothing was tried for yet, each with when it was stated."""
+    best: str | None = None
+    """The trial whose lead stands the most errors above its list, of those judged long enough to
+    tell; null where none was."""
+    tries_list: list[dict[str, Any]]
+    """Each file it asked, in order: its trial, its name, its lead in words, its word today and
+    when it was asked; the try it was changed from (`parent`), what was changed in one sentence
+    (`change`), and the lines that differ (`difference`), null where one of the two files is no
+    longer kept; and why it was `left` in one sentence, null for the best one and for one that has
+    no result."""
+    next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    """The reads that open the entry's own record, and the one that writes its report."""
+    html: str | None = None
+    """Its report as one page, where it was asked for."""
+
+
 class ExperienceSqlAnswer(_Answer):
     """One read-only SELECT's answer over the history: its columns and rows, times in ISO form."""
 
@@ -623,6 +833,163 @@ class ExperienceSqlAnswer(_Answer):
     """Its first rows, at most 1,000, each cell in JSON's types."""
     truncated: bool
     """Whether the statement had more rows than were given."""
+
+
+class FilingSearchAnswer(_Answer):
+    """The filings of a list of companies that hold a phrase, and the companies left out."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["FILINGS_FOUND", "FILING_SEARCH_GOES_ON"]
+    """Whether the search is whole, or stopped at its time and goes on when asked again."""
+    search_id: str
+    """The search, for `evidence quote`; the same question asked again answers it."""
+    phrases: list[dict[str, Any]]
+    """Each phrase with the documents the SEC's search counts for it and how many were not read."""
+    companies_asked: int | None = None
+    """How many companies and tickers of the list were asked about."""
+    filings: list[dict[str, Any]] = Field(default_factory=list)
+    """The filings found, the newest first: each one's company, form, day filed, moment accepted,
+    phrases and link. An amendment is its own filing."""
+    filings_not_shown: int = 0
+    """How many more were found than are shown."""
+    left_out: dict[str, Any] = Field(default_factory=dict)
+    """The companies the answer cannot speak for or leaves out: with no SEC number, with no filing
+    in the span, or that had said it before; and of those shown, which had filed nothing before."""
+    claim_limit: str | None = None
+    """What the answer does not show."""
+    next_action: str
+    """What to do with it."""
+    next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    """The request that opens the filings found, or that asks the same question again."""
+
+
+class FilingSentencesAnswer(_Answer):
+    """The filings opened, and the companies a sentence of their filing places on the list."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["FILING_SENTENCES"]
+    """That the filings named were opened or quoted."""
+    search_id: str
+    """The filing search."""
+    opened: list[dict[str, Any]]
+    """Each filing opened: a file with a copy of its words and the sentences that hold a phrase."""
+    companies: list[dict[str, Any]]
+    """The list so far: each company once, with the filings it is quoted from, each with its own
+    sentence, its dates and its link."""
+    refused: list[dict[str, Any]]
+    """The filings that place no company, each with the reason."""
+    withdrawn: list[dict[str, Any]] = Field(default_factory=list)
+    """The sentences taken off the list: their filing had to be read again and does not hold
+    them."""
+    found_and_not_opened: list[str]
+    """The tickers of the companies found of which no filing was opened: nothing is said of them."""
+    opened_of: dict[str, int]
+    """How many filings this search has opened, and the most it may."""
+    next_action: str
+    """What to do with it."""
+    next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    """The request that names the sentences, once filings are open."""
+
+
+class StrategyDaysAnswer(_Answer):
+    """The folder a span of strategy days was written to."""
+
+    model_config = ConfigDict(extra="forbid")
+    folder: str
+    """The folder: the tables `factors`, `ranks` and `returns`, each a folder of Parquet files,
+    and `about.json`, which says what each holds and which version of each input its days were
+    read from."""
+    bytes: int
+    """The folder's size."""
+    first: str
+    """The first session written."""
+    last: str
+    """The last session written."""
+    sessions: int
+    """How many sessions it holds."""
+    names: int
+    """How many names were on the list on any of them."""
+    factors: int
+    """How many factors each name has."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
+
+
+class StrategyJudgeAnswer(_Answer):
+    """A judged file's scorecard, or the Task that judges it."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`JUDGED` with the scorecard, else how the Task was admitted."""
+    trial: str
+    """The try, by its id: a file changed from this one names it."""
+    not_given: list[str] | None = None
+    """What the request left unsaid that only its agent knows, by the option that says it. The file
+    is judged all the same, and nobody can say it later."""
+    attributed_goal_id: str | None = None
+    """The open goal whose research the try is one of."""
+    task_id: str | None = None
+    """The Task to follow while the file is judged."""
+    lifecycle: str | None = None
+    """That Task's state."""
+    next_requests: dict[str, Any] | None = None
+    """The read that follows it."""
+    word: str | None = None
+    """What the result means for the number of files tried when it was judged: `better`, `worse`,
+    `cannot be told from luck`, `the span is too short to tell` or `did not run`."""
+    in_words: list[str] | None = None
+    """The scorecard in a few sentences, for the person who asked."""
+    only: str | None = None
+    """What limits a `better`."""
+    word_today: str | None = None
+    """The word its lead would get now that more files were tried."""
+    lead: dict[str, float] | None = None
+    """Its yearly return less holding its list, after costs; that number's error; and the lead it
+    needed to be called better, then and today. A span too short to tell has the first alone."""
+    chance: dict[str, Any] | None = None
+    """The chance it was given before it ran to beat holding its list, and whether it came true:
+    its lead is above zero, whatever the word. Its score is the square of how far it stood from
+    what came, so 0 is best; `not_scored` says why it has none."""
+    sessions_missing: int | None = None
+    """How many more sessions a span too short to tell needs before its lead gets a word."""
+    files_tried: dict[str, Any] | None = None
+    """How many files this machine had tried when it was judged and has now, and since when."""
+    kept_shut: dict[str, str] | None = None
+    """The last year, which it was not judged on, and whether its writer may have known it."""
+    opened_outside: str | None = None
+    """Said when a day of the span was exported for research."""
+    span: dict[str, Any] | None = None
+    """The first and the last session it was judged on, and `prices_through`, the session its last
+    holding ended on: the last whose prices were used."""
+    prices_begin: str | None = None
+    """The workspace's first prices: a file is shown a year of returns, so its span starts a year
+    later."""
+    strategy: dict[str, Any] | None = None
+    """The file's book: return, roughness, deepest fall, trading, costs and what it held."""
+    held_list: dict[str, Any] | None = None
+    """The same of holding its list in equal shares."""
+    years: list[dict[str, Any]] | None = None
+    """Both returns in each calendar year."""
+    days_cut: int | None = None
+    """On how many days the limit on one name cut what it asked for."""
+    days_asked_again: int | None = None
+    """How many days were asked again in another order and answered the same."""
+    costs: dict[str, int] | None = None
+    """What a trade cost."""
+    members_without_a_price: dict[str, int] | None = None
+    """Each member that could not be bought on some of its days, and on how many."""
+    not_measured: list[str] | None = None
+    """What this scorecard does not say."""
+    market: str | None = None
+    """The market side it was filled on, by its hash."""
+    read_from: dict[str, Any] | None = None
+    """Which version of each input its days were read from."""
+    file: str | None = None
+    """The file's exact bytes, by their hash."""
+    judge: int | None = None
+    """The judge's version."""
+    failed: dict[str, str] | None = None
+    """What the file did wrong and what to change, when it did not run."""
 
 
 class ExperienceRecallAnswer(_Answer):
@@ -864,12 +1231,19 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "RESULTS": ResultsAnswer,
     "RESEARCH_INPUTS": ResearchInputsAnswer,
     "RESEARCH_HISTORY": ResearchHistoryAnswer,
+    "RECORD_LIST": RecordListAnswer,
+    "RECORD_SHOW": RecordEntryAnswer,
     "EXPERIENCE_READ": ExperienceAnswer,
     "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
     "EXPERIENCE_CLASS": ExperienceClassAnswer,
     "EXPERIENCE_RECALL": ExperienceRecallAnswer,
     "EXPERIENCE_SQL": ExperienceSqlAnswer,
     "EXPERIENCE_RECORD": ExperienceRecordAnswer,
+    "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
+    "STRATEGY_DAYS": StrategyDaysAnswer,
+    "EVIDENCE_SEARCH": FilingSearchAnswer,
+    "EVIDENCE_QUOTE": FilingSentencesAnswer,
+    "STRATEGY_JUDGE": StrategyJudgeAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),
 }

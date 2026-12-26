@@ -607,7 +607,8 @@ def agent_session_values(environ: Mapping[str, str]) -> dict[str, str]:
     return {vendor: environ.get(name, "") for vendor, name in AGENT_SESSION_VARIABLES}
 
 
-def _settings() -> dict[str, str]:
+def caller_settings() -> dict[str, str]:
+    """The settings a command carries to where it runs, its own launch among them."""
     values = process_config().public
     named = {key: values[key] for key in CLI_ENVIRONMENT if key in values}
     named["TMPDIR"] = os.path.abspath(tempfile.gettempdir())  # "." too, in the caller
@@ -1407,7 +1408,9 @@ def workspace_absent(workspace: Path) -> bool:
     return False
 
 
-def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = None) -> int | None:
+def invoke(
+    argv: list[str], *, bind_data_root: Callable[[Path], object] | None = None
+) -> int | None:
     """Print the Host's bytes and return its exit code, or select the full CLI. A uv-launched
     command is sent too: the Host names its command from the settings it carries
     (`project_layout.command_prefix`), as the full CLI would in the caller's shell."""
@@ -1457,7 +1460,7 @@ def send(
             "cwd": str(cwd),
             "stdin": None,  # Admitted one-response forms consume no input.
             "streams": _styles(),
-            "environment": _settings(),
+            "environment": caller_settings(),
         }
     )
     if len(body) > MAXIMUM_REQUEST_BODY_BYTES:

@@ -63,7 +63,9 @@ from alphalattice.foundation.data_layer.chain import (
 )
 from alphalattice.foundation.data_layer.project import (
     BOUND_TEXT_EVENTS,
+    COMPATIBLE_VERSIONS,
     ENDED,
+    NAMED_VERSIONS,
     collect_bodies,
     definition_names,
     lineage,
@@ -317,20 +319,44 @@ class HostLog:
             return seq
 
     @contextmanager
-    def unit(self) -> Iterator[sqlite3.Connection]:
-        """Reads and the events they decide, as one unit: all of it or none of it.
+    def unit_if_free(self) -> Iterator[sqlite3.Connection | None]:
+        """`unit`, or None at once while another thread holds the log: for a note that nobody may
+        be kept waiting for."""
+        if not self._guard.acquire(blocking=False):
+            yield None
+            return
+        try:
+            with self.unit() as con:
+                yield con
+        finally:
+            self._guard.release()
+
+    @contextmanager
+    def unit(self, *, durable: bool = False) -> Iterator[sqlite3.Connection]:
+        """Reads and the events they decide, as one unit: all of it or none of it. A `durable` one
+        has them on the disk when it ends, and with them all that committed before it, an event
+        whose own sync failed included.
 
         The log's guard is held throughout, so no other writer appends between a read and the
         event it decided; the connection yielded sees the open batch. An exception rolls back
         every event appended inside, and a durable one among them commits when the unit ends.
         The Host's working tables (no event writes them) may be written inside it too.
+
+        Raises:
+            DataError: A `durable` unit was asked for inside another, whose end alone commits and
+                may still roll back; nothing was written.
         """
         with self._guard:
+            if durable and self._units:
+                raise DataError(
+                    "a unit of the log is open, and only its own end reaches the disk",
+                    code="data_layer.log_unit_open",
+                )
             con = self._con
             if not con.in_transaction:
                 con.execute("BEGIN IMMEDIATE")
                 self._arm()
-            pending, actions, durable = self._pending, len(self._committed), self._durable
+            pending, actions, synced = self._pending, len(self._committed), self._durable
             con.execute("SAVEPOINT unit")
             self._units += 1
             try:
@@ -338,7 +364,7 @@ class HostLog:
             except BaseException:
                 con.execute("ROLLBACK TO unit")
                 con.execute("RELEASE unit")
-                self._pending, self._durable = pending, durable
+                self._pending, self._durable = pending, synced
                 dropped, self._committed = self._committed[actions:], self._committed[:actions]
                 self._units -= 1
                 _run(dropped, committed=False)
@@ -349,7 +375,10 @@ class HostLog:
                 raise
             con.execute("RELEASE unit")
             self._units -= 1
-            if not self._units and (self._owed or self._pending >= self._batch):
+            if durable:
+                self._owed, self._durable = False, True
+                self._end("COMMIT")
+            elif not self._units and (self._owed or self._pending >= self._batch):
                 self._owed = False
                 self._end("COMMIT")
             elif not self._units and self._pending == 0:
@@ -400,9 +429,9 @@ class HostLog:
     ) -> int:
         """Append a new event of `type_`, its envelope made by `envelope`."""
         row = envelope(type_, subject, attrs, text=text, **more)
-        if (type_, row["type_version"]) in BOUND_TEXT_EVENTS:
+        if (type_, row["type_version"]) in COMPATIBLE_VERSIONS:
             with self.unit() as con:
-                self._register_bound_text(con, type_, row["type_version"])
+                self._register_compatible(con, type_, row["type_version"])
                 return self.append(row, text, body, committed=committed)
         return self.append(row, text, body, committed=committed)
 
@@ -469,20 +498,18 @@ class HostLog:
             for _, subject, _, _ in rows:
                 EVENTS.publish(subject)
 
-    def _register_bound_text(self, con: sqlite3.Connection, kind: str, version: int) -> None:
-        """Install a compatible machine-text version through the log at first use."""
+    def _register_compatible(self, con: sqlite3.Connection, kind: str, version: int) -> None:
+        """Install a compatible later version of an event through the log at first use."""
         key = {"family": "event_type", "name": kind, "version": version}
         if con.execute(
             "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = ?",
             ("event_type", kind, version),
         ).fetchone():
             return
-        spec = _spec(con, {"type": kind, "type_version": 1}) | {"text": "optional"}
-        description = {
-            "artifact.produced": "An artifact profile may carry its shape as machine text.",
-            "admission": "An admission may carry its complete provider list as machine text.",
-            "road.answer": "A road's received answer may carry the answer its thread accepted.",
-        }[kind]
+        spec = _spec(con, {"type": kind, "type_version": 1})
+        if (kind, version) in BOUND_TEXT_EVENTS:
+            spec |= {"text": "optional"}
+        description = COMPATIBLE_VERSIONS[kind, version]
         self.record(
             "definition.registered",
             ("definition", f"event_type/{kind}"),
@@ -991,7 +1018,8 @@ def await_workers(root: Path) -> None:
 
 
 def _current(con: sqlite3.Connection, type_: str) -> int:
-    """The version of event type `type_` new events are written under: its current one."""
+    """The version of event type `type_` that new events are written under when they name none:
+    its current one, but for a version that is written by its name alone (`NAMED_VERSIONS`)."""
     found = con.execute(
         "SELECT version FROM definition_current WHERE family = 'event_type' AND name = ?",
         (type_,),
@@ -1000,7 +1028,10 @@ def _current(con: sqlite3.Connection, type_: str) -> int:
         raise DataError(
             f"{type_} is not a registered event type", code="data_layer.event_type_unregistered"
         )
-    return int(found[0])
+    version = int(found[0])
+    while (type_, version) in NAMED_VERSIONS:
+        version -= 1
+    return version
 
 
 def _spec(con: sqlite3.Connection, row: Mapping[str, Any]) -> dict[str, Any]:

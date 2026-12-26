@@ -1,5 +1,5 @@
 # Write and verify a plugin
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 AlphaLattice supports workspace factor plugins and installed Evidence source
 plugins. This guide uses the installed CLI to build a custom factor that
@@ -235,7 +235,7 @@ security boundary for hostile code.
 | `plugin_verify.subprocess` | `network` | Perform the work in the plugin process without spawning or forking. |
 | `plugin_verify.write_outside_staging` | `write_outside_staging` | Return the answer and keep any file writes inside `context.staging_dir`, with direct paths. |
 | `plugin_verify.nondeterministic` | `deterministic` | Answer from the supplied input in stable order and types. Remove clock, unseeded randomness and unordered iteration from the result. |
-| `plugin_verify.memory_cap` | `memory_cap` | Reduce memory use or raise `lease.memory_bytes` for the required workload. |
+| `plugin_verify.memory_cap` | `memory_cap` | Compare the bytes the run held with the bytes the lease declares, which the refusal names. Reduce memory use, or raise `lease.memory_bytes` in `plugin.json`. |
 | `plugin_verify.timeout` | `memory_cap` | Reduce runtime or raise `lease.timeout_ms` for the required workload. |
 | `plugin_verify.cancel_unproved` | `cancel` | Rerun Verify. If it recurs, report the system where the guarded run could not be observed. |
 | `plugin_verify.cancel_slow` | `cancel` | Remove threads, processes or native work that outlive `run`. |

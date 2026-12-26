@@ -37,7 +37,11 @@ from alphalattice.control.task_control.child import (
     install_memory_check,
     warm_child_workers,
 )
-from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.contracts import (
+    TaskExecutionCompatibility,
+    TaskLifecycle,
+    TaskRecord,
+)
 from alphalattice.control.task_control.ledger import SubmittingAgent
 from alphalattice.control.task_control.queue import read_queue_setting, running_places
 from alphalattice.control.task_control.registry import (
@@ -176,7 +180,20 @@ def install_task_worker_admission() -> None:
     tree's budget."""
     install_kept_worker_admission(_admit_kept_workers)
     install_memory_check(resident_memory_pressure)
-    TASK_LEASES.bind_tree_budget(_host_tree)
+    if (memory := spawn.host_tree_memory()) is not None:
+        memory.read_bytes = _held_bytes  # the one reading its Tasks and buffers share
+    TASK_LEASES.bind_tree_memory(spawn.host_tree_memory)
+
+
+def _held_bytes() -> int | str | None:
+    """What the Host's tree holds, as the one meter reads it, or why that sum is incomplete;
+    None when it could not be read."""
+    reading = memory_reading()
+    if reading is None:
+        return None
+    if reading["unread"]:  # its sum omits what those live processes hold
+        return f"the Host's tree read is incomplete: {len(reading['unread'])} processes unread"
+    return int(reading["private_bytes"])
 
 
 def _apply_task_reader_policy() -> int:
@@ -193,7 +210,7 @@ def _apply_task_reader_policy() -> int:
 
 def tree_reservation(task_kind: str, admitted: int | str) -> int:
     """What a Task of this kind reserves of the Host tree's budget while it runs
-    (`TASK_LEASES.bind_tree_budget`): a research experiment its admitted kept workers at one
+    (`TASK_LEASES.bind_tree_memory`): a research experiment its admitted kept workers at one
     worker's registered bytes, none when its tree could not be read (its workers then refuse
     by that reason); another kind reserves none, and what it holds counts as the meter reads it."""
     if task_kind != RESEARCH_EXPERIMENT_TASK_KIND or isinstance(admitted, str):
@@ -201,7 +218,7 @@ def tree_reservation(task_kind: str, admitted: int | str) -> int:
     return admitted * spawn.kept_worker_bytes()
 
 
-def _host_tree() -> tuple[int, int] | str | None:
+def _host_tree() -> spawn.TreeReading:
     """What the Host's tree holds, as the one meter reads it, and its budget; None while no
     budget is configured; else why the budget or the reading could not be read, which stops
     the admission it decides and is never taken for an absent budget."""
@@ -209,20 +226,13 @@ def _host_tree() -> tuple[int, int] | str | None:
         budget = spawn.tree_memory("host").budget_bytes
     except (OSError, LookupError, ValueError) as error:
         return f"the Host's tree budget could not be read ({error})"
-    if budget is None:
-        return None
-    reading = memory_reading()
-    if reading is None:
-        return f"the Host's tree could not be read against its {budget} bytes"
-    if reading["unread"]:  # its sum omits what those live processes hold
-        return f"the Host's tree read is incomplete: {len(reading['unread'])} processes unread"
-    return reading["private_bytes"], budget
+    return spawn.held_within(budget, _held_bytes)
 
 
 def _reserve_refusal() -> str | None:
     """Why the machine admits no Task beside the ones running: available memory below the OS
     reserve; else None. An ordinary Task's room in the Host's tree is the lease's
-    (`TASK_LEASES.bind_tree_budget`)."""
+    (`TASK_LEASES.bind_tree_memory`)."""
     return "available memory is below the OS reserve" if resident_memory_pressure() else None
 
 
@@ -581,7 +591,7 @@ class WorkspaceApplicationSession:
         kept = task.task_kind in (RESEARCH_EXPERIMENT_TASK_KIND, _MODEL_TRAINING)
         granted_width: list[int | str] = [0]
 
-        def reserve(tree: tuple[int, int] | str | None, granted_cores: int) -> int:
+        def reserve(tree: spawn.TreeReading, granted_cores: int) -> int:
             granted_width[0] = _width_beside(tree, worker_processes(granted_cores))
             return tree_reservation(task.task_kind, granted_width[0])
 
@@ -687,6 +697,18 @@ class WorkspaceApplicationSession:
         so every edit here refused the recovery of every waiting Task.
         """
         return str(canonical_hash({"implementation": implementation_hash}))
+
+    def workflow_compatibility(
+        self, task: TaskRecord, *, contract: str, workflow: str
+    ) -> TaskExecutionCompatibility:
+        """What a recovery must still match, for a Task whose policy is its own workflow."""
+        return TaskExecutionCompatibility.create(
+            task_contract_hash=contract,
+            workflow_definition_hash=task.plan.workflow_definition_hash,
+            input_schema_id=task.input.input_schema_id,
+            domain_policy_hash=workflow,
+            framework_identity_hash=self.execution_identity(workflow),
+        )
 
     @classmethod
     def acquire(

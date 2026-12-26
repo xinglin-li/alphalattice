@@ -129,8 +129,11 @@ class ColdFeatureWrites:
         reservation = None
         if retain and spawn.held_memory() is not None:
             # The next batch can use the writer instance's existing memory allowance.
-            reservation = spawn.reserve_host_tree_memory(MEMORY_LIMIT_BYTES, on_close=lambda: None)
-            retain = reservation is not None
+            outcome, reservation = spawn.reserve_host_tree_memory(
+                MEMORY_LIMIT_BYTES, on_close=lambda: None
+            )
+            # refused (no room in the Host's budget) or unprovable: the writer's own transaction
+            retain = outcome == "admitted"
         try:
             if not retain:
                 # Leave this batch to the bounded writer's own transaction.

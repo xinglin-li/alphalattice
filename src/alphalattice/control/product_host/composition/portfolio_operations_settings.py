@@ -69,6 +69,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.goals import (
     GoalAcceptedAnswerReceipt,
+    is_first_use,
 )
 from alphalattice.interface.local_application.native_bridge import (
     set_usage_reading,
@@ -430,7 +431,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                     else None
                 )
                 first_use = (
-                    goal if goal is not None and goal.declaration.kind == "FIRST_USE" else None
+                    goal if goal is not None and is_first_use(goal.declaration.kind) else None
                 )
                 step = ROAD_STEP.get()
                 owned_road = (
@@ -472,7 +473,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                         qid, question = pending
                         reading["pending_analyst_reads"] = (
                             evidence_review_bundles.analyst_reads_offer(
-                                {**question, "question_id": qid}
+                                {**question, "question_id": qid}, on_the_page=self.page_open()
                             )
                         )
                 return reading
@@ -489,7 +490,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                 relayed_by=f"{provenance.vendor}:{provenance.session}"
                 if relayed and provenance
                 else None,
-                issued=provenance.analyst_read_limit if relayed and provenance else None,
+                issued=provenance.analyst_read_limit if provenance else None,
             )
         if operation == "SESSION_USAGE_READ":
             # Optional reading: a missing reader or a failed read never refuses research.

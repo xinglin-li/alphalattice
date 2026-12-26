@@ -102,7 +102,7 @@ def test_population_refusal_does_not_become_an_empty_diagnoser_retry(tmp_path):
         failure_reasons=("PANEL_SECTOR_BELOW_MINIMUM",),
     )
     assert owner._handle_governance_result(
-        SimpleNamespace(result=result),
+        SimpleNamespace(result=result, sector_source=None),
         maintenance_id=None,
         request=None,
         observed_at=NOW,

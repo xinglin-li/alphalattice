@@ -3,6 +3,7 @@
 import json
 from contextlib import nullcontext
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -66,10 +67,14 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
     manifest = ".claude-plugin/plugin.json"
     (source / manifest).write_text(json.dumps(installed), encoding="utf-8")
     settings = SETTINGS | {"plugin_files": [*SETTINGS["plugin_files"], ".claude-plugin"]}
+
+    def boot(local_wheel):
+        return [local_wheel.as_uri(), install_smoke.sha256(local_wheel.read_bytes())]
+
     monkeypatch.setattr(
         install_smoke,
         "local_boot",
-        lambda local_wheel: {"command": "uv", "args": ["--from", local_wheel.as_uri()]},
+        lambda local_wheel: {"command": "uv", "args": boot(local_wheel)},
     )
 
     folder = real.make_folder(
@@ -82,9 +87,31 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
     release_manifest = json.loads((folder.parent / "plugin-candidate" / manifest).read_bytes())
     assert release_manifest["mcpServers"]["alphalattice"] == {
         "command": "uv",
-        "args": ["--from", (folder / wheel.name).as_uri()],
+        "args": boot(folder / wheel.name),
+        "startup_timeout_sec": install_smoke.NATIVE_STARTUP_SECONDS,
+        "tool_timeout_sec": install_smoke.NATIVE_TOOL_SECONDS,
+        "enabled_tools": [*install_smoke.CODEX_TOOLS],
+        "env_vars": [*install_smoke.CODEX_VARIABLES],
     }
     assert json.loads((source / manifest).read_bytes()) == installed
+    # The folder upgraded since: its next day's plugin is the release and the one wheel it holds.
+    (folder / manifest).parent.mkdir()
+    (folder / manifest).write_text(json.dumps(installed | {"version": "2"}), encoding="utf-8")
+    follow = partial(real.follow_wheel, folder.parent, settings, sha256=install_smoke.sha256)
+    follow(None)  # the wheel it names stands: left as it is
+    later = (folder / wheel.name).rename(folder / "alphalattice-2-py3-none-any.whl")
+    later.write_bytes(b"later")
+    with pytest.raises(FileNotFoundError):  # a failed upgrade leaves the binding as it was
+        follow(lambda *_: (tmp_path / "no-runtime-file").read_bytes())
+    candidate = folder.parent / "plugin-candidate" / manifest
+    assert json.loads(candidate.read_bytes()) == release_manifest
+    follow(install_smoke.pin_plugin)
+    followed = json.loads((folder.parent / "plugin-candidate" / manifest).read_bytes())
+    assert followed["version"] == "2"
+    assert followed["mcpServers"]["alphalattice"]["args"] == boot(later)
+    (folder / wheel.name).write_bytes(b"wheel")
+    with pytest.raises(ValueError, match=r"wheel_unproved: .* holds 2 wheels"):
+        follow(install_smoke.pin_plugin)
     pinned: list[tuple[Path, ...]] = []  # the release folder's Codex server, bound to its files
     made = real.make_folder(
         tmp_path / "pinned", source, wheel, SETTINGS, None, lambda *given: pinned.append(given)

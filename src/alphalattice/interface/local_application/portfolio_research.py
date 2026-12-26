@@ -20,6 +20,7 @@ them.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, fields
@@ -56,7 +57,11 @@ from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution.bundles import AgentRole
 
 from .portfolio_request_fields import FIELD_OWNER, request_fields
-from .portfolio_request_fields.contracts import PortfolioResearchOperation, RequestFieldModel
+from .portfolio_request_fields.contracts import (
+    DECISION_CHOICE,
+    PortfolioResearchOperation,
+    RequestFieldModel,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -72,6 +77,7 @@ if TYPE_CHECKING:
     )
 
     from .portfolio_request_fields.goals import CommitteeMessage as CommitteeMessage
+    from .portfolio_request_fields.portfolio import ConsideredIdea
     from .portfolio_request_fields.research import (
         FactorCurationChoice as FactorCurationChoice,
     )
@@ -159,9 +165,8 @@ Each owner refuses every other caller, an Agent's included, unless the request r
 yes (`person_confirmation`, `PERSON_DECISIONS`) (LS1, OW12). The CLI marks each, so an agent asks
 the person in one line first; a test holds this set to the owners' refusals.
 
-Data change confirmation reads its plan kind: membership requires the person's approval,
-while an exactly scoped full-history audit also admits the installed agent. It is not
-unconditionally person-only (person-stops row 49).
+Data change confirmation reads its plan kind: a membership change requires the person's approval.
+A stored price is nobody's decision, so no update proposes one.
 """
 
 FIRST_USE_STEPS: Final[frozenset[str]] = frozenset(
@@ -184,10 +189,53 @@ person deactivates in one click. A deactivation, a model's
 or Feature's activation, a storage decision, an automation, a revocation and anything paid stay a
 person's."""
 
-PERSON_DECISIONS: Final[frozenset[str]] = PERSON_ONLY | FIRST_USE_STEPS
+LEAD_STEP_OPERATIONS: Final[frozenset[str]] = FIRST_USE_STEPS | {
+    # What a step reads on its way.
+    "CONTROLS",
+    "DATA_ISSUES",
+    "EVIDENCE_CRO",
+    "EXPERIMENT_CONTROLS",
+    "GOAL_SHOW",
+    "RESEARCH_STRATEGY_CONTROLS",
+    "RESEARCH_STRATEGY_READBACK",
+    "ROAD_PROPOSE",
+    "STATUS",
+    "WORKSPACE_SHOW",
+    # `first-use prepare` joining its own goal, then its data, studies, strategy and book.
+    "GOAL_OPEN",
+    "WORKSPACE_PREPARE_PLAN",
+    "MODEL_TRAINING_INPUT_PLAN",
+    "MODEL_TRAINING_INPUT_PREPARE",
+    "EXPERIMENT_PLAN",
+    "EXPERIMENT_RUN",
+    "RESEARCH_STRATEGY_PLAN",
+    "RESEARCH_STRATEGY_PREPARE",
+    "RESEARCH_STRATEGY_INSTALL",
+    "RUN",
+    # Its own review alone.
+    "ROAD_RUN",
+    "AGENT_ANSWER_SUBMIT",
+}
+"""Every operation a first use's lead may send with nobody asked, by the steps that send it
+(`lead_steps.STEPS`). The Host refuses any other by name (`covers_lead_step`): an operation that
+no line here names is let through by nothing."""
+
+TRYOUT_STEPS: Final[frozenset[str]] = frozenset(
+    {
+        "NETWORK_ACCESS_SET",
+        "WORKSPACE_PREPARE_CONFIRM",
+        "EVIDENCE_CONSENT_SET",
+        "EVIDENCE_INSTALL",
+    }
+)
+"""The person's steps a five-minute trial's goal delegates to the agent that runs it: what it
+downloads. A trial decides no data issue and activates nothing."""
+
+PERSON_DECISIONS: Final[frozenset[str]] = PERSON_ONLY | FIRST_USE_STEPS | {"STRATEGY_DEPLOY"}
 """The person's decisions an agent sends with the person's yes, asked in one line
-(`person_confirmation`): each person-only operation, and each first-use step outside its goal's
-delegation. A paid action or a real order never joins it."""
+(`person_confirmation`): each person-only operation, each first-use step outside its goal's
+delegation, and a strategy's deployment, which anyone may ask about and only the person's yes to
+its terms starts. A paid action or a real order never joins it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,12 +251,20 @@ class PortfolioResearchOperationRequest:
     goal_reference: dict[str, Any] | None = None
     goal_statement: dict[str, Any] | None = None
     goal_submission: dict[str, Any] | None = None
+    person_sentence: str | None = None
+    from_step: str | None = None
     change_reason: str | None = None
+    opening_asks: bool | None = None
     history_limit: int | None = None
     history_cursor: str | None = None
     history_entry_id: str | None = None
     history_kind: str | None = None
     history_as_of: str | None = None
+    record_id: str | None = None
+    record_export: bool | None = None
+    record_kind: str | None = None
+    record_state: str | None = None
+    record_words: str | None = None
     experience_hypothesis: str | None = None
     experience_method: str | None = None
     experience_workspace: str | None = None
@@ -262,6 +318,8 @@ class PortfolioResearchOperationRequest:
     portfolio_scope: Literal["holdings"] | None = None
     spec: dict[str, object] | None = None
     strategy_package_id: str | None = None
+    strategy_name: str | None = None
+    strategy_replaced: str | None = None
     component_id: str | None = None
     model_lifecycle: Literal["LIGHT", "FULL"] | None = None
     """A component's lifecycle: the light default, or the component's FULL lifecycle by name."""
@@ -275,6 +333,7 @@ class PortfolioResearchOperationRequest:
     remedy: Literal["CANCEL", "RECOVER", "REPLAN"] | None = None
     """The remedy the Host offered for that incident, chosen."""
     result_hash: str | None = None
+    tryout_ranking_hash: str | None = None
     left_result_hash: str | None = None
     right_result_hash: str | None = None
     candidate_hash: str | None = None
@@ -336,6 +395,11 @@ class PortfolioResearchOperationRequest:
     """The page of a book ledger's groups (`EVIDENCE_LEDGER`), from 1."""
     documents_page: int | None = None
     """The page of the workspace's retained documents (`EVIDENCE_DOCUMENTS`), from 1."""
+    filing_question: dict[str, Any] | None = None
+    filing_search_id: UUID | None = None
+    filing_quotes: dict[str, str | None] | None = None
+    """What a list's filings are asked (`EVIDENCE_SEARCH`), and the sentences that answer it
+    (`EVIDENCE_QUOTE`)."""
     citation_entity_id: str | None = None
     citation_unit_id: str | None = None
     citation_page: int | None = None
@@ -363,11 +427,20 @@ class PortfolioResearchOperationRequest:
     positions_date: str | None = None
     """The trade date whose positions an update is planned for; its as-of is the close before."""
     formation_session: str | None = None
+    first_day: str | None = None
+    last_day: str | None = None
+    strategy_file: str | None = None
+    strategy_idea: str | None = None
+    strategy_label: str | None = None
+    strategy_chance: float | None = None
+    changed_from: str | None = None
+    strategy_change: str | None = None
+    strategy_considered: tuple[ConsideredIdea, ...] | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None
     decision_id: UUID | None = None
-    decision_answer: Literal["approve", "decline"] | None = None
+    decision_answer: str | None = None
     evidence_documents_per_issuer: int | None = None
     evidence_total_documents: int | None = None
     evidence_total_bytes: int | None = None
@@ -430,9 +503,8 @@ class PortfolioResearchOperationRequest:
         if self.operation == "DECISION_ANSWER":
             if self.decision_id is not None and not isinstance(self.decision_id, UUID):
                 raise LocalApplicationError("door.decision_id_invalid")
-            if self.decision_answer is not None and self.decision_answer not in (
-                "approve",
-                "decline",
+            if self.decision_answer is not None and not re.fullmatch(
+                DECISION_CHOICE, self.decision_answer
             ):
                 raise LocalApplicationError("door.decision_answer_invalid")
         if (self.recovery_task_id is None) != (self.recovery_task_hash is None):
@@ -472,6 +544,16 @@ class PortfolioResearchOperationRequest:
                     "committee_message",
                     goals.CommitteeMessage.model_validate(self.committee_message),
                 )
+        if self.strategy_considered:
+            from .portfolio_request_fields import portfolio  # lazy: a judged file's entry
+
+            object.__setattr__(
+                self,
+                "strategy_considered",
+                tuple(
+                    portfolio.ConsideredIdea.model_validate(one) for one in self.strategy_considered
+                ),
+            )
         if self.person_confirmation is not None and not isinstance(
             self.person_confirmation, PersonConfirmation
         ):

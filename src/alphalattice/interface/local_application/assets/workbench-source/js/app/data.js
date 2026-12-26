@@ -2,6 +2,8 @@
 const Data = (() => {
   let source = null;
   let portfolioPerformanceMode = 'historical';
+  let portfolioUpdate = ''; // the earlier update whose day the forward reading stands at
+  let accepted = {mode: 'historical', update: ''}; // the reading `source` holds, which an abandoned open leaves standing
   let status = source ? 'ready' : 'empty', error = '', generation = 0, loader = null;
   let workspaceStatus = 'loading', workspaceError = '', workspaceReopen = false;
   const REOPEN = 'REOPEN_FROM_LAUNCH_URL'; // HB: the Host issues a session only through the URL it printed at launch
@@ -15,8 +17,12 @@ const Data = (() => {
   let taskOwners = new Map();
   let experiments = null, experimentsError = '', experimentRefusals = []; // declared parameters and unreadable per-Task plans from one listing
   let preparation = null; // the preparation owner's readback: with the session, then as the scene re-reads it
-  let home = {key: '', selection: null, value: null, error: null, loading: false}, homeVersion = 0;
+  let home = {key: '', value: null, goal: undefined, error: null, loading: false}, homeVersion = 0;
   let decisions = null, decisionsError = ''; // U5: what waits on a person, the Host's one answer (PENDING_DECISIONS)
+  let decisionsReading = false; // the first answer is on its way: its place says so, and nothing is counted from its absence
+  let decisionsEntry = null; // the bare entry an upgrade in that answer still opens in place of, while its reader has not moved
+  const decisionsPending = () => decisionsReading && !decisions && !decisionsError;
+  const undecidedTasks = () => activeTasks.filter(task => taskAttention(task)?.unresolved === true);
   // A comparison is identified by A, B and the holdings date it was requested at (`comparisonKey`);
   // a response is kept only while that identity is still the selection.
   let comparison = null, comparisonStatus = 'empty', comparisonError = '', comparisonGeneration = 0, comparisonText = '', comparisonKey = null;
@@ -33,7 +39,6 @@ const Data = (() => {
   const beginNavigation = () => {
     if (comparisonStatus === 'loading') resetComparison();
     const ticket = ++navigationGeneration;
-    if (typeof Portfolio !== 'undefined') Portfolio.refreshSessionReading?.();
     return ticket;
   };
   const readingObject = () => typeof readingAddress === 'function' ? readingAddress() : (typeof routeObject === 'function' ? routeObject() : null);
@@ -41,24 +46,25 @@ const Data = (() => {
   const navigationCurrent = (ticket) => typeof ticket === 'number' ? ticket === navigationGeneration
     : ticket.generation === navigationGeneration && ticket.page === app.page && ticket.object === readingObject();
   const portfolioReading = () => opening?.inPlace && opening.ticket === generation && navigationCurrent(opening.navigation)
-    && app.page === 'portfolio' && app.book === opening.task ? opening : null;
+    && DATA_PAGES.has(app.page) && app.book === opening.task ? opening : null;
   // Share only an unfinished wire read, not its accepted value or a mutation. Each caller
   // still checks its own generation and refusal policy before accepting the owner's answer.
   // A cancelled subscriber leaves immediately; the wire stops only after its last reader.
   const reads = new Map();
   function wireRead(path, signal) {
     if (signal?.aborted) return Promise.reject(cancelled());
-    let wire = reads.get(path);
+    const language = viewerLanguage(), key = language + ':' + path;
+    let wire = reads.get(key);
     if (!wire) {
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       wire = {controller, readers: 0, settled: false, pending: null};
-      reads.set(path, wire);
+      reads.set(key, wire);
       wire.pending = (async () => {
-        const response = await fetch(path, {credentials: 'same-origin', headers: {Accept: acceptedMedia}, ...(controller ? {signal: controller.signal} : {})});
+        const response = await fetch(path, {credentials: 'same-origin', headers: {Accept: acceptedMedia, 'X-Alphalattice-Language': language}, ...(controller ? {signal: controller.signal} : {})});
         return {ok: response.ok, status: response.status, headers: response.headers, text: await response.text()};
       })().finally(() => {
         wire.settled = true;
-        if (reads.get(path) === wire) reads.delete(path);
+        if (reads.get(key) === wire) reads.delete(key);
       });
     }
     wire.readers++;
@@ -71,7 +77,7 @@ const Data = (() => {
         wire.readers--;
         if (!wire.readers && !wire.settled) {
           // A revisit starts a fresh wire even if the abandoned transport settles late.
-          if (reads.get(path) === wire) reads.delete(path);
+          if (reads.get(key) === wire) reads.delete(key);
           wire.controller?.abort();
         }
         complete(value);
@@ -82,67 +88,31 @@ const Data = (() => {
       if (signal?.aborted) abort();
     });
   }
+  /* The Host works on one answer at a time, so what a page stands on is asked for first. What the side and the head say besides
+   * waits until none of it is under way: a page asks for its next part as it draws the one before. */
+  const OWN = /^\w+:\/api\/(workbench\/|session\b|research-history\b|experiments$|data-update\b|workspace\/data-issues\b)/, PATIENCE = 6000;
+  async function afterOwn() {
+    const until = Date.now() + PATIENCE, own = () => [...reads].filter(([key]) => OWN.test(key)).map(([, wire]) => wire.pending);
+    for (let waits = own(); waits.length && Date.now() < until; waits = own()) {
+      let bell;
+      await Promise.race([Promise.allSettled(waits), new Promise((go) => { bell = setTimeout(go, until - Date.now()); })]);
+      clearTimeout(bell);
+      await new Promise((go) => setTimeout(go, 0)); // the answer's page is drawn, and has asked for what it wants next
+    }
+  }
   const get = (key, fallback) => source?.[key] !== undefined ? source[key] : fallback;
-  const showingForwardPerformance = () => app.page === 'portfolio' && portfolioPerformanceMode === 'forward';
-  const showingRollingPerformance = () => app.page === 'portfolio' && portfolioPerformanceMode === 'historical' && Boolean(source?.rolling_performance);
   const forwardPerformance = () => source?.forward_performance || null;
   const rollingPerformance = () => source?.rolling_performance || null;
-  const performanceMetricFields = {total: 'cumulative_return', annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino'};
-  const forwardMetricFields = {annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino'};
-  const percentageMetrics = new Set(['total', 'annual', 'vol', 'drawdown']);
-  const metricAbsenceWords = {
-    INSUFFICIENT_REALIZED_OBSERVATIONS: 'Fewer than two settled outcomes were recorded',
-    ZERO_DOWNSIDE_DEVIATION: 'The recorded outcomes have zero downside deviation',
-    NONFINITE_DERIVED_METRIC: 'The owner did not report a finite value',
-  };
-  const metricAbsences = (supplied, fields = performanceMetricFields) => Object.fromEntries(Object.entries(fields).filter(([, field]) => Object.hasOwn(supplied || {}, field)).map(([, field]) => {
-    const value = supplied[field];
-    return [field, typeof value === 'string' ? {reason: value, detail: metricAbsenceWords[value] || ''} : value];
-  }));
-  function performanceMetrics() {
-    if (showingForwardPerformance()) {
-      const forward = forwardPerformance();
-      if (forward?.available !== true) return {};
-      const supplied = forward.selected_window_metrics || {};
-      // The owner publishes fractions; these are percentage-number display values, as in the
-      // historical projection. Sharpe and Sortino remain ratios.
-      return Object.fromEntries(Object.entries(forwardMetricFields).filter(([, field]) => Object.hasOwn(supplied, field)).map(([key, field]) => [key, percentageMetrics.has(key) && Number.isFinite(supplied[field]) ? supplied[field] * 100 : supplied[field]]));
-    }
-    if (!showingRollingPerformance()) return get('metrics', {});
-    const supplied = rollingPerformance()?.metrics || {};
-    // The owner publishes fractions; these are percentage-number display values, as in the
-    // report projection. Ratios remain ratios.
-    return Object.fromEntries(Object.entries(performanceMetricFields).filter(([, field]) => Object.hasOwn(supplied, field)).map(([key, field]) => [key, percentageMetrics.has(key) && Number.isFinite(supplied[field]) ? supplied[field] * 100 : supplied[field]]));
+  /* How far the working data reach: read when a fact or the research data first name it, since the opening waits for
+   * nothing it does not show. The data page hands on what it reads, and a new connection reads it again. */
+  let working = null;
+  function setWorking(body) { working = body?.after || body?.inputs || body || {}; }
+  function ensure() { // once
+    if (working || workspaceStatus !== 'ready') return;
+    const asked = working = {};
+    void read('/api/data-update').then((v) => { if (working === asked) { setWorking(v); refresh(); } }).catch(() => {}); // unread, the date is not said
   }
-  function performanceMetricAbsences() {
-    if (showingForwardPerformance()) {
-      const forward = forwardPerformance();
-      return forward?.available === true ? metricAbsences(forward.selected_window_metric_absences || {}, forwardMetricFields) : {};
-    }
-    if (!showingRollingPerformance()) return get('metricAbsences', {});
-    return metricAbsences(rollingPerformance()?.metric_absences || {});
-  }
-  function performanceSeries() {
-    if (showingForwardPerformance()) {
-      const forward = forwardPerformance();
-      if (forward?.available !== true || !Array.isArray(forward.series)) return [];
-      // These are display aliases for the chart owner; the source return remains the exact
-      // per-session net_simple_return supplied by Portfolio. No indexed curve is derived here.
-      return forward.series.map((row) => ({...row, date: row.holding_end_session, daily: Number.isFinite(row.net_simple_return) ? row.net_simple_return * 100 : null, benchmark: null, benchmarkDaily: null}));
-    }
-    if (!showingRollingPerformance()) return get('series', []);
-    const rolling = rollingPerformance(), baseByDate = new Map((get('series', []) || []).map((row) => [row.date, row]));
-    if (!Array.isArray(rolling?.curve)) return get('series', []);
-    // The rolling owner supplies its curve and its cumulative value. The old benchmark is
-    // carried only on exact formation dates present in the saved report; a new date stays empty.
-    return rolling.curve.map((row) => {
-      const date = row.formation_session, base = baseByDate.get(date);
-      const benchmark = Object.hasOwn(row, 'benchmark') ? row.benchmark : base?.benchmark ?? null;
-      const benchmarkDaily = Object.hasOwn(row, 'benchmarkDaily') ? row.benchmarkDaily : Number.isFinite(row.benchmark_simple_return) ? row.benchmark_simple_return * 100 : base?.benchmarkDaily ?? null;
-      return {...row, date, daily: Number.isFinite(row.net_simple_return) ? row.net_simple_return * 100 : null, benchmark: benchmark ?? null, benchmarkDaily: benchmarkDaily ?? null};
-    });
-  }
-  const workingInputs = () => {const v=workspace?.research_context?.data_update;return v?.after || v?.inputs || v || {};};
+  const workingInputs = () => { ensure(); return working || {}; };
   // A repaint replaces only the sections that changed; a page not yet painted, or a page that
   // changed, is rendered whole (patchMain falls back to render for those).
   const refresh = () => { if (!document.body.dataset.page) return; (typeof patchMain === 'function' ? patchMain : render)(); };
@@ -170,8 +140,7 @@ const Data = (() => {
   function leavePage(page) {
     if (readVisit?.page !== page) return;
     readVisit.controller?.abort(); readVisit = null;
-    if(opening){generation++;opening=null;status=source?'ready':'empty';error='';if(source?.subject)app.session=source.subject.session;}
-    if (typeof Portfolio !== 'undefined') Portfolio.refreshSessionReading?.();
+    if(opening){generation++;opening=null;status=source?'ready':'empty';error='';if(source?.subject)app.session=source.subject.session;portfolioPerformanceMode=accepted.mode;portfolioUpdate=accepted.update;}
     if(comparisonStatus==='loading')resetComparison();
     if(riskLinks.links===null)riskLinks={task:null,links:null,error:''};
   }
@@ -190,6 +159,7 @@ const Data = (() => {
   }
   const jsonMedia = 'application/json', problemMedia = 'application/problem+json';
   const acceptedMedia = `${jsonMedia}, ${problemMedia}`;
+  const viewerLanguage = () => typeof I18N !== 'undefined' && I18N.zh ? 'zh' : 'en';
   const mediaType = response => response.headers?.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
   function decodeAnswer(text, media) {
     if (media === jsonMedia) return JSON.parse(text);
@@ -210,7 +180,8 @@ const Data = (() => {
     let response;
     try {
       response = payload === undefined ? await wireRead(path, signal) : await fetch(path, {credentials: 'same-origin', method: 'POST',
-        headers: {Accept: acceptedMedia, 'Content-Type': jsonMedia, 'X-Alphalattice-Session': sessionToken}, body: JSON.stringify(payload)});
+        headers: {Accept: acceptedMedia, 'Content-Type': jsonMedia, 'X-Alphalattice-Session': sessionToken,
+          'X-Alphalattice-Language': viewerLanguage()}, body: JSON.stringify(payload)});
     } catch (e) {
       if (e.name === 'AbortError' || signal?.aborted) throw cancelled();
       // No answer at all (the service stopped or is restarting, or the path to it is gone):
@@ -417,15 +388,14 @@ const Data = (() => {
   function acceptSource(value, keepReadingPlace = false) {
     source = value && typeof value === 'object' ? value : null;
     status = source ? 'ready' : 'empty';
+    accepted = {mode: portfolioPerformanceMode, update: portfolioUpdate};
     if (!source?.subject) return;
     app.book = source.subject.task_id;
     app.input = source.subject.input_id;
     app.session = source.subject.session;
-    if (!keepReadingPlace) { app.holdingFocus = null; if (Window.inspectorMode() === 'holding') Window.closeInspector(false); } // another book: its holding closes; a new date of the same book keeps it (Portfolio.followHolding)
-    app.holdingsPage = 0;
     if (!keepReadingPlace) {
       Inspect.resetWindow();
-      Inspect.selectObservation(Math.max(0, (performanceSeries().length || 1) - 1));
+      Inspect.selectObservation(Math.max(0, (get('series', []).length || 1) - 1));
     }
   }
   async function settle(ticket, next) {
@@ -481,6 +451,10 @@ const Data = (() => {
   const RUN_KINDS = {update: new Set(['workspace_data_update', 'workspace_preparation'])};
   // A Task stopped for a data decision is waiting for it (A2A's input-required), not broken.
   const decisionOwed = (v) => v.lifecycle === 'BLOCKED' && (v.latest_failure_code || v.failure_code) === 'data.truth_review_required';
+  /* Whether the Daily waits for a price only a person can judge: the update its schedule says it ran stopped for one. A
+   * person's own update runs the same operation and stops on the same code, so nothing else tells them apart; null while
+   * the schedule is not read. */
+  const dailyHeld = ({value, refused}) => !value || refused ? null : value.status !== 'DISABLED' && undecidedTasks().some((v) => v.task_id === value.last_attempt_in_service?.outcome?.task_id && decisionOwed(v));
   function runsOf(kind = 'task') {
     if (kind === 'session') return typeof LiveTeam !== 'undefined' && LiveTeam.runs ? LiveTeam.runs() : [];
     const starter = (id) => (typeof LiveActivity !== 'undefined' && LiveActivity.starterOf ? LiveActivity.starterOf(id) : '');
@@ -510,7 +484,10 @@ const Data = (() => {
    * keeps the rows it had and says it was not read. */
   async function refreshDecisions() {
     const ticket = ++decisionsGeneration;
+    decisionsReading = true;
     try {
+      await afterOwn();
+      if (ticket !== decisionsGeneration) return;
       const value = await read('/api/decisions');
       if (ticket !== decisionsGeneration) return;
       decisions = value.decisions || []; decisionsError = '';
@@ -518,7 +495,12 @@ const Data = (() => {
       if (ticket !== decisionsGeneration) return;
       decisionsError = String(reason?.message || reason);
     }
+    decisionsReading = false;
+    const entry = decisionsEntry;
+    decisionsEntry = null;
+    if (entry && !decisionsError && upgradeWaits() && navigationCurrent(entry)) { app.page = 'upgrade'; replaceHash({page: 'upgrade'}); }
   }
+  const upgradeWaits = () => Boolean(decisions?.some(d => d.kind === 'UPGRADE'));
   async function readHistory(query, ticket) {
     try {
       const value = await read('/api/research-history?' + query);
@@ -564,7 +546,7 @@ const Data = (() => {
     if (!bareEntry(h, q)) return null;
     if (workspace?.execution_mode === 'UPGRADE') return 'upgrade'; // the Host serves only its first start's plan
     if (h.get('follow') || preparation && !preparation.inputs?.length) return 'overview';
-    return decisions?.some(d => d.kind === 'UPGRADE') ? 'upgrade' : null;
+    return upgradeWaits() ? 'upgrade' : null;
   }
   async function connect() {
     const ticket = ++connectionGeneration;
@@ -573,12 +555,19 @@ const Data = (() => {
     // repaints once the owners have answered, so nothing blinks or restarts.
     const again = workspaceStatus === 'ready';
     if (!again) { workspaceStatus = 'loading'; refresh(); }
-    workspaceError = ''; workspaceReopen = false;
+    workspaceError = ''; workspaceReopen = false; decisionsEntry = null; working = null;
     try {
       // (the latency table): the history and experiments reads need nothing from the
-      // session and start beside it; the object's own read waits for it (the page's admission)
-      const [session] = await Promise.all([read('/api/session?context=1'), refreshHistory(), refreshDecisions()]);
+      // session and start beside it; the object's own read waits for it (the page's admission).
+      // What waits on a person starts with them and the page does not wait for it: its own
+      // place says it is being read, and the answer repaints that place when it comes.
+      const first = Promise.all([read('/api/session?context=1'), refreshHistory()]);
+      void refreshDecisions().then(() => { if (ticket === connectionGeneration && workspaceStatus === 'ready') refresh(); });
+      const [session] = await first;
       if (ticket !== connectionGeneration) return;
+      // Pressed on another site's page, the launch link opens the page without the cookie it has just set (SameSite=Strict),
+      // so as the Host serves it to anyone: a trial's is asked for once more, and comes with its label.
+      if (session.workspace_purpose === 'TRYOUT' && !document.getElementById('tryout-banner') && performance.getEntriesByType('navigation')[0]?.type !== 'reload') { location.reload(); return; }
       const {session_token: token, ...safe} = session;
       sessionToken = token;
       workspace = safe;
@@ -587,8 +576,6 @@ const Data = (() => {
       setTasks(context.tasks?.tasks || [], context.tasks?.refusals || []);
       app.workspace = safe.workspace_id;
       preparation = context.preparation?.status ? context.preparation : null;
-      app.data = workingInputs().market_through || workingInputs().data_through || '';
-      app.feature = workingInputs().panel_through || '';
       app.tasks = activeTasks;
       workspaceStatus = 'ready';
       // the chrome names the workspace as soon as it is known: a page that patches its sections
@@ -608,6 +595,7 @@ const Data = (() => {
       const entrance = entryPage(h, q);
       if (entrance) { app.page = entrance; replaceHash({page: entrance}); }
       if (bare) navigation = navigationIntent();
+      if (bare && !entrance && decisionsPending()) decisionsEntry = navigation;
       if (!h.get('page') && reviewAddress) {
         // These issued addresses name the owner's exact book, not a latest Portfolio result.
         // Keep missing/empty/mixed fields for its existing typed selector refusals.
@@ -621,7 +609,7 @@ const Data = (() => {
         const studyPage = {'factor.screening-development':'factor','alpha.model-development':'alpha','risk.covariance-development':'risk'}[known?.kind];
         if (studyPage) {app.book='';replaceHash({book:'',session:''});await LiveStudy.open(selected,studyPage);}
         else {
-          const pending = openPortfolio(selected, h.get('session') || q.get('portfolio_session'), h.get('page') || 'portfolio', h.get('compare') || null, null, h.get('performance') === 'forward' || q.get('performance') === 'forward' ? 'forward' : 'historical');
+          const pending = openPortfolio(selected, h.get('session') || q.get('portfolio_session'), h.get('page') || 'portfolio', h.get('compare') || null, null, h.get('performance') === 'forward' || q.get('performance') === 'forward' ? 'forward' : 'historical', null, h.get('forward_update') || '');
           navigation = navigationIntent();
           await pending;
         }
@@ -654,28 +642,29 @@ const Data = (() => {
   /* Open one saved book at one date. The projection is the only read: its verified body already
    * carries the policy and source references the page shows. The comparison member travels with
    * the open and is requested, on the compare page, only once this same open is still current. */
-  function openPortfolio(task, session, page = 'portfolio', compareWith = null, place = null, performanceMode = 'historical', navigation = null) {
+  /* `update` stands a day the book ran at one earlier update; '' at the book's latest. */
+  function openPortfolio(task, session, page = 'portfolio', compareWith = null, place = null, performanceMode = 'historical', navigation = null, update = '') {
     performanceMode = performanceMode === 'forward' ? 'forward' : 'historical';
-    if (opening && navigationCurrent(opening.navigation) && opening.task === task && opening.session === (session || null) && opening.page === page && opening.compareWith === (compareWith || '') && opening.performanceMode === performanceMode) return opening.promise;
-    const pending = readPortfolio(task, session, page, compareWith, place, performanceMode, navigation);
+    if (performanceMode === 'historical') update = '';
+    if (opening && opening.language === viewerLanguage() && navigationCurrent(opening.navigation) && opening.task === task && opening.session === (session || null) && opening.page === page && opening.compareWith === (compareWith || '') && opening.performanceMode === performanceMode && opening.update === update) return opening.promise;
+    const pending = readPortfolio(task, session, page, compareWith, place, performanceMode, navigation, update);
     if (opening) opening.promise = pending;
     return pending;
   }
-  async function readPortfolio(task, session, page, compareWith, place, performanceMode, navigation) {
-    // the same book at another holdings date is a patch of the shown book; the book must be the
+  async function readPortfolio(task, session, page, compareWith, place, performanceMode, navigation, update) {
+    // the same book on another day is a patch of the shown book; the book must be the
     // one shown (`app.book`), not only the one last read -- after the way up the list is shown
     // and the source is still held (2026-09-21, the user's reading: the row did nothing, twice)
-    const sameBookSession = page === 'portfolio' && app.page === 'portfolio' && app.book === task && status === 'ready' && source?.subject?.task_id === task && Boolean(session);
-    const sessionPlace = sameBookSession ? place || {x: typeof scrollX === 'number' ? scrollX : 0, y: typeof scrollY === 'number' ? scrollY : 0} : null;
-    const previous = {source, opened, session: source?.subject?.session || app.session, performanceMode: portfolioPerformanceMode};
-    const intent = {ticket: ++generation, navigation: navigation ?? beginNavigation(), task, session: session || null, page, compareWith: compareWith || '', performanceMode, inPlace: sameBookSession};
-    const holdingsOnlyRead = sameBookSession
+    const sameBook = DATA_PAGES.has(page) && app.page === page && app.book === task && status === 'ready' && source?.subject?.task_id === task;
+    const previous = {source, opened, session: source?.subject?.session || app.session, performanceMode: portfolioPerformanceMode, update: portfolioUpdate};
+    const intent = {ticket: ++generation, navigation: navigation ?? beginNavigation(), task, session: session || null, page, compareWith: compareWith || '', performanceMode, update, language: viewerLanguage(), inPlace: sameBook};
+    const holdingsOnlyRead = sameBook
       && Boolean(session)
       && session !== previous.session
       && intent.performanceMode === 'historical'
       && previous.performanceMode === 'historical';
     opening = opened = intent;
-    portfolioPerformanceMode = intent.performanceMode;
+    portfolioPerformanceMode = intent.performanceMode; portfolioUpdate = update;
     resetComparison();
     if (riskLinks.task !== task) riskLinks = {task: null, links: null, error: ''};
     // This reader writes the book's route in place. The one history entry for the place being
@@ -687,13 +676,14 @@ const Data = (() => {
     const params = {task_id: task};
     if (session) params.portfolio_session = session;
     if (intent.performanceMode === 'forward') params.performance = 'latest';
+    if (update) params.update_task_id = update;
     if (holdingsOnlyRead) params.scope = 'holdings';
-    replaceHash({page, book: task, session: session || '', compare: intent.compareWith, performance: intent.performanceMode === 'forward' ? 'forward' : '', study: '', foundation: ''});
-    if (sameBookSession) {
+    replaceHash({page, book: task, session: session || '', compare: intent.compareWith, performance: intent.performanceMode === 'forward' ? 'forward' : '', forward_update: update, ...(intent.performanceMode === 'forward' || sameBook ? {} : {date: ''}), study: '', foundation: ''});
+    if (sameBook) {
       // The selector and retained rows describe the accepted date until this read answers.
       // The open's requested date still owns rapid steps and supersedes an earlier choice.
       app.session = previous.session;
-      if (typeof Portfolio !== 'undefined') Portfolio.refreshSessionReading?.();
+      refresh();
       try {
         let value = await pageRead('/api/workbench/portfolio?' + new URLSearchParams(params));
         if (intent.ticket !== generation || !navigationCurrent(intent.navigation)) return;
@@ -723,23 +713,21 @@ const Data = (() => {
         if (!value?.subject || value.subject.task_id !== task) throw new Error('portfolio_application.result_readback_mismatch');
         error = '';
         acceptSource(value, true);
-        if (intent.performanceMode === 'forward' || previous.performanceMode !== intent.performanceMode) {
-          Inspect.resetWindow();
-          Inspect.selectObservation(Math.max(0, performanceSeries().length - 1));
-        }
       } catch (reason) {
         if (intent.ticket !== generation || !navigationCurrent(intent.navigation)) return;
-        source = previous.source; opened = previous.opened; opening = null; app.session = previous.session; portfolioPerformanceMode = previous.performanceMode;
-        replaceHash({session: previous.session, performance: previous.performanceMode === 'forward' ? 'forward' : ''});
-        if (typeof Portfolio !== 'undefined') Portfolio.refreshSessionSurface(sessionPlace);
+        source = previous.source; opened = previous.opened; opening = null; app.session = previous.session; portfolioPerformanceMode = previous.performanceMode; portfolioUpdate = previous.update;
+        replaceHash({session: previous.session, performance: previous.performanceMode === 'forward' ? 'forward' : '', forward_update: previous.update});
+        refresh();
+        if (place) laneTo(place);
         notify(t('Session unchanged') + ': ' + String(reason?.message || reason));
         return;
       }
       opening = null;
       if (!navigationCurrent(intent.navigation) || app.book !== task || app.page !== page) return;
-      replaceHash({session: source.subject.session});
-      if (typeof Portfolio !== 'undefined') Portfolio.refreshSessionSurface(sessionPlace);
-      if (typeof Portfolio !== 'undefined') Portfolio.refreshPerformanceSurface();
+      replaceHash({session: source.subject.session, ...(intent.performanceMode === 'forward' ? {} : {date: ''})});
+      refresh();
+      if (place) laneTo(place);
+      if (page === 'compare' && intent.compareWith) await compare(intent.compareWith);
       return;
     }
     await settle(intent.ticket, () => pageRead('/api/workbench/portfolio?' + new URLSearchParams(params)));
@@ -753,8 +741,8 @@ const Data = (() => {
     if (app.page === 'compare' && intent.compareWith) await compare(intent.compareWith); // elsewhere the member is kept and read when the compare page is shown
   }
   async function rereadPortfolioPerformance() {
-    if (portfolioReading() || app.page !== 'portfolio' || document.visibilityState === 'hidden' || status !== 'ready' || source?.subject?.source_kind !== 'INSTALLED_RESULT' || !source?.subject?.task_id) return;
-    return openPortfolio(source.subject.task_id, source.subject.session || null, 'portfolio', app.compareOther || null, null, portfolioPerformanceMode);
+    if (portfolioReading() || !['portfolio', 'performance'].includes(app.page) || document.visibilityState === 'hidden' || status !== 'ready' || source?.subject?.source_kind !== 'INSTALLED_RESULT' || !source?.subject?.task_id) return;
+    return openPortfolio(source.subject.task_id, source.subject.session || null, app.page, app.compareOther || null, null, portfolioPerformanceMode, null, portfolioUpdate);
   }
   taskReaders.add(rereadPortfolioPerformance);
   function resetComparison() {
@@ -818,8 +806,8 @@ const Data = (() => {
     }
     if (!entry) {alertDialog(t('Saved reference unavailable'),t('This exact reference was not discovered. No latest result was selected.'),btn(t('Close'),'close','','button'));return;} // an alert hides its X: its one answer closes it
     if (entry.kind === 'TASK_RECORD' && entry.task_id) return LiveTasks.open(entry.task_id);
-    if(entry.review_publication_hash && entry.book) { if (push) objectEntry('review:' + entry.review_publication_hash); return LiveReview.open(entry.book, entry.review_publication_hash); }
-    if(entry.kind==='CONTINUOUS_UPDATE' && entry.book) { if(push)objectEntry('update:'+entry.book.update_publication_hash); return LiveReview.open(entry.book); }
+    if(entry.review_publication_hash && entry.book) { if (push) objectEntry('review:' + entry.review_publication_hash); return navigate('evidence', {review_selector: JSON.stringify(entry.book), review_publication: entry.review_publication_hash}); }
+    if(entry.kind==='CONTINUOUS_UPDATE' && entry.book) { if(push)objectEntry('update:'+entry.book.update_publication_hash); return navigate('evidence', {review_selector: JSON.stringify(entry.book), review_publication: ''}); }
     const studyPage={'factor.screening-development':'factor','alpha.model-development':'alpha','risk.covariance-development':'risk'}[entry.kind];
     if(studyPage && entry.task_id) { if (push) objectEntry('study:' + entry.task_id); return LiveStudy.open(entry.task_id,studyPage); }
     if (['portfolio.policy-development','INSTALLED_RESULT'].includes(entry.kind) && entry.status === 'SUCCEEDED') {
@@ -892,89 +880,38 @@ const Data = (() => {
   const currentGoal = () => {
     const followed = typeof LiveActivity !== 'undefined' ? LiveActivity.currentGoal?.() : null;
     const exact = hashParams().get('follow')?.startsWith('goal:');
-    if (!exact && home.navigation && navigationCurrent(home.navigation) && home.value) return home.goal || null;
-    return exact ? followed : (home.navigation && navigationCurrent(home.navigation) ? home.goal : null) || (followed?.question ? followed : null) || workspace?.research_context?.goals?.current_goal || null;
+    if (!exact && home.navigation && navigationCurrent(home.navigation) && home.goal !== undefined) return home.goal;
+    return exact ? followed : (followed?.question ? followed : null) || workspace?.research_context?.goals?.current_goal || null;
   };
-  const selectorKey = selector => JSON.stringify(Object.entries(selector || {}).sort(([a], [b]) => a.localeCompare(b)));
-  /* A strategy's latest delivered positions: the newer of its daily update's own, once it
-   * succeeded, and the newest final delivery History records for the same strategy -- so a running
-   * update never hides the positions already delivered, and an automation answer read on an
-   * earlier day never outranks a later delivery History holds. */
-  function deliveredPositions(row) {
-    const u = row?.latest_update;
-    const own = u && (u.lifecycle || u.status) === 'SUCCEEDED' && u.review_selector ? {...row, ...u} : null;
-    const r = row?.strategy_package_id ? histories.find((h) => h.kind === 'CONTINUOUS_UPDATE' && h.status === 'SUCCEEDED' && h.final_delivery === true && h.book && h.strategy_package_id === row.strategy_package_id) : null;
-    const recorded = r ? {...row, task_id: r.task_id, review_selector: r.book, positions_session: r.positions_session} : null;
-    return own && recorded ? (String(recorded.positions_session) > String(own.positions_session) ? recorded : own) : own || recorded;
-  }
-  /* One book's positions and their review, as every page states them (Home, Portfolio, Evidence,
-   * Goals; ST1): the positions an update published, named by their entry session, and their
-   * review -- published when the owner's standing or a CRO review History records names this
-   * exact publication, in review while a CRO review Task admitted for it moves, not reviewed only
-   * where the owner's standing says so; anything else leaves the slot empty. */
-  const REVIEW_TASK = 'chief_risk_officer.portfolio_review';
-  /* A moving CRO review Task admitted for this publication, by the subjects Task Control's recovery
-   * view names (held by LiveTasks, the reader of that view): its id, `null` while a moving review's
-   * subjects are unread or unreadable (the state is then unknown), else ''. */
-  function reviewingTask(hash) {
-    let unknown = false;
-    for (const v of activeTasks) {
-      if (v.task_kind !== REVIEW_TASK || !stateMoving(v.lifecycle)) continue;
-      const named = typeof LiveTasks === 'undefined' ? undefined : LiveTasks.subjectsOf?.(v.task_id);
-      if (named === undefined) unknown = true;
-      else if (named.some((s) => s.update_publication_hash === hash)) return v.task_id;
-    }
-    return unknown ? null : '';
-  }
-  // the owner's standing counts only where it names this exact publication
-  function positionsState(selector, date, standing = null) {
-    const hash = selector?.update_publication_hash;
-    if (!hash && !date) return null;
-    const basis = selector?.position_basis || '';
-    const owned = hash ? (standing?.book_selector?.update_publication_hash === hash ? standing : null) : standing;
-    const recorded = owned?.status === 'REVIEWED' ? {at: owned.published_at, publication: owned.review_publication_hash}
-      : hash ? histories.filter((r) => r.kind === 'CRO_REVIEW' && r.review_publication_hash && r.book?.update_publication_hash === hash).map((r) => ({at: r.recorded_at, publication: r.review_publication_hash}))[0] : null;
-    if (recorded) return {date, selector: selector || null, basis, review: 'reviewed', at: String(recorded.at || '').slice(0, 10), publication: recorded.publication || ''};
-    const task = hash ? reviewingTask(hash) : '';
-    if (task) return {date, selector, basis, review: 'in_review', task};
-    return {date, selector: selector || null, basis, review: task === null ? '' : {NOT_REVIEWED: 'not_reviewed', UNREADABLE: 'unreadable'}[owned?.status] || ''};
-  }
-  /* A book's latest delivered positions with their state, for a page that names the book but reads
-   * no publication of its own (Portfolio's historical tab): the daily update's answer the Home reads,
-   * against History's later deliveries; a standing counts only for the publication it names. */
-  function bookPositions(bookTaskId, standing = null) {
-    const row = typeof Settings === 'undefined' ? null : (Settings.dailyUpdate().value?.runs_forward || []).find((r) => r.book_task_id === bookTaskId);
-    const delivered = deliveredPositions(row);
-    return delivered ? {...positionsState(delivered.review_selector, delivered.positions_session, standing || home.value?.review_standing), book_task_id: bookTaskId} : null; // Home's read of the update, where it names this publication
-  }
-  function observeHome(automation) {
-    if (app.page !== 'overview') return;
-    const goal = currentGoal(), date = goal?.target_date || goal?.declaration?.target_date;
-    const delivered = (automation?.runs_forward || []).map(deliveredPositions).filter(Boolean).sort((a, b) => String(b.positions_session).localeCompare(String(a.positions_session)));
-    const selection = delivered.find(row => row.positions_session === date) || delivered[0];
-    const navigation = navigationIntent(), key = JSON.stringify([selection?.task_id, selectorKey(selection?.review_selector), navigation, homeVersion]);
+  /* The review History records for exactly these positions, the newest first; '' where it records none. */
+  const reviewOf = (selector) => histories.find((r) => r.kind === 'CRO_REVIEW' && r.review_publication_hash && r.book?.update_publication_hash === selector?.update_publication_hash)?.review_publication_hash || '';
+  /* The saved book the day is read of: the one Today's address names, or the group's in view once the day answered is
+   * another's -- a second strategy may run on the same dates. */
+  const dayOf = () => !DATA_PAGES.has(app.page) ? hashParams().get('performance') === 'forward' && hashParams().get('book') || '' : !app.book ? '' : home.of === app.book || home.value && home.value.book_task_id !== app.book ? app.book : '';
+  /* Home's one read: a day's first screen, the latest delivered by default (`/api/workbench/today`), and then
+   * the goal it was made for. A reread of the day on screen keeps what it says until it answers, and so does the
+   * portfolio's group while another day is on its way: the day it names stays the day it shows. */
+  const todayAsked = () => hashParams().get('date') || '';
+  function observeToday() {
+    if (!['overview', 'strategies', 'factor', 'alpha'].includes(app.page) && !DATA_PAGES.has(app.page)) return; // a factor's page and a model's mark what is held
+    const asked = todayAsked(), update = hashParams().get('forward_update') || '', language = I18N.zh ? 'zh' : 'en', navigation = !DATA_PAGES.has(app.page) ? navigationIntent() : navigationGeneration, of = dayOf(), keyOf = (...named) => JSON.stringify([...named, language, navigation, homeVersion]), key = keyOf(asked, update, of);
     if (home.key === key) return;
-    const reading = home = {key, selection, value: null, error: null, loading: Boolean(selection), navigation};
-    if (!selection) return;
-    void Promise.all([
-      pageRead('/api/research-update?' + new URLSearchParams({task_id: selection.task_id})),
-      pageRead('/api/goals?' + new URLSearchParams({task_id: selection.task_id})),
-    ]).then(([value, goals]) => {
-      if (home !== reading || !navigationCurrent(navigation)) return;
-      if (selectorKey(value.review_selector) !== selectorKey(selection.review_selector)) throw new Error('The selected positions changed. Open the current positions.');
-      reading.value = value;
-      reading.goal = goals.current_goal;
-    }).catch(error => { if (home === reading && navigationCurrent(navigation)) reading.error = error; }).finally(() => {
-      if (home === reading && navigationCurrent(navigation)) { reading.loading = false; refresh(); }
-    });
+    const same = home.asked === asked && home.update === update && home.of === of, group = DATA_PAGES.has(app.page), kept = same || group && home.group, reading = home = {key, asked, update, of, group, other: kept && !same, value: kept ? home.value : null, goal: same ? home.goal : undefined, error: null, loading: true, navigation};
+    const current = () => home === reading && navigationCurrent(navigation);
+    void pageRead('/api/workbench/today?' + new URLSearchParams({...(asked ? {date: asked} : {}), ...(update ? {update} : {}), ...(of ? {book: of} : {}), language})).then((value) => {
+      if (!current()) return;
+      reading.value = of && value.status !== 'TODAY' && reading.value ? reading.value : value; reading.other = false; // a book that never ran keeps the day answered, which names its companies
+      if (value.latest && !group && (asked || update || of)) { // the day Today opens by itself needs no name, and one kept would hold the page there tomorrow
+        replaceHash({date: '', forward_update: '', performance: '', book: ''}); Object.assign(reading, {key: keyOf('', '', ''), asked: '', update: '', of: ''});
+      }
+      if (value.selector) void pageRead('/api/goals?' + new URLSearchParams({task_id: value.selector.update_task_id})).then((goals) => { if (current()) { reading.goal = goals.current_goal || null; refresh(); } }).catch(() => {}); // the goal is a fact beside the answer
+    }).catch((error) => { if (current() && error.name !== 'AbortError') reading.error = error; }).finally(() => { if (!current()) return; reading.loading = false; if (!LiveToday.land(reading.value)) refresh(); });
   }
-  const homeOutcome = () => {
-    if (app.page === 'overview' && typeof Settings !== 'undefined') observeHome(Settings.dailyUpdate().value);
-    return home.navigation && navigationCurrent(home.navigation) ? home : {selection: null, value: null, error: null, loading: false};
-  };
+  const today = () => { observeToday(); return home; };
+  const todayAgain = () => { homeVersion++; refresh(); };
   return {
     read: pageRead, readShared: read, visitPage, leavePage, post, route, offers, posts, navigationIntent, navigationCurrent, beginNavigation, uniqueRows, readDocument:pageDocument, postDocument:(path,payload)=>request(path,payload),
-    currentGoal, homeOutcome, observeHome, positionsState, bookPositions, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
+    currentGoal, today, todayAsked, todayAgain, reviewOf, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
     riskLinks: (task) => (task && riskLinks.task === task ? riskLinks.links : null), riskLinkRefusals: (task) => (task && riskLinks.task === task ? riskLinks.refusals || [] : []), get riskLinksError() { return riskLinks.error; },
     discoverRiskLinks: async (task) => { if (await discoverRiskLinks(task)) refresh(); },
     refreshRiskLinks: async (task) => { await discoverRiskLinks(task, true); refresh(); },
@@ -983,7 +920,7 @@ const Data = (() => {
     get workspaceStatus() { return workspaceStatus; }, get workspaceError() { return workspaceError; }, get workspaceReopen() { return workspaceReopen; },
     get comparisonStatus() { return comparisonStatus; }, get comparisonError() { return comparisonError; },
     // Reloading a book repeats the same open: book, shown date, page and comparison member.
-    load, reload: () => workspaceStatus === 'error' ? connect() : opened ? openPortfolio(opened.task, source?.subject?.task_id === opened.task ? source.subject.session : opened.session, app.page, app.compareOther || null, null, opened.performanceMode || 'historical') : (loader ? load(loader) : undefined),
+    load, reload: () => workspaceStatus === 'error' ? connect() : opened ? openPortfolio(opened.task, source?.subject?.task_id === opened.task ? source.subject.session : opened.session, app.page, app.compareOther || null, null, opened.performanceMode || 'historical', null, opened.update || '') : (loader ? load(loader) : undefined),
     workspace: () => workspace?.workspace_id || '',
     workspaceName: () => workspace?.workspace_name || workspace?.workspace_id || '', // its folder, as a person named it
     /* the objects the viewer opened last (the router keeps their keys), then the newest
@@ -991,20 +928,22 @@ const Data = (() => {
     recent: (n = 8) => { const opened = readPreference('objects.recent'), ids = Array.isArray(opened) ? opened.map((k) => String(k).split(':').slice(1).join(':')) : []; const rows = historyRows(); const first = ids.map((id) => rows.find((r) => r.task_id === id || r.id.endsWith(':' + id))).filter(Boolean); return groupTaskSuccessors([...new Set([...first, ...rows])]).slice(0, n); },
     workspaceFacts: () => workspace, history: historyRows, historyRefusals: () => historyRefusals, historyError: () => historyError, portfolioEntries, hasMoreHistory: () => Boolean(historyCursor), get historyLoading() { return Boolean(historyPaging); },
     experiments: () => experiments, experimentRefusals: () => experimentRefusals, get experimentsError() { return experimentsError; }, refreshExperiments, declaredOf, inputVersion, lifecycleOf,
-    decisions: () => decisions, get decisionsError() { return decisionsError; }, refreshDecisions,
+    afterOwn, decisions: () => decisions, get decisionsError() { return decisionsError; }, get decisionsPending() { return decisionsPending(); }, refreshDecisions,
     preparation: () => preparation, setPreparation: (body) => { preparation = body?.status ? body : preparation; },
-    inputs: () => inputVersions, tasks: () => activeTasks, taskRefusals: () => taskRefusals, comparison: () => comparison,
+    inputs: () => inputVersions, tasks: () => activeTasks, dailyHeld, taskRefusals: () => taskRefusals, comparison: () => comparison,
     taskAttention, taskSuccessor, groupTaskSuccessors, taskOf: id => taskOwners.get(id) || null,
-    actionableTasks: () => activeTasks.filter(task => taskAttention(task)?.unresolved === true && !(decisions || []).some(d => d.kind === 'STOPPED_TASK' && d.task_id === task.task_id && d.waits_on === 'AGENT' && taskAttention(d)?.task_record_hash === task.task_record_hash)),
+    // which stopped Tasks the agent carries is the Host's answer: none is a person's before it comes
+    get tasksPending() { return decisionsPending() && undecidedTasks().length > 0; },
+    actionableTasks: () => decisionsPending() ? [] : undecidedTasks().filter(task => !(decisions || []).some(d => d.kind === 'STOPPED_TASK' && d.task_id === task.task_id && d.waits_on === 'AGENT' && taskAttention(d)?.task_record_hash === task.task_record_hash)),
     unrecoverableTasks: () => activeTasks.filter(task => { const fact = taskAttention(task); return fact?.unresolved === false && fact.resolution === 'UNRECOVERABLE'; }),
     comparisonKey: () => comparisonKey, comparisonShown: () => !app.compareOther || sameComparison(selection()),
     subject: () => get('subject', null), schema: () => get('schema', ''),
     notice: () => t(get('notice', '')), now: () => get('now', ''),
-    clocks: () => ({data: workingInputs().market_through || workingInputs().data_through || '', feature: workingInputs().panel_through || '',
+    setWorking, clocks: () => ({data: workingInputs().market_through || workingInputs().data_through || '', feature: workingInputs().panel_through || '',
       input: inputVersions.find((v) => v.binding_hash === source?.subject?.input_hash)?.date || ''}),
     universe: () => get('universe', {eligible: null, total: null, quarantine: null, definition: ''}),
-    series: performanceSeries, metrics: performanceMetrics, metricAbsences: performanceMetricAbsences, benchmarkMetrics: () => get('benchmarkMetrics', {}),
-    performanceMode: () => portfolioPerformanceMode, forwardPerformance, rollingPerformance,
+    series: () => get('series', []), metrics: () => get('metrics', {}), metricAbsences: () => get('metricAbsences', {}), benchmarkMetrics: () => get('benchmarkMetrics', {}),
+    performanceMode: () => portfolioPerformanceMode, acceptedMode: () => accepted.mode, portfolioUpdate: () => portfolioUpdate, forwardPerformance, rollingPerformance,
     holdings: () => get('holdings', []), sessions: () => get('sessions', []), cro: () => get('cro', null),
     portfolioReading: () => Boolean(portfolioReading()), portfolioSession: () => portfolioReading()?.session || source?.subject?.session || app.session,
     raw: () => source,

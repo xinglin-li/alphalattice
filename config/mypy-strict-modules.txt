@@ -30,6 +30,7 @@ src/alphalattice/kernel/clock
 src/alphalattice/kernel/config
 src/alphalattice/kernel/door
 src/alphalattice/capabilities/domain_contracts/source_identity.py
+src/alphalattice/capabilities/domain_contracts/page_frame.py
 src/alphalattice/capabilities/domain_contracts/project_layout.py
 src/alphalattice/capabilities/domain_contracts/runtime_resources.py
 src/alphalattice/capabilities/domain_contracts/identity_successors.py
@@ -217,6 +218,9 @@ src/alphalattice/control/task_control/timing.py
 src/alphalattice/control/task_control/child.py
 src/alphalattice/control/task_control/ledger.py
 src/alphalattice/control/task_control/queue.py
+src/alphalattice/control/task_control/strategy_authoring.py
+src/alphalattice/control/task_control/strategy_day.py
+src/alphalattice/control/task_control/strategy_file.py
 scripts/bind_local_web_research_inputs.py
 src/alphalattice/investment/alpha_research/experiments/score_rows.py
 src/alphalattice/investment/alpha_research/experiments/comparison.py
@@ -226,13 +230,18 @@ src/alphalattice/investment/risk_research/experiments/series.py
 src/alphalattice/control/product_host/research_authoring/risk_reports.py
 src/alphalattice/control/product_host/research_authoring/comparison.py
 src/alphalattice/control/product_host/composition/research_delivery.py
+src/alphalattice/control/product_host/composition/company_name_display.py
 src/alphalattice/control/product_host/composition/goals.py
 src/alphalattice/control/product_host/composition/goal_check.py
 src/alphalattice/control/product_host/composition/goal_case_routes.py
 src/alphalattice/control/product_host/publication/goals.py
 src/alphalattice/control/product_host/composition/local_web_connection.py
 scripts/run_alphalattice.py
+src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py
+src/alphalattice/foundation/market_data_ops/runtime/hydration.py
+src/alphalattice/foundation/market_data_ops/sources/filing_price_binding.py
 src/alphalattice/foundation/market_data_ops/sources/membership.py
+src/alphalattice/foundation/market_data_ops/storage/filing_price_store.py
 src/alphalattice/foundation/market_data_ops/sources/sector_forward.py
 src/alphalattice/capabilities/domain_contracts/arrow_identity.py
 src/alphalattice/investment/alpha_research/experiments/development_evidence.py

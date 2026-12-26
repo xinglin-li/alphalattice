@@ -265,10 +265,12 @@ def start_service(
     tmp_path: Path,
     *,
     clock: Any = None,
+    manifest: ResearchWorkspaceManifest | None = None,
 ) -> _Service:
     session = LocalPortfolioWebSession(
         workspace=workspace,
-        workspace_manifest=_workspace_manifest(named_workspace_id(workspace) or SERVICE_ID),
+        workspace_manifest=manifest
+        or _workspace_manifest(named_workspace_id(workspace) or SERVICE_ID),
         resolver=_Resolver(_resolved()),
         clock=clock or (lambda: _NOW),
         review_authority=authority,

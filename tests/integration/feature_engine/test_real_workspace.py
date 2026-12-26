@@ -376,8 +376,9 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
     from tests.researcher_methodology_surface.golden_variants import F120_SYMBOLS, FACTOR_SCALE
 
     # Collection warms each declared variant its items read (golden_variants.GOLDEN_VARIANTS), and
-    # the default for an item that reads none; an undeclared reader stops the session before any
-    # build, and a cached build no variant warms is refused before its key.
+    # the default for an item that reads none, but none for a structural one, which reads source
+    # alone; an undeclared reader stops the session before any build, and a cached build no
+    # variant warms is refused before its key.
 
     def item(*fixtures, params=None, path="tests/integration/x/test_case.py", name="test_case"):
         return SimpleNamespace(
@@ -403,7 +404,11 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
         patch.setitem(sys.modules, "tests.researcher_methodology_surface.real_workspace", fake)
         patch.setattr(hooks.environment, "project_scope", lambda *_: nullcontext())
         config = SimpleNamespace(option=SimpleNamespace(collectonly=False))
+        structural = "tests/structural/test_case.py"
         for items, expected in (
+            ([item(path=structural)], None),
+            ([item("external_factor_workspace", path=structural)], ("external",)),
+            ([item(path=structural), item()], ("default",)),
             ([membership], ("membership",)),
             ([membership, item("external_factor_workspace")], ("external", "membership")),
             ([item("input_seed", params={"input_seed": "f120"}), item()], ("default", "f120")),
@@ -425,7 +430,7 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
         ):
             calls.clear()
             hooks.pytest_collection_finish(SimpleNamespace(config=config, items=items))
-            assert calls == [expected]
+            assert calls == ([expected] if expected else [])
         undeclared = [item("input_seed", params={"input_seed": "f121"})]
         with pytest.raises(pytest.UsageError, match=r"^golden\.variant_undeclared: case asks"):
             hooks.pytest_collection_finish(SimpleNamespace(config=config, items=undeclared))

@@ -134,7 +134,6 @@ CURRENT_UNIVERSE_MAINTENANCE_POLICY_ID = (
     "current-universe-maintenance:raw-action-provider-adjusted:typed-audit-scope"
 )
 NON_RETRYABLE_MAINTENANCE_FAILURE_CODES = (
-    "data.full_history_audit_approval_required",
     "data.incremental_gap_approval_required",
     "data.listing_attempt_budget_exhausted_after_interruption",
 )
@@ -246,9 +245,17 @@ class _Refused(Exception):
     the rest of its batch is applied again without them."""
 
 
-class _ApprovalOwed(_Refused):
-    """A listing whose refresh corrected a stored bar and still needs full-history approval
-    after its audit: its transaction rolls back whole, so nothing it wrote stands before it."""
+class _AuditOwed(_Refused):
+    """A listing whose short refresh disagrees with its stored history: its transaction rolls
+    back whole, so nothing it wrote stands before its whole history is read (`_audited`)."""
+
+
+def _acted(actions: Iterable[Any]) -> set[tuple[object, ...]]:
+    """What each corporate action says, whoever observed it."""
+    return {
+        (a.effective_date, a.action_kind, a.cash_amount, a.new_shares_per_old_share)
+        for a in actions
+    }
 
 
 class _Audit(NamedTuple):
@@ -310,7 +317,6 @@ class CurrentUniverseMaintenance:
     series moved are what a refresh reports; else the returns the stored rows moved."""
     chunk_size: int = 25
     maximum_listing_attempts: int = 2
-    full_history_escalation_listing_ids: frozenset[str] = frozenset()
     full_history_required_listing_ids: frozenset[str] = frozenset()
     authorization_identity_listing_ids: frozenset[str] = frozenset()
     retry_grants: Mapping[str, tuple[str, datetime]] = field(default_factory=dict)
@@ -352,8 +358,6 @@ class CurrentUniverseMaintenance:
         manifest_listing_ids = {item.listing_id for item in self.manifest.listings}
         if not self.full_audit_listing_ids <= manifest_listing_ids:
             raise ValueError("full-audit authorization is outside the research manifest")
-        if not self.full_history_escalation_listing_ids <= manifest_listing_ids:
-            raise ValueError("full-history escalation authorization is outside the manifest")
         if not self.full_history_required_listing_ids <= manifest_listing_ids:
             raise ValueError("full-history requirement is outside the research manifest")
         if not self.authorization_identity_listing_ids <= manifest_listing_ids:
@@ -362,8 +366,8 @@ class CurrentUniverseMaintenance:
             raise ValueError("full-history requirement cannot also be authorized")
         if not set(self.retry_grants) <= manifest_listing_ids:
             raise ValueError("retry grant is outside the research manifest")
-        authorization_identity = self.authorization_identity_listing_ids or (
-            self.full_audit_listing_ids | self.full_history_escalation_listing_ids
+        authorization_identity = (
+            self.authorization_identity_listing_ids or self.full_audit_listing_ids
         )
         self.maintenance_id = current_universe_maintenance_id(
             self.manifest,
@@ -373,6 +377,8 @@ class CurrentUniverseMaintenance:
         self._admitted = False
         self._newest_read: dict[str, datetime] = {}
         """When each prepared listing's newest stored bar was first read as it stands."""
+        self._provisional: dict[str, date] = {}
+        """Each prepared listing's stored bar its source had not settled when it was read."""
 
     @contextmanager
     def _retained(self) -> Iterator[None]:
@@ -407,9 +413,7 @@ class CurrentUniverseMaintenance:
             as_of_session=self.as_of_session,
             observed_at=observed_at,
         )
-        authorization_ids = tuple(
-            sorted(self.full_audit_listing_ids | self.full_history_escalation_listing_ids)
-        )
+        authorization_ids = tuple(sorted(self.full_audit_listing_ids))
         if authorization_ids:
             base_maintenance_id = current_universe_maintenance_id(
                 self.manifest,
@@ -599,10 +603,16 @@ class CurrentUniverseMaintenance:
         """Admit, reconcile and stage the run; prepare the first chunk before any fetch."""
         self.admit(observed_at=now)
         prior = self.store.current_universe_maintenance_run(self.maintenance_id)
-        required_listing_ids = set(self.full_history_required_listing_ids) - (
-            set(self.full_audit_listing_ids) | set(self.full_history_escalation_listing_ids)
-        )
         if prior.lifecycle == "COMPLETED":
+            # An audit that fell due after the listing's own refresh reads it once more.
+            for listing_id in sorted(self.full_history_required_listing_ids):
+                self._mutate(
+                    self.store.update_current_universe_maintenance_listing,
+                    maintenance_id=self.maintenance_id,
+                    listing_id=listing_id,
+                    state="PENDING",
+                    observed_at=now,
+                )
             reopened = self._mutate(
                 self.store.requeue_failed_current_universe_maintenance_listings,
                 maintenance_id=self.maintenance_id,
@@ -611,22 +621,10 @@ class CurrentUniverseMaintenance:
                 retry_grants=self.retry_grants,
                 observed_at=now,
             )
-            if not reopened:
+            if not (reopened or self.full_history_required_listing_ids):
                 outcome = self._outcome(CurrentUniverseMaintenanceStatus.COMPLETED)
                 self._publish_progress(outcome, status="REUSED_EXACT")
                 return outcome
-        # A due or evidence-triggered full-history audit is not authorization.
-        # Keep the listing as a durable, zero-attempt requirement so an
-        # ordinary maintenance retry cannot spend a historical fetch budget.
-        for listing_id in sorted(required_listing_ids):
-            self._mutate(
-                self.store.update_current_universe_maintenance_listing,
-                maintenance_id=self.maintenance_id,
-                listing_id=listing_id,
-                state="FAILED",
-                failure_code="data.full_history_audit_approval_required",
-                observed_at=now,
-            )
         listings = self.store.current_universe_maintenance_listings(self.maintenance_id)
         # A pending unit past the budget is exhausted unless its row holds a
         # governed retry grant not yet spent: enqueuing did not spend it, and
@@ -693,6 +691,7 @@ class CurrentUniverseMaintenance:
                 },
                 _connection=connection,
             )
+            self._provisional |= self.store.provisional_bars(listing_ids, _connection=connection)
             for item in chunk:
                 prepared = self._prepare_listing(
                     item,
@@ -764,7 +763,8 @@ class CurrentUniverseMaintenance:
             raise AssertionError("a listing with raw history must have a refresh start")
         audit_start = (
             sessions[0].as_py()
-            if listing.listing_id in self.full_audit_listing_ids
+            if listing.listing_id
+            in self.full_audit_listing_ids | self.full_history_required_listing_ids
             else refresh_start
         )
         return listing, existing, audit_start
@@ -774,6 +774,7 @@ class CurrentUniverseMaintenance:
         listing: ManifestListing,
         audit_start: date,
         allow_chunking: bool = True,
+        **reading: bool,
     ) -> HydrationEvidence:
         windows = (RefreshWindow(audit_start, self.as_of_session),)
         if allow_chunking:
@@ -787,7 +788,9 @@ class CurrentUniverseMaintenance:
                 planned.append(RefreshWindow(cursor, window_end))
                 cursor = window_end + timedelta(days=1)
             windows = tuple(planned)
-        parts = tuple(self._fetch_window_with_retry(listing, window) for window in windows)
+        parts = tuple(
+            self._fetch_window_with_retry(listing, window, **reading) for window in windows
+        )
         if len(parts) == 1:
             return parts[0]
         return HydrationEvidence(
@@ -816,6 +819,7 @@ class CurrentUniverseMaintenance:
         self,
         listing: ManifestListing,
         window: RefreshWindow,
+        **reading: bool,
     ) -> HydrationEvidence:
         for attempt in range(1, self.retry_budget + 1):
             if reason := stop_reason():
@@ -825,6 +829,7 @@ class CurrentUniverseMaintenance:
                     listing,
                     start=window.start,
                     end=window.end,
+                    **reading,
                 )
             except ProviderFetchError as exc:
                 if reason := stop_reason():
@@ -841,24 +846,62 @@ class CurrentUniverseMaintenance:
         The batch, its audit, the reads after them and the listing's state commit together. An
         exception inside rolls the listing back whole, and it is applied again on separate
         commits, where every failure is handled as before. Its attempt was counted before the
-        fetch and is not counted again. A full-history audit's fetch never runs inside the
-        transaction.
+        fetch and is not counted again. A listing that disagrees with its stored history is
+        read again outside the transaction (`_audited`).
         """
+        item, _listing, existing, audit_start, _hydration = job
         apply = partial(self._apply_hydration, job, observed_at=observed_at)
         try:
-            with market_snapshots.transaction(
-                self.store.database, [job[0].listing_id]
-            ) as connection:
+            with market_snapshots.transaction(self.store.database, [item.listing_id]) as connection:
                 return self._driven(
                     [apply(connection=connection)], connection, observed_at=observed_at
                 )[0]
-        except _ApprovalOwed:
-            self._record_failure(
-                job[0], code="data.full_history_audit_approval_required", observed_at=observed_at
-            )
-            return "FAILED"
-        except Exception:
+        except _AuditOwed:
+            return self._audited(job, observed_at=observed_at)
+        except Exception as error:
+            rolling = audit_start != existing["session_date"][0].as_py()
+            if rolling and isinstance(error.__cause__ or error, ActionAuditScopeInsufficient):
+                return self._audited(job, observed_at=observed_at)
+        try:
             return self._driven([apply()], None, observed_at=observed_at)[0]
+        except _AuditOwed:
+            return self._audited(job, observed_at=observed_at)
+
+    def _audited(self, job: _Ready, *, observed_at: datetime) -> str:
+        """Apply a listing whose short window disagrees with its stored history, from an answer
+        that can say whether anything changed.
+
+        A library's repair guesses from the window it is given: alone in a short one, a small
+        dividend becomes a hundredfold one. Where it touched the window, the source's own answer
+        decides once it brings no action the store lacks, but on a session still to settle. What
+        still disagrees did change: the whole history is read, and the change is written and
+        recorded from it.
+        """
+        item, listing, existing, audit_start, hydration = job
+        try:
+            if hydration.repaired_sessions:
+                own = self._read_again(listing, audit_start, repair=False)
+                held = self.store.actions_by_listing((item.listing_id,))[item.listing_id]
+                unsettled = self._unsettled_session(item.listing_id, existing)
+                if all(new[0] == unsettled for new in _acted(own.actions) - _acted(held)):
+                    return self._apply_listing(
+                        (item, listing, existing, audit_start, own), observed_at=observed_at
+                    )
+            first_session = existing["session_date"][0].as_py()
+            whole = self._read_again(listing, first_session)
+        except ProviderFetchError as exc:
+            deferred = self._fetch_failed(item, exc, observed_at=observed_at, systemic=None)
+            return f"DEFERRED:{deferred}" if deferred else "FAILED"
+        return self._apply_listing(
+            (item, listing, existing, first_session, whole), observed_at=observed_at
+        )
+
+    def _read_again(
+        self, listing: ManifestListing, start: date, **reading: bool
+    ) -> HydrationEvidence:
+        """One listing's window read whole beside the writer, which waits for it."""
+        pool = execution_port().held_threads("universe-write", workers=1)
+        return pool.submit(self._fetch_with_retry, listing, start, False, **reading).result()
 
     def _fetch_failed(
         self,
@@ -986,13 +1029,16 @@ class CurrentUniverseMaintenance:
 
         receipts: dict[int, tuple[ActionAuditReceipt, dict[str, int]]] = {}
         if connection is not None and audits:
-            with span("verify", "listing_action_audit"):
-                audited = self._mutate(
-                    self.store.complete_action_audit,
-                    self.manifest,
-                    *(audit.observation for audit in audits.values()),
-                    _connection=connection,
-                )
+            try:
+                with span("verify", "listing_action_audit"):
+                    audited = self._mutate(
+                        self.store.complete_action_audit,
+                        self.manifest,
+                        *(audit.observation for audit in audits.values()),
+                        _connection=connection,
+                    )
+            except ActionAuditScopeInsufficient as error:  # each applies alone, on its commits
+                raise _Refused(*error.listings) from error
             receipts = dict(zip(audits, audited, strict=True))
         for index, audit in audits.items() if connection is None else ():
             try:
@@ -1129,6 +1175,14 @@ class CurrentUniverseMaintenance:
             return "FAILED"
         before_bars = last_bar_per_session(existing)
         before_actions, before_adjusted_through = yield _Before(item.listing_id, audit_start)
+        rolling = audit_start != existing["session_date"][0].as_py()
+        if (
+            rolling
+            and not _acted(hydration.actions) <= _acted(before_actions)
+            and min(hydration.repaired_sessions, default=date.max)
+            <= existing["session_date"][-1].as_py()
+        ):  # a new action the library's repair may have made up: the whole history says
+            raise _AuditOwed(item.listing_id)
         batch = self._standing(batch, before_bars, before_actions)  # a re-rounded rescale stands
         # Pure pre-admission observation: how the candidate batch disagrees with
         # already-qualified history, by content identity, before qualification
@@ -1143,33 +1197,19 @@ class CurrentUniverseMaintenance:
             session_scope_start=min(candidate_sessions),
             session_scope_end=max(candidate_sessions),
         )
-        settled = self._settled_session(item.listing_id, before_bars, restatement_observation)
-        # An unauthorized restatement must not be qualified at all. The
-        # post-audit escalation check below reached the same verdict, but only
-        # after the rows had already been written: the current row changed, no
-        # change document was produced, and no dependency impact was published,
-        # which is the one sequence a correction may never take. Now that the
-        # observation knows the correction before any write, the authorization
-        # decision moves ahead of it. Escalation authority for this listing is
-        # what makes the rewrite explicit, so the failure code stays the one
-        # every downstream remediation affordance already branches on; only its
-        # position moved. Action, adjusted-series and audit-scope corrections
-        # are not knowable here and keep their existing post-audit check. The
-        # newest row its source settled since it was read is no restatement:
-        # it was never the source's final word.
-        if (
-            restatement_observation.price_corrections
-            and settled is None
-            and audit_start != existing["session_date"][0].as_py()
-            and listing.listing_id not in self.full_history_escalation_listing_ids
-        ):
-            self._record_failure(
-                item,
-                code="data.full_history_audit_approval_required",
-                observed_at=observed_at,
-                connection=connection,
-            )
-            return "FAILED"
+        settled = self._settled_session(
+            item.listing_id,
+            before_bars,
+            restatement_observation,
+            {action[0] for action in _acted(hydration.actions) ^ _acted(before_actions)},
+        )
+        # A restated price is known before any write, so its whole history is read first: a
+        # current row never changes without the change document and the dependency impact its
+        # audit publishes. Action, adjusted-series and audit-scope corrections are not knowable
+        # here and keep their post-audit check. The newest row its source settled since it was
+        # read is no restatement: it was never the source's final word.
+        if restatement_observation.price_corrections and settled is None and rolling:
+            raise _AuditOwed(item.listing_id)
         write, waits = self._bars_to_write(
             batch, existing, hydration, before_actions, observed_at,
             ingestion_id=f"{self.maintenance_id}:refresh:{listing.listing_id}",
@@ -1200,23 +1240,42 @@ class CurrentUniverseMaintenance:
             )
         )
 
-    def _settled_session(
-        self, listing_id: str, before: pa.Table, observed: RestatementObservationReceipt
-    ) -> date | None:
-        """The listing's newest stored session when this refresh only settles it: its row was
-        first read before the next session closed, and no other stored row's price moved.
+    def _unsettled_session(self, listing_id: str, before: pa.Table) -> date | None:
+        """The listing's newest stored session while its source may still settle it: its row is
+        provisional, or was first read before the next session closed.
 
-        Newest means newest in the workspace, however long it was closed. The settled row has
-        passed the checks a new one passes; any other price correction keeps the audit it owes.
+        Newest means newest in the workspace, however long it was closed.
         """
         newest: date = before["session_date"][-1].as_py()
         read_at = self._newest_read.get(listing_id)
         if (
             self.trading_session_authority is None
             or read_at is None
-            or newest not in {item.session_date for item in observed.corrections}
-            or any(item.session_date != newest for item in observed.price_corrections)
-            or not self.trading_session_authority.unsettled(newest, read_at)
+            or not (
+                self._provisional.get(listing_id) == newest
+                or self.trading_session_authority.unsettled(newest, read_at)
+            )
+        ):
+            return None
+        return newest
+
+    def _settled_session(
+        self,
+        listing_id: str,
+        before: pa.Table,
+        observed: RestatementObservationReceipt,
+        acted: set[date],
+    ) -> date | None:
+        """The listing's unsettled session when this refresh settles it: its row or its corporate
+        action moved, and no other stored row's price did. ``acted`` holds each date whose action
+        this refresh and the store say differently.
+
+        The settled row has passed the checks a new one passes; any other price correction keeps
+        the audit it owes.
+        """
+        newest = self._unsettled_session(listing_id, before)
+        if newest not in acted | {item.session_date for item in observed.corrections} or any(
+            item.session_date != newest for item in observed.price_corrections
         ):
             return None
         return newest
@@ -1353,6 +1412,7 @@ class CurrentUniverseMaintenance:
                     or write_counts.get("action_corrected")
                     else self.adjusted_append_scale,
                     settled=settled,
+                    held=before_actions,
                 ),
                 first_session,
             )
@@ -1383,12 +1443,6 @@ class CurrentUniverseMaintenance:
             return "FAILED"
         except ActionAuditScopeInsufficient as exc:
             if connection is not None:
-                if (
-                    self.adjusted_append_scale is not None
-                    and audit_start != first_session
-                    and item.listing_id not in self.full_history_escalation_listing_ids
-                ):
-                    raise _ApprovalOwed(item.listing_id) from exc
                 raise
             # A rolling payload can be internally valid yet insufficient to
             # reconcile a session-set or same-day action ambiguity.  Escalate
@@ -1416,36 +1470,31 @@ class CurrentUniverseMaintenance:
             session <= before_adjusted_through and session != settled
             for session in adjusted_return_change_sessions
         )
+        # A held action the source corrected or withdrew asks for the whole history, but on the
+        # session this refresh settles.
+        restated_actions = write_counts["action_corrected"] + sum(
+            audit_counts[name] for name in ("corrected", "retracted")
+        )
+        restated_on = {
+            action[0]
+            for action in _acted(before_actions) - _acted(hydration.actions)
+            if action[0] >= audit_start
+        }
         needs_full = force_full_audit or (
             audit_start != first_session
             and (
-                prices["corrected"] + write_counts["action_corrected"] > 0
-                or audit_counts["corrected"] + audit_counts["retracted"] > 0
+                prices["corrected"] > 0
+                or (restated_actions > 0 and restated_on != {settled})
                 or historical_adjusted_change
             )
         )
-        if needs_full and item.listing_id not in self.full_history_escalation_listing_ids:
-            if connection is not None and (
-                self.adjusted_append_scale is not None or restatement_observation.corrections
-            ):
-                # Keep the listing's accepted history intact until the approval is recorded.
-                raise _ApprovalOwed(item.listing_id)
-            self._record_failure(
-                item,
-                code="data.full_history_audit_approval_required",
-                observed_at=observed_at,
-                connection=connection,
-            )
-            return "FAILED"
         if needs_full and connection is not None:
-            # Its full-history audit fetches: the listing applies again on separate commits.
-            raise _Refused(item.listing_id)
+            # Its accepted history stays as it was until the whole history is read. One already
+            # read whole applies again on separate commits.
+            raise (_AuditOwed if audit_start != first_session else _Refused)(item.listing_id)
         if needs_full:
             try:
-                pool = execution_port().held_threads("universe-write", workers=1)
-                hydration = pool.submit(
-                    self._fetch_with_retry, listing, first_session, False
-                ).result()
+                hydration = self._read_again(listing, first_session)
                 full_batch = sanitize_payload(
                     self.manifest,
                     self.provider.name,
@@ -1571,6 +1620,7 @@ class CurrentUniverseMaintenance:
         *,
         start: date,
         end: date,
+        **reading: bool,
     ) -> HydrationEvidence:
         if isinstance(self.provider, HistoricalHydrationProvider):
             return self.provider.fetch_hydration(
@@ -1578,6 +1628,7 @@ class CurrentUniverseMaintenance:
                 provider_symbol=listing.provider_symbol,
                 start=start,
                 end=end,
+                **reading,
             )
         payload = self.provider.fetch_daily((listing.provider_symbol,), start=start, end=end)
         try:
@@ -1616,6 +1667,7 @@ class CurrentUniverseMaintenance:
         *,
         append_scale: AdjustedAppendScale | None = None,
         settled: date | None = None,
+        held: Sequence[Any] = (),
     ) -> ActionAuditObservation:
         """The listing's audit observation from `start`; the data rule's precision may keep
         stored adjusted closes only while this run corrected no raw bar."""
@@ -1630,6 +1682,7 @@ class CurrentUniverseMaintenance:
             adjusted_tolerance=0.0 if write_counts.get("corrected") else self.adjusted_tolerance,
             append_scale=append_scale,
             settled_session=settled,
+            settled_actions=tuple(a for a in held if a.effective_date == settled),
         )
 
     @staticmethod

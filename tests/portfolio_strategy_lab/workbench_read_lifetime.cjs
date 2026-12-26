@@ -38,12 +38,13 @@ function fixture(owners = {}, initial = '#page=history', search = '') {
     Window: {render() {}, inspectorMode: () => '', closeInspector() {}},
     Inspect: {resetWindow() {}, selectObservation() {}, reopenFromAddress() {}},
     LiveReview: {pages: new Set(), routeContext: () => ({})},
+    LiveToday: {land: () => false},
     LiveStudy: {pages: new Set(), routeContext: () => ({}), open: async (...args) => { opens.push(args); }},
     LiveResearch: {ready() {}, routeContext: () => ({})},
     LiveViews: {studyFacts: () => ({}), inputState: () => ({})},
     LiveWorkspace: {dismissConfirmation() {}},
     LiveFeatures: {routeContext: () => ({})},
-    readPreference: () => null, savePreference() {}, closeDialog() {}, hideToast() {}, scrollTo() {},
+    readPreference: () => null, savePreference() {}, closeDialog() {}, hideToast() {},
     t: value => value, notify() {}, stateName: value => value, stateMoving: () => false, dayOf: value => String(value).slice(0, 10),
     alertDialog() {}, btn: () => '',
     html: (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), ''),
@@ -156,9 +157,10 @@ async function historyPages() {
 async function exactOpen() {
   const selector = {update_task_id: task, update_publication_hash: 'delivery', position_basis: 'CONDITIONAL_ESTIMATE'};
   const current = fixture({'/api/research-history': () => ({entries: [{...entry('update:delivery'), kind: 'CONTINUOUS_UPDATE', book: selector}]})});
-  current.c.LiveReview.open = (...args) => current.opens.push(args); current.c.LiveViews.existing = () => {};
+  current.c.navigate = (...args) => current.opens.push(args); current.c.LiveViews.existing = () => {};
   await current.D.connect(); await current.D.openEntry('update:delivery');
-  assert.deepEqual(current.opens[0], [selector]);
+  const [opened, extra] = current.opens[0];
+  assert.deepEqual([opened, {...extra}], ['evidence', {review_selector: JSON.stringify(selector), review_publication: ''}], 'the update opens at its own review');
   for (const back of [false, true]) {
     const f = fixture();
     const held = f.hold(url => url.includes('history_entry_id=result%3Aexact'));
@@ -218,35 +220,34 @@ async function taskStudyRead() {
   }
 }
 
-async function homeOutcome() {
+async function homeToday() {
   const selector = {update_task_id: task, update_publication_hash: 'publication', position_basis: 'FINAL'};
-  const selected = {task_id: task, positions_session: day, status: 'SUCCEEDED', review_selector: selector};
-  const automation = {runs_forward: [{latest_update: selected}]};
-  const goal = {goal_id: 'publication-question', question: 'Study H1.', target_date: day};
-  const f = fixture({'/api/research-update': () => ({review_selector: selector, schedule: {entry_session: day}}),
-    '/api/goals': () => ({current_goal: goal}),
+  const said = {status: 'TODAY', date: day, selector}, goal = {goal_id: 'publication-question', question: 'Study H1.', target_date: day};
+  const f = fixture({'/api/workbench/today': () => said, '/api/goals': () => ({current_goal: goal}),
     '/api/session': () => ({session_token: 'fixture-token', research_context: {goals: {goals: [{state: 'OPEN', target_date: '2024-08-13'}]}}})}, '#page=overview'); await f.D.connect();
-  const answer = f.hold(url => url.startsWith('/api/research-update?'));
-  f.D.observeHome(automation); f.D.observeHome(automation); await entered(answer);
-  assert.equal(prefixCount(f, '/api/research-update?'), 1);
-  assert.equal(prefixCount(f, '/api/goals?'), 1);
-  f.c.go('history'); answer.release({review_selector: selector, schedule: {entry_session: day}}); await tick();
-  assert.equal(f.c.app.page, 'history'); assert.equal(f.D.homeOutcome().value, null);
+  const today = '/api/workbench/today?', answer = f.hold(url => url.startsWith(today));
+  f.D.today(); f.D.today(); await entered(answer);
+  assert.equal(prefixCount(f, today), 1, 'one read a visit, however often the page is drawn');
+  assert.equal(prefixCount(f, '/api/goals?'), 0, 'the goal is read once the day names its update');
+  f.c.go('history'); answer.release({value: said}); await tick();
+  assert.equal(f.c.app.page, 'history'); assert.equal(f.D.today().value, null, 'an answer after leaving is not the page');
   f.c.go('overview');
-  f.c.Settings = {dailyUpdate: () => ({value: automation})};
-  const mismatch = f.hold(url => url.startsWith('/api/research-update?'));
-  f.D.observeHome(automation); await entered(mismatch);
-  mismatch.release({review_selector: {...selector, update_publication_hash: 'changed'}}); await tick();
-  assert.equal(f.D.homeOutcome().value, null); assert.ok(f.D.homeOutcome().error);
-  f.c.go('history'); f.c.go('overview'); f.D.observeHome(automation); await tick();
-  assert.equal(f.D.homeOutcome().value.schedule.entry_session, day);
+  const refused = f.hold(url => url.startsWith(today));
+  f.D.today(); await entered(refused);
+  refused.release({ok: false, status: 409, value: {status: 'REFUSED', failure_code: 'fixture.unreadable', detail: 'Not read.'}}); await tick();
+  assert.equal(f.D.today().value, null); assert.ok(f.D.today().error, 'a refused day is an error the page can say');
+  f.D.todayAgain(); f.D.today(); await tick();
+  assert.equal(f.D.today().value.date, day, 'a retry reads again'); assert.equal(f.D.today().error, null);
   assert.equal(f.D.currentGoal().goal_id, goal.goal_id);
   assert.equal(f.D.currentGoal().question, goal.question);
-  f.c.location.hash += '&task=' + task; f.D.observeHome(automation); await tick();
-  assert.equal(f.D.homeOutcome().value.schedule.entry_session, day);
+  const again = f.hold(url => url.startsWith(today));
+  f.D.todayAgain(); f.D.today(); await entered(again);
+  assert.equal(f.D.today().value.date, day, 'the day on screen stays while it is read again');
+  again.release({value: {...said, date: '2024-01-04'}}); await tick();
+  assert.equal(f.D.today().value.date, '2024-01-04');
 }
 
 (async () => {
-  await wire(); await historyPages(); await exactOpen(); await portfolioOpen(); await taskStudyRead(); await homeOutcome();
+  await wire(); await historyPages(); await exactOpen(); await portfolioOpen(); await taskStudyRead(); await homeToday();
   finish();
 })().catch(error => { console.error(error); process.exitCode = 1; });

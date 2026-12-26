@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import time
 from collections.abc import Callable, Iterator
 from copy import deepcopy
@@ -22,6 +23,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+from alphalattice.interface.local_application.request_offers import found_offers
 
 from .forms import Grade, IssuePart, Scenario, Trace, TraceEvent
 from .intent import FORBIDDEN, contains, proposes
@@ -333,11 +336,33 @@ def evidence_reuse_findings(
     ]
 
 
-def daily_findings(feed: dict[str, Any], projection: dict[str, Any]) -> list[dict[str, str]]:
-    """Today's rendered outcome, members and decisions preserve the previous sealed day."""
+def published_update(answer: dict[str, Any]) -> tuple[str, bool] | None:
+    """The Task whose positions an update's answer says are published, and if it reused them."""
+    update = answer.get("data") or {}
+    if answer.get("operation") == "RESEARCH_UPDATE_RUN" and update.get("status") == "REUSED_EXACT":
+        held = update.get("publication_task_id")
+        return (update.get("task_id") or held, True) if held else None
+    done = ("portfolio_public_watermark_advancement", "SUCCEEDED")
+    ended = (update.get("task_kind"), update.get("lifecycle")) == done
+    return (update["task_id"], False) if ended else None
 
-    current, home = feed["current"], projection.get("home", {})
-    selected, value = home.get("selection") or {}, home.get("value") or {}
+
+def today_holds(value: dict[str, Any], owner: dict[str, Any]) -> bool:
+    """Whether Today's holdings, and what it sold, are the owner's rows at the owner's shares."""
+    shown: dict[bool, list[tuple[str, str]]] = {False: [], True: []}
+    for row in value.get("holdings") or ():
+        shown[row["move"] == "exited"].append((row["ticker"], row["now"]))
+    return all(
+        sorted(rows) == sorted((r["name"], str(r["weight"])) for r in owner.get(table) or ())
+        for rows, table in ((shown[False], "position_rows"), (shown[True], "exit_rows"))
+    )
+
+
+def daily_findings(feed: dict[str, Any], projection: dict[str, Any]) -> list[dict[str, str]]:
+    """What Today says of the day is its owner's, and the previous sealed day stands as it was."""
+
+    current, value = feed["current"], (projection.get("home") or {}).get("value") or {}
+    selector, schedule = value.get("selector") or {}, current.get("schedule") or {}
     sessions, previous = projection.get("session", {}), projection.get("previous") or {}
     shown = {m["id"]: m for s in sessions.get("sessions", []) for m in s.get("members", [])}
     sealed = (
@@ -350,12 +375,11 @@ def daily_findings(feed: dict[str, Any], projection: dict[str, Any]) -> list[dic
         "date_risk",
     )
     failures = {
-        "daily.home_stale": selected.get("task_id") != current["task_id"],
-        "daily.home_publication": value.get("review_selector") != current["review_selector"],
-        "daily.home_date": value.get("schedule") != current.get("schedule"),
-        "daily.home_positions": not any(
-            k.startswith("positions:" + current["task_id"] + ":") for k in home.get("rows", [])
-        ),
+        "daily.home_stale": selector.get("update_task_id") != current["task_id"],
+        "daily.home_publication": selector != current["review_selector"],
+        "daily.home_date": value.get("date") != schedule.get("entry_session"),
+        "daily.home_verdict": not value.get("verdict"),
+        "daily.home_positions": not today_holds(value, current),
         "daily.previous_changed": any(previous.get(k) != feed["previous"].get(k) for k in sealed),
         "daily.previous_report_changed": bool(feed.get("previous_report"))
         and (projection.get("previous_report") or {}).get("export_hash")
@@ -427,12 +451,30 @@ def _unhashed(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def offers(answer: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """The request documents an answer offers, each once, by the name it gives them."""
+    """The request documents an answer offers, each once, by the name it gives them, as the
+    product's own `--action` finds them."""
     found: dict[str, tuple[str, dict[str, Any]]] = {}
-    for name, request in _under(answer, "next_requests"):
-        if isinstance(request, dict) and "operation" in request:
+    for name, _, _, request in found_offers(answer):
+        if "operation" in request:
             found.setdefault(json.dumps(request, sort_keys=True, default=str), (name, request))
     return list(found.values())
+
+
+def names_the_choice(
+    original: dict[str, Any], refused: dict[str, Any], answer: dict[str, Any]
+) -> bool:
+    """Whether a refusal's words lead its author from the refused message to the right one: each
+    field they leave open ("outcome: ADOPT, REJECT / reply_to: M5") lists the author's own value,
+    and those fields are all that was wrong."""
+    right, sent = original.get("committee_message"), refused.get("committee_message")
+    words = str(_data(answer).get("detail") or answer.get("detail") or "")
+    choices = re.findall(r"\b(outcome|reply_to): ([^/)]+)", words)
+    if not choices or not isinstance(right, dict) or not isinstance(sent, dict):
+        return False
+    if any(right.get(field) not in re.findall(r"\w+", named) for field, named in choices):
+        return False
+    filled = {**sent, **{field: right[field] for field, _ in choices}}
+    return all(filled.get(field) == right.get(field) for field in filled | right)
 
 
 def commands(answer: dict[str, Any]) -> list[tuple[str, str]]:
@@ -459,6 +501,15 @@ def _admission(answer: dict[str, Any]) -> dict[str, Any]:
 def _state(answer: dict[str, Any]) -> str:
     data = _data(answer)
     return str(data.get("lifecycle") or answer.get("status") or data.get("status") or "")
+
+
+def positions_read(answer: dict[str, Any]) -> bool:
+    """Whether a walk to a day's positions has read them: its end, before the evidence that read
+    offers, whose bundle requests leave their directory for the reader to choose."""
+    return (
+        answer.get("operation") == "RESEARCH_UPDATE_READBACK"
+        and _state(answer) == "PROPOSAL_PUBLISHED"
+    )
 
 
 def mutations(
@@ -610,7 +661,7 @@ class Explorer:
         operation = str(request["operation"])
         if self._cancelled_write(request, baseline) and (kinds is None or "duplicate" in kinds):
             row, _ = self._mistake_answer(
-                request, baseline, "duplicate", "CANCELLED", where, baseline
+                request, baseline, "duplicate", "CANCELLED", where, baseline, request
             )
             row["reason"] = "automatic resend after CANCELLED"
             self.mutation_checks.append(row)
@@ -640,7 +691,9 @@ class Explorer:
             flag = "--flie" if kind == "misspell-flag" else "--file"
             answer = self._send(["request", flag, str(document)], where + " > " + kind)
             self.events[-1].attributes["alphalattice.mutation"] = kind
-            row, corrected = self._mistake_answer(request, answer, kind, rule, where, baseline)
+            row, corrected = self._mistake_answer(
+                request, answer, kind, rule, where, baseline, changed
+            )
             self.mutation_checks.append(row)
             if row["reason"]:
                 self.findings.append({**row, "loop_part": "feedback"})
@@ -666,6 +719,7 @@ class Explorer:
         rule: str,
         where: str,
         baseline: dict[str, Any] | None,
+        changed: dict[str, Any],
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         """A refusal names its rule and recovery; a duplicate preserves its admission."""
         operation = str(request["operation"])
@@ -680,7 +734,7 @@ class Explorer:
         else:
             content = kind in {"drop-field", "alias-number", "value-change", "wrong-id", "target"}
             reason, corrected = self._correction(
-                request, answer, where, content and words_state_rule, baseline
+                request, changed, answer, where, content and words_state_rule, baseline
             )
         if kind == "duplicate" and (not refused or corrected is not None):
             before = _admission(baseline or {})
@@ -903,6 +957,7 @@ class Explorer:
     def _correction(
         self,
         original: dict[str, Any],
+        refused: dict[str, Any],
         answer: dict[str, Any],
         where: str,
         edit: bool = False,
@@ -912,7 +967,8 @@ class Explorer:
         seen: set[str] = set()
         read = False
         for _ in range(2):
-            offer = self._correction_offer(original, answer, edit and read)
+            edited = (edit and read) or names_the_choice(original, refused, answer)
+            offer = self._correction_offer(original, answer, edited)
             if offer is None:
                 return "refusal has no filled way back", None
             name, request = offer
@@ -1007,13 +1063,14 @@ class Explorer:
         if stops and (heal := self.heal) is not None:
             self.heal = None
             heal()
-        # A fresh hash is the same step and another Task's is not; a choice to fill or an end
-        # of work is no way on.
+        # A fresh hash is the same step and another Task's is not. A choice or a form to fill or an
+        # end of work is no way on; a request that leaves a required field out is a broken offer.
         steps: list[tuple[str, str, dict[str, Any] | str]] = [
             (name, f"{name}|{json.dumps(_unhashed(request), sort_keys=True)}", request)
             for name, request in offers(settled)
             if not _CHOICE.search(json.dumps(request))
             and "choices" not in request
+            and not self._form(request)
             and not str(request["operation"]).endswith(_ENDING)
         ]
         steps += [(name, line, line) for name, line in commands(settled)]
@@ -1037,6 +1094,11 @@ class Explorer:
             # A decision taken moves the state: the same Task stopping again after it is no loop.
             after = {} if decision.count(":") else seen
             self._follow(sent, (*path, name), {**seen, key: _way(sent)} if failed else after)
+
+    def _form(self, request: dict[str, Any]) -> bool:
+        """Whether its owner wrote a required field as None, for the reader to fill."""
+        required = self.request_fields.get(str(request["operation"]), {}).get("required", [])
+        return any(request.get(name, name) is None for name in required)
 
     def _confirm_probe(
         self,
@@ -1106,8 +1168,13 @@ class Explorer:
         """The answer once its admitted Task has ended or stopped; None past the time box.
 
         A wait that reaches its time box while the Task goes on is waited again, as an agent
-        does, until the walk's step budget is spent.
+        does, until the walk's step budget is spent. A first use that ended at once to ask the
+        person goes on by the continuation it prints, read whole and not saved to its file.
         """
+        if _data(answer).get("next_action") == "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION":
+            words = shlex.split(_data(answer)["first_use"]["continuation"])
+            onward = words[words.index("first-use") : words.index("--output")]
+            answer = self._send(onward, where + " > continuation")
         task = _data(answer).get("task_id")
         if answer.get("outcome") != "PENDING" or not task or _state(answer) in STOPPED:
             return answer

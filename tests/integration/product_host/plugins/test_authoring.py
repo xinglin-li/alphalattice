@@ -200,6 +200,11 @@ def test_verify_names_each_fault_with_what_to_change(
     assert f"| `{failed['code']}` | `{failed['check']}` | " in guide
     if case in GUARDED:
         assert GUARDED[case][1] in failed["what"] or "ZeroDivisionError: x" in failed["what"]
+    if case in {"memory", "later-memory"}:
+        assert failed["what"] == (
+            "it held 536,870,913 bytes of memory and its lease declares 536,870,912"
+        )
+        assert "raise lease.memory_bytes in plugin.json" in failed["change"]
     if case == "raises":
         assert "plugin verify" in failed["change"] and "pytest" not in failed["change"]
 

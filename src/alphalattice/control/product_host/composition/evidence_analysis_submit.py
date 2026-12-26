@@ -12,8 +12,12 @@ from alphalattice.control.product_host.composition.answer_turns import (
     SUBMISSION_DEADLINE,
     bounded_answer_turn,
 )
+from alphalattice.control.product_host.composition.evidence_tryout import TryoutSelector
+from alphalattice.evidence.alternative_evidence.analysis.packet import span_aliases
 from alphalattice.evidence.alternative_evidence.analysis.submissions import (
     accepted_analyst_answer,
+    issuer_cap,
+    screen_analyst_answer,
     screened_analysis,
 )
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
@@ -51,13 +55,16 @@ def submit_analyst_analysis(
     command_type: Any,
     correction_fn: Any,
     submitted_fn: Any,
+    *,
+    document_handles: frozenset[str] | None = None,
+    document_limit: int | None = None,
 ) -> Any:
     """Read and screen outside the workspace gate; file and admit only after rechecking."""
     if caller not in {"HUMAN", "EXTERNAL_AUTOMATION"}:
         raise PortfolioEvidenceReviewError(
             "alternative_evidence.external_submission_entry_required"
         )
-    chosen = self._review_selector(selector)
+    chosen = selector if isinstance(selector, TryoutSelector) else self._review_selector(selector)
     if isinstance(chosen, review_type):
         return chosen
     if self.evidence_task_adapter is None:
@@ -67,11 +74,30 @@ def submit_analyst_analysis(
     prepared = self.session.task_control_registry.task(task_id)
     # The packet this request verified serves screening and the admission's check;
     # the Task verifies it again at execution, since the materials may change between.
-    packet, context, resolved, *_ = self._book_packet(chosen, task_id=task_id, unit_id=unit_id)
+    if isinstance(chosen, TryoutSelector):
+        if document_handles is None or document_limit is None:
+            raise PortfolioEvidenceReviewError("agent_bundle.analyst_task_required")
+        packet, context, scope = self.tryout_packet(chosen, task_id=task_id, unit_id=unit_id)
+        scope = replace(scope, documents_per_issuer=document_limit)
+        book = None
+    else:
+        packet, context, resolved, *_ = self._book_packet(chosen, task_id=task_id, unit_id=unit_id)
+        book, scope = resolved.book, None
     if context["analysis_context_hash"] != context_hash:
         raise PortfolioEvidenceReviewError("alternative_evidence.external_analysis_binding_changed")
     entity_ids = packet.request.ordered_entity_ids
-    screened, unread, left = screened_analysis(answer, packet)
+    if document_handles is None:
+        screened, unread, left = screened_analysis(answer, packet)
+    else:
+        aliases = {
+            alias: span
+            for alias, span in span_aliases(packet.spans, entity_ids).items()
+            if span.document_handle in document_handles
+        }
+        screened, unread, left = issuer_cap(
+            screen_analyst_answer(answer, entity_ids=entity_ids, aliases=aliases),
+            entity_ids=entity_ids,
+        )
     parts = ANALYST_PART_ANSWERS.get()
     if parts and not screened.clean:
         raise PortfolioEvidenceReviewError("agent_bundle.analyst_parts_invalid")
@@ -91,7 +117,7 @@ def submit_analyst_analysis(
             or adapter.resources is not resources
             or self.registry is not registry
             or self.listing_authority is not listing
-            or self.default_selector(selector) != chosen
+            or (scope is None and self.default_selector(selector) != chosen)
             or self.session.task_control_registry.task(task_id).record_hash != prepared.record_hash
         ):
             raise PortfolioEvidenceReviewError(
@@ -136,7 +162,8 @@ def submit_analyst_analysis(
             submitted_fn,
             packet,
             context,
-            resolved,
+            book,
+            scope,
             screened,
             unread,
             view_of,
@@ -161,7 +188,8 @@ def _prepare_analysis(
     submitted_fn: Any,
     packet: Any,
     context: Any,
-    resolved: Any,
+    book: Any,
+    tryout: Any,
     screened: Any,
     unread: Any,
     view_of: Any,
@@ -201,7 +229,7 @@ def _prepare_analysis(
         command.submitted_analysis = submitted
         command.subject = chosen
         command.subject_explicit = selector is not None
-        command.subject_book = resolved.book
+        command.subject_book = book
     else:
         # One unit's answer is admitted as the request, question and
         # admission that unit was prepared under, so the same answer to
@@ -216,7 +244,8 @@ def _prepare_analysis(
             submitted_analysis=submitted,
             subject=chosen,
             subject_explicit=selector is not None,
-            subject_book=resolved.book,
+            subject_book=book,
+            subject_tryout=tryout,
         )
     envelope, goal, plan = command.contract()
     command._admission_contract = (envelope, goal, plan)
@@ -229,7 +258,8 @@ def _prepare_analysis(
         task_id,
         unit_id,
         submitted_fn,
-        resolved,
+        book,
+        tryout,
         view_of,
         record,
         chosen,
@@ -250,7 +280,8 @@ def _file_and_admit(
     task_id: Any,
     unit_id: Any,
     submitted_fn: Any,
-    resolved: Any,
+    book: Any,
+    tryout: Any,
     view_of: Any,
     record: Any,
     chosen: Any,
@@ -270,7 +301,8 @@ def _file_and_admit(
             chosen,
             now=self.clock(),
             explicit=selector is not None,
-            book=resolved.book,
+            book=book,
+            tryout=tryout,
         )
         publication = adapter.published_analysis(published.task_id, now=self.clock())
         return {

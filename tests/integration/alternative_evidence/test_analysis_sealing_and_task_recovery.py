@@ -760,12 +760,16 @@ def test_a_stage_failure_names_the_owners_own_code(
             failure = completed["failed_units"][0]
             assert bad.entity_id in failure["detail"] and bad.revision in failure["detail"]
             assert field in failure["detail"]
+            from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
             from alphalattice.interface.local_application.review_evidence import (
                 review_evidence_view,
             )
 
             answer = review_evidence_view({}, {}, completed, resuming=False)
             assert answer["failed_units"] == completed["failed_units"]
+            for final in (completed, {"evidence": answer}):  # a road stopped by it, or beside it
+                held = EVIDENCE_REVIEW.refs(final)
+                assert held.get("evidence", held)["failed_units"] == completed["failed_units"]
             assert failure["next_action"] == (
                 # A coded store refusal is prepared again before it is reported.
                 "PREPARE_AGAIN_THEN_REPORT_THE_CODE"

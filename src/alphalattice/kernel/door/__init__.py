@@ -1,6 +1,13 @@
 """Operation admission and dispatch boundary."""
 
-from .decisions import DECISIONS_DATABASE, AnsweredQuestion, Decision, Decisions, question_key
+from .decisions import (
+    DECISIONS_DATABASE,
+    AnsweredQuestion,
+    AskedQuestion,
+    Decision,
+    Decisions,
+    question_key,
+)
 from .envelopes import (
     CLI_OPERATION,
     OPERATIONS_PATH,
@@ -19,6 +26,7 @@ __all__ = [
     "OPERATIONS_PATH",
     "SCHEMA_VERSION",
     "AnsweredQuestion",
+    "AskedQuestion",
     "Decision",
     "Decisions",
     "Door",

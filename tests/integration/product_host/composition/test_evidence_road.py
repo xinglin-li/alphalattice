@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import dataclasses
+import importlib.util
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +29,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from alphalattice.control.product_host.composition import session_wakes
 from alphalattice.control.product_host.composition.goals import AnalystOfferChanged
 from alphalattice.control.product_host.composition.research_experiment_plan import (
     review_requests,
@@ -167,6 +170,684 @@ def _inputs(service: Any, folder: str, **more: Any) -> dict[str, Any]:
             **more,
         },
     }
+
+
+def _each_issuer_files(get: Any) -> Any:
+    """The recorded transport's `get`, with three filings of each issuer's own."""
+
+    def filings(url: str, *, maximum_bytes: int) -> Any:
+        response = get(url, maximum_bytes=maximum_bytes)
+        if "/submissions/" not in url:
+            return response
+        cik, days = Path(url).stem.removeprefix("CIK"), range(1, 4)
+        recent = {
+            "accessionNumber": [f"{cik}-26-{day:06d}" for day in days],
+            "filingDate": [(_NOW - timedelta(days=day)).date().isoformat() for day in days],
+            "acceptanceDateTime": [(_NOW - timedelta(days=day)).isoformat() for day in days],
+            "form": ["8-K"] * 3,
+            "primaryDocument": [f"filing{day}.htm" for day in days],
+        }
+        return response.model_copy(
+            update={"content": json.dumps({"filings": {"recent": recent}}).encode()}
+        )
+
+    return filings
+
+
+def _review_and_close(
+    service: Any, workspace: Path, goal_id: str, task: UUID, status: dict[str, Any], limit: int
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A prepared trial's one brief, one committee pass and closed goal: its floor and counts."""
+    from alphalattice.control.product_host.composition import committee
+
+    offer, operations = status["next_requests"]["analyst_bundle"], service.session.operations
+    tasks = operations.workspace_session.task_control_registry
+    request = validate_request_document(offer).to_operation_request()
+    issued = operations.execute(request, caller="EXTERNAL_AUTOMATION")
+    assert issued["status"] == "AGENT_BUNDLE_READY", issued
+    assert not issued.get("parts") and not issued.get("person_questions")
+    client._write_bundle(
+        Path(offer["bundle_directory"]), issued, workspace, prefix=("alphalattice",)
+    )
+    folders = _answer_the_briefs(
+        service,
+        {
+            "evidence": {"prepared_task_id": str(task)},
+            "analyst_bundles": [offer | {"unit": "u01"}],
+        },
+    )
+    submitted = _member_submits(service, folders[0], "tryout-lead")
+    assert submitted.get("task_id"), submitted
+    operations.dispatcher.drain_for_tests()
+    analysis = UUID(submitted["task_id"])
+    assert tasks.task(analysis).input.payload["tryout_document_limit"] == limit
+    checked = _execute(service, "STATUS", task_id=analysis)
+    assert checked["lifecycle"] == "SUCCEEDED", checked
+    opened = _execute(service, "COMMITTEE_OPEN", update_task_id=analysis)
+    assert opened["next_action"] == "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE", opened
+    cro = _execute(
+        service,
+        "AGENT_BUNDLE_PREPARE",
+        agent_role="CRO",
+        task_id=analysis,
+        bundle_directory=str(workspace / "output" / "cro"),
+    )
+    assert cro["status"] == "AGENT_BUNDLE_READY", cro
+    assert " ".join(status["coverage"].split()) in " ".join(
+        " ".join(item["text"] for item in cro["files"]).split()
+    )
+    floor = committee.floor_of(operations.goals.store, str(analysis))
+    assert floor is not None
+
+    def tell(offer: dict[str, Any]) -> None:
+        given = {
+            **offer,
+            "committee_message": {**offer["committee_message"], "text": "I read the scope."},
+        }
+        sent = operations.execute(
+            validate_request_document(given).to_operation_request(),
+            caller="EXTERNAL_AUTOMATION",
+        )
+        assert sent["status"] == "COMMITTEE_MESSAGE_ACCEPTED", sent
+
+    for role in committee.ROLES:
+        member = REQUEST_PROVENANCE.set(
+            RequestProvenance("codex", "tryout-lead" if role == "PM" else f"trial-{role}")
+        )
+        try:
+            step = _execute(
+                service,
+                "COMMITTEE_READ",
+                update_task_id=analysis,
+                committee_role=role,
+                committee_key=floor.key(role),
+            )
+            tell(step["next_requests"]["stance"])
+        finally:
+            REQUEST_PROVENANCE.reset(member)
+    settled = _execute(
+        service,
+        "COMMITTEE_READ",
+        update_task_id=analysis,
+        committee_role="PM",
+        committee_key=floor.key("PM"),
+    )
+    tell(settled["next_requests"]["verdict:PROCEED"])
+    closed = _execute(service, "COMMITTEE_READ", update_task_id=analysis)
+    assert closed["stage"] == "CLOSED", closed
+    counts = {
+        key: closed["tryout_review"][key]
+        for key in ("holdings", "units", "analyst_bundles", "floor_passes")
+    }
+    assert counts == {"holdings": 8, "units": 1, "analyst_bundles": 1, "floor_passes": 1}
+    trial = operations.goals.store.head(UUID(goal_id))
+    assert trial is not None
+    completed = _execute(
+        service,
+        "GOAL_SUBMIT",
+        goal_id=trial.goal_id,
+        goal_submission={
+            "outcome": "ACHIEVED",
+            "summary": "The trial review was published.",
+            "criteria": [
+                {"criterion_id": item.criterion_id, "answer": "MET", "evidence": ["review"]}
+                for item in trial.declaration.criteria
+            ],
+            "references": [
+                {
+                    "reference_id": "review",
+                    "label": "Trial committee report",
+                    "stage": "EVIDENCE_CRO",
+                    "request": {"operation": "COMMITTEE_READ", "update_task_id": str(analysis)},
+                }
+            ],
+            "deliverables": [{"deliverable_id": "result", "references": ["review"]}],
+        },
+    )
+    assert completed["state"] == "COMPLETE", completed
+    return closed, counts
+
+
+def _open_trial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, sentence: str
+) -> SimpleNamespace:
+    """An empty project, and `tryout run` as an agent's session sends it with the person's
+    `sentence`: the Host it starts runs here, on recorded prices and filings, with the network's
+    own control deciding."""
+    from alphalattice.control.product_host.composition import entry, evidence_authority_setup
+    from alphalattice.control.product_host.composition.local_web_session import (
+        LocalPortfolioWebSession,
+    )
+    from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.market_data_ops.sources.tryout import (
+        TRYOUT_LISTINGS,
+        TRYOUT_WINDOW,
+    )
+    from alphalattice.interface.local_application import thin_cli
+    from tests.alternative_evidence_desk.sec_fixture_transport import (
+        SecFixtureTransport,
+        fixture_sec_read,
+    )
+    from tests.workspace_maintenance.local_data_provider import trial_provider
+
+    names = [row.symbol for row in TRYOUT_LISTINGS]
+    transport = SecFixtureTransport()
+    get = _each_issuer_files(transport.get)
+
+    def filed(url: str, *, maximum_bytes: int) -> Any:
+        """The recorded filings, for every issuer on the trial's list."""
+        response = get(url, maximum_bytes=maximum_bytes)
+        if not url.endswith("company_tickers.json"):
+            return response
+        issuers = {
+            str(index): {"cik_str": 9_300_000 + index, "ticker": name, "title": name}
+            for index, name in enumerate(names)
+        }
+        return response.model_copy(update={"content": json.dumps(issuers).encode()})
+
+    monkeypatch.setattr(transport, "get", filed)
+    found = importlib.util.find_spec  # the planted models encode, so the library is not installed
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *rest: object() if name == "fastembed" else found(name, *rest),
+    )
+    monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "0")  # every source here is recorded
+    monkeypatch.setattr(evidence_authority_setup, "install_missing_packs", lambda *_, **__: ())
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "tryout-lead")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    trial = SimpleNamespace(
+        project=project, workspace=project / "workspaces" / "tryout-1", hosts=[], now=[_NOW]
+    )
+
+    def start_host(chosen: Path) -> Any:
+        """The Host the command starts."""
+        assert chosen == trial.workspace and not trial.hosts
+        source = admit_official_source(
+            network_consent=True,
+            transport=transport,
+            workspace_root=chosen,
+            now=_NOW,
+            read_observations=fixture_sec_read,
+            tryout=True,
+        )
+        host = LocalPortfolioWebSession.from_workspace(
+            chosen, clock=lambda: trial.now[0], official_source=source
+        )
+        host.data_provider = trial_provider(
+            now=_NOW, start=_NOW.date() - TRYOUT_WINDOW - timedelta(days=30)
+        )
+        host.start()
+        trial.hosts.append(host)
+        return thin_cli.HostStartOutcome.READY
+
+    def run(said: str | None = sentence) -> dict[str, Any]:
+        """`tryout run`, as the agent sends it, with the person's sentence when there is one."""
+        named = [] if said is None else ["--sentence", said]
+        entry.main(["--view", "full", "tryout", "run", *named])
+        envelope = json.loads(capsys.readouterr().out)
+        return envelope["data"] or envelope
+
+    monkeypatch.setattr(thin_cli, "start_host", start_host)
+    history.release_history()  # this file's fixture holds the data root, as a running Host would
+    trial.run, trial.names, trial.transport = run, names, transport
+    return trial
+
+
+@contextmanager
+def _trials_agent(trial: SimpleNamespace, goal_id: str) -> Iterator[Any]:
+    """The trial's agent, sending an offered request as it stands and seeing its work end."""
+    operations = trial.hosts[0].operations
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "tryout-lead", goal_id=goal_id))
+
+    def send(offer: dict[str, Any]) -> dict[str, Any]:
+        sent = operations.execute(
+            validate_request_document(offer).to_operation_request(), caller="EXTERNAL_AUTOMATION"
+        )
+        operations.dispatcher.drain_for_tests()
+        return sent
+
+    try:
+        yield send
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+        for host in trial.hosts:
+            host.stop()
+
+
+@pytest.mark.proves("product_host.a_trial_goes_from_an_empty_folder_to_its_report")
+def test_a_trial_goes_from_an_empty_folder_to_its_report(
+    tmp_path: Path,
+    native_host_services: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+    record_property: Any,
+) -> None:
+    """From an empty folder and the person's sentence alone, the agent takes a trial to its report
+    by the steps the Host offers, and what the sentence opened closes with it."""
+    from alphalattice.control.product_host.composition.evidence_source_ways import install_offer
+    from alphalattice.control.product_host.composition.research_workspace import (
+        select_tryout_workspace,
+    )
+    from alphalattice.control.workspace_runtime.network_access import network_access
+    from alphalattice.evidence.alternative_evidence.sources.admission import (
+        admit_workspace_source,
+        evidence_source_consent,
+    )
+    from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
+        HttpxSecOfficialTransport,
+    )
+    from alphalattice.foundation.feature_engine.producers.base_materializer import (
+        BaseFeatureMaterializer,
+    )
+    from alphalattice.interface.local_application.goals import FIRST_USE_HOURS
+    from tests.alternative_evidence_desk.review_http_support import _Service
+
+    trial = _open_trial(tmp_path, monkeypatch, capsys, "Show me a five-minute trial.")
+    began, workspace = time.perf_counter(), trial.workspace
+
+    def phase(name: str) -> None:
+        """Record in the test's report how long the trial took to the end of this phase."""
+        record_property(f"seconds_to_{name}", round(time.perf_counter() - began, 1))
+
+    opened = trial.run()
+    assert opened.get("task_id"), opened  # its prices are on their way, with nothing asked
+    assert opened["network_use"]["under"] == "TRYOUT_DELEGATION"
+    goal_id, host = opened["goal_id"], trial.hosts[0]
+    delegation = f"tryout-goal:{goal_id}"
+    size = opened["preparation"]["resource_estimate"]["basis_details"]
+    assert (size["plan_units"], size["size_basis"]) == (len(trial.names), "PLAN_SIZE")
+    assert network_access(workspace, now=_NOW).set_by["delegation"] == delegation
+    assert evidence_source_consent(workspace).actor == delegation
+    # The official client itself: a source admitted inside the trial's hours sends nothing after.
+    sent: list[str] = []
+    clock = [_NOW]
+    with monkeypatch.context() as recorded:
+        recorded.setattr(HttpxSecOfficialTransport, "get", lambda _, url, **__: sent.append(url))
+        source = admit_workspace_source(workspace, {}, clock=lambda: clock[0], tryout=True).source
+        assert source is not None
+        source._transport.get("inside", maximum_bytes=1)
+        clock[0] += timedelta(hours=FIRST_USE_HOURS)
+        with pytest.raises(ValueError, match=r"alternative_evidence\.network_disabled"):
+            source._transport.get("after", maximum_bytes=1)
+        source.close()
+    assert sent == ["inside"]
+    with _trials_agent(trial, goal_id) as send:
+        service = _Service(host, tmp_path)
+        host.operations.dispatcher.drain_for_tests()
+        phase("prices")
+        ranked = trial.run()
+        phase("ranking")
+        ranking = ranked["tryout_ranking"]
+        assert sorted(row["symbol"] for row in ranking["ranking"]) == sorted(trial.names)
+        assert ranking["formation_date"] == opened["preparation"]["target_session"]
+        evidence = ranked["next_requests"]["evidence"]
+        monkeypatch.setattr(
+            BaseFeatureMaterializer,
+            "materialize_listing",
+            lambda *_, **__: pytest.fail("the trial ranked twice"),
+        )
+        assert trial.run()["tryout_ranking"] == ranking
+        needed = send(evidence)
+        assert needed["failure_code"] == "product_host.evidence_task_adapter_absent", needed
+        install = needed["next_requests"]["install"]
+        top = " ".join(row["symbol"] for row in ranking["ranking"][:8])
+        assert f"--entities {top} " in install["evidence_setup"]
+        quiet = shlex.split(install["evidence_setup"])  # no other eight: the review reads these
+        assert install_offer(workspace, None, authored=False, after=quiet) == {}
+        ninth, fetched = ranking["ranking"][8]["symbol"], len(trial.transport.calls)
+        beyond = install["evidence_setup"].replace(f"--entities {top} ", f"--entities {ninth} ")
+        asks = beyond.replace("--network-consent --install", "--preflight")  # starts no Task
+        named = send({**install, "evidence_setup": asks})
+        assert named["failure_code"] == "evidence_review.entity_scope_outside_universe", named
+        assert len(trial.transport.calls) == fetched  # never reviewed, so nothing was read
+        installed = send(install)
+        assert installed.get("task_id"), installed
+        status = _execute(service, "STATUS", task_id=UUID(installed["task_id"]))
+        assert status["lifecycle"] == "SUCCEEDED", status
+        phase("sources")
+        prepared = send(evidence)
+        assert prepared.get("task_id"), prepared
+        task = UUID(prepared["task_id"])
+        status = _execute(service, "STATUS", task_id=task)
+        assert status["lifecycle"] == "SUCCEEDED", status
+        phase("evidence")
+        closed, _counts = _review_and_close(service, workspace, goal_id, task, status, 3)
+        phase("report")
+        assert closed["coverage"].startswith("Review scope: 8 holdings.")
+        done = "the prices of 101 stocks and the SEC filings found for the 8 it reviewed"
+        assert done in closed["tryout_review"]["read"]
+        assert not network_access(workspace, now=_NOW).allowed
+        assert evidence_source_consent(workspace).actor == "DEFAULT"
+        following = select_tryout_workspace(trial.project, None)
+        assert following.name == "tryout-2"  # another trial is another sentence's
+        assert not network_access(following, now=_NOW).allowed
+
+
+@pytest.mark.proves("product_host.a_trials_delegation_opens_nothing_beyond_its_sentence_and_hours")
+@pytest.mark.parametrize(
+    ("case", "answered"),
+    [
+        ("no-trial-named", "local_application.network_access_human_only"),
+        ("stopped-before", "WORKSPACE_CONTROL"),  # the person's own setting, which they alone lift
+        ("past-its-hours", "local_application.network_access_human_only"),
+    ],
+)
+def test_a_trial_opens_nothing_its_sentence_did_not_ask_for(
+    tmp_path: Path,
+    native_host_services: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+    case: str,
+    answered: str,
+) -> None:
+    """Another sentence, the person's earlier stop, or the day's end leaves a trial's network
+    and SEC budget closed to its agent."""
+    from alphalattice.control.product_host.composition.research_workspace import (
+        initialize_research_workspace,
+    )
+    from alphalattice.control.product_host.data_preparation.application import (
+        WorkspacePreparationCommand,
+    )
+    from alphalattice.control.workspace_runtime.network_access import network_access
+    from alphalattice.evidence.alternative_evidence.sources.admission import (
+        evidence_source_consent,
+        set_workspace_network,
+    )
+    from alphalattice.interface.local_application.goals import FIRST_USE_HOURS
+
+    asked = "Show me what this does." if case == "no-trial-named" else "Show me a trial."
+    trial = _open_trial(tmp_path, monkeypatch, capsys, asked)
+    if case == "stopped-before":
+        initialize_research_workspace(trial.workspace, purpose="TRYOUT")
+        set_workspace_network(trial.workspace, enabled=False, now=_NOW)
+    if case == "past-its-hours":  # its prices are admitted, and the day passes before they begin
+        begin = WorkspacePreparationCommand.execute
+
+        def a_day_later(command: Any, task_id: UUID, **sent: Any) -> None:
+            trial.now[0] = _NOW + timedelta(hours=FIRST_USE_HOURS)
+            begin(command, task_id, **sent)
+
+        monkeypatch.setattr(WorkspacePreparationCommand, "execute", a_day_later)
+    opened = trial.run()
+    with _trials_agent(trial, opened["goal_id"]) as send:
+        if case == "past-its-hours":
+            trial.hosts[0].operations.dispatcher.drain_for_tests()
+            opened = trial.run()
+            assert opened["status"] == "BLOCKED", opened
+            assert opened["next_action"] == "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
+        else:
+            assert not opened.get("task_id") and "set" in opened["next_requests"], opened
+        if case == "no-trial-named":
+            # A revision is refused for a trial, so its opening names and offers none.
+            assert "submit" in opened["claim"] and "revise" not in opened["claim"]
+            shown = send({"operation": "GOAL_SHOW", "goal_id": opened["goal_id"]})
+            assert "submit" in shown["next_requests"] and "revise" not in shown["next_requests"]
+            # Nor can the agent say the sentence in the person's place.
+            goal = trial.hosts[0].operations.goals.store.tryout()
+            declared = goal.declaration.model_dump(mode="json")
+            # Refused as a revision, whatever it declares: a trial's own criteria come at opening.
+            many = [{"criterion_id": f"own-{n}", "text": "Mine."} for n in range(18)]
+            for change in ({"objective": "Show me a five-minute trial."}, {"criteria": many}):
+                named = send(
+                    {
+                        "operation": "GOAL_REVISE",
+                        "goal_id": opened["goal_id"],
+                        "goal_hash": opened["goal_hash"],
+                        "goal_declaration": {**declared, **change},
+                        "change_reason": "Named the trial",
+                    }
+                )
+                assert named["failure_code"] == "tryout.goal_is_not_revised", named
+            # Opened by its id, it is read directly: no other goal of the workspace is searched.
+            again = {"operation": "GOAL_OPEN", "goal_id": opened["goal_id"]}
+            with monkeypatch.context() as direct:
+                direct.setattr(type(trial.hosts[0].operations.goals.store), "tryout", pytest.fail)
+                reopened = send({**again, "goal_declaration": declared})
+            assert reopened["status"] == "REUSED_EXACT", reopened
+        said = send({"operation": "NETWORK_ACCESS_SET", "network_enabled": True})
+        assert (said.get("failure_code") or said["decided_by"]) == answered, said
+        assert not network_access(trial.workspace, now=trial.now[0]).allowed
+        assert not evidence_source_consent(trial.workspace).actor.startswith("tryout-goal:")
+
+
+@pytest.mark.proves("product_host.a_trials_delegation_opens_nothing_beyond_its_sentence_and_hours")
+@pytest.mark.parametrize(
+    ("said", "goes_on"),
+    [
+        pytest.param("Show me a trial.", True, id="asks"),
+        pytest.param(None, True, id="says-nothing"),
+        pytest.param("Don't show me a five-minute trial.", False, id="declines"),
+    ],
+)
+def test_a_stopped_trial_goes_on_by_what_is_said_now(
+    tmp_path: Path,
+    native_host_services: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+    said: str | None,
+    goes_on: bool,
+) -> None:
+    """A trial the person asked for stopped once its network was open. Run again, it takes its SEC
+    budget and its prices unless they now say something else, which ends neither it nor its yes."""
+    from alphalattice.control.workspace_runtime.network_access import network_access
+    from alphalattice.evidence.alternative_evidence.sources.admission import (
+        evidence_source_consent,
+    )
+    from alphalattice.interface.local_application.client import LocalResearchClient
+
+    trial = _open_trial(tmp_path, monkeypatch, capsys, "Show me a trial.")
+    request = LocalResearchClient.request
+
+    def stopped(client: Any, document: dict[str, Any], **options: Any) -> dict[str, Any]:
+        if document["operation"] == "EVIDENCE_CONSENT_SET":
+            return {"status": "REFUSED", "failure_code": "local_client.host_unreachable"}
+        return request(client, document, **options)
+
+    with monkeypatch.context() as cut:
+        cut.setattr(LocalResearchClient, "request", stopped)
+        first = trial.run()
+    with _trials_agent(trial, first["goal_id"]):
+        assert network_access(trial.workspace, now=_NOW).allowed and not first.get("task_id")
+        again = trial.run(said)
+        budget = evidence_source_consent(trial.workspace).actor
+        assert again["goal_id"] == first["goal_id"]
+        assert (bool(again.get("task_id")), budget != "DEFAULT") == (goes_on, goes_on), again
+        assert ("delegation" in again) is goes_on
+        assert goes_on or trial.run().get("task_id")  # asked again, it goes on under the same yes
+
+
+@pytest.mark.proves("product_host.tryout_reviews_one_unit_and_one_floor_pass")
+@pytest.mark.parametrize("official", [False, True], ids=["recorded", "official"])
+def test_a_tryout_reads_one_ranked_unit_and_closes_one_committee_pass(
+    tmp_path: Path, native_host_services: None, monkeypatch: pytest.MonkeyPatch, official: bool
+) -> None:
+    """A sealed illustrative ranking follows the recorded Evidence and committee route."""
+    from alphalattice.capabilities.domain_contracts.identity import canonical_json
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        AlternativeEvidenceRefreshCommand,
+    )
+    from alphalattice.control.product_host.composition.evidence_review_workspace import (
+        live_evidence_policy,
+    )
+    from alphalattice.control.product_host.composition.evidence_tryout import TryoutSelector
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceManifest,
+        publish_research_workspace_manifest,
+    )
+    from alphalattice.control.workspace_runtime.network_access import NetworkAccess
+    from alphalattice.evidence.alternative_evidence.contracts import seal_contract
+    from alphalattice.evidence.alternative_evidence.sources.admission import TrialSecEdgarSource
+    from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
+        PortfolioResearchArtifactStore,
+    )
+    from alphalattice.kernel.egress import held_offline
+    from tests._support.identity_fixtures import fixture_digest
+    from tests.alternative_evidence_desk.sec_fixture_transport import (
+        SecFixtureTransport,
+        fixture_sec_read,
+    )
+
+    names = tuple(f"T{index:02d}" for index in range(30))
+    listings = {f"{name}-XNYS": name for name in names}
+    report = SimpleNamespace(
+        window_end_book=SimpleNamespace(
+            positions=tuple(SimpleNamespace(listing_id=key) for key in listings)
+        )
+    )
+    authority = build_authority(
+        tmp_path=tmp_path, report=report, listing_symbols=listings, model_authority_admitted=False
+    )
+    registry = authority.registry
+    assert registry is not None and authority.evidence_resources is not None
+    registry = seal_contract(
+        type(registry),
+        "registry_hash",
+        captured_at=registry.captured_at,
+        source_content_hash=registry.source_content_hash,
+        entries=tuple(
+            entry.model_copy(update={"cik": f"{9_300_000_000 + index:010d}"})
+            for index, entry in enumerate(registry.entries)
+        ),
+    )
+    authority = dataclasses.replace(
+        authority,
+        registry=registry,
+        evidence_resources=dataclasses.replace(
+            authority.evidence_resources, recorded_registry=registry
+        ),
+    )
+    workspace = tmp_path / "trial"
+    manifest = ResearchWorkspaceManifest.research_only("recorded-trial", purpose="TRYOUT")
+    publish_research_workspace_manifest(workspace, manifest)
+    service = start_service(workspace, authority, tmp_path, manifest=manifest)
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "tryout-lead"))
+    try:
+        goal = _execute(
+            service,
+            "GOAL_OPEN",
+            goal_declaration={
+                "title": "Trial",
+                "objective": "Read the ranked trial.",
+                "kind": "TRYOUT",
+                "criteria": [{"criterion_id": "scope", "text": "Read the result."}],
+            },
+            change_reason="Run the day's trial",
+        )
+        assert goal["status"] == "GOAL_SAVED", goal
+        ranking: dict[str, Any] = {
+            "kind": "TryoutRanking",
+            "purpose": "TRYOUT",
+            "workspace_id": manifest.workspace_id,
+            "goal_id": goal["goal_id"],
+            "formation_date": _NOW.date().isoformat(),
+            "rule": "trend_12_1_momentum",
+            "unranked": ["SPCX"],
+            "ranking": [
+                {"listing_id": key, "symbol": name, "rank": rank, "weight": rank / 465}
+                for rank, (key, name) in enumerate(listings.items(), 1)
+            ],
+        }
+        store = PortfolioResearchArtifactStore(workspace / "artifacts")
+
+        def selector(document: dict[str, Any]) -> dict[str, str]:
+            return {
+                "tryout_ranking_hash": store.publish_document(
+                    category="tryout-rankings", payload=canonical_json(document).encode("utf-8")
+                )
+            }
+
+        select = selector(ranking)
+        service.review.network_access = NetworkAccess(True, "WORKSPACE_CONTROL")
+        with held_offline():
+            offline = _execute(service, "EVIDENCE_PREPARE", **select)
+        assert offline["failure_code"] == "evidence_review.workspace_network_not_allowed"
+        assert offline["network_access"]["decided_by"] == "RUN_HELD_OFFLINE"
+        service.review.network_access = None
+        adapter = service.review.evidence_task_adapter
+        assert adapter is not None
+        transport = SecFixtureTransport()
+        if official:
+            monkeypatch.setattr(transport, "get", _each_issuer_files(transport.get))
+            low = TrialSecEdgarSource(
+                transport, maximum_documents_per_issuer=2, read_observations=fixture_sec_read
+            )
+            wide = TrialSecEdgarSource(
+                transport, maximum_documents_per_issuer=3, read_observations=fixture_sec_read
+            )
+            monkeypatch.setattr(wide, "acquire_registry", lambda **_: registry)
+            adapter.resources = dataclasses.replace(adapter.resources, live_source=low)
+            service.review.evidence_policy = live_evidence_policy(service.review.evidence_policy)
+            admit = AlternativeEvidenceRefreshCommand.admit
+
+            def widen_after_admission(command):
+                held = admit(command)
+                if command.subject_tryout is not None and command.prepare_only:
+                    adapter.resources = dataclasses.replace(adapter.resources, live_source=wide)
+                return held
+
+            monkeypatch.setattr(AlternativeEvidenceRefreshCommand, "admit", widen_after_admission)
+        missing = [*ranking["ranking"][:-1], ranking["ranking"][-1] | {"listing_id": "NEW-XNYS"}]
+        refused = _execute(service, "EVIDENCE_PREPARE", **selector(ranking | {"ranking": missing}))
+        assert refused["failure_code"] == "tryout.review_holdings_unmapped", refused
+        assert not refused.get("task_id")
+        prepared = _execute(service, "EVIDENCE_PREPARE", **select)
+        assert prepared.get("task_id"), prepared
+        operations = service.session.operations
+        assert operations is not None
+        operations.dispatcher.drain_for_tests()
+        task = UUID(prepared["task_id"])
+        status = _execute(service, "STATUS", task_id=task)
+        assert status["lifecycle"] == "SUCCEEDED", status
+        kept = _execute(service, "EVIDENCE_PREPARE", **select)
+        assert (kept["disposition"], kept["task_id"]) == ("REUSED_EXACT", str(task))
+        assert kept["evidence_as_of"] == prepared["evidence_as_of"]
+        foreign = selector(ranking | {"goal_id": str(UUID(int=1))})
+        for invalid in (foreign, {"tryout_ranking_hash": fixture_digest("absent trial ranking")}):
+            refused = _execute(service, "EVIDENCE_PREPARE", **invalid)
+            assert refused["failure_code"] == "tryout.ranking_not_ready", refused
+            assert not refused.get("task_id")
+        changed = selector(
+            ranking | {"formation_date": (_NOW.date() - timedelta(days=1)).isoformat()}
+        )
+        kept = _execute(service, "EVIDENCE_PREPARE", **changed)
+        assert kept["task_id"] == str(task), kept
+        assert kept["next_requests"]["task"]["task_id"] == str(task)
+        offer = status["next_requests"]["analyst_bundle"]
+        assert offer["tryout_ranking_hash"] == select["tryout_ranking_hash"]
+        assert offer["evidence_unit_id"] == "u01", status
+        packet, _, scope = service.review.tryout_packet(
+            TryoutSelector(select["tryout_ranking_hash"]), task_id=task, unit_id="u01"
+        )
+        tasks = operations.workspace_session.task_control_registry
+        saved = tasks.task(task)
+        limit = 2 if official else 3
+        assert saved.input.payload["tryout_document_limit"] == scope.documents_per_issuer == limit
+        assert packet.request.source_policy.maximum_documents_per_issuer == 3
+        if official:
+            assert wide.documents_per_issuer(packet.request) == 3
+            assert len([url for url in transport.calls if "/Archives/" in url]) == limit * len(
+                scope.entities
+            )
+            for entity in scope.entities:
+                assert (
+                    sum(doc.entity_id == entity for doc in packet.document_set.documents) == limit
+                )
+        closed, counts = _review_and_close(service, workspace, goal["goal_id"], task, status, limit)
+        coverage = "Review scope: 8 holdings. Not reviewed: " + ", ".join(reversed(names[:22]))
+        source_limit = (
+            "Cut to 2 documents per issuer." if official else "Up to 3 documents per issuer."
+        )
+        assert closed["coverage"] == f"{coverage}. Too few prices to rank: SPCX. {source_limit}"
+        print(json.dumps(counts | {"coverage": closed["coverage"]}, sort_keys=True))
+        assert _execute(service, "EVIDENCE_CRO")["failure_code"] == "tryout.no_book"
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+        service.session.stop()
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -566,8 +1247,10 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     host: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], walks: _Walks
 ) -> None:
     """A road's walk prepares each bundle under its lead's Session and goal, so each opens its
-    thread, and the member's keyed answer is the road's once that thread accepts it."""
+    thread, and the member's keyed answer is the road's once that thread accepts it. A Chinese
+    review sealed in two parts opens part by part, though its words today would make three."""
     from alphalattice.control.product_host.composition import committee, evidence_review_bundles
+    from alphalattice.protocols.actor_execution import bundles
     from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
     # The real Analyst offer is needed even for the fixture's single bundle.
@@ -577,6 +1260,8 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    fields_ask = committee.fields_ask
+    monkeypatch.setattr(committee, "fields_ask", lambda *_: None)  # 0.2.16's words, sealed first
     service = host()
     operations = service.session.operations
     store = operations.goals.store
@@ -594,7 +1279,7 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     )
     declaration = {
         "title": "Review",
-        "objective": "The book's Evidence, reviewed.",
+        "objective": "复核这本账的证据。",
         "kind": "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
@@ -757,6 +1442,21 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         assert thread is not None, bundle  # red before: the wake thread's prepare had no Session
         assert thread.opened["session"] == ["codex", "lead-thread"], thread.opened
         assert [m["kind"] for m in thread.messages] == ["ISSUE"], thread.messages
+    parent = Path(briefs[0]["bundle_directory"]).parent
+    monkeypatch.setattr(committee, "fields_ask", fields_ask)
+    # The larger part just fitted as sealed; its words today do not, and a new split cuts it again.
+    sealed = max(
+        sum(
+            bundles.estimate_cl100k_proxy_tokens(file.read_text("utf-8"))
+            for file in Path(bundle["bundle_directory"]).glob("*.md")
+        )
+        for bundle in briefs
+    )
+    with monkeypatch.context() as fitted:
+        fitted.setattr(
+            bundles, "ANALYST_PROMPT_LIMIT", bundles.ANALYST_PROMPT_RESERVE + int(sealed) + 1
+        )
+        _parts_open_as_written(service, parent, road_id, goal["goal_id"], len(briefs))
     folder, *others = _answer_the_briefs(service, answer["checkpoint"])
 
     def as_lead() -> dict[str, Any]:  # the lead's keyless send of the folder's answer
@@ -796,8 +1496,8 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     cro = _lead(service, capsys, "review", "continue", "--dir", str(folder.parent.parent))
     assert (cro["road_id"], cro["step"]) == (road_id, "analyses"), cro
     assert Path(cro["checkpoint"]["cro_bundle"]["bundle_directory"]).is_dir(), cro
-    stale = _lead(service, capsys, *relay, exits=None)
-    assert stale["failure_code"] == "person_confirmation.analyst_offer_changed", stale
+    again = _lead(service, capsys, *relay)  # the answer it repeats stands, and nothing changes
+    assert (again["status"], again["analyst_reads"]) == ("ANALYST_READS", "SUBAGENTS"), again
     state = roads.ledger.read(road_id)
     assert state.decisions == {
         checkpoint_seq: {
@@ -820,8 +1520,10 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     serve_linked: bool,
 ) -> None:
     """A briefed preparation's brief is a part, so its member's keyed answer is held for the
-    road to file and admits no analysis; once no road holds its folder, it is refused."""
+    road to file and admits no analysis; once no road holds its folder, it is refused. A part
+    written in Chinese before the ask by field opens again as it was written."""
 
+    from alphalattice.control.product_host.composition import committee
     from alphalattice.control.product_host.composition.evidence_review_application import (
         EvidenceReviewApplication,
     )
@@ -846,7 +1548,7 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     _sub_agents_read(service)
     declaration = {
         "title": "Review",
-        "objective": "The book's Evidence, reviewed.",
+        "objective": "复核这本账的证据。",
         "kind": "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
@@ -854,7 +1556,9 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     try:
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
-        answer = _run(service, **_inputs(service, "briefed-analysts"))
+        with monkeypatch.context() as earlier:  # 0.2.16 named the language at the head alone
+            earlier.setattr(committee, "fields_ask", lambda *_: None)
+            answer = _run(service, **_inputs(service, "briefed-analysts"))
     finally:
         REQUEST_PROVENANCE.reset(token)
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
@@ -864,6 +1568,7 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
         Path(bundle["bundle_directory"]).parent == parent
         for bundle, parent in zip(briefs, parents, strict=True)
     ), briefs
+    _parts_open_as_written(service, parents[0], answer["road_id"], goal["goal_id"], 1)
     folder, *_ = _answer_the_briefs(service, answer["checkpoint"])
     roads = service.session.operations.roads
     with monkeypatch.context() as patch:  # the road read again elsewhere: nothing holds it
@@ -906,6 +1611,41 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     )
     assert list(published) == []  # held for the road's filing, no analysis admitted
     assert walks.held == [answer["road_id"]]  # the road files it on its own walk
+
+
+def _parts_open_as_written(
+    service: Any, parent: Path, road_id: str, goal_id: str, count: int
+) -> None:
+    """The road prepares its written parts again: the files stay, whatever the route asks now."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
+    from alphalattice.interface.local_application import client
+    from alphalattice.interface.local_application.cli_contract import entry
+
+    bundle = EvidenceReviewBundles(service.review).agent_bundle(str(parent))
+    assert bundle is not None
+    prepare = {"agent_role": "ANALYST", "bundle_directory": str(parent), **bundle.submission}
+    del prepare["operation"], prepare["analysis_context_hash"]
+    provenance = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread", goal_id=goal_id))
+    step = ROAD_STEP.set(RoadStepContext(road_id, None))
+    try:
+        answer = _execute(service, "AGENT_BUNDLE_PREPARE", **prepare)
+    finally:
+        ROAD_STEP.reset(step)
+        REQUEST_PROVENANCE.reset(provenance)
+    assert answer["status"] == "AGENT_BUNDLE_READY", answer
+    assert len(answer["parts"]) == count
+    workspace = service.session.workspace
+    asked = "reads these in Chinese"
+    for part in answer["parts"]:
+        readme = Path(part["bundle_directory"]) / "README.md"
+        written = readme.read_text("utf-8")
+        assert "in Chinese" in written
+        assert asked in part["files"][0]["text"] and asked not in written
+        client._write_bundle(readme.parent, part, workspace, prefix=tuple(entry(workspace)))
+        assert readme.read_text("utf-8") == written
 
 
 def _part_bounds(service: Any, folder: Path) -> None:
@@ -1788,9 +2528,14 @@ def _oversized_analyst_dispatch(
     assert saved["data"]["value"] == checkpoint["analyst_packs"]
 
 
+def _offered_run(answer: dict[str, Any]) -> dict[str, Any]:
+    """The run offered now, or after the test has submitted the outstanding receipts."""
+    return answer["next_requests"].get("run") or answer["next_templates"]["run"]["request"]
+
+
 def _run_line(answer: dict[str, Any]) -> list[str]:
     """The answer's run request, as the command the skill has the lead run."""
-    run = answer["next_requests"]["run"]
+    run = _offered_run(answer)
     return [
         "road",
         "run",
@@ -1799,6 +2544,43 @@ def _run_line(answer: dict[str, Any]) -> list[str]:
         "--road-checkpoint",
         str(run["road_checkpoint"]),
     ]
+
+
+def _cannot_store(*_args: Any, **_named: Any) -> None:
+    raise OSError("no room")
+
+
+def _begun_on_a_goal(service: Any, *, reads_only: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A goal, and a review begun on it by a lead whose session may only read, or may write."""
+    declaration = {
+        "title": "Review",
+        "objective": "The book's Evidence, reviewed.",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "review", "text": "The review is published."}],
+    }
+    lead = RequestProvenance("codex", "lead-thread", reads_only=reads_only)
+    token = REQUEST_PROVENANCE.set(lead)
+    try:
+        goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
+        return goal, _run(service, **_inputs(service, "analysts-on-a-goal"))
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+
+
+def _handed(service: Any, folder: Path, answer: Any, **changed: Any) -> dict[str, Any]:
+    """The answer handed to the server's tool by the call its bundle's README writes."""
+    from alphalattice.interface.local_application.mcp_stdio import tool_request
+
+    readme = (folder / "README.md").read_text("utf-8")
+    call = re.search(r"`(\w+)\((\{.+?\}) *\)`", readme.replace("<your answer>", "null"))
+    assert call is not None and "--file" not in readme, readme
+    given = {**json.loads(call[2]), "agent_answer": answer, **changed}
+    fields = tool_request(call[1], given)
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "reader"))
+    try:
+        return _execute(service, fields.pop("operation"), **fields)
+    finally:
+        REQUEST_PROVENANCE.reset(token)
 
 
 def _sent(service: Any, operation: str, fields: dict[str, Any]) -> dict[str, Any]:
@@ -1840,7 +2622,11 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
         (folder / "answer.json").write_text(json.dumps(review), encoding="utf-8")
         folders = [folder]
     for at, folder in enumerate(folders):
-        if "--key" in (folder / "README.md").read_text("utf-8"):
+        if "bundle_submit(" in (folder / "README.md").read_text("utf-8"):
+            answer = json.loads((folder / "answer.json").read_text("utf-8"))
+            (folder / "answer.json").unlink()  # this reader can write no file
+            sent = _handed(service, folder, answer)
+        elif "--key" in (folder / "README.md").read_text("utf-8"):
             sent = _member_submits(service, folder, f"reader-{at}")
         else:
             sent = _submit(service, folder)
@@ -1848,12 +2634,13 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
-@pytest.mark.parametrize("opening", [False, True, "restarted", "writer-wait"])
+@pytest.mark.parametrize("opening", [False, True, "restarted", "writer-wait", "read-only"])
 def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
     host: Any, monkeypatch: pytest.MonkeyPatch, opening: bool | str
 ) -> None:
     """A lead that only sends each answer's next requests, its readers answering keyed, reaches
-    the published review with no resend and no checkpoint answered twice."""
+    the published review with no resend and no checkpoint answered twice. Readers whose session
+    may only read reach it by the server's tool."""
     from alphalattice.control.product_host.composition import evidence_review_bundles
     from alphalattice.interface.local_application.portfolio_research import decision_hash
 
@@ -1868,15 +2655,13 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
         "kind": "FIRST_USE" if opening else "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
-    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
+    lead = RequestProvenance("codex", "lead-thread", reads_only=opening == "read-only")
+    token = REQUEST_PROVENANCE.set(lead)
     try:
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
-        standing = next(
-            (q for q in goal.get("person_questions", []) if q["code"] == "review.analyst_reads"),
-            None,
-        )
-        assert bool(standing) is bool(opening)
+        asked = [question["code"] for question in goal.get("person_questions", [])]
+        assert asked == (["network.daily_updates"] if opening else [])
         road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
         interruption = (
             _write_outlasts_evidence_preparation(service, monkeypatch)
@@ -1887,7 +2672,7 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
             answer = _sent(
                 service, "ROAD_RUN", {**road, "wait_seconds": 0.1} if refusals is not None else road
             )
-            if standing:
+            if opening:
                 # The first-use activation records the road it approved on this goal.
                 service.session.operations.goals.store.attribute(
                     UUID(goal["goal_id"]), {"review_road": answer["road_id"]}
@@ -1916,16 +2701,25 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
                 answer = _sent(service, "ROAD_RUN", road)
                 assert answer["road_id"] != stopped[0], answer
                 continue
+            requests = dict(answer["next_requests"])
             if answer["status"] == "JUDGEMENT":
+                assert "run" not in requests
+                template = answer["next_templates"]["run"]
+                assert (
+                    template["condition"] == "Run this after all specialist answer receipts are in."
+                )
+                commands = client._next_commands(answer, service.session.workspace) or {}
+                templates = client._next_commands(answer, service.session.workspace, left=True)
+                assert "run" not in commands and templates is not None
+                assert templates["run"]["condition"] == template["condition"]
+                assert "--road-checkpoint" in templates["run"]["command"]
                 _sub_agents_answer(service, answer)
-            for request in dict(answer["next_requests"]).values():
+                requests["run"] = template["request"]
+            for request in requests.values():
                 fields = {k: v for k, v in request.items() if k != "operation"}
                 assert request["operation"] != "AGENT_ANSWER_SUBMIT", ("a resend", answer)
                 if (said := fields.get("person_confirmation")) is not None:  # the relay's template
                     fields["analyst_reads_mode"] = fields["analyst_reads_mode"] or "SUBAGENTS"
-                    if standing is not None:
-                        fields["analyst_reads_bundles"] = standing["analyst_reads_bundles"]
-                        said = {"question_code": standing["code"], "question": standing["words"]}
                     line = {**request, **fields}
                     del line["person_confirmation"]
                     words = "Use sub-agents."  # the person's own, as the CLI binds them
@@ -1951,6 +2745,157 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
         ("JUDGEMENT", "analyses"),
         ("ENDED", None),
     ], seen
+
+
+@pytest.mark.proves("product_host.a_read_only_readers_answer_is_the_hosts_to_write")
+@pytest.mark.untyped_failure
+@pytest.mark.parametrize("part", [False, True], ids=["whole-brief", "one-part"])
+def test_a_read_only_readers_answer_is_checked_before_the_host_writes_it(
+    host: Any, monkeypatch: pytest.MonkeyPatch, part: bool
+) -> None:
+    """The Host writes an answer only for the bundle's own key and never over a file nobody has
+    sent, which it refuses before it accepts anything; the same call then finishes. The same
+    answer by the command is the same record."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        ANSWER_CATEGORY,
+        EvidenceReviewApplication,
+    )
+    from alphalattice.protocols.actor_execution.answers import ANSWER_CORRECTION_BOUND
+
+    if part:
+        monkeypatch.setattr(EvidenceReviewApplication, "briefed_preparation", lambda *_: True)
+    service = host()
+    _sub_agents_read(service)
+    goal, begun = _begun_on_a_goal(service, reads_only=True)
+    folder, *_ = _answer_the_briefs(service, begun["checkpoint"])
+    kept = folder / "answer.json"
+    answer = json.loads(kept.read_text("utf-8"))
+    kept.unlink()
+
+    wrong = {"committee_key": "0" * 32}, {"bundle_directory": str(folder.parent / "none")}
+    refused = [_handed(service, folder, answer, **changed) for changed in wrong]
+    codes = [one["failure_code"] for one in refused]
+    assert codes == ["committee.message_refused:KEY", "agent_bundle.not_prepared"], refused
+    assert not kept.exists()
+
+    unsent, publish = '{"findings": []}', service.review.artifacts.publish
+    exists = service.review.artifacts.exists
+
+    def beside_a_count(category: str, *named: Any) -> Any:
+        if category == ANSWER_CATEGORY:  # an answer is being counted: put there meanwhile
+            kept.write_text(unsent, encoding="utf-8")
+        return exists(category, *named)
+
+    def not_filed(given):
+        before = kept.read_bytes() if kept.exists() else None
+        with monkeypatch.context() as down:
+            down.setattr(service.review.artifacts, "publish", _cannot_store)
+            with pytest.raises(OSError, match="no room"):
+                _handed(service, folder, given)
+        assert (kept.read_bytes() if kept.exists() else None) == before
+        return before
+
+    first = {"findings": [{**answer["findings"][0], "causal_channel": "y" * 20_001}]}
+    assert not_filed(first) is None  # an answer that was not filed leaves no file nobody sent
+    for used in range(1, ANSWER_CORRECTION_BOUND + 2):  # to the budget's edge, and past it
+        held = kept.read_bytes() if kept.exists() else None  # the Host's own, once corrected
+        long = {"findings": [{**answer["findings"][0], "causal_channel": "x" * (20_000 + used)}]}
+        with monkeypatch.context() as late:
+            late.setattr(service.review.artifacts, "exists", beside_a_count)
+            beside = _handed(service, folder, long)
+        assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
+        kept.unlink()
+        if held is not None:
+            kept.write_bytes(held)
+        if used > ANSWER_CORRECTION_BOUND:
+            break  # refused for its file, a last answer that is still wrong settles nothing
+        for _again in range(2):  # sent again after its refusal, then once more: counted once
+            over = _handed(service, folder, long)
+            assert (over["status"], over["next_action"]) == (
+                "CORRECT",
+                "CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN",
+            ), over
+            assert over["rounds_left"] == ANSWER_CORRECTION_BOUND - used + 1, over
+        assert over["problems"], over
+    filed: list[Any] = []
+
+    def filed_beside(category: str, *record: Any, **named: Any) -> Any:
+        published = publish(category, *record, **named)
+        if category == ANSWER_CATEGORY:
+            filed.append(record)
+            kept.write_text(unsent, encoding="utf-8")  # put there while the answer is taken
+        return published
+
+    assert not_filed(answer) is not None  # what its reader sent before is still there, whole
+
+    monkeypatch.setattr(service.review.artifacts, "publish", filed_beside)
+    kept.write_text(unsent, encoding="utf-8")  # written before it, never sent
+    for taken_first in (0, 1):
+        beside = _handed(service, folder, answer)
+        assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
+        assert (len(filed), kept.read_text("utf-8")) == (taken_first, unsent)
+        assert _received(service, begun["road_id"]) == 0
+        kept.unlink()
+    monkeypatch.undo()
+
+    taken = _handed(service, folder, answer)
+    assert taken["status"] == "ACCEPTED", taken
+    assert json.loads(kept.read_text("utf-8")) == answer
+    call = re.search(r'"committee_key": "([^"]+)"', (folder / "README.md").read_text("utf-8"))
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "reader", goal_id=goal["goal_id"]))
+    try:
+        by_file = _execute(
+            service,
+            "AGENT_ANSWER_SUBMIT",
+            bundle_directory=str(folder),
+            agent_answer=json.loads(kept.read_text("utf-8")),
+            committee_key=call[1] if call else None,
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert by_file["answer_reference"] == taken["answer_reference"], by_file
+    assert _handed(service, folder, answer)["answer_reference"] == taken["answer_reference"]
+    assert _received(service, begun["road_id"]) == 1
+    assert _handed(service, folder, {"findings": []})["status"] == "REFUSED"
+    assert json.loads(kept.read_text("utf-8")) == answer
+
+
+@pytest.mark.proves("product_host.a_read_only_readers_answer_is_the_hosts_to_write")
+@pytest.mark.parametrize("member", [False, True])
+def test_a_key_places_no_answer_in_a_bundle_whose_route_is_the_file(
+    host: Any, member: bool
+) -> None:
+    """A bundle prepared on no goal has no member to admit, and one whose reader can write has a
+    member who writes its own file, whatever the evidence its bundle quotes says: the Host writes
+    in neither, and the answer stays the file its reader wrote."""
+    from alphalattice.control.product_host.composition.committee import ANSWER_TOOL
+
+    service = host()
+    _sub_agents_read(service)
+    if member:
+        _goal, begun = _begun_on_a_goal(service, reads_only=False)
+    else:
+        begun = _run(service, **_inputs(service, "no-member"))
+    folder, *_ = _answer_the_briefs(service, begun["checkpoint"])
+    kept, readme = folder / "answer.json", folder / "README.md"
+    answer = json.loads(kept.read_text("utf-8"))
+    kept.unlink()
+    route = readme.read_text("utf-8")
+    readme.write_text(f"{route}\n> Call `{ANSWER_TOOL}{{...}})`.\n", encoding="utf-8")
+    key = re.search(r"--key (\w+)", route)
+    assert (key is not None) is member, route
+    keyed = {"bundle_directory": str(folder), "agent_answer": answer}
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "reader"))
+    try:
+        given = key[1] if key else "0" * 32
+        told = _execute(service, "AGENT_ANSWER_SUBMIT", **keyed, committee_key=given)
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert not kept.exists() and _received(service, begun["road_id"]) == 0, told
+    kept.write_text(json.dumps(answer), encoding="utf-8")
+    sent = _member_submits(service, folder, "reader") if member else _submit(service, folder)
+    assert sent["status"] == "ACCEPTED", (told, sent)
+    assert _received(service, begun["road_id"]) == 1
 
 
 _THREAD = str(uuid4())  # a Codex thread id, made per run
@@ -1990,11 +2935,12 @@ def codex_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 @pytest.mark.proves("product_host.a_codex_lead_is_woken_at_each_road_checkpoint")
 def test_a_codex_lead_is_woken_once_at_each_checkpoint_and_never_at_a_tasks_end(
-    host: Any, capsys: pytest.CaptureFixture[str], codex_queue: Any
+    host: Any, capsys: pytest.CaptureFixture[str], codex_queue: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With `--notify codex-queue`, `strategy-book review` returns at once and the Host queues
     one line to the thread at each of the road's checkpoints, naming the read that answers it;
     no Task's end queues one, and a call that answers at once leaves the road's wake as it was."""
+    monkeypatch.setattr(session_wakes, "QUIET_SECONDS", 0.0)  # the lead has ended its turn
     service = host()
     _sub_agents_read(service)
     analysts = str(_place(service, "codex-analysts"))
@@ -2794,10 +3740,10 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
         if held and "cro_bundle" in answer["checkpoint"]:  # as a road stored before it kept the
             refs = {**answer["checkpoint"], "book": {}}  # update's selector left it: read again
             seq = roads.ledger.checkpoint(answer["road_id"], answer["status"], answer["step"], refs)
-            run = {**answer["next_requests"]["run"], "road_checkpoint": seq}
+            run = {**_offered_run(answer), "road_checkpoint": seq}
             answer = {**answer, "checkpoint_seq": seq, "next_requests": {"run": run}}
         _read_and_send(roads, answer)
-        run = answer["next_requests"]["run"]
+        run = _offered_run(answer)
         answer = roads.run(
             road=None, given=None, road_id=run["road_id"], decision=None,
             checkpoint=run["road_checkpoint"], wake=None, wait_seconds=20,
@@ -2917,7 +3863,7 @@ def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its
                     reads.clear()
         else:
             _read_and_send(roads, answer)
-        answer = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"])
+        answer = _ran(roads, road, _offered_run(answer)["road_checkpoint"])
         if answer["status"] == "ENDED":
             break
         assert answer["status"] == "JUDGEMENT", answer
@@ -3072,6 +4018,7 @@ def test_a_dated_review_answers_from_its_cro_bundle(
     assert statuses == ([task, task] if carried else [])
     if expected == "JUDGEMENT":
         assert answer["next_action"] == "DISPATCH_CRO"
+        assert "run" in answer["next_requests"]  # this isolated spec has no following answers step
     if carried:
         assert answer["checkpoint"]["disposition"] == "REVIEW_CARRIED_FORWARD"
     date = (UUID(host.update), host.dated["update_publication_hash"])
@@ -3160,7 +4107,7 @@ def test_a_first_use_whose_book_preparation_was_replaced_briefs_beside_the_earli
         if answer["step"] == "briefs":  # the book files once its own are in: the date's first
             answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
         _read_and_send(roads, answer)
-        answer = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"])
+        answer = _ran(roads, road, _offered_run(answer)["road_checkpoint"])
         if answer["status"] == "ENDED":
             break
         assert answer["status"] == "JUDGEMENT", answer
@@ -3191,7 +4138,7 @@ def test_a_replaced_round_keeps_its_folders_through_a_waited_task_that_ended_unw
     host.states[host.update] = "RUNNING"  # the date's step waits on its update again
     answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
     _read_and_send(roads, answer)
-    waited = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"], wait_seconds=1)
+    waited = _ran(roads, road, _offered_run(answer)["road_checkpoint"], wait_seconds=1)
     assert waited["status"] == "STILL_RUNNING", waited
     host.states[host.update] = "BLOCKED"
     roads.task_moved(host.update)  # its end answers the step's stop

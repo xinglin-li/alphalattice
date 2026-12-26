@@ -22,6 +22,8 @@ class LocalCommand(NamedTuple):
     offline: bool = False
     agent: str = ""
     fields: tuple[tuple[str, str], ...] = ()
+    follows: bool = True
+    """Whether an agent's step follows Tasks, so it takes their timer and wake options."""
 
 
 LOCAL_COMMANDS = (
@@ -64,6 +66,19 @@ LOCAL_COMMANDS = (
             ("--key", "committee_key"),
             ("--seen", "committee_seen"),
         ),
+    ),
+    LocalCommand(
+        ("decision", "wait"),
+        "Wait at most two minutes for the person's answer to one question you asked, given on "
+        "the open Workbench or relayed; it returns at the answer.",
+        agent="decision-wait",
+        fields=(("--decision", "decision_id"),),
+        follows=False,
+    ),
+    LocalCommand(
+        ("tryout", "run"),
+        "Open or resume a five-minute trial in its own workspace.",
+        fields=(("--sentence", "objective"),),
     ),
     LocalCommand(
         ("first-use", "prepare"),
@@ -149,6 +164,18 @@ LOCAL_COMMANDS = (
         ("plugin", "verify"),
         "Run a workspace plugin in its guarded child on its sample slice: each "
         "check passes, or the first fault names what is wrong and what to change.",
+        offline=True,
+    ),
+    LocalCommand(
+        ("strategy", "new"),
+        "Write a strategy's file that runs as it stands into the workspace's strategies folder; "
+        "the author then writes what it holds each day.",
+        offline=True,
+    ),
+    LocalCommand(
+        ("strategy", "check"),
+        "Run a strategy's file on a few made-up days in its own guarded process: it passes, or "
+        "the first fault names what is wrong and what to change.",
         offline=True,
     ),
     LocalCommand(

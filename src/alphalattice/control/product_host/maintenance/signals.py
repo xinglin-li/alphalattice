@@ -151,8 +151,8 @@ class MaintenanceBackgroundHost:
         """Start this retained maintenance worker thread."""
         self._thread.start()
 
-    def close(self, *, timeout: float = 5.0) -> bool:
-        """Request shutdown and report whether the worker has stopped.
+    def close(self, *, timeout: float | None = 5.0) -> bool:
+        """Request shutdown and report whether the worker has stopped; None waits until it has.
 
         A provider call cannot be cancelled safely.  Callers must not close
         resources used by ``run_once`` until this method returns ``True`` (or
@@ -160,7 +160,8 @@ class MaintenanceBackgroundHost:
         """
         self._stop.set()
         self.wake.event.set()
-        self._thread.join(timeout=timeout)
+        if self._thread.ident is not None:  # one never started has nothing to wait for
+            self._thread.join(timeout=timeout)
         return not self._thread.is_alive()
 
     def wait_stopped(self) -> None:

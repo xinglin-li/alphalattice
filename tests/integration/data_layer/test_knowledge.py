@@ -34,6 +34,7 @@ from alphalattice.foundation.data_layer.encoders import Reranker, RerankScores, 
 from alphalattice.foundation.data_layer.knowledge import HybridSearch, KnowledgeStore, SourceOrigin
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.kernel import files as kernel_files
+from devtools.testing.lock_order import recorded_apart
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/knowledge.py"
 
@@ -483,7 +484,7 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
         stamp = tmp_path / "knowledge-index.npz"
         assert stamp.is_file()
         statements: list[str] = []
-        with log.reading() as con:
+        with recorded_apart(), log.reading() as con:  # the product searches outside the log
             con.set_trace_callback(statements.append)
             try:
                 with store.vector_index(
@@ -721,7 +722,7 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 == ()
             )
             unchanged: list[str] = []
-            with log.reading() as con:
+            with recorded_apart(), log.reading() as con:
                 con.set_trace_callback(unchanged.append)
                 try:
                     assert index.refresh()
@@ -749,7 +750,7 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 == newest_id
             )
             advanced: list[str] = []
-            with log.reading() as con:
+            with recorded_apart(), log.reading() as con:
                 con.set_trace_callback(advanced.append)
                 try:
                     assert index.refresh() and len(projected) == 1

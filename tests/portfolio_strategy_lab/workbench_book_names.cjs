@@ -1,9 +1,11 @@
 // F30/U173: labelled public History/Portfolio/Review answers, actual consumers and words.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const library = require('./workbench_library.cjs');
+const library = require('./workbench_library.cjs'), {files} = require('./workbench_route_context.cjs');
 const [appDir, which] = process.argv.slice(2);
 const read = name => fs.readFileSync(path.join(appDir, name + '.js'), 'utf8');
+// What the risk page stands on, each the real one: every piece the build loads from the board to the page itself.
+const STANDS = files.slice(files.indexOf('board.js'), files.indexOf('live-verdict.js') + 1).map(name => name.slice(0, -3));
 const finish = library.guard('installed book names ' + which);
 const UNKNOWN = 'QA_UNDECLARED_STRATEGY_PACKAGE', PIN = 'b'.repeat(64);
 const known = Object.entries(library(appDir).LABELS).find(([, label]) => label.kind === 'strategy');
@@ -14,6 +16,9 @@ const entries = [UNKNOWN, null, undefined, known[0]].map((packageId, i) => ({
   ...(packageId === undefined ? {} : {strategy_package_id: packageId}),
   book: {result_hash: String(i + 1).repeat(64)},
 }));
+// The same four strategies as days: the first an update no one reviewed yet, the others a review each.
+const updated = entries.map((entry, i) => ({...entry, entry_id: 'day:' + (i + 1), kind: i ? 'CRO_REVIEW' : 'CONTINUOUS_UPDATE', final_delivery: true, positions_session: '2026-08-0' + (i + 3),
+  ...(i ? {review_publication_hash: String(i + 5).repeat(64)} : {}), book: {update_task_id: entry.task_id, update_publication_hash: String(i + 1).repeat(64), position_basis: 'CONDITIONAL_ESTIMATE'}}));
 const words = markup => String(markup).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const unescape = text => text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 const pickerChoices = markup => [...String(markup).matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)]
@@ -21,7 +26,7 @@ const pickerChoices = markup => [...String(markup).matchAll(/<button\b([^>]*)>([
   .map(match => ({value: unescape(match[1].match(/data-value="([^"]*)"/)[1]),
     title: unescape(match[1].match(/data-picker-title="([^"]*)"/)[1]), text: words(match[2])}));
 
-function fixture(viewsSource = read('live-views')) {
+function fixture(viewsSource = read('live-views'), saved = entries) {
   const route = new URLSearchParams({page: 'history'}), requests = [], rows = [], heads = [], inspectors = [];
   const c = {console, URL, URLSearchParams, TextEncoder, setTimeout: () => 0, clearTimeout() {}, queueMicrotask() {},
     app: {page: 'history', historyQuery: '', historyKind: 'all', historySort: 'source', book: '', session: ''},
@@ -38,15 +43,16 @@ function fixture(viewsSource = read('live-views')) {
     Window: {render() {}, inspectorMode: () => '', openInspector: value => inspectors.push(value), focusAfterPaint() {}, clearDetailTrail() {}},
     Inspect: {resetWindow() {}, selectObservation() {}, reopenFromAddress() {}},
     LiveResearch: {ready() {}}, LiveStudy: {pages: new Set()}, LiveTasks: {open() {}, select() {}},
-    LiveActivity: {logLines: () => []},
+    LiveActivity: {logLines: () => []}, onDesk: () => route.has('desk'), OFF_DESK: {},
     html: () => '', t: key => key,
     fetch: async url => {
       requests.push(url); const q = new URL(url, 'http://127.0.0.1:1'); let value;
       if (q.pathname === '/api/session') value = {session_token: 'labelled-fixture', workspace_id: 'book-name-fixture', research_context: {tasks: {tasks: []}}};
-      else if (q.pathname === '/api/research-history') value = {entries, blocked_entries: [], next_cursor: null};
+      else if (q.pathname === '/api/research-history') value = {entries: saved, blocked_entries: [], next_cursor: null};
       else if (q.pathname === '/api/decisions') value = {decisions: []};
       else if (q.pathname === '/api/experiments') value = {experiments: []};
       else if (q.pathname === '/api/workbench/portfolio') value = {subject: {task_id: q.searchParams.get('task_id'), session: '2026-08-01', source_kind: 'INSTALLED_RESULT'}, series: []};
+      else if (q.pathname === '/api/workbench/review') value = {status: 'NOT_REVIEWED', selector: null};
       else if (q.pathname === '/api/evidence-cro') value = {state: 'EVIDENCE_AUTHORITY_NOT_ADMITTED', book: {result_hash: q.searchParams.get('result_hash')}, eligible_versions: [], issuer_rows: [], next_requests: {}};
       else throw Error('Unexpected fixture read: ' + url);
       return {ok: true, headers: {get: () => 'application/json'}, text: async () => JSON.stringify(value)};
@@ -55,7 +61,7 @@ function fixture(viewsSource = read('live-views')) {
   for (const name of ['html', '../data/zh', 'i18n', 'icons', 'status', 'components']) vm.runInContext(read(name), c);
   // Chrome and grouping are presentation ports; each actual consumer and row/picker builder stays real.
   c.objectHead = (title, lede, action, state, tools, options = {}) => {
-    heads.push({title, options}); return vm.runInContext('html', c)`<h1>${title}</h1>${options.switcher || ''}${options.top || ''}${options.subject || ''}`;
+    heads.push({title, options, days: state}); return vm.runInContext('html', c)`<h1>${title}</h1>${options.switcher || ''}${options.top || ''}${options.subject || ''}`;
   };
   const lobby = vm.runInContext('Lobby', c);
   lobby.listed = () => c.D.history();
@@ -64,8 +70,8 @@ function fixture(viewsSource = read('live-views')) {
     return html`${spec.items.map(item => {const markup = spec.row(item, {props: {}, group: 'time'}); rows.push({item, markup}); return markup;})}`;
   };
   vm.runInContext(viewsSource, c);
-  for (const name of ['data', 'pages-history', 'live-review']) vm.runInContext(read(name), c);
-  vm.runInContext('globalThis.D=Data;globalThis.V=LiveViews;globalThis.H=History;globalThis.R=LiveReview;globalThis.locale=I18N;', c);
+  for (const name of ['data', 'pages-history', ...STANDS, 'live-review']) vm.runInContext(read(name), c);
+  vm.runInContext('globalThis.D=Data;globalThis.V=LiveViews;globalThis.H=History;globalThis.R=LiveReview;globalThis.F=LiveVerdict;globalThis.locale=I18N;', c);
   return {c, route, requests, rows, heads, inspectors};
 }
 function priorViews() {
@@ -102,16 +108,19 @@ async function historyNames() {
   assert.ok(words(old.rows[0].markup).includes('Word not declared'), 'the actual History row reproduces the retired naming defect');
 }
 async function evidenceBookChoices() {
-  const f = fixture(); await f.c.D.connect();
+  const f = fixture(), both = fixture(undefined, [...entries, ...updated]); await f.c.D.connect(); await both.c.D.connect();
   for (const lang of ['en', 'zh-CN']) {
-    f.c.locale.set(lang); f.c.app.page = 'books'; f.c.R.page();
-    for (const {item, markup} of f.rows) {
-      const entry = entries.find(value => value.book.result_hash === item.v.selector.result_hash);
-      assert.ok(entry); assert.equal(words(item.v.name), words(f.c.D.history().find(row => row.id === entry.entry_id).words));
-      const href = unescape(String(markup).match(/href="([^"]+)"/)[1]);
-      assert.deepEqual(JSON.parse(new URLSearchParams(href.slice(1)).get('review_selector')), entry.book);
+    both.c.locale.set(lang); both.c.app.page = 'evidence-stream'; both.c.F.page();
+    const days = pickerChoices(both.heads.at(-1).days), nameOf = entry => words(both.c.D.history().find(row => row.id === entry.entry_id).words);
+    assert.equal(days.length, updated.length, 'the day picker lists every day updated, and no saved result: it has no day');
+    for (const entry of updated) {
+      const option = days.find(choice => JSON.parse(choice.value).review_selector === JSON.stringify(entry.book));
+      assert.ok(option, 'a day is offered by its exact selector');
+      assert.ok(option.text.includes(nameOf(entry)), 'where several strategies were updated a day says whose it is, by its installed name');
+      assert.ok(!option.text.includes(UNKNOWN) && !option.text.includes(known[0]), 'and never by its code');
     }
-    await f.c.R.open(entries[0].book, PIN, 'evidence'); const markup = String(f.c.R.page()), head = f.heads.at(-1);
+    f.c.locale.set(lang);
+    f.route.set('desk', '1'); await f.c.R.open(entries[0].book, PIN, 'evidence'); const markup = String(f.c.R.page()), head = f.heads.at(-1);
     assert.equal(words(head.title), words(f.c.D.history()[0].words), 'Evidence reads the same installed name');
     assert.ok(!words(head.title).includes('Word not declared'));
     const choices = pickerChoices(head.options.switcher);
@@ -124,7 +133,7 @@ async function evidenceBookChoices() {
     assert.ok(f.requests.some(url => {
       const q = new URL(url, 'http://fixture'); return q.pathname === '/api/evidence-cro' && q.searchParams.get('result_hash') === entries[0].book.result_hash && q.searchParams.get('review_publication_hash') === PIN;
     }), 'Evidence reads the exact result and pinned publication');
-    await f.c.D.openPortfolio(entries[0].task_id, '', 'compare');
+    await f.c.D.openPortfolio(entries[0].task_id, '', 'compare', entries[1].task_id);
     const comparison = String(f.c.V.comparePage());
     const options = pickerChoices(comparison);
     for (const entry of entries.slice(1)) {
@@ -136,8 +145,8 @@ async function evidenceBookChoices() {
         'Compare names the installed kind once, including absent package names');
     }
   }
-  const old = fixture(priorViews()); await old.c.D.connect(); old.c.app.page = 'books'; old.c.R.page();
-  assert.equal(words(old.rows[0].item.v.name), 'Word not declared', 'the actual Books producer reproduces the retired fallback');
+  const old = fixture(priorViews(), updated); await old.c.D.connect(); old.c.app.page = 'evidence-stream'; old.c.F.page();
+  assert.ok(pickerChoices(old.heads.at(-1).days).at(-1).text.includes('Word not declared'), 'the actual day picker reproduces the retired fallback');
   const current = read('live-views'), former = current.replace(
     'return `${nameOf(row).name} · ${row.reference}${row.holdingsSession',
     "return `${t(row.name)}${row.words || row.summary ? ' · ' + (row.words || row.summary) : ''} · ${row.reference}${row.holdingsSession");

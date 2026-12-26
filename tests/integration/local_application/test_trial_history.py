@@ -8,6 +8,7 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -37,7 +38,8 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A rerun reusing a run's evidence is a trial without an artifact, and another run producing
-    equal evidence is a trial with its own."""
+    equal evidence is a trial with its own. What a run measured stands on its own evidence: a run
+    that measured nothing reads as not measured, never as zero."""
     root = tmp_path / "data"
     # Its own copy of the Risk workspace: the chunks it counts below are only the golden's and
     # its own, never another test's writes into the shared session workspace (1208-W4-6).
@@ -49,6 +51,7 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))  # the Host's data root
     sealed = workflow.prepare(document, **who)
     history.open_history("w-risk", "risk", tmp_path)
+    from alphalattice.control.product_host.composition.experience_read import read_experience
     from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
     from alphalattice.foundation.data_layer.telemetry import decode
     from alphalattice.interface.local_application import trial_history
@@ -126,7 +129,23 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
         history.record("hypothesis.stated", ("hypothesis", "h1"), {"goal_id": "g1"}, text="A claim")
         first = workflow.execute_prepared(attributed)
         again, _ = workflow.run_sealed(document, **who)
-        trial_history.ended(trial_history.started(attributed), first)  # equal bytes, produced
+        read = {"horizon_sessions": 1, "names": "ranked"}
+        measured = (("ic_mean", read, 0.02), ("ic_t", read, None))
+        last = trial_history.started(attributed)
+        trial_history.ended(last, first, measures=measured)  # equal bytes, produced
+        filters = ("goal_id", "experience_hypothesis", "experience_method", "experience_workspace")
+        request = SimpleNamespace(**dict.fromkeys(filters), history_limit=25)
+        shown = {
+            row["trial_id"]: (row["prediction"], row["measures"])
+            for row in read_experience(request)["trials"]
+        }
+        found = shown.pop(last.trial_id)
+        assert found[0] == "MEASURED"
+        assert [(m["metric"], m["value"], json.loads(m["dims"])) for m in found[1]] == [
+            ("ic_mean", 0.02, read),
+            ("ic_t", None, read),
+        ]
+        assert list(shown.values()) == [("NOT_MEASURED", None)] * 2
     finally:
         history.close_history()
     assert (first.disposition, again.numerical_call_count) == ("COMPUTED", 0)

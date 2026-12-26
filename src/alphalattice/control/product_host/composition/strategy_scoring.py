@@ -534,8 +534,8 @@ class StrategyScoringApplication:
     def _source(self, binding: ResearchWorkspaceScoreInput) -> tuple[str, date]:
         if binding.source_kind == "RECORDED_INPUT_SNAPSHOT":
             assert binding.observation_snapshot_hash is not None
-            source = self.store.load_frozen_observations(binding.observation_snapshot_hash)
-            return source.source_binding_hash, source.formation_sessions[-1]
+            axes = self.store.read_verified_observation_axes(binding.observation_snapshot_hash)
+            return axes.snapshot_hash, axes.formation_sessions[-1]
         inputs = workspace_input_status(self.session.workspace)
         return inputs.source_identity, min(
             inputs.status.panel_through,
@@ -1202,7 +1202,9 @@ class StrategyScoringApplication:
             )
         )
         for (plan, evidence), prepared in zip(requests, products, strict=True):
-            observation, _ = self.store.load_frozen_observation(prepared.observation_snapshot_hash)
+            observation = self.store.read_verified_observation_axes(
+                prepared.observation_snapshot_hash
+            )
             source_identity = (
                 observation.snapshot_hash
                 if plan.binding.source_kind == "RECORDED_INPUT_SNAPSHOT"

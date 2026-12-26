@@ -1051,9 +1051,12 @@ def require_panel_files(artifact_id: str, files: _PanelFiles | None) -> None:
         raise _body_conflict(artifact_id)
 
 
-def _panel_admissions(
+type PanelAdmissions = tuple[tuple[object, ...], CatalogPartSources]
+
+
+def panel_admissions(
     reader: Any, root: Path, attachment: tuple[object, ...] | None
-) -> tuple[tuple[object, ...], CatalogPartSources]:
+) -> PanelAdmissions:
     """Bind the active Panel files to their exact committed admissions without reading rows."""
     if attachment is None:
         return (), ()
@@ -1141,7 +1144,7 @@ def require_panel_extents(
     if not extents:
         return
     with verified_array_read_scope():
-        _, parts = ((), ()) if full_proof() else _panel_admissions(reader, root, attachment)
+        _, parts = ((), ()) if full_proof() else panel_admissions(reader, root, attachment)
         active = {}
         for artifact, count in extents:
             paths = _admitted_panel_paths(parts, artifact, count)
@@ -1178,12 +1181,16 @@ def verify_panel_body(
     *,
     root: Path | None = None,
     attachment: tuple[object, ...] | None = None,
+    admissions: PanelAdmissions | None = None,
 ) -> _PanelFiles | None:
-    """Check the ordered catalog values against their seal before a projected read."""
-    if root is not None and attachment is not None:
+    """Check the ordered catalog values against their seal before a projected read.
+
+    `admissions` are those the caller read in the transaction it holds, for the bodies it checks.
+    """
+    if root is not None and (attachment is not None or admissions is not None):
         # A full proof has its own memo. Its first check still reads the body.
         with verified_array_read_scope():
-            attachment, admitted = _panel_admissions(reader, root, attachment)
+            attachment, admitted = admissions or panel_admissions(reader, root, attachment)
             paths = _admitted_panel_paths(admitted, artifact_id, row_count)
             if paths:
                 files, settled, unsettled_file = _observe_panel_body(root, paths)

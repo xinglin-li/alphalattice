@@ -12,8 +12,8 @@ import logging
 import math
 import re
 import threading
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
@@ -27,7 +27,10 @@ from pydantic import Field, TypeAdapter, ValidationError, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import validate_hash_compatible
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.control.product_host.composition.answer_turns import ANSWER_FILING
+from alphalattice.control.product_host.composition.answer_turns import (
+    ANSWER_FILING,
+    ANSWER_PLACING,
+)
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -53,6 +56,7 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
     adapter_absent,
     documents_absent,
     evidence_setup,
+    install_offer,
     prerequisites_missing,
     quiet_install,
     short_source_action,
@@ -60,6 +64,12 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import (
     offered_installs as source_offered_installs,
+)
+from alphalattice.control.product_host.composition.evidence_tryout import (
+    TryoutEvidenceScope,
+    TryoutSelector,
+    tryout_coverage_run,
+    tryout_scope,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.task_kinds import (
@@ -154,6 +164,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     evidence_source_consent,
     official_source_state,
 )
+from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecEdgarSource
 from alphalattice.interface.local_application.cli_contract import refusal_words, task_exit_words
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
@@ -759,8 +770,9 @@ class AlternativeEvidenceRefreshCommand:
     submitted_analysis: SubmittedEvidenceAnalysis | None = None
     continuation: EvidenceContinuation | None = None
     run: AlternativeEvidenceCoverageRun | None = None
-    subject: BookSelector | None = None
+    subject: BookSelector | TryoutSelector | None = None
     subject_book: SealedBook | None = None
+    subject_tryout: TryoutEvidenceScope | None = None
     subject_explicit: bool = True
     _task_id: UUID | None = field(default=None, init=False, repr=False)
     _admission_contract: tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan] | None = field(
@@ -810,6 +822,7 @@ class AlternativeEvidenceRefreshCommand:
                 now=now,
                 explicit=self.subject_explicit,
                 book=self.subject_book,
+                tryout=self.subject_tryout,
             )
         self._task_id = record.task_id
         return CommandAdmission(
@@ -835,8 +848,14 @@ class AlternativeEvidenceRefreshCommand:
         adapter = self.application.evidence_task_adapter
         if adapter is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_task_adapter_absent")
+        limit = None if self.subject_tryout is None else self.subject_tryout.documents_per_issuer
         if self.run is not None:
-            return coverage_run_task_contract(run=self.run, prepare_only=self.prepare_only)
+            return coverage_run_task_contract(
+                run=self.run,
+                prepare_only=self.prepare_only,
+                tryout_goal_id=None if self.subject_tryout is None else self.subject_tryout.goal_id,
+                tryout_document_limit=limit,
+            )
         if self.request is None or self.obligation is None or self.admission is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_refresh_command_incomplete")
         return alternative_evidence_document_task_contract(
@@ -853,6 +872,7 @@ class AlternativeEvidenceRefreshCommand:
             prepare_only=self.prepare_only,
             submitted_analysis=self.submitted_analysis,
             continuation=self.continuation,
+            tryout_document_limit=limit,
         )
 
     def execute(self, task_id: UUID, *, expected_task_hash: str | None = None) -> None:
@@ -879,12 +899,15 @@ class AlternativeEvidenceRefreshCommand:
             run = adapter.run_of(task)
             if run is None:
                 raise PortfolioEvidenceReviewError("product_host.evidence_coverage_run_unreadable")
-            return cls(
+            command = cls(
                 application=application,
                 run=run,
                 prepare_only=bool(payload.get("prepare_only", True)),
             )
-        return cls(
+            if payload.get("tryout_goal_id") is not None:
+                command._admission_contract = (task.input, task.goal, task.plan)
+            return command
+        command = cls(
             application=application,
             obligation=AlternativeEvidenceResearchObligation.model_validate(payload["obligation"]),
             request=AlternativeEvidenceRequest.model_validate(payload["request"]),
@@ -901,6 +924,9 @@ class AlternativeEvidenceRefreshCommand:
                 else None
             ),
         )
+        if payload.get("tryout_document_limit") is not None:
+            command._admission_contract = (task.input, task.goal, task.plan)
+        return command
 
 
 @dataclass
@@ -979,14 +1005,18 @@ class EvidenceTaskAdmission(AlternativeEvidenceContract):
     selector: dict[str, str]
     selection: Literal["EXPLICIT", "DEFAULT"]
     context: EvidenceTaskContext | None = None
+    tryout: TryoutEvidenceScope | None = Field(default=None, exclude_if=lambda value: value is None)
     admission_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_admission(self) -> Self:
 
-        if self.selector.keys() - BookSelector.__dataclass_fields__.keys():
-            raise ValueError("alternative_evidence.artifact_tampered")
-        TypeAdapter(BookSelector).validate_python(self.selector)
+        if self.tryout is None:
+            if self.selector.keys() - BookSelector.__dataclass_fields__.keys():
+                raise ValueError("alternative_evidence.artifact_tampered")
+            TypeAdapter(BookSelector).validate_python(self.selector)
+        else:
+            TryoutSelector(**self.selector)
         if self.admitted_at.tzinfo is None:
             raise ValueError("alternative_evidence.artifact_tampered")
         validate_hash_compatible(
@@ -1007,11 +1037,12 @@ class EvidenceReviewApplication:
     def record_task_admission(
         self,
         task_id: UUID,
-        selector: BookSelector,
+        selector: BookSelector | TryoutSelector,
         *,
         now: datetime,
         explicit: bool,
         book: SealedBook | None = None,
+        tryout: TryoutEvidenceScope | None = None,
     ) -> None:
         """Keep each admission's book beside the reusable Evidence computation."""
         record = seal_contract(
@@ -1022,6 +1053,7 @@ class EvidenceReviewApplication:
             selector=selector.request_fields(),
             selection="EXPLICIT" if explicit else "DEFAULT",
             context=None if book is None else self.book_context(book),
+            tryout=tryout,
         )
         self.session.task_control_registry.record_admission_subject(
             task_id, record.model_dump(mode="json"), observed_at=now
@@ -1069,6 +1101,24 @@ class EvidenceReviewApplication:
         if task.task_kind == AlternativeEvidenceDocumentTaskAdapter.task_kind:
             for document in self.session.task_control_registry.admission_subjects(task.task_id):
                 record = EvidenceTaskAdmission.model_validate(document)
+                if record.tryout is not None:
+                    requests = {}
+                    if task.lifecycle is TaskLifecycle.SUCCEEDED:
+                        if task.input.payload.get("submitted_analysis"):
+                            requests["committee"] = {
+                                "operation": "COMMITTEE_OPEN",
+                                "update_task_id": str(task.task_id),
+                            }
+                        else:
+                            selector = TryoutSelector(record.selector["tryout_ranking_hash"])
+                            requests["analyst_bundle"] = selector.analyst_request(
+                                self.workspace, task.task_id
+                            )
+                    return {
+                        "goal_summary": "Review the five-minute trial's ranked holdings.",
+                        "coverage": record.tryout.coverage(),
+                        "next_requests": requests,
+                    }
                 if record.context is not None:
                     contexts[canonical_hash(record.selector)] = record.context
                 subjects.append(
@@ -1230,6 +1280,8 @@ class EvidenceReviewApplication:
     )
     _answer_turns: dict[str, threading.Lock] = field(default_factory=dict, init=False, repr=False)
     """One lock a binding: its answers are numbered and filed one at a time."""
+    _bundle_turns: dict[str, threading.Lock] = field(default_factory=dict, init=False, repr=False)
+    """One lock a bundle: its submissions are taken one at a time (`answer_turns.bundle_turn`)."""
     _answer_turns_lock: threading.Lock = field(
         default_factory=threading.Lock, init=False, repr=False
     )
@@ -1295,6 +1347,26 @@ class EvidenceReviewApplication:
             detail=str(refusal_words(code)["detail"]),
             failure_code=code,
         )
+
+    @contextmanager
+    def lent_source(self) -> Iterator[SecEdgarSource]:
+        """Lend the admitted official source to one reader, whose requests spend its campaign.
+
+        No Evidence Task runs meanwhile, and one that runs already refuses the reader by name.
+        """
+        waits = "evidence_review.source_admission_waits_for_evidence_task"
+        if not self.refresh_source() or not self._source_turn.acquire(blocking=False):
+            raise PortfolioEvidenceReviewError(waits)
+        try:
+            admission = self._source_admission
+            source = None if admission is None else admission.source
+            if source is None or admission is None or admission.refusal_code is not None:
+                raise PortfolioEvidenceReviewError("evidence_search.source_not_open")
+            ledger = admission.campaign_ledger
+            with nullcontext() if ledger is None else ledger.holding():
+                yield source
+        finally:
+            self._source_turn.release()
 
     def source_refusal(self) -> str | None:
         """Why the official source is not admitted, when it is not the consent still to give."""
@@ -1510,6 +1582,197 @@ class EvidenceReviewApplication:
             read_filings=counted.read_filings,
         )
         return ResolvedCoverage(resolved, run, prepare_only)
+
+    def prepare_tryout(
+        self,
+        selector: TryoutSelector,
+        *,
+        dispatcher: LocalBackgroundDispatcher,
+        read_ranking: Callable[[str], Any],
+        goal_id: UUID,
+        workspace_id: str,
+        caller: str,
+    ) -> ReviewOutcome:
+        """Admit a trial's one unit from its exact retained ranking."""
+        ranking = read_ranking(selector.tryout_ranking_hash)
+        if (
+            ranking.artifact_hash != selector.tryout_ranking_hash
+            or str(ranking.workspace_id) != str(workspace_id)
+            or str(ranking.goal_id) != str(goal_id)
+        ):
+            raise PortfolioEvidenceReviewError("tryout.ranking_unreadable")
+        tasks = self.session.task_control_registry
+        for task in tasks.tasks():
+            payload = task.input.payload
+            if (
+                task.task_kind != AlternativeEvidenceDocumentTaskAdapter.task_kind
+                or payload.get("purpose") != COVERAGE_RUN_PURPOSE
+                or payload.get("prepare_only") is not True
+            ):
+                continue
+            held_goal = payload.get("tryout_goal_id")
+            if held_goal is None:
+                # Earlier trial Tasks recorded their Goal in the sealed admission alone.
+                held_goal = next(
+                    (
+                        str(record.tryout.goal_id)
+                        for row in tasks.admission_subjects(task.task_id)
+                        if (record := EvidenceTaskAdmission.model_validate(row)).tryout is not None
+                    ),
+                    None,
+                )
+            if held_goal == str(goal_id):
+                return ReviewOutcome(
+                    disposition="REUSED_IN_FLIGHT"
+                    if task.lifecycle in {TaskLifecycle.QUEUED, TaskLifecycle.RUNNING}
+                    else "REUSED_EXACT",
+                    detail="This five-minute trial already has its Evidence preparation.",
+                    task_id=task.task_id,
+                    lifecycle=task.lifecycle.value,
+                    evidence_as_of=datetime.fromisoformat(str(payload["evidence_as_of"])),
+                )
+        if not self.refresh_source():
+            return self._source_pending()
+        adapter = self.evidence_task_adapter
+        registry, listing = self.registry, self.listing_authority
+        if adapter is None or registry is None or listing is None:
+            if self._awaiting_sec_consent():
+                ways = source_ways(self.workspace, entities=None, book=None, now=self.clock())
+                return ReviewOutcome(
+                    disposition="REFUSED_SOURCE_CONSENT_REQUIRED",
+                    failure_code=_SEC_CONSENT_REQUIRED,
+                    detail=str(cast(dict[str, object], ways["official"])["before"]),
+                    source_ways=ways,
+                )
+            code = "product_host.evidence_task_adapter_absent"
+            return ReviewOutcome(
+                disposition=SOURCE_MISSING,
+                detail=str(refusal_words(code)["detail"]),
+                failure_code=code,
+                next_requests=cast(
+                    dict[str, dict[str, str]],
+                    install_offer(self.workspace, None, authored=False),
+                ),
+            )
+        now = self.clock()
+        if (
+            refusal := self._source_acquisition_refusal(evidence_as_of=now, caller=caller)
+        ) is not None:
+            return refusal
+        if matter_selection_retired(self.evidence_policy.matter_selection):
+            raise PortfolioEvidenceReviewError(
+                "alternative_evidence.matter_selection_policy_retired"
+            )
+        binding = adapter.run_binding_hash(prepare_only=True)
+        scope = tryout_scope(
+            ranking,
+            registry=registry,
+            tickers=listing.ticker_by_listing,
+            admitted_document_limit=self.evidence_policy.source_policy.maximum_documents_per_issuer,
+        )
+        run = tryout_coverage_run(
+            selector,
+            scope,
+            policy=self.evidence_policy,
+            resource_binding_hash=binding,
+            evidence_as_of=now,
+        )
+        if (source := adapter.resources.live_source) is not None:
+            scope = replace(
+                scope,
+                documents_per_issuer=min(
+                    scope.documents_per_issuer,
+                    source.documents_per_issuer(run.units[0].request),
+                ),
+            )
+        if self._awaiting_sec_consent():
+            consent = self._recorded_sources_refusal(
+                run,
+                None,
+                {"operation": "EVIDENCE_PREPARE", **selector.request_fields()},
+                caller,
+            )
+            if consent is not None:
+                return consent
+        adapter.admit_run(run)
+        submitted = dispatcher.submit(
+            AlternativeEvidenceRefreshCommand(
+                application=self,
+                run=run,
+                prepare_only=True,
+                subject=selector,
+                subject_tryout=scope,
+            )
+        )
+        return replace(_submitted(submitted), evidence_as_of=run.evidence_as_of)
+
+    def tryout_task_scope(self, task_id: UUID, selector: TryoutSelector) -> TryoutEvidenceScope:
+        """Read the scope the Host carried with this trial's Evidence Task."""
+        records = self.session.task_control_registry.admission_subjects(task_id)
+        for record in records:
+            if record.get("selector") == selector.request_fields():
+                scope = EvidenceTaskAdmission.model_validate(record).tryout
+                if scope is not None:
+                    return scope
+        raise PortfolioEvidenceReviewError("tryout.ranking_unreadable")
+
+    def tryout_packet(
+        self, selector: TryoutSelector, *, task_id: UUID, unit_id: str | None
+    ) -> tuple[AlternativeEvidencePacket, dict[str, object], TryoutEvidenceScope]:
+        """Verify the only prepared unit and keep its established citation aliases."""
+        if unit_id != "u01":
+            raise PortfolioEvidenceReviewError("agent_bundle.analyst_unit_required:u01")
+        scope = self.tryout_task_scope(task_id, selector)
+        adapter = self.evidence_task_adapter
+        if adapter is None:
+            raise PortfolioEvidenceReviewError("product_host.evidence_task_adapter_absent")
+        packet, context = adapter.analysis_context(task_id, now=self.clock(), unit_id=unit_id)
+        if packet.request.ordered_entity_ids != scope.entities:
+            raise PortfolioEvidenceReviewError("alternative_evidence.prepared_book_scope_mismatch")
+        return packet, context, scope
+
+    def tryout_committee_material(
+        self,
+        task_id: UUID,
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """Read the trial's exact published Analyst answer for its committee."""
+        adapter = self.evidence_task_adapter
+        if adapter is None:
+            return None
+        task = self.session.task_control_registry.task(task_id)
+        if (
+            task.task_kind != adapter.task_kind
+            or task.lifecycle is not TaskLifecycle.SUCCEEDED
+            or not task.input.payload.get("submitted_analysis")
+        ):
+            return None
+        records = self.session.task_control_registry.admission_subjects(task_id)
+        for document in records:
+            record = EvidenceTaskAdmission.model_validate(document)
+            if (scope := record.tryout) is not None:
+                break
+        else:
+            return None
+        analysis = adapter.published_analysis(task_id, now=self.clock())
+        if analysis.lineage.request.ordered_entity_ids != scope.entities:
+            raise PortfolioEvidenceReviewError("tryout.ranking_unreadable")
+        return (
+            {
+                "task_id": str(task_id),
+                "review_selector": record.selector,
+                "goal_id": str(scope.goal_id),
+                "formation_date": scope.formation_date.isoformat(),
+                "holdings": [asdict(row) for row in scope.included],
+            },
+            {
+                "analysis_publication_hash": analysis.publication.publication_hash,
+                "coverage": scope.coverage(),
+                "read": scope.read(),
+                "findings": [
+                    finding.model_dump(mode="json") for finding in analysis.lineage.brief.findings
+                ],
+            },
+        )
 
     def _source_acquisition_refusal(
         self, *, evidence_as_of: datetime | None = None, caller: str = "HUMAN"
@@ -2210,7 +2473,7 @@ class EvidenceReviewApplication:
                     "failure_code": _SEC_CONSENT_REQUIRED
                     if awaiting_consent
                     else "alternative_evidence.book_sources_short",
-                    "next_action": short_source_action(ways),
+                    "next_action": short_source_action(ways, self.network_delegation(caller)),
                 }
         network_refusal = self._source_acquisition_refusal(
             evidence_as_of=run.evidence_as_of, caller=caller
@@ -2630,7 +2893,7 @@ class EvidenceReviewApplication:
     def _recorded_sources_refusal(
         self,
         run: AlternativeEvidenceCoverageRun,
-        selector: BookSelector,
+        selector: BookSelector | None,
         preview: dict[str, str],
         caller: str,
     ) -> ReviewOutcome | None:
@@ -2930,7 +3193,7 @@ class EvidenceReviewApplication:
         self,
         *,
         dispatcher: LocalBackgroundDispatcher,
-        selector: BookSelector | None,
+        selector: BookSelector | TryoutSelector | None,
         task_id: UUID,
         context_hash: str,
         answer: object,
@@ -2938,6 +3201,8 @@ class EvidenceReviewApplication:
         unit_id: str | None = None,
         read_files: tuple[str, ...] | None = None,
         agent_run: AgentRun | None = None,
+        document_handles: frozenset[str] | None = None,
+        document_limit: int | None = None,
         admit: Callable[
             [Callable[[], ReviewOutcome | dict[str, object]]], ReviewOutcome | dict[str, object]
         ]
@@ -2968,6 +3233,8 @@ class EvidenceReviewApplication:
                 AlternativeEvidenceRefreshCommand,
                 _answer_correction,
                 _submitted,
+                document_handles=document_handles,
+                document_limit=document_limit,
             ),
         )
 
@@ -3809,8 +4076,8 @@ class EvidenceReviewApplication:
         judged, lines = take_risk_lines(answer)
         screened = screen_review_answer(judged, dossier=dossier)
         binding = _review_binding(dossier_hash, policy_hash, schema_hash)
-        with self._answer_turn(binding):
-            # Under the answer's turn, before its first write: outside the update's road, none.
+        with self.session.mutation_gate.hold():  # one answer at a time, counted and filed
+            # Before the answer's first write: outside the update's road, none.
             if (outside := self.road_refusal(dossier)) is not None:
                 return outside
             record = self._next_answer(
@@ -3883,11 +4150,14 @@ class EvidenceReviewApplication:
                 ),
             )
 
-    def risk_lines(self, view: PortfolioReviewView) -> dict[str, dict[str, object]]:
+    def risk_lines(
+        self, view: PortfolioReviewView, *, whole: bool = False
+    ) -> dict[str, dict[str, object]]:
         """The short lines the reviewer wrote with this review's answer, as the person reads them,
-        by issue; none for a review whose answer wrote none. A review carried forward reads those
-        of the one review its Task names as carried. The lines are optional, so one that cannot be
-        read is left out and the review reads without it."""
+        by issue, each cut to the bound a report keeps unless asked for `whole`; none for a review
+        whose answer wrote none. A review carried forward reads those of the one review its Task
+        names as carried. The lines are optional, so one that cannot be read is left out and the
+        review reads without it."""
         receipt, dossier, key = view.receipt, view.dossier, view.publication.review_key
         try:
             if receipt.carried_forward:
@@ -3911,7 +4181,10 @@ class EvidenceReviewApplication:
                 )
                 if record.risk_lines_of == receipt.receipt_hash:
                     named = {*finding_aliases(dossier), *open_issue_aliases(dossier)}
-                    return {k: short_line(line, named) for k, line in record.risk_lines.items()}
+                    return {
+                        k: {"text": line} if whole else short_line(line, named)
+                        for k, line in record.risk_lines.items()
+                    }
                 number += 1
         except (OSError, ValueError):
             return {}
@@ -3935,7 +4208,7 @@ class EvidenceReviewApplication:
             "task_record_hash": bundle.submission["task_record_hash"],
         }
         screened = screen_specialist_answer(answer, allowed_references=bundle.allowed_references)
-        with self._answer_turn(binding):
+        with self.session.mutation_gate.hold():  # one answer at a time, counted and filed
             record = self._next_answer(
                 binding, answer, screened, read_files=read_files, agent_run=agent_run
             )
@@ -4341,7 +4614,12 @@ class EvidenceReviewApplication:
         return packet, context, resolved, units, expected
 
     def _analysis_submission(
-        self, chosen: BookSelector, *, task_id: UUID, unit_id: str | None, context_hash: str
+        self,
+        chosen: BookSelector | TryoutSelector,
+        *,
+        task_id: UUID,
+        unit_id: str | None,
+        context_hash: str,
     ) -> dict[str, str]:
         """The operation document an answer to this packet completes."""
 
@@ -4412,6 +4690,8 @@ class EvidenceReviewApplication:
             agent_run=agent_run,
             record_hash=answer_slot(bundle_key, number),
         )
+        if place := ANSWER_PLACING.get():
+            place()
         return record
 
     @contextmanager
@@ -4526,6 +4806,36 @@ class EvidenceReviewApplication:
                 return self.review_publications.read(newest.publication_hash)
         return None
 
+    def published_review_named(
+        self, task_id: UUID, names: Sequence[str]
+    ) -> PortfolioReviewPublication | None:
+        """The newest review record of one update's publication, by the names its Task gives it:
+        read from the records alone, with no book opened and nothing proved."""
+        days = self._review_days(None)
+        for group in (None,) if days is None else days:
+            found = [
+                value
+                for value in self._review_records(group)
+                if (subject := value.update_subject) is not None
+                and subject.update_task_id == task_id
+                and subject.update_publication_hash in names
+            ]
+            if found:
+                return max(found, key=lambda value: (value.published_at, value.publication_hash))
+        return None
+
+    def _review_records(
+        self, identities: tuple[str, ...] | None = None
+    ) -> tuple[PortfolioReviewPublication, ...]:
+        """Every review's publication record, or the named ones."""
+        store = self.review_publications.store
+        if identities is None:
+            return tuple(store.values("cro-review-publications", PortfolioReviewPublication))
+        return tuple(
+            store.load("cro-review-publications", identity, PortfolioReviewPublication)
+            for identity in identities
+        )
+
     def _review_days(self, since: datetime | None) -> tuple[tuple[str, ...], ...] | None:
         """The review publication records published since a moment, one group
         a day, newest first; None without the runtime that keeps the days."""
@@ -4541,20 +4851,13 @@ class EvidenceReviewApplication:
         """The publication record of every review of this exact book -- among
         the named records, when named."""
 
-        store = self.review_publications.store
-        records = (
-            store.values("cro-review-publications", PortfolioReviewPublication)
-            if identities is None
-            else tuple(
-                store.load("cro-review-publications", identity, PortfolioReviewPublication)
-                for identity in identities
-            )
-        )
         wanted = book_key(
             book.report_hash, book.update_subject, book.experiment_subject, book.authority
         )
         return tuple(
-            publication for publication in records if review_book_key(publication) == wanted
+            publication
+            for publication in self._review_records(identities)
+            if review_book_key(publication) == wanted
         )
 
     def _published_reviews_for_book(

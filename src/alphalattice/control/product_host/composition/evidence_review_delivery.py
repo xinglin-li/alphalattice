@@ -9,7 +9,7 @@ operation owner; each delivery builds its surface's body and shares one part loo
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -67,6 +67,7 @@ from alphalattice.kernel.identity import blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
+    SealedBook,
     assessment_schema,
     assessment_schema_hash,
     compile_portfolio_scope,
@@ -75,6 +76,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewDossier,
+    PortfolioReviewPublication,
     finding_aliases,
     open_issue_aliases,
     review_dispositions,
@@ -106,8 +108,37 @@ if TYPE_CHECKING:
     from alphalattice.evidence.alternative_evidence.retrieval.contracts import (
         AlternativeEvidenceResolvedSpan,
     )
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import SealedBook
 
     from .evidence_review_application import EvidenceReviewApplication
+    from .published_day import PublishedAnalysis, PublishedDay, ReadAnalysis
+
+
+def require_review_of_book(review: PortfolioReviewPublication, book: SealedBook) -> None:
+    """Refuse a published review that is of another book than the one opened beside it.
+
+    Args:
+        review: The review's own publication.
+        book: The book asked for, opened by its exact selector.
+
+    Raises:
+        PortfolioEvidenceReviewError: The review was published for another book.
+    """
+    # A recorded review retains its sealed result/report identity after a freeze.
+    historical_result = (
+        book.result_hash is not None
+        and review.result_hash == book.result_hash
+        and book.authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
+        and review.book_authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
+    )
+    if (
+        review.report_hash != book.report_hash
+        or (review.book_authority is not book.authority and not historical_result)
+        or (review.result_hash is not None and review.result_hash != book.result_hash)
+        or review.update_subject != book.update_subject
+        or review.experiment_subject != book.experiment_subject
+    ):
+        raise PortfolioEvidenceReviewError("product_host.evidence_review_export_subject_mismatch")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1433,6 +1464,7 @@ class EvidenceReviewDelivery:
         *,
         prior_publication_hash: str | None = None,
         read_context: dict[str, object] | None = None,
+        read_update: Callable[[UUID, str], dict[str, object]] | None = None,
     ) -> tuple[
         dict[str, object],
         PortfolioReviewView | None,
@@ -1442,11 +1474,14 @@ class EvidenceReviewDelivery:
 
         The analyses supply a separate requested read view only. Its annotations never enter
         the export's bytes, hash or sealed citation-page source, and share its verification.
+        A caller that has read the book's committee hands its own reader (`read_update`).
         """
         chosen = self.app.default_selector(selector)
         if chosen is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_review_book_unselected")
         inputs = self.app.inputs()
+        if read_update is not None:
+            inputs = replace(inputs, read_update=read_update)
         update_readback = None
         if chosen.update_task_id is not None and inputs.read_update is not None:
             read_update = inputs.read_update
@@ -1463,27 +1498,8 @@ class EvidenceReviewDelivery:
             if publication_hash is None
             else self.app.review_publications.read(publication_hash)
         )
-        # A recorded review retains its sealed result/report identity after a freeze.
-        historical_result = (
-            view is not None
-            and book.result_hash is not None
-            and view.publication.result_hash == book.result_hash
-            and book.authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
-            and view.publication.book_authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
-        )
-        if view is not None and (
-            view.publication.report_hash != book.report_hash
-            or (view.publication.book_authority is not book.authority and not historical_result)
-            or (
-                view.publication.result_hash is not None
-                and view.publication.result_hash != book.result_hash
-            )
-            or view.publication.update_subject != book.update_subject
-            or view.publication.experiment_subject != book.experiment_subject
-        ):
-            raise PortfolioEvidenceReviewError(
-                "product_host.evidence_review_export_subject_mismatch"
-            )
+        if view is not None:
+            require_review_of_book(view.publication, book)
         if read_context is not None:
             read_context["committee_context"] = book.committee_context
             read_context["book"] = book
@@ -1512,7 +1528,9 @@ class EvidenceReviewDelivery:
                 experiment_subject.experiment_task_id,
                 experiment_subject.portfolio_session.isoformat(),
             )
-            base_html: str | None = render_experiment_report(portfolio)
+            base_html: str | None = render_experiment_report(
+                portfolio, workspace=self.app.session.workspace
+            )
         elif book.update_subject is not None:
             assert update_readback is not None
             portfolio = update_readback
@@ -1535,67 +1553,11 @@ class EvidenceReviewDelivery:
             # own publication.
             service = self.app._require_evidence_publications()
             now = self.app.clock()
-            children = view.dossier.evidence_children
-            replayed = [
-                (
-                    None if not children else children[index].unit_id,
-                    service.replay(publication_hash, now=now),
-                )
-                for index, publication_hash in enumerate(view.dossier.evidence_publication_hashes)
-            ]
-            analyses = tuple(value for _unit, value in replayed)
-
-            # Each verified span carries its document's temporal view: the
-            # export is read away from the packet, so the document index it
-            # would otherwise resolve through travels compactly with the span.
-            def timed(value: Any) -> dict[str, dict[str, object]]:
-                documents = value.lineage.document_set.documents
-                return {d.semantic_handle: d.temporal_view() for d in documents}
-
-            if not children:
-                verified = replayed[0][1]
-                times = timed(verified)
-                evidence = {
-                    "publication": verified.publication.model_dump(mode="json"),
-                    "verified_spans": [
-                        {**v.model_dump(mode="json"), "time": times.get(v.document_handle)}
-                        for v in verified.lineage.cro_package.verified_spans
-                    ],
-                }
-            else:
-                evidence = {
-                    "aggregate_publication_hash": view.dossier.analysis_publication_hash,
-                    "children": [
-                        {
-                            "unit_id": unit_id,
-                            "publication": value.publication.model_dump(mode="json"),
-                        }
-                        for unit_id, value in replayed
-                    ],
-                    # Every child's spans under the handle the dossier cites
-                    # them by, so a citation resolves to one excerpt.
-                    "verified_spans": [
-                        {
-                            **span.model_dump(mode="json"),
-                            "span_handle": qualify_span_handle(
-                                span.span_handle,
-                                publication_hash=value.publication.publication_hash,
-                            ),
-                            "unit_id": unit_id,
-                            "time": timed(value).get(span.document_handle),
-                        }
-                        for unit_id, value in replayed
-                        for span in value.lineage.cro_package.verified_spans
-                    ],
-                }
-            review = {
-                "publication": view.publication.model_dump(mode="json"),
-                "dossier": view.dossier.model_dump(mode="json"),
-                "recommendation": view.recommendation.model_dump(mode="json"),
-                "receipt": view.receipt.model_dump(mode="json"),
-            }
-            if lines := self.app.risk_lines(view):
-                review["lines"] = {issue: line["text"] for issue, line in lines.items()}
+            analyses = tuple(
+                service.replay(publication_hash, now=now)
+                for publication_hash in view.dossier.evidence_publication_hashes
+            )
+            review, evidence = self._review_sections(view, analyses)
         changes = (
             None
             if publication_hash is None or prior_publication_hash is None
@@ -1629,7 +1591,7 @@ class EvidenceReviewDelivery:
             "claim": "Readback grants no current evidence eligibility, forward advice, "
             "protected validation or trade authority.",
         }
-        rendered = render_review_export(snapshot, base_html)
+        rendered = render_review_export(snapshot, base_html, workspace=self.app.session.workspace)
         exported = {
             **snapshot,
             "html": rendered,
@@ -1637,6 +1599,81 @@ class EvidenceReviewDelivery:
         }
         self._seal(self._export_key(selector, publication_hash, prior_publication_hash), exported)
         return exported, view, analyses
+
+    def published_read_view(
+        self, day: PublishedDay, publication_hash: str
+    ) -> tuple[dict[str, object], tuple[PublishedAnalysis, ...]]:
+        """What a page shows of a day's review: the export's own review and evidence sections, from
+        their published records. It is no export: nothing is rendered, hashed or kept as proved."""
+        view = self.app.review_publications.read(publication_hash)
+        require_review_of_book(view.publication, day.book)
+        analyses = day.analyses(view)
+        review, evidence = self._review_sections(view, analyses)
+        return {"review": review, "evidence": evidence}, analyses
+
+    def _review_sections(
+        self, view: PortfolioReviewView, analyses: Sequence[ReadAnalysis]
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        """A published review and the passages it cites, as its export and a page both say them."""
+        children = view.dossier.evidence_children
+        replayed = [
+            (children[index].unit_id if children else None, value)
+            for index, value in enumerate(analyses)
+        ]
+
+        # Each verified span carries its document's temporal view: the
+        # export is read away from the packet, so the document index it
+        # would otherwise resolve through travels compactly with the span.
+        def timed(value: ReadAnalysis) -> dict[str, dict[str, object]]:
+            documents = value.lineage.document_set.documents
+            return {d.semantic_handle: d.temporal_view() for d in documents}
+
+        if not children:
+            verified = replayed[0][1]
+            times = timed(verified)
+            evidence: dict[str, object] = {
+                "publication": verified.publication.model_dump(mode="json"),
+                "verified_spans": [
+                    {**v.model_dump(mode="json"), "time": times.get(v.document_handle)}
+                    for v in verified.lineage.cro_package.verified_spans
+                ],
+            }
+        else:
+            evidence = {
+                "aggregate_publication_hash": view.dossier.analysis_publication_hash,
+                "children": [
+                    {
+                        "unit_id": unit_id,
+                        "publication": value.publication.model_dump(mode="json"),
+                    }
+                    for unit_id, value in replayed
+                ],
+                # Every child's spans under the handle the dossier cites
+                # them by, so a citation resolves to one excerpt.
+                "verified_spans": [
+                    {
+                        **span.model_dump(mode="json"),
+                        "span_handle": qualify_span_handle(
+                            span.span_handle,
+                            publication_hash=value.publication.publication_hash,
+                        ),
+                        "unit_id": unit_id,
+                        "time": times.get(span.document_handle),
+                    }
+                    for unit_id, value in replayed
+                    for times in (timed(value),)
+                    for span in value.lineage.cro_package.verified_spans
+                ],
+            }
+        review: dict[str, object] = {
+            "publication": view.publication.model_dump(mode="json"),
+            "dossier": view.dossier.model_dump(mode="json"),
+            "recommendation": view.recommendation.model_dump(mode="json"),
+            "receipt": view.receipt.model_dump(mode="json"),
+        }
+        if lines := self.app.risk_lines(view):
+            review["lines"] = {issue: line["text"] for issue, line in lines.items()}
+        return review, evidence
 
     def _deliver(
         self,

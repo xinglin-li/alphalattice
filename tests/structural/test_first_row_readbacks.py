@@ -15,9 +15,15 @@ SOURCE = Path(__file__).resolve().parents[2] / "src/alphalattice"
 SQLITE_MODULE_READERS = {
     "control/task_control/runner.py": {"conn"},
     "foundation/data_layer/experiences.py": {"con"},
+    "foundation/data_layer/history_entries.py": {"con"},
+    "foundation/data_layer/history_file_research.py": {"con"},
+    "foundation/data_layer/history_file_results.py": {"con"},
+    "foundation/data_layer/history_file_tries.py": {"con"},
     "foundation/data_layer/history_forward_record.py": {"con"},
+    "foundation/data_layer/history_work_facts.py": {"con"},
     "foundation/data_layer/history_knowledge.py": {"con"},
     "foundation/data_layer/history_runtime.py": {"con"},
+    "foundation/data_layer/history_studies.py": {"con"},
     "foundation/data_layer/knowledge.py": {"con"},
     "foundation/data_layer/log.py": {"con", "found", "last", "self._con", "source", "writer"},
     "foundation/data_layer/project.py": {"con", "home"},
@@ -78,6 +84,7 @@ SQLITE_READERS = {
     "foundation/data_layer/root.py": {
         "enable_catalog_wal": {"connection"},
         "hold_catalog": {"held"},
+        "last_opened_folder": {"reader"},
         "require_log_schema": {"connection", "reader"},
     },
     "foundation/market_data_ops/storage/world.py": {

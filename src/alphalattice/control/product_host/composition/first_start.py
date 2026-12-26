@@ -208,31 +208,36 @@ def _input_stamps(
     }
     if not any(owner.trust_paths for owner in owners.values()):
         return found
-    for path in workspace_files(workspace):
-        key = "/" + path.relative_to(workspace).as_posix()
-        matching = [
-            name
-            for name, owner in owners.items()
-            if any(fnmatchcase(key, pattern) for pattern in owner.trust_paths)
-        ]
-        if not matching:
-            continue
-        stamp, linked = FileDigestTrust.stamp(path), path.is_symlink()
-        metadata = list(stamp)
-        for name in matching:
-            content = None
-            if any(fnmatchcase(key, pattern) for pattern in owners[name].shared_inputs):
-                entry = previous.get(name)
-                prior = entry["files"].get(key) if entry is not None else None
-                if (
-                    prior is not None
-                    and prior["linked"] == linked
-                    and prior["metadata"] == metadata
-                ):
-                    content = prior["content"]
-                if content is None:
-                    content = _trust._shared_content(path, stamp)
-            found[name]["files"][key] = {"linked": linked, "metadata": metadata, "content": content}
+    with _trust._outside_market_store(workspace):
+        for path in workspace_files(workspace):
+            key = "/" + path.relative_to(workspace).as_posix()
+            matching = [
+                name
+                for name, owner in owners.items()
+                if any(fnmatchcase(key, pattern) for pattern in owner.trust_paths)
+            ]
+            if not matching:
+                continue
+            stamp, linked = FileDigestTrust.stamp(path), path.is_symlink()
+            metadata = list(stamp)
+            for name in matching:
+                content = None
+                if any(fnmatchcase(key, pattern) for pattern in owners[name].shared_inputs):
+                    entry = previous.get(name)
+                    prior = entry["files"].get(key) if entry is not None else None
+                    if (
+                        prior is not None
+                        and prior["linked"] == linked
+                        and prior["metadata"] == metadata
+                    ):
+                        content = prior["content"]
+                    if content is None:
+                        content = _trust._shared_content(path, stamp)
+                found[name]["files"][key] = {
+                    "linked": linked,
+                    "metadata": metadata,
+                    "content": content,
+                }
     return found
 
 

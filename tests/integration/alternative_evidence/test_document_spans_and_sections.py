@@ -1101,15 +1101,23 @@ def test_a_paginated_filing_keeps_its_body_or_is_refused_by_name() -> None:
         "".join(f"<p>{x}</p>" for x in lines) for lines in (_ORCL_COVER, _ORCL_BODY * 20)
     )
     lost = f"{cover}<aside>{body}</aside><p>ORACLE CORPORATION</p>".encode()  # its body is dropped
+    lines = "".join(f"<div>{x}</div>" for x in (*_ORCL_COVER, *_ORCL_BODY, _ORCL_BODY[1] * 2))
+    # Its one container is named for a page's furniture: the first reading finds no text at all.
+    named = f'<html><body><div class="footer">{lines}</div></body></html>'.encode()
     admitted, rejected = canonicalize_source_documents(
         (
             _sec_source("DOC-PAGED", "r-paged", paged, document_type="8-K"),
             _sec_source("DOC-SPANS", "r-spans", _KKR_FILING, document_type="8-K"),
+            _sec_source("DOC-NAMED", "r-named", named, document_type="8-K"),
             _sec_source("DOC-LOST", "r-lost", lost, document_type="8-K"),
         )
     )
-    assert [value.semantic_handle for value in admitted] == ["DOC-PAGED", "DOC-SPANS"], rejected
-    assert "Item 5.07 Submission" in admitted[0].canonical_markdown.decode()
+    held = ["DOC-PAGED", "DOC-SPANS", "DOC-NAMED"]
+    assert [value.semantic_handle for value in admitted] == held, rejected
+    for read in (admitted[0], admitted[2]):
+        text = read.canonical_markdown.decode()
+        assert all(line in text for line in (*_ORCL_COVER, *_ORCL_BODY))
+        assert read.missing_passages == 0
     spans = admitted[1].canonical_markdown.decode()
     assert "Item 8.01" in spans and spans.rstrip().endswith("Secretary")
     assert [(value.semantic_handle, value.code) for value in rejected] == [

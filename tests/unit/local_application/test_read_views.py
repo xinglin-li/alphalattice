@@ -19,9 +19,15 @@ from alphalattice.interface.local_application.client import (
     answer_part,
     compact_display,
 )
-from alphalattice.interface.local_application.goals import FIRST_USE_LAUNCH, first_use_asks
+from alphalattice.interface.local_application.goals import (
+    FIRST_USE_ASK_NOW,
+    FIRST_USE_LAUNCH,
+    FIRST_USE_ON_HOME,
+    first_use_asks,
+)
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import summary_display
+from alphalattice.interface.local_application.request_offers import join
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/read_views.py"
 
@@ -397,9 +403,9 @@ def _assert_first_use_print_allowance(case, capsys):
 
 
 def _assert_opening_questions_print_whole(vendor, capsys):
-    """The real three questions print for both hosts at the longest workspace path, whatever
+    """The real question prints for both hosts at the longest workspace path, whatever
     stood before them, and what follows still leaves the answer its bound."""
-    codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    codes = ["network.daily_updates"]
     identity = str(UUID(int=1))
     questions = [{**person_question(code), "question_id": identity} for code in codes]
     workspace = "D:\\" + "a folder\\" * 28  # 255 characters
@@ -409,13 +415,77 @@ def _assert_opening_questions_print_whole(vendor, capsys):
     token = client._PRINT.set(allowance)
     try:
         client._write_progress({"preview": "p" * 4_000})
-        client._write_progress(client._opening_questions("first_use", asks))
+        client._write_progress(client._opening_questions("first_use", asks, vendor))
         for _ in range(100):
             client._write_progress({"task_id": identity, "state": ["RUNNING", 1, 5]})
         remaining = client.answer_budget()
     finally:
         client._PRINT.reset(token)
-    printed = json.loads(capsys.readouterr().err.splitlines()[1])
+    line = capsys.readouterr().err.splitlines()[1]
+    printed = json.loads(line)
     assert [ask["kind"] for ask in printed["ask_now"]] == codes
-    assert printed["ask_now"] == asks["ask_now"] and "prompt" not in allowance.withheld
+    asked = printed["ask_now"]
+    if vendor == "claude-code":
+        # regression (12-23): it shows the first and last 5,000 characters of a command that exits
+        # 3; the relays came first, and an agent read the saved answer to find the questions.
+        assert line.index('"relays_are"') < 4_800
+        asked = [{**ask, "relay": printed["relays"][ask["kind"]]} for ask in asked]
+    assert asked == asks["ask_now"] and "prompt" not in allowance.withheld
     assert remaining == client.BOUNDED_READ_BYTES
+
+
+@pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
+@pytest.mark.parametrize("quoting", ["posix", "powershell"])
+def test_an_offered_line_prints_whole_or_leaves_what_does_not_fit(
+    monkeypatch: pytest.MonkeyPatch, quoting: str
+) -> None:
+    """The line stays while the print holds it. Once the progress has taken its room, a first
+    use's keeps every other control and leaves its sentence out, and another command's is left to
+    `--section`; an answer the line alone does not carry past the bound keeps it."""
+    monkeypatch.setenv("ALPHALATTICE_SHELL", quoting)
+    sentence = 'What does "today" hold?\n' + "\u4e66" * 2300
+    words = ["alphalattice", "first-use", "prepare", "--sentence"]
+    line = join([*words, sentence, "--date", "2026-10-02"], quoting, native=True)
+    first_use = argparse.Namespace(command="first-use", objective=sentence)
+    other = argparse.Namespace(command="task")
+    answer = {"failure_code": "local_client.delivery_lost", "next_command": line}
+    allowance = client._PrintAllowance(first_use=True)
+    token = client._PRINT.set(allowance)
+    try:
+        assert client._within_print(answer, first_use) == answer
+        allowance.spent = 20_000
+        held = client._within_print(answer, first_use)
+        left = client._within_print(answer, other)
+        crowded = {**answer, "next_command": "alphalattice status", "data": "d" * 20_000}
+        assert client._within_print(crowded, other) == crowded
+    finally:
+        client._PRINT.reset(token)
+
+    template = held.pop("next_templates")["first_use"]
+    assert held == {"failure_code": answer["failure_code"]}
+    assert "--date" in template and "2026-10-02" in template
+    assert '"<sentence>"' in template and "\u4e66" not in template
+    assert left == held | {"omitted_sections": ["next_command"]}
+
+
+@pytest.mark.proves("local_application.an_open_workbench_asks_the_opening")
+def test_an_open_workbench_asks_the_opening_and_the_agent_only_points_there():
+    """The first use's prompts stay for an answer given in the conversation. A review that waits
+    for the opening's answer offers Home's wait, or the prompt again once the page is closed."""
+    codes = ["network.daily_updates"]
+    asked = [{**person_question(code), "question_id": str(UUID(int=1))} for code in codes]
+    shown = first_use_asks(("alphalattice",), (), [{**q, "on_the_page": True} for q in asked])
+    closed = first_use_asks(("alphalattice",), (), asked)
+    assert shown["ask_now"] == [] and shown["if_answered_here"] == closed["ask_now"]
+    assert shown["before_first_use"][1] == FIRST_USE_ON_HOME
+    assert "if_answered_here" not in closed
+    assert closed["before_first_use"][1] == FIRST_USE_ASK_NOW[0]
+    opening = {"person_questions": [{**asked[0], "on_the_page": True}]}
+    assert client._shown_question(opening, "GOAL_OPEN") is None
+    for on_home in (True, False):
+        answer = {"person_questions": [{"question_id": "sized", "on_the_page": on_home}]}
+        first_use = dict(shown)
+        client._held_first_use_analyst(answer, first_use, asked[0])
+        waits = client._shown_question(answer, None)
+        assert waits == (asked[0]["question_id"] if on_home else None)
+        assert [ask["kind"] for ask in first_use["ask_now"]] == ([] if on_home else codes)

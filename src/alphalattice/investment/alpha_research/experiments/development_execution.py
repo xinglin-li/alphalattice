@@ -28,9 +28,10 @@ in prose like this sentence, which is why neither is spelled out.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,10 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalOutcomeDevelopmentRows,
 )
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
+from alphalattice.investment.alpha_research.evaluation.metrics import (
+    AlphaFoldMetricEvidence,
+    RankReading,
+)
 from alphalattice.investment.alpha_research.experiments.authoring import (
     ALPHA_EXPERIMENT_KIND,
     AlphaExperimentCompiler,
@@ -88,6 +93,7 @@ from alphalattice.investment.alpha_research.experiments.mandate import (
 )
 from alphalattice.investment.alpha_research.experiments.policies import (
     derive_alpha_development_split_policy,
+    load_alpha_metric_policy,
 )
 from alphalattice.investment.alpha_research.inputs.development_foundation import (
     AlphaDevelopmentFoundationBinding,
@@ -120,6 +126,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     DeskExecutionResult,
     NumericalCallRecorder,
     ResearchExperimentEnvelope,
+    ResearchMeasure,
     ResolvedResearchAuthority,
     SealedResearchProgram,
 )
@@ -395,6 +402,50 @@ class _FoldCancellation:
     def record_candidate_fold(self, **_facts: Any) -> None:
         if self.requested():
             raise AlphaDevelopmentCancelled("alpha_research.cancelled_at_fold_boundary")
+
+
+@dataclass
+class FoldReadings:
+    """Keeps how each finished fold's scores read, beside its sealed result, for the study's
+    measures; then passes the fold on to `progress`."""
+
+    progress: AlphaExperimentProgress | None
+    readings: defaultdict[str, RankReading] = field(
+        default_factory=lambda: defaultdict(lambda: RankReading(load_alpha_metric_policy()))
+    )
+
+    def record_candidate_fold(
+        self, *, candidate_id: str, metric: AlphaFoldMetricEvidence, **facts: Any
+    ) -> None:
+        reading = self.readings[candidate_id]
+        reading.rank_ics.extend(metric.session_rank_ics)
+        reading.too_few_names += metric.too_few_names
+        if self.progress is not None:
+            self.progress.record_candidate_fold(candidate_id=candidate_id, metric=metric, **facts)
+
+    def measures(
+        self,
+        result: AlphaExperimentBatchResult,
+        *,
+        scored_sessions: int,
+        maturity_lag_sessions: int,
+    ) -> tuple[ResearchMeasure, ...]:
+        """Each candidate's folds as one study's measures.
+
+        A label matures the session after its return's holding ends, so its lag less one is the
+        horizon.
+        """
+        return tuple(
+            measure
+            for candidate in result.candidates
+            for measure in self.readings[candidate.candidate_id].measures(
+                coverage=candidate.fold_coverage_mean,
+                sessions={"scored": scored_sessions},
+                horizon_sessions=maturity_lag_sessions - 1,
+                names="ranked",
+                candidate=candidate.candidate_id,
+            )
+        )
 
 
 class AlphaExperimentExecutor:
@@ -696,6 +747,7 @@ class AlphaExperimentExecutor:
             collector = _MaterializationCollector(
                 array_workspace, declared=fold_plan.base_feature_ids
             )
+            folds = FoldReadings(self._operational_progress)
             with store.admit_development_chunks():
                 result = execute_alpha_model_batch(
                     program=development_program,
@@ -705,7 +757,7 @@ class AlphaExperimentExecutor:
                     array_workspace=collector,
                     model_catalog=self._model_catalog,
                     model_mandate=prepared.admitted_mandate,
-                    operational_progress=self._operational_progress,
+                    operational_progress=folds,
                 )
             materialization = collector.seal(
                 recipe_binding=recipe_binding, fold_count=fold_plan.fold_count
@@ -808,6 +860,11 @@ class AlphaExperimentExecutor:
                 result.fit_call_count + result.predict_call_count + result.metric_call_count
             ),
             desk_input_binding_hash=input_binding_hash,
+            measures=folds.measures(
+                result,
+                scored_sessions=len(formation_sessions),
+                maturity_lag_sessions=maturity_lag_sessions,
+            ),
         )
 
     @property

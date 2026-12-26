@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:9a64952974edc8010b5fcd3a807815dc14c5deafa3aaa56428b536f1456aa27f",
+   "successor": "blake3:37adbc63d283f06092cd1073f0247f9f4a2c1e8ca079ff75599d936402d40aa5",
+   "change": "A book's risk on a day and a study's come from one place",
+   "reason": "Equal values: the replay reads ALL EQUAL over 47,383 records; this head only names the sector history the risk desk is given and joins develop (carried across composition on 3f49f0fe33ce841d5abd1d3dab4250f4c28be992)"
+  }
+ ]
+}

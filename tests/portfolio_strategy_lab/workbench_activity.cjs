@@ -7,7 +7,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const library=require('./workbench_library.cjs'); // the library's constants and the scripts' parameters, from the source (Q2)
 const finish=library.guard('workbench_activity');
-const root=process.argv[2],reads=[],toasts=[],said=[],merged=[],timers=[],opened=[],selected=[],dialogs=[],hashes=[],inspected=[],listeners={};
+const root=process.argv[2],reads=[],decisionReads=[],toasts=[],said=[],merged=[],timers=[],opened=[],selected=[],dialogs=[],hashes=[],inspected=[],listeners={};
 let pages=[],history=[],gate=null,dirty=false,dialogOpen=false,historyGate=null,openGate=null,extraHistory=[],knownTasks=[],goalObservations=0;
 const settled=()=>new Promise(r=>setImmediate(r));
 const on=(name,fn)=>{(listeners[name]??=[]).push(fn);},fire=(name,event={})=>{for(const fn of listeners[name]||[])fn(event);};
@@ -20,7 +20,7 @@ const c={Window:{renderTop(){}},console,URLSearchParams,Date,Number,Math,Set,Map
   document:{hidden:false,addEventListener:on,querySelector:()=>dialogOpen?{open:true}:null},window:{addEventListener:on},
   replaceHash:(v)=>hashes.push(v),LiveResearch:{dirty:()=>dirty,inspectShared:(hash)=>inspected.push(hash)},
   setTimeout:(fn,ms)=>{timers.push(ms);return timers.length;},clearTimeout(){},
-  Data:{read:async(p)=>{reads.push(p);if(gate)await gate;const next=pages.shift();if(next instanceof Error)throw next;if(!next)throw Error('probe: no page scripted for '+p);return next;},mergeTasks:(v)=>{merged.push(...v);for(const x of v){const i=knownTasks.findIndex(k=>k.task_id===x.task_id);if(i>=0)knownTasks[i]=x;else knownTasks.push(x);}},
+  Data:{refreshDecisions:async()=>{decisionReads.push(reads.length);},read:async(p)=>{reads.push(p);if(gate)await gate;const next=pages.shift();if(next instanceof Error)throw next;if(!next)throw Error('probe: no page scripted for '+p);return next;},mergeTasks:(v)=>{merged.push(...v);for(const x of v){const i=knownTasks.findIndex(k=>k.task_id===x.task_id);if(i>=0)knownTasks[i]=x;else knownTasks.push(x);}},
     history:()=>history,refreshHistory:async()=>{if(historyGate)await historyGate;history=[{id:'result:9f9f9f9f00000000'},...extraHistory];},openEntry:(id)=>opened.push(id),tasks:()=>knownTasks},
   LiveTasks:{paintActivity(){},open:(id)=>selected.push('open:'+id),openResult:async(id,wanted=()=>true)=>{if(openGate)await openGate;if(!wanted())return false;opened.push('experiment:'+id);}},
   LiveViews:{taskDock(){},savedObjectLink:(label,entry)=>label+':'+entry,nameOf:(v)=>({name:'Study '+v.task_id})},
@@ -64,14 +64,17 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
   planned.items.at(-1).person_questions=[{code:'network.daily_updates',state:'ASKED',words:question.words.en,words_zh:question.words['zh-CN']}];
   assert.ok(A.section().includes('network.daily_updates'));assert.ok(A.section().includes(question.words.en));
   c.I18N.zh=true;assert.ok(A.section().includes(question.words['zh-CN']));c.I18N.zh=false;
+  planned.items.at(-1).person_questions=[{code:'network.daily_updates',state:'ANSWERED',road:'page',words:question.words.en}];
+  assert.ok(A.section().includes('network.daily_updates ANSWERED person_answer.on_the_page'),'an answer names the road it came by');
   planned.items.at(-1).person_questions=[{code:null,state:'LEGACY_UNCODED'}];
   assert.ok(!A.section().includes('LEGACY_UNCODED LEGACY_UNCODED'));
   delete planned.items.at(-1).person_questions;
   // 2. An admitted RUN is announced once, its Task joins the list, and the next read watches it.
   const asked=item(3,'ProductOperationObserved',{operation:'RUN',caller:'EXTERNAL_AUTOMATION',phase:'REQUESTED',operation_ref:'op2',subject:{}});
   const run=item(4,'ProductOperationObserved',{operation:'RUN',caller:'EXTERNAL_AUTOMATION',phase:'RETURNED',operation_ref:'op2',status:'ADMITTED',task_id:'task-1',task_lifecycle:'QUEUED',next_read:{operation:'STATUS',task_id:'task-1'},subject:{network_used_under:'RELAYED_YES'}},{task_id:'task-1',run_id:'local-web:task-1'});
-  pages=[page('CONTINUED','e1',[asked,run],{'task-1':projection('task-1','QUEUED')})];
+  pages=[page('CONTINUED','e1',[asked,{...run,person_questions:[{code:'network.workspace_access',state:'ASKED'}]}],{'task-1':projection('task-1','QUEUED')})];
   await A.refresh();
+  assert.deepEqual(decisionReads,[2],'a question asked since the last read shows on Home at once');
   assert.equal(reads[1],'/api/activity?limit=200&after=e1%3A2','continues from the last cursor');
   assert.equal(A.groups()[0].items.length,2,'the REQUESTED half joins its Task once the RETURNED half names it');
   assert.deepEqual(toasts,[],'an admitted Task counts, it does not toast');assert.equal(A.unseen(),1);
@@ -359,24 +362,6 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
   knownTasks=[];A.setFollowing('task-33');await settled();
   A.taskSettled(ended('task-33','FAILED'));assert.equal(toasts.length,quiet,'the followed Task says its own ending');
   A.setFollowing(null);
-  const shown=[],pressed=[];let pref=false;
-  c.Notification=function(title,o){const n={title,body:o.body,tag:o.tag,close(){}};shown.push(n);return n;};c.Notification.permission='granted';
-  c.readPreference=(k)=>k==='taskNotices'?pref:null;c.ACTIONS={task:(id)=>pressed.push(id)};c.window.focus=()=>{};
-  c.document.hidden=true;A.taskSettled(ended('task-34','FAILED'));
-  assert.equal(shown.length,0,'not turned on: the toast and the title say it');assert.equal(toasts.at(-1),'Task failed');
-  pref=true;c.Notification.permission='denied';A.taskSettled(ended('task-35','FAILED'));assert.equal(shown.length,0,'refused by the browser');
-  c.Notification.permission='granted';A.taskSettled(ended('task-36','SUCCEEDED'));
-  assert.deepEqual([shown[0].title,shown[0].body,shown[0].tag],['Study task-36','Task completed','alphalattice-task-task-36']);
-  shown[0].onclick();assert.deepEqual(pressed,['task-36'],'pressing the notification opens its Task');
-  c.document.hidden=false;A.taskSettled(ended('task-37','SUCCEEDED'));assert.equal(shown.length,1,'a page in view: the toast alone');
-  const kept=[];c.savePreference=(k,v)=>kept.push([k,v]);let prompts=0;
-  c.Notification.permission='default';c.Notification.requestPermission=async()=>{prompts+=1;c.Notification.permission='denied';return 'denied';};
-  await A.setNotices(true);assert.deepEqual(kept.at(-1),['taskNotices',false]);assert.equal(prompts,1);assert.equal(A.noticesState(),'denied');
-  await A.setNotices(true);assert.equal(prompts,1,'a refusal is never prompts again behind the viewer');
-  c.Notification.permission='default';c.Notification.requestPermission=async()=>{prompts+=1;c.Notification.permission='granted';return 'granted';};
-  await A.setNotices(true);assert.deepEqual(kept.at(-1),['taskNotices',true]);assert.equal(A.noticesState(),'on');
-  await A.setNotices(false);assert.deepEqual(kept.at(-1),['taskNotices',false]);
-  delete c.Notification;assert.equal(A.noticesState(),'unsupported');
   const words631=library.words(root),codes631=library.codes();
   Object.assign(c,{t:words631.t,codeWords:words631.codeWords,notify:(key,vars)=>toasts.push(words631.t(key,vars))});
   for(const lang of ['en','zh']) {

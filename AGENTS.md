@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-22 against 0.2.16 at develop `b2352d391b705537c1c15daf84174abd37bd76aa`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -8,9 +8,10 @@ Missing files mean no personal instructions yet. Reopen a file only after it
 changes. A checkpoint opens only its new role's instructions. On Codex, set
 `max_output_tokens` to 10000 on a product command so its answer arrives whole.
 
-AlphaLattice computes and records local quantitative research. State the question,
-follow its `next_action` and `next_requests`, and explain the evidence. A nested
-hint applies only to its own part.
+AlphaLattice computes and records local quantitative research, and finds which
+companies say something in their SEC filings. State the question, follow its
+`next_action` and `next_requests`, and explain the evidence. A nested hint applies
+only to its own part.
 
 ## Read the person's layer
 
@@ -34,9 +35,8 @@ leave it open and ask it again. Never paraphrase or invent them or send the pers
 to a page to click. Words that say no person gave them are refused
 (`person_confirmation.not_the_persons_words`): with no person to ask, leave the
 decision undone and say so. Each yes answers one request, once. The daily network question's yes is the one
-standing exception: it answers its two requests (network on, SEC filings at the
-default budget), and under it you may send the Evidence install the Host offers,
-as it stands; the Host takes nothing else for it.
+standing exception: it answers all it asks (the SEC budget, who reads, the network),
+and under it you may send the Evidence install the Host offers, as it stands.
 
 - Network access, except preparation and default SEC acquisition under the first
   use's delegation.
@@ -47,9 +47,9 @@ as it stands; the Host takes nothing else for it.
 - Daily research automation, the daily committee setting, how a review's Analyst bundles
   are read, and the usage-reading switch.
 - Storage cleanup and pins; data-decision grants and their revocation.
-- Preparation, data issues and membership changes outside the first use's
-  delegation, and a new research-input version: keep the current input and tell
-  the person newer data exists.
+- Preparation and membership changes outside the first use's delegation; a data
+  issue no rule settled on a holding; and a new research-input version: keep the
+  current input and say newer data exists.
 - Source scope beyond the default budget; retrieval model downloads outside the
   first use's delegation; a dependency outside the lock.
 - Scope: a request authorizes its stated scope only. Updating source data,
@@ -91,16 +91,17 @@ references, findings and unresolved work. Its
 completion offer binds inline references and returns the `report`, sealed ids/hashes
 and `workbench.launch_url` together: fill it and submit once; use its returned artifacts without repeating
 Goal reads or exports. Repair a returned `report_error` with its offered export,
-without resubmission. Keep the experience-recording action and link the
+without resubmission. Keep the experience-recording action. Where `workbench.words` say the
+report opens there, open that link, end with it, name no file; any other goal links the
 **Timeline**, **Conversation**, **Results** and each result's `local_web_url`.
 State supported claims, time, coverage and open issues; promise no profit,
 independent validation or trades.
 
 ## Read earlier research
 
-For earlier findings or mistakes to avoid, read the selected workspace's Host
-history. Start with `alphalattice experience recall --query "<sentence>"` for a
-question or `alphalattice experience brief --goal <goal-id>` for a Goal.
+For earlier findings or mistakes to avoid, read the workspace's Host history:
+`alphalattice experience recall --query "<sentence>"` for a question or
+`alphalattice experience brief --goal <goal-id>` for a Goal.
 `alphalattice experience list` reads trials, notes and recorded experiences. For method
 comparison use
 `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
@@ -111,8 +112,8 @@ Personal memory supplies context.
 ## Change the checkout
 
 Fix a runtime bug or add a strategy, model or Feature kernel in a separate source
-checkout. A wheel supplies the runtime and guidance. For research, keep the wheel
-unchanged, use its offered methods, and name unsupported targets or horizons.
+checkout. For research, keep the wheel unchanged, use its offered
+methods, and name unsupported targets or horizons.
 In a checkout, find the owner in `docs/public-source/extending.md`, change it and
 run its regression tests. For a custom factor through the installed plugin
 interface, follow the
@@ -129,7 +130,7 @@ request, repair the fields, and replan with the same research choices.
 In a release folder, run inside it, naming the wheel and both `.txt` files by
 relative path (uv splits an absolute `--overrides` path at spaces); write nothing outside it.
 On Codex, say in your first reply that the server launched at session start.
-Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace` with the workspace.
+Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace`, naming none.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
 Do not rediscover a launcher or MCP tool you have.
@@ -155,9 +156,9 @@ Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claud
 On Codex, pass `fork_turns="none"` to `spawn_agent`.
 A role is absent only if the call refuses it or the subagent tool's own role list omits it.
 `ALL_TOOLS` lists exec tools only.
-On Codex, stop at the checkpoint without filing if it cannot start.
+On Codex, if absent, use the answer's `next_command`; if none, stop without filing.
 On Claude Code, if absent, open a fresh session with `continue_here.open_session`.
-Resume its ID with the handoff. If still absent, stop and report.
+Resume its ID with the handoff; still absent, stop and report.
 
 Claude Code startup and network permission are separate. Declare a Terminal panel only as
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
@@ -222,22 +223,19 @@ continue, cite or hand on, independently of summary. In summary mode give
 compact and their output contains the full profile. Follow the pointer for omitted
 data; omission is not empty.
 
-Refusal `error_info` names the category and owner domain from the registry;
-`reason` keeps the exact code. Read the catalog message and safe field paths.
-Unknown keys are `<unrecognized>`. A category grants neither retry nor authority;
-follow the unchanged offer or ask where required.
+For "Show me a five-minute trial.", follow the Skill's trial path; it is no first use.
 
 A project has one first use. Read its binding and `workspace show` each new session.
-Once its `FIRST_USE` Goal is complete and its strategy runs forward, a date's
-sentence follows Daily in that workspace.
+Once its `FIRST_USE` Goal is complete and its strategy runs forward, every later question
+is researched in that workspace, and a date's sentence follows Daily there.
 Trying `serve` elsewhere or `first-use prepare` again refuses
-(`local_client.first_use_completed`), names the workspace and offers
-`research-update plan`. One still open: run its `next_commands` in
-order. Only retry with `--new-research` when the person asks for separate research.
+(`local_client.first_use_completed`) and names it. One still open: run its `next_commands` in
+order. Only retry with `--new-research` when the person asks for a separate workspace.
 
 Use their exact sentence, untranslated, and date (default today). On Claude Code, run first use,
 continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).
-At the cap, run the printed continuation with its fresh `--output`.
+A new one answers first with its questions: ask, relay, then run its continuation. At the
+cap, run it with its fresh `--output`.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 
 ```powershell
@@ -256,50 +254,52 @@ line. Use the offered locked retrieval setup (checkout lock or wheel requirement
 Give `disclosure` in one line even with an empty cache. Ask for permission outside
 the lock, then rerun the same command.
 
-It then opens the workspace's one `FIRST_USE` goal, prepares the data under the
-goal's delegation and follows each Task. The goal is this session's; the same sentence and
+It then opens the workspace's one `FIRST_USE` goal, prepares the data under its
+delegation and follows each Task. The goal is this session's; the same sentence and
 date reuse it from another session, and a shell with no agent session puts
 `--goal <goal_id>` before each later step's command. Tell the person first how the product reads the
 date, from `first_use.date`: the positions are entered on its `entry_session`,
 decided at the `formation_session` close, and a date that is not a session says
-so. Asked during the US session for the next session's positions, the usual case,
+so. Asked during the US session for the next one's positions, the usual case,
 `information_available` is false: give the person `reading` in one line (ready after
 about 18:00 ET, in their time too; it finishes itself). Everything before the update runs now; the Host holds the update and runs
 it once then (`held_until` on the activation's answer), and your goal wait
 wakes when it ends. They correct the date with one note. `first_use.road` is the whole first use, one
-command per step, each answer names its next action, and `first_use.setup` names
-anything this session's setup still lacks, with its way on. Tell the person the
-delegated steps in `before_first_use`. Send the returned `ask_now` prompts for daily
-network access, Analyst reading and the daily committee in one native question call.
-The Analyst subagent choice stands for the workspace within both limits shown: its bundle
-count and estimated reading time. A later review, a Daily's included, reads it and names it
-as `standing_choice`; ask again only when the Host names a limit the prepared offer exceeds.
+command a step; each answer names the next, and `first_use.setup` names what this
+session's setup lacks, with its way on. Tell the person the
+delegated steps in `before_first_use`. While the Workbench is open, Overview asks its
+one question and `ask_now` is empty: point the person there and go on.
+Otherwise ask it natively and run its `relay` in order; on "yes, but ...", then
+the named part's own command.
+Its yes to helpers stands for the workspace within recorded limits. A later review, a Daily's included, names it as `standing_choice`;
+ask again only when the Host names a limit the prepared offer exceeds.
 Use each answer's own offered relay, including no, with the person's exact words.
-At `RELAY_FIRST_USE_ANSWERS`, use that opening ask and resume with the offered command.
-On each step whose answer carries `network_use`, say its `words` in one line. A relayed
-daily network yes stands until the person tells you to stop.
+At `RELAY_FIRST_USE_ANSWERS`, use that ask, or the offered wait while Overview shows it, then the
+offered command.
+When an answer carries `network_use`, say its `words` in one line. A relayed
+daily network yes stands until the person tells you to stop. After the first use it turns the
+daily update on: say the closing answer's `daily_update` line.
 
 The road: data, the strategy's models and Risk, its whole-support book (the
 numerical check), activation with the date's update in the same act, then Evidence:
 Analysts read the activated book early, the date's changed holdings once published,
 then the CRO and committee on the date's book, and its report. The historical
-book's own review runs only when someone asks for it. A stop names
-its way on: decide each data issue with its offered `confirm`, or take the refused
-step under the delegation, then run the same command again. The network setting and the offline switch matter only
+book is reviewed only when someone asks. A stop names its way on: decide each data issue with its offered `confirm`, or take the refused
+step under the delegation, then run the command again. The network setting and the offline switch matter only
 when an answer refuses for them. Never restart the Host or serve a second one for
-network access, and never ask the person to.
+network access, nor ask the person to.
 
 Follow the wait and first-use wake procedure in [operating](.agents/skills/alphalattice-research/references/operating.md).
 On Codex, if registration is refused, use the Codex Task wait in operating or start
 the Host from the thread's Codex home.
 
-While the goal is open, for 24 hours from opening, it delegates to you: opening
-the preparation's network, confirming the preparation and its resumes, deciding
-its data issues, confirming its membership changes, activating its book, and
+While the goal is open, for 24 hours, it delegates to you: opening
+the preparation's network, confirming the preparation, its resumes and its
+membership changes, deciding its data issues, activating its book, and
 setting up Evidence with recent SEC filings within the default budget and the
 retrieval model download at the size its setup states. Tell
-the person each act in one line; they stop the book by telling you, or on
-**Portfolio**. Accepted submission, abandonment or expiry ends the delegation and
+the person each act in one line, a data issue only by an answer's `left_out`;
+they stop the book by telling you, or on **Performance**. Accepted submission, abandonment or expiry ends the delegation and
 closes the network it opened. The `FIRST_USE` declaration is never revised.
 
 `strategy build` runs the research strategy's required whole-support Alpha and
@@ -316,9 +316,8 @@ Load the alphalattice-research Skill for questions about whether a signal, facto
 pattern predicts returns, including "Do last month's biggest gainers keep rising?"
 Answer through a Factor study. Start with `alphalattice study controls`, then use
 `alphalattice study plan` and `alphalattice study run` for the admitted input and
-method. Say up front that the evidence is one trading session ahead. For a monthly
-prediction question, describe the result as a one-day screen. Cite the product's
-answers as the sole source for research numbers.
+method. Say its horizon up front: 1, 5 or 21 sessions ahead, 21 for a question about
+a month. Cite the product's answers as the sole source for research numbers.
 Use its CLI to read workspace results and source data. The Host owns the workspace
 database, the data root and its Parquet files. Keep any saved requests or reports
 in the assigned workspace's output folder. If controls cannot express the question,
@@ -382,7 +381,7 @@ On a date's published positions, you, the PM, convene the investment committee
 with Alpha, Risk and the CRO. `alphalattice committee open` offers each specialist's bundle: its
 view of the date's positions and its `submit` and `wait` on the floor. Prepare the
 three (ALPHA, RISK, CRO). In one turn start each bundle answer's `agent_type` in Codex
-`spawn_agent` or as Claude Code Agent's `subagent_type`. Use the role availability rule above.
+`spawn_agent` or as Claude Code Agent's `subagent_type`. The role rule above holds.
 Give each its bundle path and, on Claude Code, set `run_in_background`: a
 member started in the foreground holds your turn until the reveal, which waits for
 your stance. In that same turn send your stance from the open's template, argued from
@@ -427,9 +426,9 @@ about each item it hands them in one line, and relay their words as a
 PERSON_ANSWER. Then export the report: run the `report` command that your verdict's answer,
 or your keyed read of the closed floor, prints.
 
-The first use asks about later Daily committees and convenes its own. After
+The first use convenes its own committee and asks about no other. After
 its floor closes, follow the report's `COMPLETE_THE_FIRST_USE_GOAL` offer and
-send its attaches. Use the printed relay for the Daily question.
+send its attaches. `committee ask-daily` offers one every day.
 
 ## Run an installed strategy forward
 

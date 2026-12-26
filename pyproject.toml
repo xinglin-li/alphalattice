@@ -12,7 +12,7 @@
 # product needs all of them; a narrower environment is a deliberate choice.
 [project]
 name = "alphalattice"
-version = "0.2.16"
+version = "0.3.0"
 description = "A local quantitative research workstation for Claude Code and Codex."
 authors = [{ name = "Xinglin Li", email = "xinglin789@outlook.com" }]
 readme = "README.md"
@@ -130,7 +130,7 @@ alphalattice = ["**/*.json", "**/*.yaml", "**/*.yml", "**/*.toml", "**/*.md", "*
 # Data Operations, Feature, Panel, and workspace storage.
 data = [
     # Extension wheels are matched to this engine and loaded from installed packages offline.
-    # Held at 2.0.0 with its extensions: the DuckLake and SQLite scanner wheels exist only for 2.0.0,
+    # Held at 2.0.0: its DuckLake and SQLite scanner extension wheels exist only for 2.0.0,
     # and duckdb 2.0.1 refuses their files ("built specifically for DuckDB version 'v2.0.0'").
     # DuckLake 417a9117f5 here writes column stats per written column, 1.05 ms each per commit on a
     # SQLite catalog (217.6 ms at 200 columns); 08089b16dc, which DuckDB 2.0.1 serves, takes 0.24 ms
@@ -244,12 +244,6 @@ docs = [
 mutation = [
     "mutmut>=3,<4",
 ]
-# The step evaluator (devtools.evaluation.step_fork) forks recorded Claude Code steps through
-# Claude Code's Agent SDK on the person's own sign-in. The SDK bundles its CLI (about 300 MB),
-# so it stays out of the default group; a run that forks asks for it with --group flywheel.
-flywheel = [
-    "claude-agent-sdk==0.2.199",
-]
 
 [tool.deptry.per_rule_ignores]
 # Retrieval has its own pinned, isolated environment; torch is an optional device probe.
@@ -260,7 +254,7 @@ DEP001 = ["tokenizers", "fastembed", "torch"]
 DEP002 = ["python-dotenv", "duckdb-extension-ducklake", "duckdb-extension-sqlite-scanner", "exchange-calendars", "tzdata", "pytz", "clarabel", "optuna", "onnxruntime", "sentencepiece", "tokenizers"]
 # These imports are in src/devtools, which is not included in the product wheel;
 # they are correctly declared in the development dependency group.
-DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe", "claude_agent_sdk"]
+DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.uv]
 package = true

@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:9efa82e2e8aaf050839f88369ee3840aaf596bc70ce1900a8fc1041c231dc81e",
+   "successor": "blake3:3780a060a8ee0d155da3ab597eb3f4ede2d9bf8decf48040906303d4b2c4b56d",
+   "change": "A filing is read whole, or the review says how many of its passages are missing",
+   "reason": "Of 233 filings read again offline, 188 read the same and 45 gain words the first reading dropped; none loses a word. A filing already read keeps its text, its hash and its citations, and is not read again"
+  },
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:03a1265f4f4e90d884155a6da972ea725af3ebe302a31329f1a85d1dc062368a",
+   "successor": "blake3:940f0f6377a3825907d8f2bb64a09f399f3eeab35079b7bbe17a2fc4558fc9c4",
+   "change": "A filing is read whole, or the review says how many of its passages are missing",
+   "reason": "Of 233 filings read again offline, 188 read the same and 45 gain words the first reading dropped; none loses a word. A filing already read keeps its text, its hash and its citations, and is not read again"
+  },
+  {
+   "role": "chief_risk_officer.portfolio_review_policy",
+   "predecessor": "blake3:27710f7b170b6d30979ebeabbd22ab197b7f3a53b3bca79e6ba3032daeba8e60",
+   "successor": "blake3:908b0beab96c57576f610e7afdbbdc3f8414c46521a3a0851e003ab8171e4629",
+   "change": "A filing is read whole, or the review says how many of its passages are missing",
+   "reason": "Of 233 filings read again offline, 188 read the same and 45 gain words the first reading dropped; none loses a word. A filing already read keeps its text, its hash and its citations, and is not read again"
+  }
+ ]
+}

@@ -31,6 +31,10 @@ from alphalattice.capabilities.data.quality import diagnose_daily_table
 from alphalattice.capabilities.domain_contracts.host_stop import stop_predicate
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.runtime.hydration import (
+    DEFAULT_HYDRATION_RETRIES,
+    acquire_hydration,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     FailureEvidence,
@@ -72,7 +76,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import ExecutionStopped, execution_port, stop_reason
+from alphalattice.kernel.execution import execution_port, stop_reason
 from alphalattice.kernel.identity import canonical_hash, identity_blake3, is_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
 
@@ -521,7 +525,7 @@ class CurrentUniverseOnboarding:
     provider: MarketDataProvider
     as_of_session: date
     history_start: date | None = None
-    retry_budget: int = 2
+    retry_budget: int = DEFAULT_HYDRATION_RETRIES
     retained_listing_ids: tuple[str, ...] = ()
     hydration_chunk_size: int = 25
     hydration_workers: int = DEFAULT_HYDRATION_WORKERS
@@ -1150,22 +1154,14 @@ class CurrentUniverseOnboarding:
         if not isinstance(self.provider, HistoricalHydrationProvider):
             raise TypeError("provider does not implement historical hydration")
         listing = self._listing(item.listing_id)
-        for attempt in range(1, self.retry_budget + 1):
-            if reason := stop_reason():
-                raise ExecutionStopped(reason)
-            try:
-                return self.provider.fetch_hydration(
-                    listing_id=listing.listing_id,
-                    provider_symbol=listing.provider_symbol,
-                    start=self.history_start,
-                    end=self.as_of_session,
-                )
-            except ProviderFetchError as exc:
-                if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
-                    raise
-                if not exc.retryable or attempt == self.retry_budget:
-                    raise
-        raise AssertionError("bounded hydration retry did not return")
+        return acquire_hydration(
+            self.provider,
+            listing_id=listing.listing_id,
+            provider_symbol=listing.provider_symbol,
+            start=self.history_start,
+            end=self.as_of_session,
+            retry_budget=self.retry_budget,
+        )
 
     def _fetch_hydration_timed(
         self, item: CurrentUniverseOnboardingListing

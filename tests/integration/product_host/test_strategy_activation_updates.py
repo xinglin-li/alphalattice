@@ -26,6 +26,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     ProviderFetchError,
     SectorObservation,
 )
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli import main
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -224,16 +225,15 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         assert published["data"]["task_id"] == task, seen
 
 
-@pytest.mark.proves("data_platform.a_research_updates_audit_stop_resumes_by_its_own_run")
-def test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed(
+@pytest.mark.proves("data_platform.a_research_update_audits_a_restated_price_itself")
+def test_an_update_that_meets_a_restated_price_audits_it_and_asks_nobody(
     tmp_path: Path, book_under_review: Path, working_membership_provider, monkeypatch, capsys
 ) -> None:
-    """An update whose data stage bound its own universe and then stopped for a full-history audit
-    resumes, once the agent confirms the audit the data update proposes, as the same Task on that
-    universe. Long (about 2.5 min): a copy of the real research installation, activated."""
+    """An update whose data stage bound its own universe reads a restated listing's whole history
+    in that stage. Long (about 2 min): a copy of the real research installation, activated."""
 
-    clock = [datetime(2026, 9, 11, 23, 5, tzinfo=UTC)]
-    provider = working_membership_provider(book_under_review)
+    # The whole held history: a source that serves less is refused by name, and SAA stays out.
+    provider = working_membership_provider(book_under_review, window_days=4000)
     provider.unavailable = False
     provider.restate_held_price("SAA")
     with forward_copy(
@@ -242,52 +242,20 @@ def test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_con
         capsys,
         workspace=book_under_review,
         provider=provider,
-        clock=lambda: clock[0],
-    ) as (live, cli, attempts):
-        # Activation admits the update; its data stage binds the candidate retry's universe, then
-        # the restated bar stops it for the audit.
+        clock=lambda: datetime(2026, 9, 11, 23, 5, tzinfo=UTC),
+    ) as (live, _cli, attempts):
         provider_stopped(live)
         registry = live.session.task_control_registry
-        (stopped,) = [t for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
-        task = str(stopped.task_id)
-        audit_code = "data.full_history_audit_approval_required"
-        assert (stopped.lifecycle.value, stopped.failure_code) == ("BLOCKED", audit_code), stopped
-        own = live.operations.data_update._registry().working_binds()[-1]
-        assert (own.owner_task, own.authority) == (task, "candidate_preparation"), own
-        # The data update's plan finds that stop and proposes its audit; the agent confirms it.
-        planned_at, confirmed_at, resumed_at = (tmp_path / f"{n}.json" for n in "pcr")
-        _, planned = cli("data-update", "plan", "--output", str(planned_at))
-        assert planned["data"]["change"]["action"] == "FULL_HISTORY_AUDIT", planned
-        _, confirmed = cli(
-            "request", "--from", str(planned_at), "--action", "confirm",
-            "--output", str(confirmed_at),
-        )  # fmt: skip
-        assert confirmed["data"]["status"] == "APPROVED", confirmed
-        assert confirmed["data"]["task_id"] == task, confirmed
-        plan_hash = stopped.input.payload["plan"]["content_hash"]
-        assert confirmed["data"]["next_requests"]["resume"] == {
-            "operation": "RESEARCH_UPDATE_RUN",
-            "update_plan_hash": plan_hash,
-        }, confirmed
-        # The offered run resumes the same Task on the universe its own stage bound, and its data
-        # stage runs again with the audit admitted.
-        _, resumed = cli(
-            "request", "--from", str(confirmed_at), "--action", "resume", "--wait",
-            "--output", str(resumed_at),
-        )  # fmt: skip
-        seen = with_lifecycle(resumed, registry, task)
-        assert resumed.get("failure_code") != "research_update.binding_changed", seen
-        moved = resumed["data"]["admission"]["resumed_on_own_move"]
-        assert (moved["plan_hash"], moved["cycle_id"], moved["owner_task"]) == (
-            plan_hash,
-            own.cycle_id,
-            task,
-        ), seen
-        assert resumed["data"]["admission"]["task_id"] == task, seen
-        assert attempts(task)["update_inputs"] == 2, seen
-        assert registry.task(UUID(task)).failure_code != audit_code, seen
-        updates = [t.task_id for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
-        assert updates == [UUID(task)], seen
+        (task,) = [t for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
+        assert task.failure_code != "data.full_history_audit_approval_required", task
+        assert attempts(str(task.task_id))["update_inputs"] == 1, task
+        with MarketDataRepository(live.workspace).database.read_transaction() as connection:
+            [(stored,)] = connection.execute(
+                "SELECT change_json FROM current_universe_maintenance_listing"
+                " WHERE symbol = 'SAA' AND state = 'UPDATED' ORDER BY updated_at DESC LIMIT 1"
+            ).fetchall()
+        change = json.loads(stored)
+        assert change["audit_scope"] == "FULL" and change["raw_correction_sessions"], change
 
 
 def _held_data(provider: list[HeldDataProvider]) -> Callable[[Path], HeldDataProvider]:
@@ -536,12 +504,11 @@ def test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_o
         resumed_plan = tmp_path / "data-again.json"
         code, again = cli("data-update", "plan", "--output", str(resumed_plan))
         assert again["data"]["plan_hash"] == planned_data["data"]["plan_hash"], again
-        # When the bars are final, one member's unexplained move still needs a data decision.
+        # Once the bars are final it ends: the shipped rule settles one member's unexplained move.
         provider.leave_unexplained_move("SAA", date(2026, 9, 14))
         provider.unavailable = False
         clock[0] = datetime.fromisoformat(data_retry) + timedelta(minutes=1)
         code, settled = cli("data-update", "run", "--from", str(resumed_plan), "--wait")
         seen = with_lifecycle(settled, registry, data_task)
         assert settled["data"]["task_id"] == data_task, seen
-        assert (code, settled["failure_code"]) == (2, "data.truth_review_required"), seen
-        assert settled["next_requests"]["issues"] == {"operation": "DATA_ISSUES"}, seen
+        assert (code, settled["data"]["lifecycle"]) == (0, "SUCCEEDED"), seen

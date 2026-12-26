@@ -2,12 +2,12 @@
 
 Owners: the role cards `.codex/agents/*.toml` (their `developer_instructions` are the
 professional role text) and the Skills under `.agents/skills/`.
-Derivatives: `.claude/agents/<name>.md` (one subagent per card: haiku, medium effort, the
-tools its card's sandbox allows, no delegation), and a byte copy of each Skill under
-`.claude/skills/` (Claude Code reads only that directory). Every card ends with its
-`# Local method` paragraph: the person's file for it in the user layer, which no release
-writes. Default `.claude/settings.json` has no product lifecycle hooks; unrelated settings are
-preserved.
+Derivatives: `.claude/agents/<name>.md` (one subagent per card: haiku, medium effort, the tools
+its card's sandbox allows, no delegation), and a copy of each Skill under `.claude/skills/`
+(Claude Code reads only that directory), byte for byte but for the words registered to Codex
+alone. Every card ends with its `# Local method` paragraph: the person's file for it in the user
+layer, which no release writes. Default `.claude/settings.json` has no product lifecycle hooks;
+unrelated settings are preserved.
 
 Each stage card carries its reads, EXECUTE commands and graph (V384, V386), generated
 from the operation table, request fields and CLI help. It links the Skill's shared
@@ -47,13 +47,9 @@ SKILL_SOURCE = SKILLS / SKILL_NAME
 CLAUDE = ROOT / ".claude"
 CLAUDE_MODEL = "haiku"
 CLAUDE_EFFORT = "medium"
-CLAUDE_TOOLS = {
-    # No Agent tool for any card, so a specialist cannot delegate.
-    "read-only": "Read, Grep, Glob",
-    # A stage card runs its commands and writes its declarations and saved answers in the
-    # workspace, as its Codex card's workspace-write sandbox allows (V384).
-    "workspace-write": "Read, Grep, Glob, Edit, Write, Bash",
-}
+# No Agent tool for any card, so a specialist cannot delegate. A stage card runs its commands and
+# writes its declarations and saved answers in the workspace (V384).
+STAGE_TOOLS = "Read, Grep, Glob, Edit, Write, Bash"
 COMMAND = " ".join(command_prefix(portable=True))  # installed projects render this template
 SPECIALIST_COMMAND = runtime_json("config/registries/messages.json")["entries"][
     "setup.tool.specialists"
@@ -378,6 +374,11 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "Goals newest first, a page at a time (`--cursor` with the page's `next_cursor`), each "
         "with its kind and state: a `FIRST_USE` goal in state `COMPLETE` makes a dated sentence "
         "that date's Daily.",
+    ),
+    RoleCommand(
+        'tryout run --sentence "Show me a five-minute trial."',
+        "Opens the project's five-minute trial, or goes on with it, from the person's exact "
+        "sentence; follow each step it offers to the report.",
     ),
     RoleCommand(
         'first-use prepare --sentence "<their own words>" --date 2026-10-09',
@@ -896,8 +897,6 @@ def role_cards() -> list[dict[str, str]]:
                 raise MaterializationError(f"role_card.{key}_missing:{path.name}")
         if card["name"] != path.stem:
             raise MaterializationError(f"role_card.name_mismatch:{path.name}")
-        if card.get("sandbox_mode") not in CLAUDE_TOOLS:
-            raise MaterializationError(f"role_card.sandbox_mode_unknown:{path.name}")
         cards.append(card)
     if not cards:
         raise MaterializationError("role_cards.missing")
@@ -919,7 +918,7 @@ def agent_markdown(card: dict[str, str]) -> str:
             if name == CRO_COMMITTEE_AGENT
             else BUNDLE_TOOLS
             if name in BUNDLE_ROLES
-            else CLAUDE_TOOLS[card["sandbox_mode"]]
+            else STAGE_TOOLS
         ),
         "---",
         f"<!-- Derived from .codex/agents/{card['name']}.toml"
@@ -964,6 +963,17 @@ def settings_document(existing: bytes | None) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
+def claude_copy(skill: bytes) -> bytes:
+    """A Skill file as Claude Code reads it: its own registered message where the Codex Skill
+    holds the `_codex` one, and every other byte the same."""
+    entries = runtime_json("config/registries/messages.json")["entries"]
+    text = skill.decode("utf-8")
+    for name in re.findall(r"<!-- message: (\S+)_codex -->", text):
+        codex, claude = (entries[each]["words"]["en"] for each in (f"{name}_codex", name))
+        text = text.replace(f"{name}_codex -->\n{codex}", f"{name} -->\n{claude}")
+    return text.encode("utf-8")
+
+
 def expected_files() -> dict[Path, bytes]:
     """Every derivative, keyed by its path under `.claude/`."""
     files: dict[Path, bytes] = {}
@@ -977,8 +987,8 @@ def expected_files() -> dict[Path, bytes]:
     files[SKILL_SOURCE / "SKILL.md"] = skill
     files[SKILL_SOURCE / "references" / "operating.md"] = operating_text().encode("utf-8")
     for source in sorted(p for p in SKILLS.rglob("*") if p.is_file()):
-        files[CLAUDE / "skills" / source.relative_to(SKILLS)] = files.get(
-            source, source.read_bytes()
+        files[CLAUDE / "skills" / source.relative_to(SKILLS)] = claude_copy(
+            files.get(source, source.read_bytes())
         )
     settings = CLAUDE / "settings.json"
     files[settings] = settings_document(

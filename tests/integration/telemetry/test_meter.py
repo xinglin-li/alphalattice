@@ -12,9 +12,6 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.runtime_resources import runtime_json
 from alphalattice.capabilities.domain_contracts.waits import wait_until
-from alphalattice.control.observation_runtime.telemetry.process_metrics import (
-    ProcessResourceMonitor,
-)
 from alphalattice.kernel.execution import child_process, process_execution
 from alphalattice.kernel.telemetry import (
     lifetime_peak_bytes,
@@ -27,6 +24,20 @@ TEST_SOURCE = "src/alphalattice/kernel/telemetry/meter.py"
 
 _NEVER_A_PID = 2**31 - 1
 """No live process holds it: a Windows id is a multiple of four, and POSIX ids stay far below."""
+
+
+_BLOCK = """
+import json
+from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    ProcessResourceMonitor,
+)
+from alphalattice.kernel.telemetry import private_bytes
+sampled = ProcessResourceMonitor(sample_interval_seconds=0.01)  # the one sampling meter
+before = private_bytes()
+sampled.start()
+ballast = b"\\x01" * (64 << 20)  # written, so every platform charges its pages
+print(json.dumps([before, sampled.finish().peak_rss_bytes]))
+"""
 
 
 @pytest.mark.proves("telemetry.memory_is_read_as_one_private_quantity")
@@ -44,11 +55,12 @@ def test_the_meter_reads_private_bytes_on_every_platform() -> None:
         assert lifetime is None  # Linux keeps no private peak
     else:
         assert lifetime is not None and lifetime >= held
-    sampled = ProcessResourceMonitor(sample_interval_seconds=0.01)  # the one sampling meter
-    sampled.start()
-    ballast = b"\x01" * (64 << 20)  # written, so every platform charges its pages
-    assert len(ballast) == 64 << 20
-    assert sampled.finish().peak_rss_bytes >= held + (32 << 20)
+    # In a process of its own: here, pages another test freed would hide what the block wrote.
+    read = spawn.run(
+        [sys.executable, "-c", _BLOCK], capture_output=True, text=True, check=True, timeout=60
+    )
+    before, peak = json.loads(read.stdout)
+    assert peak >= before + (32 << 20)
 
 
 _ROLLUP = b"Rss: 900 kB\nPrivate_Clean: 3 kB\nPrivate_Dirty: 4 kB\nPrivate_Hugetlb: 0 kB\n"
@@ -112,14 +124,36 @@ _WAIT = (
     "while not os.path.exists(sys.argv[1]):\n"
     "    time.sleep(0.05)\n"
 )
-_HOST = (
-    "import json\n"
-    "import psutil\n"
-    "from alphalattice.capabilities.domain_contracts import spawn\n"
-    "from alphalattice.kernel.telemetry import tree_reading\n"
-    "with spawn.current_tree('host'):\n"
-    "    print(json.dumps(tree_reading(psutil)['kinds']))\n"
-)
+_HOST = """
+import json, os, subprocess, sys
+import psutil
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.telemetry import meter, tree_reading
+stay = "import os, sys; print(os.getpid(), flush=True); sys.stdin.read()"
+leave = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[1]], "
+leave += "stdin=sys.stdin, stdout=sys.stdout, creationflags=subprocess.CREATE_NO_WINDOW)"
+with spawn.current_tree('host'):
+    own, member, older = spawn.host_tree_memory().parents, None, None
+    if own is not None:  # a member of the Windows Job whose parent has ended
+        parent = subprocess.Popen(
+            [sys.executable, '-c', leave, stay],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        member = int(parent.stdout.readline())
+        parent.wait(30)
+    read = tree_reading(psutil, own and own())
+    if own is not None:  # one whose parent's pid names a later process; each start read once
+        listed = {os.getpid(): 0, member: 0, os.getppid(): member}
+        starts, read_start = [], meter.process_start
+        meter.process_start = lambda pid: starts.append(pid) or read_start(pid)
+        counted = {x['pid'] for x in tree_reading(psutil, listed)['unlabelled']}
+        older = counted == {member, os.getppid()} and sorted(starts) == sorted(listed)
+        parent.stdin.close()  # the member's input ends, and it with it
+others = [x['pid'] for x in read['unlabelled']]
+print(json.dumps([read['kinds'], read['unread'], others, member, older]))
+"""
 
 
 def _read(kind: str) -> dict:
@@ -141,8 +175,13 @@ def test_each_registered_kind_is_read_under_its_kind(
     environment = {**os.environ, "ALPHALATTICE_PROCESS_MEMORY_MODE": "observe"}
     launch = _LAUNCH.get(kind or "", "run")
     if launch == "current_tree":  # the Host labels itself as it takes its tree
-        out = spawn.run([sys.executable, "-c", _HOST], env=environment, capture_output=True)
-        assert json.loads(out.stdout.decode().splitlines()[-1])["host"] > 0, out.stderr
+        out = spawn.run(
+            [sys.executable, "-c", _HOST], env=environment, capture_output=True, timeout=60
+        )
+        kinds, unread, others, member, older = json.loads(out.stdout.decode().splitlines()[-1])
+        assert kinds["host"] > 0 and unread == [], out.stderr
+        if sys.platform == "win32":  # only the Job lists its members
+            assert member in others and older, out.stderr
         return
     if launch == "piped":
         reader = child_process.start_piped([sys.executable, "-c", "import sys; sys.stdin.read()"])

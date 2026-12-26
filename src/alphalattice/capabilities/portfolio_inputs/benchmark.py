@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from datetime import date
-from math import log
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
@@ -15,6 +14,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_backtesting.benchmark import (
     PortfolioBenchmarkBoundaryError,
     PortfolioBenchmarkSurface,
+    log_return,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
@@ -318,7 +318,7 @@ def build_portfolio_benchmark_surface(
     values = {
         "formation_sessions": formation_sessions,
         "simple_returns": tuple(simple_returns),
-        "log_returns": tuple(log(1.0 + value) for value in simple_returns),
+        "log_returns": tuple(log_return(value) for value in simple_returns),
         "universe_manifest_revision": parent.revision_sha256,
         "raw_input_hash": raw_hash,
         "action_set_hash": action_hash,

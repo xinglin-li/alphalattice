@@ -1,5 +1,5 @@
 # AlphaLattice research workstation
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 Give your Claude Code or Codex agent one research intent and the repository link.
 It sets AlphaLattice up in your folder. With the Claude Code plugin it continues in the
@@ -19,6 +19,7 @@ claims and limits. AlphaLattice executes no trades and promises no future return
 | [Getting started](getting-started.md) | Installation, first use, measured capacity |
 | [CLI](cli.md) | Answers, files, continuations, refusals |
 | [Research flows](research-flows.md) | Studies, books, forward research, review |
+| [Methods](methods.md) ([中文](methods.zh-CN.md)) | How each kind of result is tested |
 | [Agents](agents.md) | Specialists, Goals, Team |
 | [Extending](extending.md) | Extension choices and trials |
 | [Plugins](plugins.md) | Write and verify a workspace plugin |

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Mapping, Sequence, Set
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from pydantic_core import to_jsonable_python
@@ -20,26 +20,34 @@ from alphalattice.control.product_host.research_authoring.comparison import (
 )
 from alphalattice.control.product_host.research_authoring.risk_reports import RiskReportLinks
 from alphalattice.evidence.alternative_evidence.analysis.submissions import MAXIMUM_ISSUER_FINDINGS
-from alphalattice.evidence.alternative_evidence.publication.analysis import (
-    AlternativeEvidenceAnalysisPublicationView,
+from alphalattice.evidence.alternative_evidence.contracts import (
+    AlternativeEvidenceDocumentAcquisition,
 )
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
 from alphalattice.evidence.alternative_evidence.runtime.reuse import SealedSelections
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.interface.local_application.cli_contract import REQUEST_LANGUAGE
+from alphalattice.interface.local_application.cli_contract import (
+    BROWSER_LANGUAGE,
+    REQUEST_LANGUAGE,
+    worded,
+)
 from alphalattice.interface.local_application.evidence_cro import ending_weight_percentages
 from alphalattice.interface.local_application.experiment_report import render_research_delivery
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 from alphalattice.interface.local_application.person_report import (
+    Language,
     Question,
     Reading,
     page_language,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
+)
+from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
+    FAST_REBOUND_COMPONENT_ID,
+    TREND_CANDIDATE_COMPONENT_ID,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
@@ -50,14 +58,23 @@ from alphalattice.protocols.actor_execution.answers import AnswerProblem
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
 from .committee import Floor, other_objections, ruled_messages
+from .company_name_display import page_companies, position_names
 from .evidence_review_application import EvidenceReviewApplication
 from .evidence_review_delivery import EvidenceReviewDelivery
 from .research_experiments import ResearchExperimentApplication
 from .strategy_activation import position_basis
 
+if TYPE_CHECKING:
+    from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
+        FrozenStrategyPackage,
+    )
+
+    from .published_day import PublishedDay, ReadAnalysis
+
 
 def export_research_delivery(
     *,
+    workspace: Path,
     request: PortfolioResearchOperationRequest,
     experiments: ResearchExperimentApplication,
     review: EvidenceReviewApplication | None,
@@ -298,7 +315,7 @@ def export_research_delivery(
             "Optional missing sections are not zero risk."
         ),
     }
-    rendered = render_research_delivery(snapshot)
+    rendered = render_research_delivery(snapshot, workspace=workspace)
     body = {**snapshot, "html": rendered}
     return {**body, "export_hash": str(canonical_hash(body))}
 
@@ -357,17 +374,15 @@ def _review_coverage_digest(review_export: dict[str, Any] | None) -> dict[str, o
     }
 
 
-def company_names(workspace: Path) -> dict[str, str]:
-    """Each symbol's company name, as the first source of the workspace's active universe
-    labels it."""
-    record = MarketDataRepository(workspace).readiness.load("us-current-index-research")
-    document = record.active_candidate_manifest_document if record else None
-    candidates = cast(list[dict[str, Any]], document["candidates"] if document else [])
-    return {
-        str(item["symbol"]): str(item["source_memberships"][0]["company_name"])
-        for item in candidates
-        if item["source_memberships"]
-    }
+def score_names(package: FrozenStrategyPackage | None) -> dict[str, str]:
+    """Each of a strategy's scores as the pages name it, by the alias a committee calls it: its
+    components in their plan's order. A strategy's only score needs no name; one of several
+    without is left out."""
+    known = {TREND_CANDIDATE_COMPONENT_ID: "trend", FAST_REBOUND_COMPONENT_ID: "rebound"}
+    parts = () if package is None else tuple(part.component_id for part in package.component_plan)
+    alone = len(parts) == 1
+    names = {f"C{n}": known.get(part, "") for n, part in enumerate(parts, 1)}
+    return {alias: name for alias, name in names.items() if name or alone}
 
 
 def committee_reading(floor: Floor | None) -> dict[str, Any]:
@@ -399,14 +414,22 @@ def committee_reading(floor: Floor | None) -> dict[str, Any]:
     }
 
 
+def filing_address(filing: AlternativeEvidenceDocumentAcquisition) -> str:
+    """A filing's official address, from the CIK and document its acquisition recorded."""
+    accession = filing.accession.replace("-", "")
+    return (
+        f"https://www.sec.gov/Archives/edgar/data/{int(filing.cik)}/{accession}/"
+        f"{filing.document_name}"
+    )
+
+
 def _filing_addresses(
-    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    analyses: Sequence[ReadAnalysis],
 ) -> dict[str, str]:
     """Each filing's official address by its accession, as the review's own acquisitions record
     its CIK and document; a filing no acquisition names has none."""
     return {
-        filing.accession: f"https://www.sec.gov/Archives/edgar/data/{int(filing.cik)}/"
-        f"{filing.accession.replace('-', '')}/{filing.document_name}"
+        filing.accession: filing_address(filing)
         for analysis in analyses
         if (acquired := analysis.lineage.snapshot.acquisition) is not None
         for filing in acquired.documents
@@ -432,7 +455,7 @@ def _capped_finding_counts(
 
 
 def _issuer_evidence(
-    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    analyses: Sequence[ReadAnalysis],
     children: Sequence[Mapping[str, Any]],
     artifacts: AlternativeEvidenceArtifactStore,
 ) -> tuple[dict[str, float], dict[str, int], dict[str, str]]:
@@ -506,10 +529,12 @@ def _reading(
     readback: Mapping[str, Any],
     review: EvidenceReviewApplication | None,
     review_export: dict[str, Any] | None,
-    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    analyses: Sequence[ReadAnalysis],
     floor: Floor | None,
     companies: Mapping[str, str],
+    scores: Mapping[str, str],
     before: Mapping[str, str],
+    carried: Collection[str],
 ) -> Reading:
     """What a date's page is read with, beside its language: the recorded company names, the
     shares before, the committee's questions and rulings, each cited filing's address, and
@@ -518,7 +543,9 @@ def _reading(
     late = position_basis("CONDITIONAL_ESTIMATE", opened, opened)  # its words once the entry opens
     reading = Reading(
         companies=companies,
+        scores=scores,
         before=before,
+        carried=carried,
         open_passed=any(row["basis"] == late for row in readback.get("position_rows") or ()),
         filings=_filing_addresses(analyses),
         **committee_reading(floor),
@@ -546,7 +573,51 @@ def _reading(
     )
 
 
-def export_update_delivery(
+def _formed(readback: Mapping[str, Any]) -> dict[str, Any]:
+    """The session a date's positions were formed on, and what they sold and hold."""
+    return {
+        "session": date.fromisoformat(readback["schedule"]["formation_session"]),
+        "sold": {row["name"] for row in readback.get("exit_rows") or ()},
+        "held": {row["name"] for row in readback.get("position_rows") or ()},
+    }
+
+
+def export_update_delivery(*, workspace: Path, **parts: Any) -> dict[str, object]:
+    """A date's published positions as the delivery: what `update_delivery` composes, drawn whole
+    as its page, framed by the workspace's purpose, and bound by its hash. The page as the
+    Workbench's viewer reads it stands beside them (`presentation`) where it is another: our own
+    words in the viewer's language with the companies as it names them, and every author's as they
+    were written."""
+    snapshot, reading = update_delivery(**parts)
+    body = {**snapshot, "html": render_research_delivery(snapshot, reading, workspace=workspace)}
+    answer = {**body, "export_hash": str(canonical_hash(body))}
+    shown = _shown(reading, parts)
+    if shown != reading:
+        page = render_research_delivery(snapshot, shown, workspace=workspace)
+        rows = position_names(parts["readback"])
+        companies = {
+            row["listing_id"]: shown.companies.get(row["name"], row["name"]) for row in rows
+        }
+        answer["presentation"] = {"html": page, "companies": companies}
+    return answer
+
+
+def delivery_page(*, workspace: Path, reader: Language | None = None, **parts: Any) -> str:
+    """The page an export of the same date gives its reader, alone."""
+    snapshot, reading = update_delivery(**parts)
+    return render_research_delivery(snapshot, _shown(reading, parts, reader), workspace=workspace)
+
+
+def _shown(reading: Reading, parts: Mapping[str, Any], reader: Language | None = None) -> Reading:
+    """A reading as its `reader` reads it, the Workbench's viewer where none is named, each company
+    by its name in that language."""
+    language = reader or BROWSER_LANGUAGE.get() or reading.language
+    rows = [*position_names(parts["readback"]), *reading.put_off]
+    names = page_companies(rows, parts["review"], reading.companies, language)
+    return replace(reading, companies=names, language=language)
+
+
+def update_delivery(
     *,
     request: PortfolioResearchOperationRequest,
     readback: dict[str, Any],
@@ -554,20 +625,34 @@ def export_update_delivery(
     committee: list[dict[str, str]] | None,
     data_decisions: dict[str, Any] | None = None,
     read_data_decisions: Callable[..., dict[str, Any] | None] | None = None,
+    read_left_out: Callable[..., list[dict[str, Any]]] | None = None,
     goal_store: GoalStore | None = None,
     floor: Floor | None = None,
     companies: Mapping[str, str] | None = None,
+    scores: Mapping[str, str] | None = None,
     before: Mapping[str, str] | None = None,
-) -> dict[str, object]:
-    """A date's published positions as the delivery.
+    carried: Collection[str] = (),
+    put_off: Sequence[Mapping[str, Any]] = (),
+    read_update: Callable[[UUID, str], dict[str, object]] | None = None,
+    day: PublishedDay | None = None,
+) -> tuple[dict[str, object], Reading]:
+    """A date's published positions, and what its page is read with.
 
     Its publication, the exact review it names and, once the committee closed, its floor as the
-    commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
+    commentary, which the Host accepted; beside them, the companies a data fault kept from being
+    chosen, and in its record the data issues the Host's rule decided.
     Its page speaks the person's language (`GoalStore.persons_words`), else the one most of its
     short lines are written in, else the command's, and names each holding by its recorded name
-    (`companies`) beside its share before (`before`).
+    (`companies`) beside its share before (`before`), and each score by its own (`scores`), with
+    the companies the entry before could not buy (`put_off`). A page gives the `day` it opened,
+    whose review is read as it was published; an export gives none, and its review and analyses are
+    proved whole.
     """
     goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
+    # The day's own ledger, where the person's schedule ran it: read once, for its decisions and
+    # its notices.
+    asked = cast(UUID, request.update_task_id)
+    ledger = () if goal_store is None else goal_store.attributed(asked)
     if read_data_decisions is not None:
         records: dict[str, tuple[dict[str, object], ...]] = {}
         if floor is None:
@@ -576,17 +661,11 @@ def export_update_delivery(
                 limit=1, cursor=None, task_id=request.update_task_id, records=records
             ).get("current_goal")
             goal_id = cast(dict[str, object], owner or {}).get("goal_id")
-            held = records.get(str(goal_id), ())
-            task = str(request.update_task_id)
-            cases, audits = goal_store.rule_cases(task, held), goal_store.rule_audits(task, held)
-            kept, stood = goal_store.rule_held(task, held), goal_store.rule_kept(task, held)
-            retained = goal_store.rule_retained(task, held)
+            entries = records.get(str(goal_id), ())
         else:
-            cases, audits, kept = floor.rule_cases, floor.rule_audits, floor.rule_held
-            stood, retained = floor.rule_kept, floor.rule_retained
-        data_decisions = read_data_decisions(
-            case_tokens=cases, audits=audits, held=kept, kept=stood, retained=retained
-        )
+            entries = floor.rules
+        ruled = GoalStore.ruled(str(request.update_task_id), (*entries, *ledger))
+        data_decisions = read_data_decisions(**ruled._asdict())
     publication = readback.get("publication")
     if not isinstance(publication, dict) or request.update_publication_hash not in (
         publication["content_hash"],
@@ -606,27 +685,37 @@ def export_update_delivery(
         or (context and context.get("review_selector") != subject)
     ):
         raise AuthoringError("research_delivery.update_subject_mismatch")
+    # As that day's admission recorded them, so no later setting moves the seal.
+    notices = GoalStore.schedule_notices(ledger, str(publication["observed_through"]))
     selection: dict[str, object] = {
         "operation": "EXPERIMENT_DELIVERY_EXPORT",
         **subject,
     }
     review_export: dict[str, Any] | None = None
-    analyses: tuple[AlternativeEvidenceAnalysisPublicationView, ...] = ()
+    analyses: Sequence[ReadAnalysis] = ()
     if request.review_publication_hash is not None:
         if review is None:
             raise AuthoringError("research_delivery.review_runtime_unavailable")
-        review_export, _view, analyses = EvidenceReviewDelivery(review).verified_read_view(
-            BookSelector(
-                update_task_id=request.update_task_id,
-                update_publication_hash=str(subject["update_publication_hash"]),
-                position_basis=request.position_basis,
-            ),
-            request.review_publication_hash,
-        )
+        delivery = EvidenceReviewDelivery(review)
+        if day is not None:
+            review_export, analyses = delivery.published_read_view(
+                day, request.review_publication_hash
+            )
+        else:
+            review_export, _view, analyses = delivery.verified_read_view(
+                BookSelector(
+                    update_task_id=request.update_task_id,
+                    update_publication_hash=str(subject["update_publication_hash"]),
+                    position_basis=request.position_basis,
+                ),
+                request.review_publication_hash,
+                read_update=read_update,
+            )
         selection["review_publication_hash"] = request.review_publication_hash
     evidence: dict[str, Any] = {"status": "PRESENT" if review_export else "NOT_SELECTED"}
     if review_export:
         evidence["value"] = review_export
+    left_out = [] if read_left_out is None else read_left_out(names=companies, **_formed(readback))
     snapshot: dict[str, object] = {
         "kind": "ResearchDeliveryExport",
         "status": "RESEARCH_DELIVERY_EXPORTED",
@@ -664,7 +753,18 @@ def export_update_delivery(
         },
         "commentary": committee or [],
         **({"committee_context": context} if context else {}),
+        **({"left_out": left_out} if left_out else {}),
         **({"data_decisions": data_decisions} if data_decisions else {}),
+        **(
+            {
+                "schedule_notices": {
+                    name: {"words": str(worded(f"report.{name}")).format(**slots), **slots}
+                    for name, slots in notices.items()
+                }
+            }
+            if notices
+            else {}
+        ),
         "commentary_provenance": {"submitted_by": "HOST", "attribution": "COMMITTEE_FLOOR"},
         "next_requests": {"reopen": selection},
         "claim": (
@@ -677,14 +777,19 @@ def export_update_delivery(
         said = goal_store.persons_words(None if goal_id is None else UUID(str(goal_id)))
     closed = floor if committee is not None else None  # an open floor disputes nothing yet
     reading = _reading(
-        readback, review, review_export, analyses, closed, companies or {}, before or {}
+        readback,
+        review,
+        review_export,
+        analyses,
+        closed,
+        companies or {},
+        scores or {},
+        before or {},
+        carried,
     )
     language = (
         language_of(said)
         if said
         else page_language(snapshot, reading.objections, REQUEST_LANGUAGE.get())
     )
-    reading = replace(reading, language=language)
-    rendered = render_research_delivery(snapshot, reading)
-    body = {**snapshot, "html": rendered}
-    return {**body, "export_hash": str(canonical_hash(body))}
+    return snapshot, replace(reading, language=language, put_off=put_off)

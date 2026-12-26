@@ -18,10 +18,10 @@ import sys
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any, ClassVar, cast
 from unittest import mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -68,6 +68,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.portfolio_research import (
+    LEAD_STEP_OPERATIONS,
     LocalApplicationError,
     PortfolioResearchOperationRequest,
 )
@@ -288,6 +289,7 @@ class _Stub:
     """A client whose Host may be gone for a moment, as a restart leaves it."""
 
     workspace = Path("workspace")
+    workspace_purpose = None
     connection: SimpleNamespace | None = None
     timeout = goal = None
 
@@ -1283,7 +1285,10 @@ def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
         **body,
         "read_through": 40,
         "files": [{"name": "README.md", "text": "Read the new route.\n"}],
-        "previous_index": {"digest": blake3_digest(held), "read_through": 12},
+        "previous_indexes": [
+            {"digest": blake3_digest(b"A spelling between them.\n"), "read_through": 30},
+            {"digest": blake3_digest(held), "read_through": 12},
+        ],
     }
     try:
         continued = client_module._write_bundle(folder, new, tmp_path, prefix=prefix)
@@ -1292,7 +1297,7 @@ def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
             raise AssertionError("The held README digest must match") from error
         raise
     assert continued["read_through"] == 12 and continued["files"][0]["bytes"] == len(held)
-    assert "previous_index" not in continued
+    assert "previous_indexes" not in continued
     assert (readme.read_bytes(), answer.read_bytes()) == (held, b"{}")
     readme.write_bytes(held + b"Changed evidence.\n")
     with pytest.raises(
@@ -2281,7 +2286,11 @@ def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
             self.body = {"status": "ACCEPTED", "agent_role": "ANALYST", "task_id": task}
 
         def getresponse(self):
-            return SimpleNamespace(status=200, read=lambda: json.dumps(self.body).encode("utf-8"))
+            return SimpleNamespace(
+                status=200,
+                getheader=lambda _name: None,
+                read=lambda: json.dumps(self.body).encode("utf-8"),
+            )
 
         def close(self):
             pass
@@ -2387,6 +2396,8 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
 class _FirstUseHost:
     """A Host answering a first use's goal, data issues and preparation as their owners do;
     ``stopped`` holds the statuses of a stopped preparation's data issues."""
+
+    workspace_purpose = "RESEARCH"
 
     def __init__(self, workspace: Path, *, stopped: tuple[str, ...] = (), prepared: bool = False):
         self.workspace, self.goal, self.prepared = workspace, None, prepared
@@ -2531,13 +2542,21 @@ def _assert_first_use_continues_on_the_same_task(
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
     monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
     powershell = view == "powershell"
-    saved = view not in {"stdout", "oversize-stdout"}
-    oversized = view in {"oversize-saved", "oversize-stdout"}
+    summary = view == "oversize-claude-summary"
+    saved = view not in {
+        "stdout",
+        "oversize-stdout",
+        "oversize-claude-stdout",
+    }
+    oversized = view.startswith("oversize-")
+    if view.startswith("oversize-claude-"):
+        monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
     long_continuation = view == "long-continuation"
     if oversized:
-        launcher = "C:/proof/" + "\u79d1" * 190 + "/alphalattice.exe"
+        launcher = "C:/proof/" + "\u79d1" * 232 + "/alphalattice.exe"
         monkeypatch.setattr(cli_contract, "command_prefix", lambda **_: (launcher,))
-    sentence = "\u95ee" * 900 if long_continuation else "Positions for Monday."
+    sentence = "\u95ee" * 1200 if long_continuation else "Positions for Monday."
     if powershell:
         sentence = (
             "Positions for \u201cMonday\u201d from the person\u2019s \u201eopening\u201c notes.\n"
@@ -2556,6 +2575,7 @@ def _assert_first_use_continues_on_the_same_task(
     prefix = ["--workspace", str(tmp_path)]
     argv = [
         *prefix,
+        *(["--view", "summary"] if summary else []),
         "first-use",
         "prepare",
         "--sentence",
@@ -2575,13 +2595,20 @@ def _assert_first_use_continues_on_the_same_task(
     saved_body = json.loads(saved_path.read_text(encoding="utf-8")) if saved else {}
     saved_first_use = saved_body.get("first_use", {})
     if oversized:
-        assert asks == {
-            "_omitted": "collection",
-            "item_count": 3,
-            "full_answer": {"file": str(saved_path)} if saved else {"view": "full"},
-        }
+        assert isinstance(asks, list), asks  # the questions stay, never a mark in their place
+        assert len(asks) == 1
+        prompt = "question" if view.startswith("oversize-claude-") else "title"
+        assert all(ask["prompt"][prompt] and ask["prompt_zh"][prompt] for ask in asks)
+        assert all("relay" not in ask for ask in asks)
         data = answer["data"]
         first = data["first_use"]
+        if summary:
+            assert answer["representation"] == "alphalattice.read-summary.v1"
+            assert answer["full_answer"] == {"file": str(saved_path)}
+        else:
+            assert first["full_answer"] == (
+                {"file": str(saved_path)} if saved else {"view": "full"}
+            )
         omissions = set(answer["omitted_sections"])
         assert first["date"]["entry_session"] == "2026-10-12"
         assert {"first_use.ask_now", "first_use.road"} <= omissions
@@ -2673,6 +2700,8 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
         return request(document, timeout=timeout)
 
     host.request = on_request
+    from alphalattice.interface.local_application.goals import FIRST_USE_ASK_NOW
+
     answer = _first_use(host)
     assert sent == [{"operation": "NETWORK_ACCESS_SET", "network_enabled": True}]
     assert answer["status"] == "ALREADY_PREPARED", answer
@@ -2681,9 +2710,7 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
     at = steps.index("network")
     assert steps[at - 1 : at + 2] == ["plan", "network", "plan"], steps
     assert answer["first_use"]["person_questions"][0]["code"] == "network.daily_updates"
-    notice = answer["first_use"]["before_first_use"][1]
-    assert "one question tool call" in notice.lower()
-    assert "dated update" in notice
+    assert answer["first_use"]["before_first_use"][1] == FIRST_USE_ASK_NOW[0]
 
 
 @pytest.mark.parametrize(
@@ -2841,6 +2868,211 @@ class _RoadHost(_FirstUseHost):
         return answer
 
 
+class _AskingHost(_RoadHost):
+    """A first use's Host whose preparation runs 700 s of its own clock, which only a wait moves,
+    and whose opening asks the questions the person has not answered."""
+
+    PREPARES: ClassVar[float] = 700.0
+
+    def __init__(self, workspace: Path) -> None:
+        super().__init__(workspace)
+        self.stopped = []
+        self.now = 0.0
+        self.admitted: list[str] = []
+        self.ends_at = 0.0
+        self.answered: set[str] = set()
+        self.said_no = False  # a no names no reader, so the review asks its own question
+        self.replies_at: float | None = None  # the person answers while the command runs
+        self.dies_at: str | None = None  # the step at which the command is lost
+        self.workbench_open = False
+
+    def answer_all(self) -> None:
+        self.answered = {"network.daily_updates"}
+
+    def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        operation, task = document["operation"], document.get("task_id")
+        step = "ISSUE" if document.get("opening_asks") else operation
+        if step == self.dies_at:
+            self.dies_at = None
+            raise KeyboardInterrupt
+        # The Host prepares by itself: its clock ends the preparation, whoever waits.
+        self.prepared = bool(self.admitted) and self.now >= self.ends_at
+        if operation == "WORKSPACE_PREPARE_PLAN" and self.admitted and not self.prepared:
+            return {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": self.admitted[-1]}
+        if operation == "WORKSPACE_PREPARE_CONFIRM":
+            self.admitted.append(f"t-prepare-{len(self.admitted)}")
+            self.ends_at = self.now + self.PREPARES
+            goal, admitted = self.goals.first_use(), {"task_id": self.admitted[-1]}
+            assert goal is not None
+            self.goals.store.attribute(goal.goal_id, {"operation": operation, **admitted})
+            return {"status": "ADMITTED", "lifecycle": "QUEUED", **admitted}
+        if operation == "STATUS" and task in self.admitted:
+            self.now = min(self.now + document.get("wait_seconds", 0.0), self.ends_at)
+            if self.replies_at is not None and self.now >= self.replies_at:
+                self.answer_all()
+            self.prepared = self.now >= self.ends_at
+            return {"lifecycle": "SUCCEEDED" if self.prepared else "RUNNING", "task_id": task}
+        self.asks_analysts = "network.daily_updates" not in self.answered or self.said_no
+        answer = super().request(document, timeout)
+        if operation == "GOAL_OPEN" and (asked := answer.get("person_questions")):
+            left = [
+                {**question, "question_id": f"q-{question['code']}"}
+                | ({"on_the_page": True} if self.workbench_open else {})
+                for question in asked
+                if question["code"] not in self.answered
+            ]
+            answer = {**answer, "person_questions": left}
+            if left and document.get("opening_asks"):  # as the dispatcher, past its offers' write
+                ids = [question["question_id"] for question in left]
+                goal = UUID(answer["goal_id"])
+                answer["opening_asks"] = self.goals.store.issue_opening(goal, ids, "now")
+        return answer
+
+
+def _printed(host: _AskingHost, words: list[str], capsys: pytest.CaptureFixture[str]) -> Any:
+    """What one typed command prints, as its agent reads it."""
+    capsys.readouterr()
+    main(["--workspace", str(host.workspace), *words], serve=lambda _: pytest.fail("no serve"))
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.fixture
+def asking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _AskingHost:
+    host = _AskingHost(tmp_path / "workspace")
+    host.workspace.mkdir()
+    monkeypatch.setattr(client_module, "attached", lambda *a, **k: host)
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: host)
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: host.now)
+    monkeypatch.setattr(client_module, "spaced", lambda *_: None)
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
+    monkeypatch.chdir(tmp_path)
+    return host
+
+
+_FIRST_USE_WORDS = [
+    *("first-use", "prepare", "--sentence", "Positions for Monday.", "--date", "2026-10-12"),
+    *("--max-wait", "540"),
+]
+_ASK = "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION"
+_CODES = ["network.daily_updates"]
+
+
+def _onward(answer: dict[str, Any], verb: str = "first-use") -> list[str]:
+    """The words of the one command an answer says to run next, which holds the call."""
+    assert "run_in_background" not in json.dumps(answer)
+    words = shlex.split(answer["next_command"])
+    return words[words.index(verb) :]
+
+
+@pytest.mark.parametrize("reply", [300.0, 900.0, None], ids=["before", "after", "never"])
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_a_literal_follower_asks_then_goes_on_to_the_review(
+    asking: _AskingHost,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reply: float | None,
+) -> None:
+    """One step at a time: the first call answers with the questions, the agent asks, and the
+    reply, before the preparation ends or after it, is what it goes on from. The Host prepares
+    meanwhile, so a late reply finds the data ready and nothing is waited for."""
+    answer = _printed(asking, _FIRST_USE_WORDS, capsys)
+    first = answer["data"]
+    assert (answer["outcome"], first["status"], asking.now) == ("PENDING", "STILL_RUNNING", 0.0)
+    assert first["next_action"] == _ASK and "AskUserQuestion" in first["detail"]
+    assert [item["kind"] for item in first["first_use"]["ask_now"]] == _CODES
+    onward = _onward(answer)
+    assert float(onward[onward.index("--max-wait") + 1]) == 540.0
+
+    # Another session, on a Host started since: the goal still says its questions were issued.
+    asking.goals = _FirstUseHost(asking.workspace).goals
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-2")
+    if reply is not None:
+        asking.now = reply  # the person's own time, in which no command runs
+        asking.answer_all()
+    while (answer := _printed(asking, onward, capsys))["status"] == "STILL_RUNNING":
+        assert answer["next_action"] != _ASK
+        onward = _onward(answer)
+
+    assert asking.admitted == ["t-prepare-0"]
+    assert asking.now == max(asking.PREPARES, reply or 0.0)
+    if reply is not None:
+        assert answer["status"] == "JUDGEMENT"
+        return
+    # Repeated without a reply, it goes as far as the review, which waits for the one it needs.
+    assert answer["next_action"] == "RELAY_FIRST_USE_ANSWERS"
+    onward = _onward(answer, "road")
+    asking.answer_all()
+    asking.said_no = True  # then the review's own question on who reads is the one left
+    asked = _printed(asking, onward, capsys)
+    assert (asked["status"], asked["next_action"]) == ("PERSON_DECISION", "ASK_THE_PERSON_ONCE")
+    asking.said_no = False
+    assert _printed(asking, onward, capsys)["status"] == "JUDGEMENT"
+
+
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_an_open_workbench_asks_and_the_first_use_goes_on(
+    asking: _AskingHost, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Overview shows the questions, so the early answer points there and its command needs no
+    reply; the person answers on the page while it runs."""
+    asking.workbench_open = True
+    answer = _printed(asking, _FIRST_USE_WORDS, capsys)
+    first = answer["data"]
+    assert (first["status"], asking.now) == ("STILL_RUNNING", 0.0)
+    assert first["next_action"] != _ASK and first["first_use"]["ask_now"] == []
+    assert "on Overview" in first["detail"] and "needs no reply" in first["detail"]
+
+    asking.replies_at = 600.0
+    onward = _onward(answer)
+    while (answer := _printed(asking, onward, capsys))["status"] == "STILL_RUNNING":
+        assert "on Overview" not in str(answer.get("detail"))  # said once
+        onward = _onward(answer)
+    assert answer["status"] == "JUDGEMENT" and asking.now == asking.PREPARES
+
+
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_codex_reads_the_questions_as_it_runs_and_waits_as_before(
+    asking: _AskingHost, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-1")
+    first = _printed(asking, _FIRST_USE_WORDS, capsys)["data"]
+    assert (first["status"], asking.now) == ("STILL_RUNNING", 540.0)
+    assert first["next_action"] != _ASK
+    assert [item["kind"] for item in first["first_use"]["ask_now"]] == _CODES
+    assert not any("opening_asks" in sent for sent in asking.sent)
+
+
+@pytest.mark.parametrize("case", ["prepared-at-once", "lost-after-its-admission", "lost-unissued"])
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_the_questions_are_asked_once_whatever_came_of_the_first_call(
+    asking: _AskingHost, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    """A preparation that ended at once is no reason to go on into the strategy and the book
+    unasked, and a call lost before the Host issued the questions asked nothing: the next one
+    does, once."""
+    if case == "prepared-at-once":
+        asking.PREPARES = 0.0
+    else:
+        asking.dies_at = "STATUS" if case == "lost-after-its-admission" else "ISSUE"
+        with pytest.raises(KeyboardInterrupt):
+            _printed(asking, _FIRST_USE_WORDS, capsys)
+        assert asking.admitted == ["t-prepare-0"]
+        asking.goals = _FirstUseHost(asking.workspace).goals
+
+    first = _printed(asking, _FIRST_USE_WORDS, capsys)
+
+    assert (first["outcome"], first["data"]["next_action"], asking.now) == ("PENDING", _ASK, 0.0)
+    ended = case == "prepared-at-once"
+    assert first["data"]["lifecycle"] == ("SUCCEEDED" if ended else "RUNNING")
+    assert len(first["data"]["first_use"]["ask_now"]) == 1
+    assert not any(sent["operation"] == "RUN" for sent in asking.sent)  # no book ran unasked
+    again = _printed(asking, _FIRST_USE_WORDS, capsys)
+    assert again.get("next_action") != _ASK and asking.admitted == ["t-prepare-0"]
+
+
 _EVIDENCE_INSTALL = {"operation": "EVIDENCE_INSTALL", "evidence_setup": "--acquire-sec --install"}
 _EVIDENCE_MISSING = {
     "status": "EVIDENCE_PREREQUISITES_MISSING",
@@ -2891,6 +3123,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
+    assert {*sent} <= LEAD_STEP_OPERATIONS  # as the server sends it for a lead that only reads
     road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE_RUN", "ROAD_RUN")
     assert [sent.index(operation) for operation in road] == sorted(
         sent.index(operation) for operation in road
@@ -2911,7 +3144,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert answer["published_binding_hash"] == "b"  # the prepared data's version stays read
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     codes = [q["code"] for q in answer["first_use"]["person_questions"]]
-    assert codes == ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    assert codes == _CODES
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [*before_wait, *map(json.loads, capsys.readouterr().err.splitlines())]
@@ -3046,22 +3279,14 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         asked["checkpoint_seq"],
     )
     items = asked["first_use"]["ask_now"]
-    assert "512" in items[1]["relay"][0][0]
-    assert "--question-id" not in items[1]["relay"][0][0]
-    assert [item["kind"] for item in items] == [
-        "network.daily_updates",
-        "review.analyst_reads",
-        "committee.daily",
-    ]
+    assert "512" in items[0]["relay"][0][1]
+    assert "--question-id" not in items[0]["relay"][0][1]
+    assert [item["kind"] for item in items] == _CODES
     assert "workbench link" in asked["first_use"]["before_first_use"][0]
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == [
-        "network.daily_updates",
-        "review.analyst_reads",
-        "committee.daily",
-    ]
+    assert [q["code"] for q in questions] == _CODES
     assert questions[0]["words"] == stopped["first_use"]["ask_now"][0]["prompt"]["title"]
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"
@@ -3128,8 +3353,8 @@ _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
 _JUDGED = ("status", "JUDGEMENT")
 _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     # (installed intents, prepared before the goal or its bound goal, standing reading answer,
-    # where the call ends, the opening's questions beside the network one)
-    "goes-on-in-its-own-folder": ([], False, None, _JUDGED, ["review.analyst_reads"]),
+    # where the call ends, the opening's question)
+    "goes-on-in-its-own-folder": ([], False, None, _JUDGED, _CODES),
     "after-preparation": ([], True, None, ("next_action", "BUILD_THE_STRATEGY"), []),
     "after-preparation-in-a-bound-goal": ([], "g", None, ("next_action", "BUILD_THE_STRATEGY"), []),
     "several-intents": (
@@ -3137,7 +3362,7 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         False,
         None,
         ("next_action", "RUN_THE_BOOK"),
-        ["review.analyst_reads"],
+        _CODES,
     ),
     "past-its-book": (
         [_PAST_ITS_BOOK],
@@ -3166,16 +3391,15 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         False,
         ("SUBAGENTS", 512),
         _JUDGED,
-        ["review.analyst_reads"],
+        _CODES,
     ),
-    "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, ["review.analyst_reads"]),
-    "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, []),
+    "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, _CODES),
+    "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, _CODES),
 }
 """With data prepared under the first use's own goal and one intent forward, the call goes on
 through the review in its own folder, from a finished book never activated too; the
 after-preparation note, several intents and a book once activated keep their answers. The
-opening asks who reads the review's Analyst bundles beside its network question. A legacy
-subagent choice with only a bundle count needs a bounded ask."""
+opening asks its one question whatever standing choice names who reads."""
 
 
 def _take_the_road(
@@ -3218,13 +3442,10 @@ def _take_the_road(
             assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
     codes = [q["code"] for q in answer["first_use"].get("person_questions", [])]
     if asked is not None:  # a first use after preparation opens no goal: nothing is asked
-        assert codes == (
-            ["network.daily_updates", *asked, "committee.daily"] if codes else asked
-        ), (case, codes)
+        assert codes == asked, (case, codes)
     said = answer["first_use"]["ask_now"]
-    analyst = [item for item in said if item["kind"] == "review.analyst_reads"]
-    assert bool(analyst) is ("review.analyst_reads" in codes), case
-    assert all("512" in option[0] for item in analyst for option in item["relay"])
+    assert [item["kind"] for item in said] == codes, case
+    assert all("512" in item["relay"][0][1] for item in said)
 
 
 @pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")
@@ -3291,6 +3512,8 @@ def test_a_delegated_preparation_takes_each_evidence_step_the_host_offers_once(
         "long-continuation",
         "oversize-saved",
         "oversize-stdout",
+        "oversize-claude-stdout",
+        "oversize-claude-summary",
         pytest.param(
             "powershell",
             marks=pytest.mark.skipif(sys.platform != "win32", reason="Needs Windows PowerShell"),
@@ -3454,13 +3677,19 @@ def _exercise_first_use_launcher(
     """The release uses its wheel RECORD, and ordinary setup still reads the shell's launcher."""
     scripts = tmp_path / "archive-v0" / "environment" / ("Scripts" if os.name == "nt" else "bin")
     scripts.mkdir(parents=True)
-    launcher = scripts / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
-    interpreter = scripts / ("python.exe" if os.name == "nt" else "python")
+    # No .exe on any OS: Windows can hold a new one back from the reads this case drives.
+    system = ModuleType("os")
+    vars(system).update(vars(os), name="posix")
+    monkeypatch.setattr(project_layout, "os", system)
+    launcher, interpreter = scripts / "alphalattice", scripts / "python"
     interpreter.touch()
+    shell_name = "alphalattice.cmd" if os.name == "nt" else "alphalattice"
     expected = b"registered launcher\n"
     if reason != "LAUNCHER_MISSING":
         launcher.write_bytes(b"!" + expected[1:] if reason == "LAUNCHER_MISMATCH" else expected)
         launcher.chmod(0o755)
+    if os.name == "nt":  # what a Windows shell finds on its PATH
+        (scripts / shell_name).touch()
     info = scripts.parent / "alphalattice-1.dist-info"
     info.mkdir()
     digest = "lXKRawDyVj8Lp4aM2oiNti85R0953MZGPfLLCQfWuGM"  # RECORD SHA-256 of expected
@@ -3492,7 +3721,7 @@ def _exercise_first_use_launcher(
     path.mkdir()
     if reason and state == "release":
         # A discovered tool can never stand in for this release's recorded file.
-        stale = path / launcher.name
+        stale = path / shell_name
         stale.touch()
         stale.chmod(0o755)
     monkeypatch.setenv("PATH", str(scripts if state == "checkout" and reason is None else path))
@@ -3611,9 +3840,13 @@ def test_a_first_use_reads_the_named_date_by_the_exchange_calendars(
     tmp_path: Path, setup_done: dict[str, str], named: str, read: object, capsys
 ) -> None:
     """Preparation refuses non-session dates before opening a Goal and names its nearest entry."""
+    from alphalattice.capabilities.data.calendar import exchange_calendar
+
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)
+    held = exchange_calendar("XNYS")
     answer = _first_use(host, named)
 
+    assert exchange_calendar("XNYS") is held  # reading a date builds no second calendar
     if isinstance(read, str):
         assert answer["failure_code"] == read and answer["detail"], answer
         assert all(d["operation"] == "GOAL_OPEN" for d in host.sent)
@@ -3860,6 +4093,8 @@ class _BuildHost:
                 return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "RESEARCH_STRATEGY_PREPARE":
                 read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": "t-strategy"}
+                if "t-strategy" in self.unfinished:  # met running: its own readback, no next step
+                    return {"status": "RUNNING", "task_id": "t-strategy", "next_requests": {}}
                 assert not self.return_timing or self.return_ready
                 return {
                     **self.admit("t-strategy", exclusive=not self.return_timing),
@@ -3935,7 +4170,13 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
             "observer": {"codex_queue": {"present": True}},
         }
 
-    host = SimpleNamespace(workspace=tmp_path, timeout=waits[0], goal=None, request=ask)
+    host = SimpleNamespace(
+        workspace=tmp_path,
+        timeout=waits[0],
+        goal=None,
+        request=ask,
+        workspace_purpose="RESEARCH",
+    )
     clock = SimpleNamespace(monotonic=lambda: now, perf_counter=lambda: now)
     monkeypatch.setattr(client_module, "time", clock)
     monkeypatch.setattr(client_module, "pause", pause)
@@ -4010,7 +4251,9 @@ def test_an_answer_past_the_clients_wait_names_its_way_on_while_the_host_is_up(
     def late(*_: Any, **__: Any) -> dict[str, Any]:
         raise client_module.LocalResearchClientError(cli_contract.DELIVERY_LOST) from TimeoutError()
 
-    served = SimpleNamespace(workspace=tmp_path, timeout=1.0, goal=None, request=late)
+    served = SimpleNamespace(
+        workspace=tmp_path, timeout=1.0, goal=None, request=late, workspace_purpose="RESEARCH"
+    )
     served.exchange = late
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setattr(client_module, "attached", lambda *_, **__: served)
@@ -4087,6 +4330,7 @@ def test_a_line_no_host_took_is_printed_to_send_again_beside_the_start(
         "notify-deadline",
         "terminal-deadline",
         "all-carried",
+        "strategy-running",
         "wake-unreachable",
         *_ROAD_DELIVERY_CASES,
     ],
@@ -4142,6 +4386,13 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
         refused = [s["outcome"] for s in chain.steps if s["sent"] == "WAKE_REGISTER"]
         assert refused == ["REFUSED"]
         return
+    if case == "strategy-running":  # sent again after a killed Host, beside its own preparation
+        done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}
+        host = _BuildHost(tmp_path / "workspace", done=frozenset(done))
+        host.unfinished.add("t-strategy")
+        assert _build(host)["status"] == "STRATEGY_INSTALLED"
+        assert host.admitted == []
+        return
     if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
         done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}
         host = _BuildHost(tmp_path / "workspace", missing=("G6", "G2"), done=frozenset(done))
@@ -4175,6 +4426,9 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     host = _BuildHost(tmp_path / "workspace", missing=missing, done=done or frozenset())
     answer = _build(host)
 
+    assert {
+        step["sent"] for step in answer["steps"]
+    } <= LEAD_STEP_OPERATIONS  # a first use builds it too
     assert answer["status"] == "STRATEGY_INSTALLED"
     assert answer["book_weight_rules"] == {"BAL": "ew", "G6": "mu.iv0"}
     assert "frozen book" in answer["detail"]

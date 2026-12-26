@@ -40,6 +40,24 @@ BOUND_TEXT_EVENTS: Final = (
     ("admission", ADMISSION_SUMMARY_TEXT_VERSION),
     ("road.answer", ROAD_ANSWER_TEXT_VERSION),
 )
+FILE_TRIAL_VERSION: Final = 2
+"""The trial.registered version whose context is a strategy file's entry: its label, and the
+tries it renews, was changed from and was shown. It is projected as version 1 is."""
+COMPATIBLE_VERSIONS: Final = {
+    ("artifact.produced", ARTIFACT_PROFILE_TEXT_VERSION): "An artifact profile may carry its shape"
+    " as machine text.",
+    ("admission", ADMISSION_SUMMARY_TEXT_VERSION): "An admission may carry its complete provider"
+    " list as machine text.",
+    ("road.answer", ROAD_ANSWER_TEXT_VERSION): "A road's received answer may carry the answer its"
+    " thread accepted.",
+    ("trial.registered", FILE_TRIAL_VERSION): "A strategy file's try may carry its entry: a label,"
+    " and the tries it renews, was changed from and was shown.",
+}
+"""The later versions of an event that read as its first one does, each registered at its first
+use with what it adds."""
+NAMED_VERSIONS: Final = (("trial.registered", FILE_TRIAL_VERSION),)
+"""The later versions for one writer's own fields, written only by their name: every other writer
+of the event keeps the version it had."""
 RECIPE_ENCODING: Final = 1
 """The version of recipe_key's typed binary encoding, its first byte; a new encoding is a new
 version, so a key never changes meaning."""
@@ -582,8 +600,11 @@ def _setting(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 
 @on("goal.set")
 def _goal(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """A goal as it is opened; set again, it is the same goal. Its words of any moment are read
+    from the `goal.set` event that stood then, never from this row."""
     con.execute(
-        "INSERT INTO goal VALUES (?, ?, ?, 'open', ?, ?, NULL, NULL)",
+        "INSERT INTO goal VALUES (?, ?, ?, 'open', ?, ?, NULL, NULL)"
+        " ON CONFLICT (goal_id) DO NOTHING",
         (e["subject_id"], e["workspace_id"], a["title"], a.get("deadline_us"), e["seq"]),
     )
 

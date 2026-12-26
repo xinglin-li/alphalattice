@@ -1,7 +1,89 @@
 # AlphaLattice release notes
-Last checked: 2026-12-23 against 0.2.16
+Last checked: 2026-12-25 against 0.3.0
 
-Latest released version: [0.2.16](#0216). Earlier measurements describe their own versions.
+Latest released version: [0.3.0](#030). Earlier measurements describe their own versions.
+
+## 0.3.0
+
+**AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.**
+
+You talk to Claude Code or Codex as before. What your agent finishes now stands beside the conversation, as a report: done, with its figures, its picture and its conclusion.
+
+**A new Workbench. Each page is one finished report.**
+- **Overview** opens on your strategy beside the S&P 500, what your agent finished each day, the day's rebalance and the companies its review watches.
+- **Research log** lists every piece of work your agent has done: a research, a backtest, a factor test or a day's update, each with its conclusion. Find one by its name or its ID. Each opens as a report with the question, the conclusion, the evidence, the limits, the lesson and the next step.
+- **Steps**, inside each work, shows how it was done: every step in order, what went in, what came out, how long it took and what was refused before it passed.
+- **Backtests** shows every strategy your agent tried and the threshold each had to pass, which rises with every test. **Factor tests** and **Models** show which signals hold and whether the forecasts came true.
+- **Strategies**, **Holdings** and **Rebalance** show how a strategy earned its result, where the money is, and what changed and why.
+- Open a company to see how it did beside the S&P 500, why it is held or left, and what each time it was held came to.
+- **Risks** shows which companies need care, by kind and by weight, each with the filing behind it. **Data** says how fresh and complete your data is. **Settings** holds what runs by itself.
+- Light and dark, wide and narrow, English and Chinese. Press Ctrl K to find any other page, task or study by its name.
+- A result of less than a year is never turned into a yearly figure, and a strategy that was never judged says so.
+
+**Easier to begin.**
+- A first use asks one question instead of three: whether to keep your workspace up to date each day. Its words name what is downloaded and that your agent reads the filings on your own plan. Say yes, and once that first use is over AlphaLattice updates the workspace by itself each trading day while it runs, until you say stop.
+- Say "Show me a five-minute trial." and your agent ranks the Nasdaq-100 and shows you a report, before you decide on a first use.
+- Codex installs AlphaLattice as a plugin with two commands, or when you ask it to run them. The tools answer as soon as a session opens; the download runs behind them.
+- After your first use, every later question is researched in that same workspace. Before, Codex could stop there and ask you first.
+- A Mac no longer needs Homebrew's libomp to train the models.
+- On Linux, building a strategy no longer stops because the index's returns were written two ways that differ in the last digit.
+
+**A strategy of your own, judged before you believe it.**
+- Your agent writes a strategy as one Python file, and one command judges it: day by day over the past, beside simply holding every name of its list. It says in one word whether the difference can be told from luck. Every file tried raises that bar, and the most recent year stays shut.
+- Ask whether a way of picking stocks works, and how many versions to try. Your agent writes one strategy for each version, judges each, and says which of them beat the list and whether luck alone could give that lead.
+- A research reads back whole: its question and every strategy judged for it, in order, with its lead, the lead it needed and its deepest fall.
+- One yes puts another of your strategies to work, or brings the old one back.
+- A strategy file is judged in 0.3.0. It does not run every day yet.
+- [How we research and how we test](methods.md) says what is computed at each step, which mistake it guards against and which code does it. Each factor now names the paper it comes from; twelve of the fifty-three named a wrong one before.
+
+**Ask the filings.**
+- "Which companies on my list say they depend on one customer?" Your agent turns the question into the words a filing would print, asks the SEC's own full-text search over your list, opens up to 25 of the filings it finds and gives you each company once, with the filing's own sentence, its date and its link. It says which companies it could not speak for.
+
+**Your day keeps going.**
+- The automatic daily update keeps running when you add, activate or retire another strategy. It stops only when you turn it off, or when a strategy it runs or the data it reads changes, and it names what changed.
+- When the daily update starts by itself just as your agent asks for the same day, both end in one update. Neither is done twice, and neither stops halfway.
+- A daily update that is stopped for a moment, by a file another program holds or by prices that have just changed, is tried again the same day. Before, that strategy could miss the day without a word.
+- It settles by your data rule what an agent's session would settle, up to 10 cases and 2% of the stocks a day, and the day's report lists each decision.
+- A stock whose newest price is in question is set aside for the day by name. It no longer stops the update.
+- After an evening start, the next update asks nothing about prices. Before, it could ask you to have hundreds of stocks checked again.
+- When a first use is stopped by a fault, such as a cut connection, its answer gives the one command to send again, and that command goes on from the work already done.
+- A filing of up to 20 MB is read, so the annual reports of the largest companies no longer stay unread.
+- Signal, risk and the final reviewer say in at most eight words why they object to a company.
+- A slow question to your records no longer holds up the rest of the work: a small write beside one took 60 seconds and now takes 0.04.
+
+**Measured on one Windows desktop.**
+
+| | 0.3.0, Claude Code with Haiku | 0.3.0, Codex with GPT-6 Luna | 0.2.16, Claude Code with Haiku | 0.2.16, Codex with GPT-6 Luna |
+| --- | --- | --- | --- | --- |
+| First use, to the committee's report | 32.0 min | 39.0 min | 33.4 min | 41.9 min |
+| Agent usage, first use | $1.41 | $0.31 | $1.54 | $0.32 |
+| The next-day Daily, to its reviewed positions | 12.1 min | 16.9 min | 10.9 min | 12.4 min |
+| Agent usage, next day | $0.46 | $0.08 | $0.44 | $0.06 |
+| One question, eight strategies judged, from the question to the conclusion | 11.4 min | 14.9 min | not offered | not offered |
+| Agent usage, that research | $0.32 | $0.05 | not offered | not offered |
+
+- 0.3.0 ran a first use for 2026-12-23 and the Daily for 2026-12-24; 0.2.16 ran them for 2026-12-17 and 2026-12-18.
+- The first use's one question reached the person about a minute after the start, on either.
+- Online, in a new folder and with no outside help, one run each. The two first uses and Claude Code's Daily ran with most other work on the machine paused; the rest ran beside other work. In the research Codex stopped after one version and was asked once to go on; its minutes hold both parts. Usage is priced at the provider's list prices.
+
+**Known limits.**
+- When an index you follow changes its companies, the scheduled day stops and asks you to take the new list.
+- A review counts as out of date a day after it was made, sometimes sooner. Before its positions start, the Workbench can then ask for a new review although nothing new was filed.
+- A portfolio formed while the US market trades can differ from one formed that night, since the last day's volume is still an estimate. A portfolio already published stays as it is.
+- A filing larger than 20 MB is not read, and the report names the company.
+- The longer notes on a filing, which open under a headline, may still be in English in a Chinese report.
+
+0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-0216).
+
+<details><summary>For those who build on it</summary>
+
+- `alphalattice strategy new my-idea` writes a strategy file that already works. `check` runs it on made-up days, `judge` over the past, and `days` exports the days it was given as Parquet, each as it was known at its close.
+- `alphalattice record list` and `record show <id>` read every finished work back, by its ID or the ID's last eight characters; `--export` writes its report as one page.
+- A command that would start a Host in a copied workspace folder is refused before anything is written, names the original folder and prints one command for each way on.
+- In a Codex session that may only read, a review's specialists hand their answers to AlphaLattice's server, which checks each one and writes it.
+- On Linux, a plugin's memory lease counts what the system moves to swap: a plugin that needs more than its lease is ended there as on Windows, and the refusal says how much it held and which line to raise.
+- The names announced earlier as leaving with 0.3.0 at the earliest all still answer.
+</details>
 
 ## 0.2.16
 

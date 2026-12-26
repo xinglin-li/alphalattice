@@ -641,6 +641,14 @@ class StorePort:
         return CatalogRead(snapshot_id=f"lake:{at}", input_versions=versions)
 
     @contextmanager
+    def writing(self) -> Iterator[Any]:
+        """The store's own connection, this thread's alone until the block ends: for a writer's
+        statements beside its admissions, which join the block. It serves one call at a time, so a
+        read outside a writer takes a cursor of its own (`kernel.storage.cursor`)."""
+        with self._writer:
+            yield self.lake
+
+    @contextmanager
     def hold_disjoint_catalog(self, since: int, input_schema: str) -> Iterator[int | None]:
         """Hold the writer through use of an unchanged schema's catalog inputs."""
         with self._writer:

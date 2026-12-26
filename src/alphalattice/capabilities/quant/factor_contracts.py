@@ -38,7 +38,13 @@ numbers and is absent from this tuple is a factor that can be rewritten invisibl
 
 
 class FactorSpec(DomainModel):
-    """Governed factor formula, input fields, history, and tolerance."""
+    """Governed factor formula, input fields, history, and tolerance.
+
+    An installed formula's ``literature_sources`` is part of the core bundle's identity
+    (``desktop_core_feature_bundle``) and names a wrong paper for some formulas. It is corrected
+    with the next catalogue whose numbers move; until then every answer reads
+    ``feature_engine.catalog.papers``, and nothing shows this field.
+    """
 
     factor_id: ShortString
     family: FactorFamily

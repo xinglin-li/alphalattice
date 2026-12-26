@@ -25,7 +25,7 @@ function fixture(owners = {}, initial = '#page=history') {
   };
   const c = {
     console, URLSearchParams, Date, Number, Math, Set, Map, Object, Array, String, Promise, JSON, Boolean, Error,
-    setTimeout: () => 0, clearTimeout() {}, queueMicrotask: () => {},
+    ...library.clock, queueMicrotask: () => {},
     app: {page: new URLSearchParams(initial.slice(1)).get('page') || 'history', book: '', session: '', input: '', inputs: [], tasks: [], compareOther: ''},
     window: {addEventListener() {}}, document: {hidden: false, body: {dataset: {}}, addEventListener() {}, querySelector: () => null},
     location: {get hash() {return hash;}, search: '', get href() {return 'http://127.0.0.1:1/workbench.html' + hash;}},
@@ -35,7 +35,7 @@ function fixture(owners = {}, initial = '#page=history') {
     LiveReview: {pages: new Set(), routeContext: () => ({})}, LiveStudy: {pages: new Set(), routeContext: () => ({})},
     LiveResearch: {ready() {}, routeContext: () => ({})}, LiveWorkspace: {dismissConfirmation() {}}, LiveFeatures: {routeContext: () => ({})},
     LiveViews: {studyFacts: () => ({}), inputState: () => ({})}, LiveTasks: {paintActivity() {}},
-    readPreference: () => null, savePreference() {}, closeDialog() {}, hideToast() {}, scrollTo() {}, notify() {},
+    readPreference: () => null, savePreference() {}, closeDialog() {}, hideToast() {}, notify() {},
     html: (parts, ...values) => parts.reduce((out, part, i) => out + part + (Array.isArray(values[i]) ? values[i].join('') : values[i] ?? ''), ''),
     t: (value, vars = {}) => String(value).replace(/\{(\w+)\}/g, (_, key) => String(vars[key] ?? '')),
     alertDialog() {}, openDialog() {}, btn: (label, action, value) => `<${action}:${value}>${label}`,

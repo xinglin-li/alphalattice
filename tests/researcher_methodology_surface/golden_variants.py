@@ -151,8 +151,9 @@ def undeclared_build(symbols: Sequence[str], sector_size: int, why: str) -> Gold
 
 def variants_read(items: Iterable[Any]) -> tuple[str, ...]:
     """Each declared variant the collected items read, in table order, and the default for any
-    item that reads none. A parametrized reader's parameter that no variant declares is refused
-    by name, before any test runs."""
+    item that names none, but for one of tests/structural: it reads source, never a workspace, and
+    keying a golden for it hashes the whole tree in every child session it starts. A parametrized
+    reader's parameter that no variant declares is refused by name, before any test runs."""
     readers = {
         reader: name for name, variant in GOLDEN_VARIANTS.items() for reader in variant.readers
     }
@@ -178,5 +179,5 @@ def variants_read(items: Iterable[Any]) -> tuple[str, ...]:
             file, _, local = reader.partition("::")
             if local in names and path.endswith("/" + file):
                 asked.add(name)
-        found |= asked or {"default"}
+        found |= asked or (set() if "/tests/structural/" in path else {"default"})
     return tuple(name for name in GOLDEN_VARIANTS if name in found)

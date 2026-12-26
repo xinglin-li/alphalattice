@@ -370,6 +370,15 @@ def test_data_issue_readback_refuses_one_missing_case_manifest_without_hiding_he
             refused_case.case_token,
             "feature_input.case_manifest_unavailable",
         )
+
+    # A list of pending choices says nothing waits only of a store it can read.
+    with WorkspaceApplicationSession.acquire(tmp_path / "unprepared") as session:
+        application = WorkspaceDataIssueApplication(session, lambda: NOW)
+        batch = session.task_control_registry.record_collection()
+        assert application.offered_choices(batch) == {"next_requests": {}, "on_holdings": {}}
+        duckdb.connect(str(application.market.path)).close()
+        with pytest.raises(ValueError, match=r"feature_input\.case_store_unavailable"):
+            application.offered_choices(batch)
         assert "manifest" in refusal["detail"].lower()
         assert refusal["next_requests"]["issues"] == {
             "operation": "DATA_ISSUES",
@@ -482,6 +491,11 @@ def test_human_raw_move_choice_is_consumed_as_a_caveat_not_source_truth(tmp_path
             "option_id": quarantine.option_id,
             "option_hash": quarantine.option_hash,
         }
+        grant = application.delegation.issue(
+            case=case, option=quarantine, task_id="task", plan_hash="d" * 64, now=NOW
+        )
+        confirm = f"confirm:{grant['grant_hash']}"
+        assert confirm in application.readback()["next_requests"]
         application.confirm(**rejected_choice, caller="HUMAN")
         from alphalattice.control.data_platform.maintenance.contracts import (
             MaintenanceTrigger,
@@ -507,7 +521,19 @@ def test_human_raw_move_choice_is_consumed_as_a_caveat_not_source_truth(tmp_path
         )
         assert refusal[2] == "data.truth_review_required"
         assert panel.has_unresolved_feature_input(manifest.revision_sha256)
-        assert application.readback()["issues"][0]["status"] == "OPTION_REFUSED"
+        # Setting it aside would leave too few listings: neither way of it is offered again.
+        read = application.readback()
+        (refused,) = read["issues"]
+        assert refused["status"] == "OPTION_REFUSED"
+        ways_on = {"wait_for_provider_recovery", "retain_isolated_raw_move_with_caveat"}
+        assert set(refused["confirmable_option_ids"]) == ways_on
+        previews = {key.rpartition(":")[2] for key in read["next_requests"] if "preview" in key}
+        assert previews == ways_on
+        (kept,) = read["delegations"]  # an earlier grant of it can only be taken back
+        assert confirm not in read["next_requests"] and "confirm" not in kept["next_requests"]
+        assert kept["next_requests"]["revoke"]["data_issue_grant_hash"] == grant["grant_hash"]
+        gone = application.preview(**rejected_choice)
+        assert (gone["status"], gone["failure_code"]) == ("REFUSED", "feature_input.option_changed")
         assert application.confirm(**rejected_choice, caller="HUMAN")["status"] == "REFUSED"
         confirmed = application.confirm(**choice, caller="HUMAN")
         assert confirmed["status"] == "CONFIRMED_PENDING_REVALIDATION"

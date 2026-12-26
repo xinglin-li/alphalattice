@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import threading
+from contextlib import suppress
 from functools import partial
 from time import monotonic
 from typing import (
@@ -37,6 +37,7 @@ from alphalattice.control.product_host.composition.review_updates import (
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_ACTIVATION_TASK_KIND,
+    STRATEGY_JUDGE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     resolved_read,
@@ -74,9 +75,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
-
-_INPUT_STATUS_LOCK = threading.Lock()
-"""Held while a readiness read uses the Host's kept input status (`_inputs_readiness`)."""
 
 
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
@@ -348,6 +346,8 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                         "storage": {"operation": "STORAGE_READBACK"},
                         "cleanup": {"operation": "STORAGE_PLAN"},
                     }
+        if projection.task_kind == STRATEGY_JUDGE_TASK_KIND:
+            body |= self.judge_task.status(record, projection)
         if not body.get("next_requests"):
             body.update(self._onward(record))
         return body
@@ -553,26 +553,19 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
 
     def _inputs_readiness(self) -> str | None:
         """The readiness an update's plan is refused by, read once for its refusal and for the
-        offer of that plan; None where the inputs do not read. The Host keeps the status it read
-        and rechecks its revisions on the next."""
+        offer of that plan; None where the inputs do not read."""
         from ..maintenance.data_update import (  # lazy: input-readiness refusal
-            carried_input_statuses,
-            carrying_input_status,
             installed_data_update_binding,
             read_workspace_inputs,
         )
 
         workspace = self.workspace_session.workspace
-        with _INPUT_STATUS_LOCK:  # a recheck takes the kept status out while it reads
-            if self._input_statuses is None:
-                self._input_statuses = carried_input_statuses()
-            try:
-                with carrying_input_status(self._input_statuses):
-                    return read_workspace_inputs(
-                        workspace, installed_data_update_binding(workspace)
-                    ).readiness_status
-            except (ValueError, OSError):
-                return None
+        try:
+            return read_workspace_inputs(
+                workspace, installed_data_update_binding(workspace)
+            ).readiness_status
+        except (ValueError, OSError):
+            return None
 
     def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]:
         """Name the input owner's update, its retry time or its data case."""
@@ -724,10 +717,14 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         # One reading of the Tasks serves the whole page: the studies waiting, the
         # stopped Tasks and the upgrade overview answer at one moment.
 
+        from ..data_preparation.application import (  # lazy: preparation Task status
+            TASK_KIND as PREPARATION_TASK_KIND,
+        )
         from .pending_decisions import (  # lazy: only this operation needs pending decisions.
-            all_data_issues,
+            input_versions,
             pending_decisions,
         )
+        from .person_answers import waiting  # lazy: only this operation lists the questions
 
         batch = self.workspace_session.task_control_registry.record_collection()
         tasks = batch.records
@@ -745,33 +742,39 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                     goal_ids
                 )
         # The workspace's own state is its owners' answers, read in one boundary; a store a
-        # writer holds leaves its part unread rather than read as empty.
-        owners: dict[str, dict[str, object]] = {}
+        # writer holds leaves its part unread rather than read as empty. A workspace with an input
+        # version asks how far its data goes; one with none asks whether it was ever prepared.
+        # The Tasks are read already and the gate keeps a Task's writers out, so the log stays free
+        # for the pages read beside this one.
+        preparation = data_update = None
         with self.workspace_session.reads(
-            timeout_seconds=0.05, proves_market_bytes=False
+            timeout_seconds=0.05, task_log=False, proves_market_bytes=False
         ) as batched:
-            for name, request in (
-                (
-                    "preparation",
+            inputs = self._owner_answer(
+                PortfolioResearchOperationRequest(operation="RESEARCH_INPUTS"), caller
+            )
+            if input_versions(inputs or {}):
+                configured = self.workspace_manifest.data_update is not None
+                if batched and configured and self.data_update is not None:
+                    with suppress(ValueError, KeyError, OSError):
+                        data_update = self.data_update.published_state()
+            elif not any(task.task_kind == PREPARATION_TASK_KIND for task in tasks):
+                preparation = self._owner_answer(
                     PortfolioResearchOperationRequest(operation="WORKSPACE_PREPARE_READBACK"),
-                ),
-                ("inputs", PortfolioResearchOperationRequest(operation="RESEARCH_INPUTS")),
-                (
-                    "data_update",
-                    PortfolioResearchOperationRequest(operation="DATA_UPDATE_READBACK"),
-                ),
-            ):
-                if not batched and name == "data_update":
-                    continue
-                if (answer := self._owner_answer(request, caller)) is not None:
-                    owners[name] = answer
+                    caller,
+                )
         awaiting = self.experiments.awaiting(tasks)
         if task_refusals:
             # An unreadable Task may already promote a study or admit a preview.
             # Keep readable curation, but do not infer either kind of absence.
             awaiting["promotion"] = []
         first = self.goals.first_use()
+        data_run = self.goals.data_run()
         answer = pending_decisions(
+            data_run=data_run,
+            another_agents=data_run is not None
+            and caller != "HUMAN"
+            and self._data_decisions(caller) is None,
             first_use=None
             if first is None or not self.goals.first_use_delegation(first)["active"]
             else {
@@ -785,17 +788,19 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             goal_attribution=goal_attribution,
             attention=self.supervisor.attention(tasks),
             awaiting=awaiting,
-            data_issues=all_data_issues(
-                lambda cursor: self.data_issues.readback(limit=50, cursor=cursor)
+            data_issues=self.data_issues.offered_choices(
+                batch, (data_update or {}).get("manifest")
             ),
             overview=self._upgrade_overview(tasks, task_refusals),
             previews=[]
             if task_refusals
             else self.experiments.waiting_previews(awaiting["admitted"]),
-            preparation=owners.get("preparation"),
-            inputs=owners.get("inputs"),
-            data_update=owners.get("data_update"),
+            preparation=preparation,
+            inputs=inputs,
+            data_update=data_update,
             plugin_activations=self.goals.store.decisions.pending_plugin_activations(),
+            asked=waiting(cast(Any, self), caller),
+            held_days=None if self.automation is None else self.automation.held_by_earlier_days(),
         )
         if task_refusals:
             cast(list[dict[str, Any]], answer["decisions"]).extend(

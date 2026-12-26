@@ -38,6 +38,11 @@ TreeNotStopped = child_process.TreeNotStopped
 TreeMemoryLimit = child_process.TreeMemoryLimit
 held_memory = child_process.held_memory
 reserve_host_tree_memory = child_process.reserve_host_tree_memory
+host_tree_memory = child_process.host_tree_memory
+held_within = child_process.held_within
+TreeMemory = child_process.TreeMemory
+TreeReading = child_process.TreeReading
+TreeReservation = child_process.TreeReservation
 lower_worker_priority = child_process.lower_worker_priority
 _worker_host: int | None = None
 _warnings_log: Path | None = None
@@ -414,8 +419,12 @@ class InteractiveSession(child_process.InteractiveSession):
         affinity: int | None = None,
         priority: int | None = None,
         exit_code: int = 1,
+        process_kind: str | None = None,
+        leased_memory: int | None = None,
+        active_processes: int | None = None,
     ) -> None:
-        """Set the finite per-turn bound and whether teardown owns a tree or its root."""
+        """Set the finite per-turn bound and whether teardown owns a tree or its root; a kind
+        leased its memory names the lease's bytes, as `run` does."""
         super().__init__(
             processes=psutil,
             default_environment=_default_environment,
@@ -424,6 +433,8 @@ class InteractiveSession(child_process.InteractiveSession):
             affinity=affinity,
             priority=priority,
             exit_code=exit_code,
+            memory=None if process_kind is None else tree_memory(process_kind, leased_memory),
+            active_processes=active_processes,
         )
 
 

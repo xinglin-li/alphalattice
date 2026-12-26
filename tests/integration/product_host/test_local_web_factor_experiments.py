@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from scripts.release import wheel_smoke
 from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.domain_contracts import spawn
@@ -27,6 +28,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import VERIFICATION_LEDGER_DIRECTORY
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     bind_factor_inputs,
     factor_input_paths,
@@ -59,6 +61,7 @@ from tests.portfolio_strategy_lab.local_web_support import (
     _Resolver,
 )
 from tests.portfolio_strategy_lab.process_death import crash
+from tests.pytest_environment import served_root
 from tests.researcher_methodology_surface.factor_web_support import (
     _alpha_payload,
     _drain_trial,
@@ -217,8 +220,20 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
         assert body["status"] == "EXPERIMENT_PUBLISHED", (
             live.dispatcher.failure(UUID(task_id)) or body
         )
+        # A Host that starts has this study's check on disk alone, and answers the same from it.
+        live.operations.experiments._ledger.clear()
+        restarted = _json(live, f"/api/experiments/readback?task_id={task_id}")
+        assert restarted["verification_basis"].startswith("SEALED ")
+        assert json.dumps(_facts(restarted)) == json.dumps(_facts(body))
         assert body["portfolio_source"]["alpha_task_id"] == parent_id
         assert "risk_surface_hash" not in body["portfolio_source"]  # no Risk study is linked
+        [card] = _json(live, "/api/workbench/strategies")["strategies"]
+        assert (card["key"], card["state"]) == (
+            task_id,
+            "saved",
+        )  # a policy of one's own stands too
+        fallen = next(one["value"] for one in card["opened"] if one["name"] == "Max drawdown")
+        assert fallen.lstrip("\u2212") == f"{abs(100 * body['result']['maximum_drawdown']):.0f}%"
         holds = [r for r in body["series"] if r["decision_mode"] == "HOLD"]
         assert len(holds) == body["execution_preview"]["hold_session_count"] > 0
         assert all(r["one_way_turnover"] == 0 for r in holds)
@@ -1110,6 +1125,79 @@ def _plan_declared_model(live, alpha_case, handle, parameters):
     return payload, plan, count
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="only a Mac starts the Host again for its OpenMP folder"
+)
+@pytest.mark.proves("product_host.a_foreground_launch_trains_lightgbm")
+def test_a_foreground_launch_trains_and_publishes_a_lightgbm_study(
+    alpha_seed, alpha_case, tmp_path
+):
+    """The Host a person's own command starts in the foreground fits every fold with LightGBM.
+
+    The installed-wheel check gives the documented command as `ALPHALATTICE_TEST_LAUNCH`."""
+    root, binding, factor_task, decision, _original = alpha_case
+    entry = "alphalattice.control.product_host.composition.entry"
+    launch = json.loads(os.environ.get("ALPHALATTICE_TEST_LAUNCH") or "null")
+    launch = launch or [sys.executable, "-m", entry]
+    restore_seed(alpha_seed[0], served_root(root))
+    data = {"ALPHALATTICE_DATA_ROOT": str(served_root(root))}
+    # A new workspace installs no strategy; the seed's manifest names one whose files it lacks.
+    manifest = read_research_workspace_manifest(root)
+    alone = ResearchWorkspaceManifest.create(
+        workspace_id=manifest.workspace_id,
+        default_strategy_package_id=None,
+        default_score_source_mode=None,
+        strategy_artifacts=(),
+        strategy_installation="NOT_INSTALLED",
+        experiment_inputs=manifest.experiment_inputs,
+        data_root=data["ALPHALATTICE_DATA_ROOT"],
+    )
+    (root / "research-workspace.json").write_text(alone.model_dump_json(), encoding="utf-8")
+    history.close_history()  # the seed's, which this process may hold
+    with history.own_root(served_root(root)):  # its log last saw the seed's own folder
+        history.open_history(manifest.workspace_id, "study", root)
+        history.release_history()
+    light = _lightgbm_parameters() | {"num_leaves": 7, "max_depth": 3, "fixed_iterations": 5}
+    declaration = tmp_path / "study.json"
+    declaration.write_text(
+        json.dumps(_alpha_payload(alpha_case, light, "capability-2")["experiment_document"]),
+        encoding="utf-8",
+    )
+
+    def study(*words: str) -> dict:
+        done = spawn.run(
+            [*launch, "--workspace", str(root), "--view", "full", "study", *words],
+            cwd=root.parent,
+            env=os.environ | data | {"PYTHONPATH": ""},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=600,
+        )
+        answer = json.loads(done.stdout)
+        assert done.returncode == 0, answer
+        return answer["data"]
+
+    def train() -> None:
+        source = ("--factor-study", factor_task, "--receipt", decision, "--file", str(declaration))
+        bound = ("--binding", binding.binding_hash, "--input", binding.input_id)
+        plan = study("plan", *source, *bound)
+        assert plan["execution_preview"]["model_adapter_id"] == "dynamic_panel_lightgbm", plan
+        ran = study("run", "--plan", plan["plan_hash"], "--wait")
+        body = study("show", ran["task_id"])
+        assert body["status"] == "EXPERIMENT_PUBLISHED", body
+        assert body["result"]["fit_call_count"] == plan["execution_preview"]["fold_count"] > 0
+
+    served = wheel_smoke.smoke(
+        launch,
+        cwd=root.parent,
+        install_environment=data,
+        launch_workspace=str(root),
+        while_serving=train,
+    )
+    assert served["host_stop_exit"] == 0
+
+
 @pytest.mark.parametrize(
     ("handle", "parameters"), DECLARED_MODELS, ids=["ridge", "lasso", "elastic-net", "lightgbm"]
 )
@@ -1147,6 +1235,19 @@ def test_alpha_declared_model_runs_reopens_and_reuses_existing_owners(
         assert body["result"]["fit_call_count"] == plan["execution_preview"]["fold_count"]
         assert len(body["fold_results"]) == plan["execution_preview"]["fold_count"]
         assert body["evidence"]["numerical_call_count"] == 0  # This is verified readback.
+        # The study's own row holds its reading, from the rank ICs its folds sealed.
+        trials = _json(live, "/api/experience")["trials"]
+        (measures,) = [
+            {
+                json.loads(m["dims"]).get("sessions", m["metric"]): (m["value"], m["dims"])
+                for m in row["measures"]
+            }
+            for row in trials
+            if row["prediction"] != "NOT_MEASURED"
+        ]
+        assert measures["ic_mean"][0] == body["result"]["candidates"][0]["mean_rank_ic"]
+        assert measures["scored"][0] == len(body["evidence"]["formation_sessions"])
+        assert json.loads(measures["ic_mean"][1])["horizon_sessions"] == 1
         assert (
             sum(
                 body["result"][key]
@@ -1604,6 +1705,11 @@ def test_bound_input_runs_reopens_and_replays_the_real_factor_owner(
             )
             == 1
         )
+        page = _json(reopened, "/api/workbench/factors")["test"]
+        asked = report["document"]["factor"]["factor_ids"]
+        marked = {one["factor"] for one in page["factors"] if one["asked"]}
+        assert (page["study"], marked) == (task_id, set(asked))
+        assert len(page["factors"]) == report["declared_selection"]["screened_factor_count"]
 
 
 def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(
@@ -2205,6 +2311,7 @@ def test_a_read_answers_from_the_full_check_and_the_scrub_finds_a_planted_change
     found by the scrub, and the study refuses until it checks again."""
 
     task_id = published[0]
+    shutil.rmtree(inputs / "runtime" / VERIFICATION_LEDGER_DIRECTORY, ignore_errors=True)
     with _session(inputs) as live:
         readback = f"/api/experiments/readback?task_id={task_id}"
         export = f"/api/experiments/export?task_id={task_id}"
@@ -2233,6 +2340,43 @@ def test_a_read_answers_from_the_full_check_and_the_scrub_finds_a_planted_change
         mark.write_text("{}")  # a refusal stopped before the kept check left
         assert _json(live, readback)["verification_basis"] == "FULL"
         assert _json(live, export)["status"] != "REFUSED"
+
+
+@pytest.mark.proves("product_host.a_restarted_host_reads_a_factor_study_from_its_kept_check")
+def test_a_factor_studys_full_verification_is_kept_across_a_restart_and_builds_no_estimator(
+    inputs: Path, published, monkeypatch
+) -> None:
+    """regression: every Host that started verified a factor study in full at its first read, and
+    built the Risk estimators to do it; a restarted one answers the same bytes."""
+
+    from dataclasses import replace
+
+    from alphalattice.control.product_host.composition import research_experiments as owner
+    from alphalattice.investment.risk_research.experiments.compiler import RiskExperimentCompiler
+
+    def built(*_args: object, **_options: object) -> None:
+        raise AssertionError("a read of a sealed study compiles nothing")
+
+    monkeypatch.setattr(RiskExperimentCompiler, "__init__", built)
+    monkeypatch.setattr(
+        owner.ResearchExperimentApplication,
+        "installed_implementation",
+        lambda _self, _kind, **_options: fixture_digest("another installed implementation"),
+    )
+    readback = f"/api/experiments/readback?task_id={published[0]}"
+    with _session(inputs) as live:
+        first = _json(live, readback)
+        assert first["verification_basis"] == "FULL", first
+        kept = _json(live, readback)["verification_basis"]
+    with _session(inputs) as restarted:
+        again = _json(restarted, readback)
+        # A model's study has no view of its own, and its check is kept all the same.
+        studies, key = restarted.operations.experiments, (UUID(published[0]), True)
+        model = replace(studies._kept_on_disk(key), view=None)
+        studies._keep_on_disk(key, model)
+        assert studies._kept_on_disk(key) == model
+    assert kept.startswith("SEALED ") and again["verification_basis"] == kept
+    assert json.dumps(_facts(again)) == json.dumps(_facts(first))
 
 
 def test_an_alpha_studys_full_verification_is_kept_on_disk_across_a_restart(

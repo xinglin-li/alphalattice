@@ -25,6 +25,7 @@ from uuid import uuid4
 import psutil
 import pytest
 
+from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.execution import (
     CANCELLED,
@@ -414,6 +415,56 @@ def test_a_posix_group_is_killed_before_waiting_for_its_members(monkeypatch):
     with pytest.raises(subprocess.TimeoutExpired):
         spawn.run([sys.executable, "-c", "pass"], timeout=1)
     assert stops == [123]
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.parametrize("ends", [True, False], ids=["just-ending", "still-running"])
+def test_a_group_whose_signal_is_refused_has_ended_or_the_refusal_stands(monkeypatch, ends):
+    """macOS refuses the signal once every member has ended and waits to be reaped, a moment
+    before the last of them reads as ended. A member that goes on running keeps the refusal."""
+    read = iter(["idle", "idle"])
+
+    class Leader:
+        pid = 123
+
+        def children(self, *, recursive):
+            return []
+
+        def status(self):
+            return next(read, psutil.STATUS_ZOMBIE) if ends else "running"
+
+    def refused(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(execution_spawn.os, "killpg", refused, raising=False)
+    monkeypatch.setattr(execution_spawn.signal, "SIGKILL", 9, raising=False)
+    monkeypatch.setattr(execution_spawn, "REAP_TIMEOUT", 5 if ends else 0.02)
+    observed = module_view(psutil, process_iter=lambda: [], Process=lambda pid: Leader())
+
+    if ends:
+        execution_spawn._stop_group(123, processes=observed)
+        assert next(read, None) is None
+    else:
+        with pytest.raises(PermissionError):
+            execution_spawn._stop_group(123, processes=observed)
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform == "win32", reason="a process group is POSIX")
+def test_a_child_that_ended_by_itself_is_stopped_and_keeps_its_exit_code():
+    """Ended and not yet reaped, its group has nobody left to signal: no failure on any system,
+    and its owner still reads what it ended with."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", "raise SystemExit(3)"],
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    read = psutil.Process(child.pid)
+    wait_until(lambda _: read.status() == psutil.STATUS_ZOMBIE, timeout=10, what="its end")
+
+    execution_spawn._stop_group(child.pid, processes=psutil)
+
+    assert child.wait(timeout=5) == 3
 
 
 def _assert_cancelled_tree_exits(*, parent_returns=False):
@@ -844,6 +895,19 @@ def test_a_scoped_child_given_no_runtime_directory_is_admitted_and_never_sees_it
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux cgroup admission")
+@pytest.mark.skipif(not linux_scope.available(), reason="Linux user cgroup manager")
+def test_a_limited_child_holds_no_more_in_swap():
+    """A child that touches four times its limit is ended on a system with swap to spare, where
+    a limit on resident memory alone would page the rest out."""
+    memory = execution_spawn.TreeMemory("plugin_child", 64 * 1024**2, "enforce")
+    command = [sys.executable, "-I", "-c", "held = b'1' * (256 * 1024**2)"]
+    with pytest.raises(execution_spawn.TreeMemoryLimit) as ended:
+        execution_spawn.run(psutil, dict, command, memory=memory, env={}, timeout=30)
+    assert memory.capped and ended.value.held_bytes >= 64 * 1024**2
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 def test_a_child_gets_closed_input_utf8_and_no_inherited_data_root(monkeypatch, tmp_path):
     """A real interpreter sees only the caller's chosen process environment."""
     name = "alphalattice.capabilities.domain_contracts.spawn"
@@ -1000,6 +1064,61 @@ def test_an_interactive_session_stops_at_its_deadline():
         assert child.wait(timeout=8) != 0
         with pytest.raises(subprocess.TimeoutExpired):
             session.check()
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+def test_an_interactive_session_times_its_turns_and_not_what_lies_between():
+    """No deadline runs once its caller rests, and a child that never reads a turn too large for
+    its pipe is ended at that turn's deadline."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    code = "import sys, threading; print(sys.stdin.readline(), end='', flush=True); "
+    code += "threading.Event().wait(60)"
+    with spawn.InteractiveSession(timeout=20, stop_scope="tree") as session:
+        child = session.start([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        session.timeout = 1.0
+        session.send(b"one\n")
+        assert child.stdout.readline().strip() == b"one"
+        session.rest()
+        with pytest.raises(subprocess.TimeoutExpired):
+            child.wait(timeout=1.5)  # longer than the turn it rests from
+        session.check()
+        with suppress(OSError):  # the ended child's pipe
+            session.send(bytes(1 << 22))
+        with pytest.raises(subprocess.TimeoutExpired):
+            session.check()
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+def test_a_turn_read_late_leaves_less_time_to_answer_it():
+    """Reading and answering each fit the deadline and together pass it, so the child is ended."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    code = "import sys, time; print('up', flush=True); time.sleep(0.7); "
+    code += "sys.stdin.buffer.read(1 << 22); time.sleep(0.7); print('late', flush=True)"
+    with spawn.InteractiveSession(timeout=20, stop_scope="tree") as session:
+        child = session.start([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        assert child.stdout.readline().strip() == b"up"
+        session.timeout = 1.0
+        with suppress(OSError, ValueError):  # the ended child's pipes
+            session.send(bytes(1 << 22))
+            assert child.stdout.readline() == b""
+        with pytest.raises(subprocess.TimeoutExpired):
+            session.check()
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.parametrize("swap", [None, "max", "4096"], ids=["unread", "endless", "some"])
+def test_a_linux_limit_whose_swap_is_not_shut_is_not_proved(tmp_path, swap):
+    """A child that may move memory to swap holds more than its limit, and one whose swap limit
+    cannot be read may too."""
+    if swap is not None:
+        (tmp_path / "memory.swap.max").write_text(swap)
+
+    with pytest.raises(OSError, match="cgroup_admission_unproved: MemorySwapMax"):
+        linux_scope.require_no_swap(tmp_path)
+    (tmp_path / "memory.swap.max").write_text("0\n")
+    linux_scope.require_no_swap(tmp_path)
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -1174,7 +1293,8 @@ def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatc
 
 
 def _assert_windows_live_admission(budget, members, monkeypatch):
-    """A Windows Host can admit a buffer after its Job has released memory."""
+    """A Host's buffer reads its one reading: refused while it would pass the budget, admitted
+    once the tree holds less, and unprovable, told apart from refused, while it cannot be read."""
     peak, released = members
     live = peak
     readable = True
@@ -1203,16 +1323,19 @@ def _assert_windows_live_admission(budget, members, monkeypatch):
         use_resource_lease(lease),
         task_resource_lifetime(strict=True),
     ):
-        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+        memory.read_bytes = lambda: live if readable else None
+        refused = execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None)
+        assert refused == ("refused", None)
         live = released
         assert job._job_peak() == peak
-        reservation = execution_spawn.reserve_host_tree_memory(
+        outcome, reservation = execution_spawn.reserve_host_tree_memory(
             24, on_close=lambda: returned.append(True)
         )
-        assert reservation is not None
+        assert outcome == "admitted" and reservation is not None
         reservation.close()
         readable = False
-        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+        unread = execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None)
+        assert unread == ("unprovable", None)
     assert returned == [True]
 
 

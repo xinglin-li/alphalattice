@@ -21,15 +21,15 @@ const bodies={
   '/api/workspace/storage/confirm':{status:'COMPLETED'},
 };
 let delayed=null,failed=null,modal=null;
-const c={console,URLSearchParams,app:{page:'data'},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage']},
+const c={console,URLSearchParams,Settings:{dailyUpdate:()=>({value:null,refused:''}),rooms:body=>body,size:n=>n+' bytes'},LivePrices:{nameOf:()=>'',late:()=>null,loaded:p=>p?.status==='PREVIEW'?'LOADED':'',read(){},report:around=>`PRICES(${JSON.stringify(around)})`},Board:require('./workbench_library.cjs').board,LiveToday:{dayOnly:(d)=>String(d||'').slice(0,10)},app:{page:'data'},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage']},
   Data:{read:async p=>{reads.push(p);const key=p.split('?')[0];return bodies[key]!==undefined?bodies[key]:bodies[p];},post:async(p,b)=>{posts.push([p,JSON.parse(JSON.stringify(b))]);if(p===failed)throw Error('owner_refused');if(delayed?.path===p)await delayed.wait;return bodies[p];},setInputs(){},
-    setPreparation(b){discovered.push(b?.task_id||null);discovery.current=b;},preparation:()=>discovery.current,inputVersion:()=>null,inputs:()=>[],workspace:()=>'ws',workspaceName:()=>'ws',tasks:()=>[],runsOf:(k)=>c.Data.tasks().filter(v=>k==='task'||['workspace_data_update','workspace_preparation'].includes(v.task_kind)).map(v=>({id:v.task_id,kind:v.task_kind,name:v.task_kind,state:v.lifecycle,starter:'',started:v.running_since||'',finished:v.last_activity_at||'',current:v.current_stage||'',verified:[v.verified_stage_count,v.total_stage_count],object:v})),groupByDay:(rs)=>{const g=new Map();for(const r of rs){const k=String(r.finished||r.started||'').slice(0,10)||'Undated';if(!g.has(k))g.set(k,[]);g.get(k).push(r);}return g;},},
+    setWorking(){},clocks:()=>({data:''}),setPreparation(b){discovered.push(b?.task_id||null);discovery.current=b;},experiments:()=>null,preparation:()=>discovery.current,dailyHeld:()=>false,inputVersion:()=>null,inputs:()=>[],workspace:()=>'ws',workspaceName:()=>'ws',tasks:()=>[],runsOf:(k)=>c.Data.tasks().filter(v=>k==='task'||['workspace_data_update','workspace_preparation'].includes(v.task_kind)).map(v=>({id:v.task_id,kind:v.task_kind,name:v.task_kind,state:v.lifecycle,starter:'',started:v.running_since||'',finished:v.last_activity_at||'',current:v.current_stage||'',verified:[v.verified_stage_count,v.total_stage_count],object:v})),groupByDay:(rs)=>{const g=new Map();for(const r of rs){const k=String(r.finished||r.started||'').slice(0,10)||'Undated';if(!g.has(k))g.set(k,[]);g.get(k).push(r);}return g;},},
   LiveTasks:{select:async id=>tasks.push(id),standing:v=>['attention','info',v.lifecycle],liveness:v=>v.liveness?.status||''},LiveResearch:{useInput:async key=>drafts.push(key)},
   html:(s,...v)=>s.reduce((a,p,i)=>a+p+(v[i]??''),''),t:(s,vars)=>s.replace(/^[a-z0-9-]+\|/,'').replace(/\{(\w+)\}/g,(m,k)=>vars&&vars[k]!==undefined?vars[k]:m),render(){renders.push(c.app.page);},patchMain(){patches.push(c.app.page);},closeDialog(){},notify:(m)=>toasts.push(m),
   openDialog:(a,b,content)=>{modal={title:b,content};},raw:(v)=>String(v),esc:(v)=>String(v),json:(v)=>JSON.stringify(v,null,2),btnAttrs:(label)=>String(label),
   meter:()=>'',notRead:(title,error,words='',action='')=>`<div class="warning">${title}:${error}${words?' '+words:''}${action}</div>`,noteLine:(title,body='',tone='',action='')=>`<p class="note-line">${title}${body?' · '+body:''}${action||''}</p>`,hint:(term)=>term,factsRef:(title,body)=>`<p>${title}</p>${body}`,codeRef:(title,text)=>'<p>'+title+'</p><template>'+(typeof text==='string' ? text : JSON.stringify(text))+'</template>',refCell:(uri)=>'<span>'+uri+'</span>',hashCell:(h)=>'<span>'+(h||'—')+'</span>',readingPane:(title,kind,body,close)=>'<aside>'+title+body+'</aside>',sourceRows:(rows)=>rows.map((r)=>[r.label,r.value]),kv:rows=>JSON.stringify(rows),panel:(a,b,content)=>a+b+content,rail:(items)=>String(items),separator:()=>'',stat:(a,b,n)=>a+':'+b+':'+(n||''),figureTile:(label,value,to)=>'FIG('+label+':'+value+(to?'>'+(to.page||to.action):'')+')',measureStrip:(items)=>String(items),tabStrip:(label,items)=>'TABS('+items.map(x=>x.word+(x.count?'='+x.count:'')+(x.on?'*':'')).join(',')+')',refusal:(b,tone='warning',o={})=>'REFUSAL('+(tone)+':'+(o.word||o.state||'refused')+'|'+(b?.code||b?.failure_code||'')+'|'+String(b?.detail||b?.reason||'')+'|next:'+(o.next||'')+'|more:'+(o.more||'')+')'+(o.action||''),banner:(a,b,tone,action='')=>a+b+(action||''),dateRange:(a,b)=>(a||'—')+' — '+(b||'—'),dateMove:(a,b)=>(a||'—')+' → '+(b||'—'),badge:(s,l)=>l||s,stateLine:(x,o={})=>o.word||(typeof x==='string'?x:(x?.lifecycle??x?.state??x?.status??'')),statusDot:(s,l)=>l||s,skeleton:(shape='rows')=>'SKELETON('+shape+')',emptyState:(s,a='')=>'EMPTY('+s+')'+(a||''),icon:()=>'',STATUS_ATTR:'',
   PREPARATION_STEPS:[['freeze_sources','Freeze sources',''],['prepare_data','Prepare market data',''],['prepare_features','Prepare Features',''],['publish_inputs','Publish research inputs',''],['verify_inputs','Verify inputs','']],
-  typedBtn:(a,b,v,cls,reason)=>`${a}:${b}:${v}:${reason}`,btn:()=>'',link:(l,page='',cls='',extra={})=>'LINK:'+l+'@'+page+(extra.row?'#row='+extra.row:''),table:()=>'',tr:()=>'',picker:(id,choices,o={})=>choices.map(ch=>{const [v,l]=Array.isArray(ch)?ch:[ch.value,ch.title];return '('+(v===o.selected?'*':'')+l+')';}).join(''),objectHead:(name,meta,actions)=>'H1:'+name+'|'+(meta||'')+'|'+(actions||'')};
+  typedBtn:(a,b,v,cls,reason)=>`${a}:${b}:${v}:${reason}`,btn:(l,name,v='')=>name==='copy-text' ? `COPY(${v})` : '',toAsk:(words,whole=words)=>`ASK(${words})COPY(${whole.replace('\n',' ')})`,formRow:({title,line='',control=''})=>`FORM(${title}|${line}|${control})`,link:(l,page='',cls='',extra={})=>'LINK:'+l+'@'+page+(extra.row?'#row='+extra.row:''),table:()=>'',tr:()=>'',picker:(id,choices,o={})=>choices.map(ch=>{const [v,l]=Array.isArray(ch)?ch:[ch.value,ch.title];return '('+(v===o.selected?'*':'')+l+')';}).join(''),objectHead:(name,meta,actions,_state,tools)=>'H1:'+name+'|'+(meta||'')+'|'+(actions||'')+(tools||[]).map(x=>'MENU('+x.word+'|'+x.action+':'+x.value+')').join('')};
 const renders=[],patches=[],toasts=[],prefs={},discovered=[],discovery={current:null};c.readPreference=k=>prefs[k];c.savePreference=(k,v)=>{prefs[k]=JSON.parse(JSON.stringify(v));};
 c.Data.readShared = (...args) => c.Data.read(...args);
 library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.js'),'utf8'),c);vm.runInContext(percentRule(root),c);vm.runInContext(runShapes(root),c);vm.runInContext(fs.readFileSync(path.join(root,'live-workarea.js'),'utf8')+fs.readFileSync(path.join(root,'live-workspace.js'),'utf8')+';globalThis.w=LiveWorkspace;globalThis.W=LiveWorkArea;',c);
@@ -60,6 +60,8 @@ c.objectRow=publicBuilders.objectRow;
     assert.equal(owner.preparation.status,'BLOCKED');
     assert.ok(!['No maintained data yet','Prepare workspace'].some(key=>page.includes(c.t(key))),'the real blocked preparation replaces the empty preparation offer');
     assert.ok(page.includes(c.t('Agent is deciding data issues')),'the exact Pending decision says the agent decides');
+    c.Data.decisionsPending=true; const unread=String(w.page()); c.app.page='issues'; const lobby=String(w.page()); c.app.page='data'; c.Data.decisionsPending=false;
+    for(const early of [unread,lobby].map(page=>page.replace(/<template>[\s\S]*?<\/template>/g,''))) assert.ok(early.includes(c.t('decisions.decider_reading'))&&!['Agent is deciding data issues','Your decision is asked','A data decision is needed'].some(key=>early.includes(c.t(key))),'before the decisions come nobody is named as the one who decides');
     assert.equal(featureStatus,c.codeWords(owner.preparation.progress.status),'the visible Feature status field uses its declared word; exact codes stay in Facts');
     for(const issue of owner.issues.issues) for(const symbol of Object.values(issue.subjects)) assert.ok(page.includes(symbol),'each owner issue remains readable');
     assert.ok(page.includes(c.link(c.t('Data issues'),'issues'))&&!['Your decision is asked','Retry this Task','Continue this preparation Task','Resume this Task'].some(key=>page.includes(c.t(key))),'the owner issues route remains, without asking a person or inventing a retry');
@@ -77,7 +79,7 @@ c.objectRow=publicBuilders.objectRow;
     const settled=reads.length;w.observe();await new Promise(r=>setImmediate(r));assert.equal(reads.length,settled,'no settled issue polling');assert.equal(decisionReads,1,'the event is consumed once');
     await w.refresh('welcome','',true);assert.ok(!String(w.page()).includes(c.t('Retry this Task')),'a cold read keeps the exact continuation offer after the decision');
     assert.equal(posts.length,0,'rendering never admits work');
-    const vocabulary=library.words(root),head=c.objectHead,receipt=owner.issues.issues[0].resolution.receipt,submission=receipt.actor_submission,proposal=receipt.submission.proposal,rationale=proposal.rationale;let facts=[];c.objectHead=(...args)=>{facts=args[5]?.facts || [];return head(...args);};
+    const vocabulary=library.words(root),facts_=c.kv,receipt=owner.issues.issues[0].resolution.receipt,submission=receipt.actor_submission,proposal=receipt.submission.proposal,rationale=proposal.rationale;let facts=[];c.kv=rows=>{facts=rows;return facts_(rows);};
     c.hashParams=()=>new URLSearchParams({issue:owner.issues.issues[0].case.case_token});c.app.page='issues';
     vocabulary.I18N.set('en');const authority='Decided under first-use delegation',english=vocabulary.t(authority);c.actorWords=vocabulary.actorWords;
     for(const lang of ['en','zh']) {
@@ -90,7 +92,7 @@ c.objectRow=publicBuilders.objectRow;
       submission.actor_id='host-rule:'+rule.slice(0,16);
       proposal.rationale=rationale+'; rule:blake3:'+rule;
       w.page();
-      assert.deepEqual(Array.from(facts.find(([,value])=>value===c.t('Decided by rule')) || []),['',c.t('Decided by rule')]);
+      assert.deepEqual(Array.from(facts.find(([,value])=>value===c.t('Decided by rule')) || []),[c.t('workbench.page.issue_by'),c.t('Decided by rule')]);
       proposal.rationale=rationale+'; rule:'+rule;
       w.page();
       assert.ok(!facts.some(([,value])=>value===c.t('Decided by rule')),'an untagged rule is not attributed');
@@ -125,28 +127,25 @@ c.objectRow=publicBuilders.objectRow;
       assert.ok(!w.scene('storage').body,'refused cold inventory invents no readable inventory');
       let page=String(w.page()).replace(/\s+/g,' ');
       assert.ok(page.includes(inventoryMessage),'the exact inventory refusal remains beside Backups');
-      assert.ok(page.includes(root)&&page.includes(generation),'the readable Backups owner retains its exact root and generation');
-      assert.match(page,/storage\.backup_bytes.{0,40}20\.00.{0,60}KiB/,'the Backups owner shows the bytes its root holds');
-      assert.ok(!/Managed on disk|What is kept where|Retained input versions|Cleanup preview|No eligible files to clean/.test(page),'no inventory figures, retained-version list or cleanup result is fabricated');
+      const said=page.replace(/COPY\([^)]*\)/g,'');assert.ok(said.includes('CARD(backups|Backups|')&&!said.includes(root)&&!said.includes(generation),'the readable Backups owner stands, with no path on the page: '+said);
+      assert.ok(page.includes('workbench.page.storage_backup_kept'),'the Backups owner says how many it keeps and what they take');
+      assert.ok(page.includes('CARD(space|workbench.page.storage_space|||)')&&!/share-rows|storage_clean_nothing|storage_clean_found/.test(page),'no inventory figures or cleanup result is fabricated');
       assert.ok(page.includes('Back up now:workspace-preview:backup:')&&!page.includes('Back up now:workspace-preview:backup:The backups could not be read'),'the readable owner still offers its backup action');
-      const restoreAt=page.indexOf('Restore command'),start=page.indexOf('<template>',restoreAt),end=page.indexOf('</template>',start);
-      assert.ok(restoreAt>=0&&start>=0&&end>start,'the recovery route remains the client restore command');
-      assert.equal(JSON.parse('"'+page.slice(start+'<template>'.length,end)+'"'),'alphalattice backup restore --dir <new directory> --workspace-id cold-storage --root "'+root+'" --generation '+generation,'restore still names the exact independently read root and generation');
+      const copied=[...page.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]);
+      assert.ok(copied.includes(root),'where they stand can be copied');
+      assert.equal(copied.find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask alphalattice backup restore --dir <new directory> --workspace-id cold-storage --root "'+root+'" --generation '+generation,'restore still names the exact independently read root and generation');
       backupRefused=true;const failedRead=reads.length;await w.refresh('storage');await new Promise(r=>setImmediate(r));page=String(w.page()).replace(/\s+/g,' ');
       assert.deepEqual(reads.slice(failedRead),['/api/workspace/storage','/api/workspace/backup'],'a failed Backups owner remains a separate read');
-      assert.ok(page.includes(inventoryMessage)&&page.includes('Backups not read')&&page.includes(backupMessage),'each owner refusal stays local and exact');
-      assert.ok(page.includes(root)&&page.includes(generation)&&page.includes('Back up now:workspace-preview:backup:The backups could not be read'),'earlier Backups facts remain readable while its mutating action is held by the real read failure');
+      assert.ok(page.includes(inventoryMessage)&&page.includes('Backups not read')&&page.includes(backupMessage)&&page.includes('CARD(backups|'),'each owner refusal stays local and exact');
+      assert.ok(page.includes(root)&&page.includes('--generation '+generation)&&page.includes('Back up now:workspace-preview:backup:The backups could not be read'),'earlier Backups facts remain readable while its mutating action is held by the real read failure');
       assert.equal(posts.length,sent,'all recovery reads and renders send no mutation');
     } finally {
       c.Data.read=read;c.table=table;c.tr=tr;c.panel=panel;c.app.page=oldPage;c.app.workspace=oldWorkspace;
       if(oldBackup===undefined)delete bodies['/api/workspace/backup'];else bodies['/api/workspace/backup']=oldBackup;
     }
   }
-  await w.refresh();assert.equal(posts.length,0);assert.ok(w.page().includes('2026-08-03'));
+  await w.refresh();assert.equal(posts.length,0);assert.ok(w.page().includes('PRICES('));
   {
-    const update=bodies['/api/data-update'],issues=bodies['/api/workspace/data-issues'],
-      storage=bodies['/api/workspace/storage'],figureTile=c.figureTile,measureStrip=c.measureStrip;
-    const ownerStrip=publicBuilders.measureStrip,tiles=[],strips=[];
     const body='<section class="panel">Recorded section</section>';
     for(const kind of ['box','section','field']) {
       const carrier=String(publicBuilders.stackSlot('recordedSlot',body,kind));
@@ -167,52 +166,6 @@ c.objectRow=publicBuilders.objectRow;
       'a partial read that removes the section removes its spacing relation too');
     publicBuilders.fillStackSlot(slot,body,'box');
     assert.equal(slot.innerHTML,body);assert.equal(slot.dataset.stackBox,'box');
-    const membership={bootstrap:{cohort_size:3,t0_session:'2026-08-03',history_start:'2025-08-04',
-      initialization_assumption:'INITIAL_COHORT_BACKFILL_NOT_POINT_IN_TIME'},journal_sequence:2,latest_effective_session:'2026-08-03'};
-    bodies['/api/data-update']={...update,membership};
-    bodies['/api/workspace/data-issues']={...issues,issues:issues.issues.map(issue=>({
-      ...issue,status:'AWAITING_CHOICE',
-      case:{...issue.case,failure_code:'data.truth_review_required',evidence:[]},
-    }))};
-    bodies['/api/workspace/storage']={...storage,budget:{...storage.budget,
-      active_listing_count:3,research_session_count:252}};
-    c.figureTile=(label,value,to,note)=>{tiles.push({label,to});return figureTile(label,value,to,note);};
-    c.measureStrip=(items,label,cls)=>{
-      const markup=String(ownerStrip(items,label,cls));strips.push({items:String(items),markup,label,cls});return markup;
-    };
-    try {
-      const sent=posts.length;await w.refresh('data');
-      await w.refresh('issues','',true);await w.refresh('storage','',true);
-      const page=String(w.page());
-      const figure=strips.filter(strip=>strip.label==='Data figures'&&strip.cls==='data-figures');
-      assert.equal(figure.length,1,'the public Data producer composes one figure container');
-      const strip=figure[0],resource='<template data-facts-id="facts-membership"';
-      assert.ok(strip.markup.startsWith('<div class="es-measures-box">')&&strip.markup.endsWith('</div>'),
-        'the existing measure-strip builder supplies the figure container');
-      assert.ok(strip.items.includes(resource)&&strip.markup.includes(resource),
-        'membership Facts are inside the figure container that opens them');
-      assert.equal(page.split(resource).length-1,1,'the public page publishes exactly one membership Facts resource');
-      assert.ok(page.includes(strip.markup)&&!page.replace(strip.markup,'').includes(resource),
-        'there is no orphan membership template outside the figures');
-      assert.ok(strip.items.includes('data-facts-title="Sources & membership"'),
-        'the Facts title is retained');
-      const payloadAt=strip.items.indexOf('<template>',strip.items.indexOf(resource)),
-        payloadEnd=strip.items.indexOf('</template>',payloadAt);
-      assert.ok(payloadAt>=0&&payloadEnd>payloadAt,'the Facts resource carries its own JSON payload');
-      assert.deepEqual(JSON.parse(strip.items.slice(payloadAt+'<template>'.length,payloadEnd)),
-        {membership},'the complete owner membership payload is retained');
-      for(const label of ['Listings','Market sessions']) {
-        const offered=tiles.filter(tile=>tile.label===label);
-        assert.equal(offered.length,1,'the figure keeps its membership Facts action: '+label);
-        assert.deepEqual(JSON.parse(JSON.stringify(offered[0].to)),{action:'facts-open',value:'facts-membership'},
-          'the figure still opens the same membership Facts resource');
-      }
-      assert.equal(posts.length,sent,'placing the inert Facts resource sends no mutation');
-    } finally {
-      bodies['/api/data-update']=update;bodies['/api/workspace/data-issues']=issues;
-      bodies['/api/workspace/storage']=storage;c.figureTile=figureTile;c.measureStrip=measureStrip;
-      await w.refresh('data');
-    }
   }
   await w.preview('update');assert.equal(posts.length,1);assert.ok(modal.content.includes('additions'));
   w.dismissConfirmation();await w.commit();assert.equal(posts.length,1);
@@ -240,12 +193,27 @@ c.objectRow=publicBuilders.objectRow;
   c.app.page='inputs';await w.refresh();await w.preview('capture');const afterCapture=posts.length;
   await w.commit();assert.equal(posts.length,afterCapture,'exact input reuse needs no confirm/write');
   bodies['/api/research-inputs/plan']={status:'CONFIRMATION_REQUIRED',input_id:'family',plan_hash:'capture-plan',summary:{database_snapshot_bytes:1004285952}};
-  await w.preview('capture');assert.ok(modal.content.split('<template>')[0].includes('1.004'),'snapshot GB must be visible before confirmation');
-  await w.selectInput(JSON.stringify(['family','binding']));assert.deepEqual(drafts,[JSON.stringify(['family','binding'])]);
+  await w.preview('capture');assert.equal(modal.title,'workbench.page.ask_capture');
   c.app.page='storage';await w.refresh();await w.preview('cleanup');c.app.page='data';const moved=posts.length;await w.commit();assert.equal(posts.length,moved,'a different page cannot confirm stale cleanup');
   c.app.page='storage';bodies['/api/workspace/storage/plan'].targets={};await w.preview('cleanup');
-  assert.ok(w.page().includes('No eligible files to clean. Nothing was removed.'));const noTargets=posts.length;await w.commit();assert.equal(posts.length,noTargets);
+  assert.ok(w.page().includes('workbench.page.storage_clean_nothing'));const noTargets=posts.length;await w.commit();assert.equal(posts.length,noTargets);
   assert.ok(!posts.some(([p])=>p.includes('/experiments/run')));
+  {
+    // what waits is counted alone: neither what was settled before nor what a rule settled, which stand in a count of their own
+    const complete=library.guard('data_issue_count_names_current_cases_apart_from_retained_decisions'),held=bodies['/api/workspace/data-issues'],was=c.app.page;c.app.page='issues';
+    const one=(i,more={})=>({case:{case_token:'now-'+i,listing_ids:['l'+i],failure_code:'data.unexplained_raw_move',options:[],evidence:[]},subjects:{['l'+i]:'NOW'+i},status:'WAITING_FOR_RETRY',confirmable_option_ids:[],...more});
+    const past=(i,more={})=>({case_token:'past-'+i,listing_ids:[],failure_code:'data.unexplained_raw_move',resolution:{receipt:{policy_decision:{option_id:'quarantine'}}},...more});
+    const counted=(page,part)=>new RegExp('data-part="'+part+'"[^>]*><header[^>]*><h2>[^<]*</h2><span class="page-count num">(\\d+)<').exec(page)?.[1];
+    for(const current of [0,3]) {
+      bodies['/api/workspace/data-issues']={issues:[...Array.from({length:current},(_,i)=>one(i)),one('rule',{settled_by_rule:true})],recorded_decisions:[...Array.from({length:6},(_,i)=>past(i)),past('rule',{settled_by_rule:true})],
+        left_out:[{message:'data.left_out.not_chosen',why:'data.left_out.prices',companies:['PG&E Corporation']}]};
+      await w.refresh();const page=String(w.page());
+      assert.deepEqual([counted(page,'waiting'),counted(page,'settled'),counted(page,'left')],[String(current),'7','1']);assert.ok(!page.includes('NOWrule'));assert.equal(page.split('PG&E Corporation').length,2,'the company left out is named once');
+    }
+    const read=c.Data.read;c.Data.read=async p=>{if(p==='/api/workspace/data-issues')throw Error('unreadable');return read(p);};
+    await w.refresh();const unread=String(w.page());assert.ok(unread.includes('unreadable')&&counted(unread,'waiting')==='3','an owner that no longer answers is named beside what was read last, never a zero count');
+    c.Data.read=read;bodies['/api/workspace/data-issues']=held;c.app.page=was;complete();
+  }
   c.Data.live=true;c.LiveWorkspace=w;c.Navigation={close(){}};c.hideToast=()=>{};c.scrollTo=()=>{};
   c.THEMES=[];c.location={hash:'',href:''};c.history={pushState:(_a,_b,hash)=>{if(typeof hash==='string')c.location.hash=hash;},replaceState:(_a,_b,hash)=>{if(typeof hash==='string')c.location.hash=hash;}};
   vm.runInContext(fs.readFileSync(path.join(root,'router.js'),'utf8'),c);
@@ -274,8 +242,7 @@ c.objectRow=publicBuilders.objectRow;
   bodies['/api/workspace/preparation']=readback('INITIALIZATION_REQUIRED');
   const unpreparedPosts=posts.length,unpreparedReads=reads.length;
   let markup=await page();
-  assert.ok(markup.includes('Before preparation') && markup.includes('No data API key is requested or stored.') && markup.includes('https://example.test/sp500'),'the unprepared scene is the Home\'s first-use section: the facts, the sources and the missing key');
-  assert.ok(markup.includes('run-steps') && !markup.includes('data-state='),'the plain stage roster (the one step list) before a Task exists');
+  assert.ok(markup.includes('workbench.page.first_none') && !markup.includes('us-current-index-research') && !markup.includes('run-steps'),'a new workspace says one line, no stage and no record');
   assert.equal(posts.length,unpreparedPosts);assert.deepEqual(reads.slice(unpreparedReads),['/api/workspace/preparation'],'one readback, no recovery view without a Task');
   {
     const originalTasks=c.Data.tasks,originalSuccessor=c.Data.taskSuccessor,originalRead=c.Data.read,originalHash=c.location.hash,empty=bodies['/api/workspace/preparation'],coldReads=reads.length,coldPosts=posts.length;
@@ -572,7 +539,6 @@ c.objectRow=publicBuilders.objectRow;
   assert.ok(markup.includes('Cancelled') && markup.includes('data-shown="prepare_data"') && w.scene().body.task_id===TASK,'the cancelled A is shown exactly, at the stage it stopped');
   assert.ok(markup.includes(c.t('Stopped at'))&&!markup.includes(c.t('Current stage'))&&!markup.includes(c.t('Following latest')));
   assert.deepEqual(discovered,[OTHER,OTHER]);assert.equal(c.Data.preparation().task_id,OTHER);
-  c.app.page='history';assert.equal(String(w.notice()),'','the workspace is still prepared (B) on other pages');c.app.page='welcome';
   c.location.hash='#page=welcome&preparation='+OTHER;w.page();await settle();
   assert.deepEqual(discovered,[OTHER,OTHER,OTHER]);assert.equal(c.Data.preparation().task_id,OTHER);
   assert.equal(lifecyclePosts(),postsBeforeArea,'inspection is read-only');
@@ -584,6 +550,7 @@ c.objectRow=publicBuilders.objectRow;
   const pendingTruth=(extra={})=>readback('BLOCKED',{task_id:TASK,plan_hash:'plan-1',failure_code:'data.truth_review_required',execution_binding_changed:false,next_action:'DATA_ISSUES',confirmation_available:false,next_requests:{issues:{operation:'DATA_ISSUES'}},...extra});
   bodies['/api/workspace/preparation']=pendingTruth({execution_binding_changed:true});
   bodies['/api/tasks/recovery']=view('BLOCKED','prepare_features',{stop:{code:'data.truth_review_required',stage_id:'prepare_features',detail:'Listings need a data decision.',recoverable:false}});
+  await w.refresh('welcome');assert.ok(String(w.firstUse(true)).includes('data-box="decision"')&&!String(w.firstUse(true)).includes('prep-area'),'Overview says what it needs from the person, and not its stages');
   await w.refresh('welcome');markup=w.page();
   assert.ok(markup.includes('LINK:Data issues@issues') && !markup.includes('Retry this Task') && !markup.includes('Preview preparation:workspace-preview:prepare'),'pending choices precede re-planning even when the execution binding changed');
   let beforeContinuation=posts.length;
@@ -635,72 +602,35 @@ c.objectRow=publicBuilders.objectRow;
   bodies['/api/tasks/recovery']=view('SUCCEEDED','verify_inputs',{verified_stage_count:5,artifact_refs:['playpen://x']});
   await w.refresh('welcome');markup=w.page();
   assert.ok(!markup.includes('prep-area') && !markup.includes('Request cancel:'),'the completion leaves the Home the Home; the verified input is the Inputs page\'s');
-  const draftPosts=posts.length;await w.selectInput(JSON.stringify(['family','binding']));
-  assert.deepEqual(drafts.at(-1),JSON.stringify(['family','binding']));assert.equal(posts.length,draftPosts,'selecting the input into a draft posts nothing');
-  c.Data.preparation=()=>readback('INITIALIZATION_REQUIRED');c.app.page='history';
-  assert.ok(String(w.notice()).includes('not prepared for research yet') && String(w.notice()).includes('LINK:Prepare workspace'));
-  c.Data.preparation=()=>readback('RUNNING',{task_id:TASK});c.Data.tasks=()=>[{task_id:TASK,lifecycle:'RUNNING',verified_stage_count:1,total_stage_count:5}];
-  assert.ok(String(w.notice()).includes('Preparation is running · stage 2 of 5'),'the notice follows the live projection');
-  c.Data.tasks=()=>[{task_id:TASK,lifecycle:'RECOVERY_REQUIRED',verified_stage_count:3,total_stage_count:5,latest_failure_code:'TASK_EXECUTION_INTERRUPTED'}];
-  assert.ok(String(w.notice()).includes('Preparation needs attention') && String(w.notice()).includes('TASK_EXECUTION_INTERRUPTED'));
-  c.Data.preparation=()=>readback('SUCCEEDED',{task_id:TASK,inputs:[{input_id:'f',binding_hash:'b'}]});assert.equal(String(w.notice()),'','a prepared workspace has no notice');
-  c.app.page='welcome';c.Data.preparation=()=>readback('INITIALIZATION_REQUIRED');assert.equal(String(w.notice()),'','never on the scene itself');
-  // --- the storage page's Evidence category, from the readback's `evidence` block: bytes by kind
-  // and the unreferenced source objects, none of it a cleanup target and no index row
-  {
-    const evidence={source_object_bytes:1048576,source_blob_bytes:524288,vector_payload_bytes:262144,vector_object_count:12,index_payload_bytes:131072,sealed_artifact_bytes:65536,staging_bytes:0,task_state_bytes:4096,
-      unreferenced:{source_object_paths:['runtime/evidence-knowledge/knowledge/objects/x','runtime/evidence-knowledge/knowledge/objects/y'],source_object_bytes:2048}};
-    bodies['/api/workspace/storage']={status:'AVAILABLE',display:{},inputs:[],pending_cleanup:[],by_root:{},managed_bytes:2097152,logical_bytes:2097152,free_disk_bytes:1e9,capacity_status:'WITHIN_BUDGET',budget:{},evidence};
-    c.app.page='storage';await w.refresh();let page=String(w.page()).replace(/\s+/g,' ');
-    assert.ok(page.includes('Originals')&&/1\.00[^K]*MiB/.test(page)&&page.includes('Vectors')&&page.includes('12 objects')&&page.includes('Sealed records'),'the Evidence category reads its summary as physical bytes: '+page.slice(page.indexOf('Originals'),page.indexOf('Originals')+400));
-    assert.ok(!page.includes('Rebuild')&&!page.includes('Evidence indexes'),'no evidence index row or action is drawn');
-    assert.ok(page.includes('Unreferenced'),'the unreferenced source objects are counted: '+page.slice(page.indexOf('Unreferenced'),page.indexOf('Unreferenced')+200));
-    bodies['/api/workspace/storage']={status:'AVAILABLE',display:{},inputs:[],pending_cleanup:[]};c.app.page='storage';await w.refresh();page=String(w.page()).replace(/\s+/g,' ');
-    assert.ok(!page.includes('data-storage="evidence"'),'a readback without the category draws no Evidence section (N3, law 81)');
-  }
   // --- U48: the held state's backups beside the inventory -- read on an explicit read of Storage,
-  // made only on the person's confirmation, restored by the client's own command (named, never run)
+  // made only on the person's confirmation; what goes back to one is copied for the agent, exact, and never run here
   {
     const gen=(h,reason,at)=>({generation_hash:h.repeat(64),created_at:at,reason,files:12,tables:9,listed:3,absent:['market-data.duckdb/universe_history']});
     const root='Z:/Test Fixture/AlphaLattice/backups/ws-1';
     bodies['/api/workspace/backup']={status:'READ',backup_root:root,generation_hash:null,
       last_automatic_attempt:{status:'FAILED',failure_code:'workspace_backup.object_changed_while_copied',at:'2026-09-29T21:00:00+00:00'},
       generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00'),gen('b','REQUEST','2026-09-28T20:00:00+00:00')]};
-    const tableStub=c.table, trStub=c.tr, panelStub=c.panel;c.panel=(a,b,content,action='')=>a+b+content+action;
-    c.table=(headers,rows)=>'<table>'+headers.map(h=>h.label).join(' | ')+' '+rows.join('')+'</table>';
-    c.tr=(cells)=>'<tr>'+cells.map(x=>String(x ?? '')).join(' | ')+'</tr>';
+    bodies['/api/workspace/storage']={status:'AVAILABLE',managed_bytes:2097152,by_root:{},pending_cleanup:[]};
     c.app.workspace='ws-1';reads.length=0;posts.length=0;c.app.page='storage';
     await w.refresh();await new Promise(r=>setImmediate(r));
     assert.ok(reads.includes('/api/workspace/backup'),'an explicit read of Storage reads the backups too');
     assert.equal(posts.length,0,'reading the backups makes none');
     let page=String(w.page()).replace(/\s+/g,' ');
-    const box=page.slice(page.indexOf('Backups'));
-    assert.ok(box.includes(root)&&box.includes('Last automatic backup')&&box.includes('A file changed while it was copied'),
-      'the root and the failed automatic attempt, its code in words: '+box.slice(0,600));
-    assert.ok(page.includes('The last automatic backup failed'),'a failed automatic attempt is said as a warning');
-    assert.ok(box.includes('After a data update')&&box.includes('On request')&&box.includes('aaaaaaaaaaaa')&&box.includes('bbbbbbbbbbbb'),
-      'each kept generation, newest first, with its reason and hash: '+box.slice(0,900));
-    assert.ok(box.indexOf('aaaaaaaaaaaa')<box.indexOf('bbbbbbbbbbbb'),'the owner\'s order: newest first');
-    assert.ok(box.includes('Not held by this workspace in the newest generation')&&box.includes('market-data.duckdb/universe_history'),
-      'what the workspace does not hold, named');
-    const restoreLabel=box.indexOf('Restore command'),templateStart=box.indexOf('<template>',restoreLabel),templateEnd=box.indexOf('</template>',templateStart);
-    assert.ok(box.includes('A command of the client, onto a new or empty directory, with no Host')&&restoreLabel>=0&&templateStart>=0&&templateEnd>templateStart,
-      'the page labels the client restore command in its own code template: '+box.slice(box.indexOf('Restore command'),box.indexOf('Restore command')+300));
-    const encodedRestoreCommand=box.slice(templateStart+'<template>'.length,templateEnd),restoreCommand=JSON.parse('"'+encodedRestoreCommand+'"');
-    const expectedRestoreCommand='alphalattice backup restore --dir <new directory> --workspace-id ws-1 --root "'+root+'" --generation '+gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00').generation_hash;
-    assert.equal(restoreCommand,expectedRestoreCommand,
-      'the encoded template decodes to the exact CLI-supported command with quoted root and newest full generation hash');
+    const box=page.slice(page.indexOf('CARD(backups|'),page.indexOf('data-part="cleanup"')),face=box.replace(/COPY\([^)]*\)/g,'');
+    assert.ok(face.includes('workbench.page.storage_backup_failed')&&face.includes('A file changed while it was copied'),'the last one made by itself failed, and why, in words: '+face);
+    assert.ok(face.includes('After a data update')&&face.includes('On request')&&face.indexOf('After a data update')<face.indexOf('On request'),'each one kept, the newest first, with why it was made');
+    assert.ok(![root,'aaaaaaaa','duckdb','alphalattice'].some(x=>face.includes(x)),'no path, hash, table or command stands on the page: '+face);
+    assert.equal([...box.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]).find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask alphalattice backup restore --dir <new directory> --workspace-id ws-1 --root "'+root+'" --generation '+'a'.repeat(64),'what is copied is the exact command, with the newest one\'s whole id');
     assert.ok(box.includes('Back up now:workspace-preview:backup:'),'back up now is offered once the backups are read');
     await w.preview('backup');
     assert.equal(posts.length,0,'the preview sends nothing');
-    assert.ok(modal&&String(modal.title).includes('Back up the held state now')&&modal.content.includes('Kept generations')&&modal.content.includes(root),
-      'the confirmation names the root and the kept generations: '+String(modal&&modal.content).slice(0,400));
+    assert.ok(modal.title==='workbench.page.ask_backup'&&modal.content.includes('workbench.page.ask_backup_said'),'it asks once, and says what does not change');
     bodies['/api/workspace/backup']={...bodies['/api/workspace/backup'],status:'BACKED_UP',generation_hash:'c'.repeat(64),
       generations:[gen('c','REQUEST','2026-09-30T08:00:00+00:00'),...bodies['/api/workspace/backup'].generations]};
     await w.commit();await new Promise(r=>setImmediate(r));
     assert.deepEqual(posts.at(-1),['/api/workspace/backup',{}],'the confirmation sends the one backup request, the kept count the owner\'s');
     page=String(w.page()).replace(/\s+/g,' ');
-    assert.ok(page.includes('Backed up as generation')&&page.includes('cccccccccccc'),'the answer is said in place, and the new generation listed: '+page.slice(0,400));
+    assert.ok(page.includes('workbench.page.storage_backup_done')&&page.includes('--generation '+'c'.repeat(64)),'the answer is said in place, and the new one is the one to go back to');
     const read=c.Data.read;c.Data.read=async(p)=>{if(p==='/api/workspace/backup')throw Error('research_workspace.manifest_unreadable: no manifest');return read(p);};
     await w.refresh();await new Promise(r=>setImmediate(r));c.Data.read=read;
     page=String(w.page()).replace(/\s+/g,' ');
@@ -709,11 +639,10 @@ c.objectRow=publicBuilders.objectRow;
     const unreadable={status:'REFUSED',generation_hash:'d'.repeat(64),failure_code:'workspace_backup.object_changed_while_copied',detail:'This retained backup generation cannot be read.',next_requests:{backups:{operation:'WORKSPACE_BACKUPS'},workspace:{operation:'WORKSPACE_SHOW'}}};
     bodies['/api/workspace/backup']={status:'READ',backup_root:root,last_automatic_attempt:null,generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00')],refusals:[unreadable]};
     await w.refresh();await new Promise(r=>setImmediate(r));page=String(w.page()).replace(/\s+/g,' ');
-    assert.ok(page.includes('aaaaaaaaaaaa')&&page.includes('workspace_backup.object_changed_while_copied')&&page.includes('This retained backup generation cannot be read.')&&page.includes('LINK:Storage and backups@storage')&&page.includes('LINK:Workspace@overview'),'a partial backup listing preserves its readable generation beside the refused one and both routes: '+page.slice(page.indexOf('REFUSAL('),page.indexOf('REFUSAL(')+700));
+    assert.ok(page.includes('CARD(backups|')&&page.includes('a'.repeat(64))&&page.includes('workspace_backup.object_changed_while_copied')&&page.includes('This retained backup generation cannot be read.')&&page.includes('LINK:Storage and backups@storage')&&page.includes('LINK:Workspace@overview'),'a partial backup listing preserves its readable generation beside the refused one and both routes: '+page.slice(page.indexOf('REFUSAL('),page.indexOf('REFUSAL(')+700));
     bodies['/api/workspace/backup']={status:'READ',backup_root:root,last_automatic_attempt:null,generations:[],refusals:[unreadable]};
     await w.refresh();await new Promise(r=>setImmediate(r));page=String(w.page()).replace(/\s+/g,' ');
-    assert.ok(page.includes('workspace_backup.object_changed_while_copied')&&page.includes('This retained backup generation cannot be read.')&&page.includes('LINK:Storage and backups@storage')&&!page.includes('No backup is kept'),'an all-refused backup listing is not presented as empty: '+page.slice(page.indexOf('REFUSAL('),page.indexOf('REFUSAL(')+650));
-    c.table=tableStub;c.tr=trStub;c.panel=panelStub;
+    assert.ok(page.includes('workspace_backup.object_changed_while_copied')&&page.includes('This retained backup generation cannot be read.')&&page.includes('LINK:Storage and backups@storage')&&!page.includes('storage_backup_none'),'an all-refused backup listing is not presented as empty: '+page.slice(page.indexOf('REFUSAL('),page.indexOf('REFUSAL(')+650));
   }
   // an owner-composed request goes to the route the session names; one the session does not name is refused by
   // its code and nothing is sent to a guessed path
@@ -733,59 +662,26 @@ c.objectRow=publicBuilders.objectRow;
     await w.refresh('issues','',true);
     const sent=posts.length;
     for(const [readback,visible] of [
-      [{status:'AWAITING_PREPARATION'},'No maintained data yet'],
-      [{status:'NO_UPDATE_PUBLICATION',inputs:{data_through:'2026-08-03',panel_through:'2026-08-03'}},'2026-08-03'],
+      [{status:'AWAITING_PREPARATION'},'workbench.page.first_none'],
+      [{status:'NO_UPDATE_PUBLICATION',inputs:{data_through:'2026-08-03',panel_through:'2026-08-03'}},'PRICES('],
     ]) {
       bodies['/api/data-update']=readback;
       const before=reads.length,awaiting=readback.status==='AWAITING_PREPARATION';
       await w.refresh();
       const page=String(w.page());
       assert.ok(page.includes(visible),readback.status);
-      assert.equal(page.includes('Prepare workspace'),awaiting);
+      assert.equal(page.includes('MENU(Prepare workspace|workspace-preview:prepare)'),awaiting,'the press that prepares it is in the page\'s menu');
       assert.deepEqual(reads.slice(before),[
-        '/api/data-update','/api/workspace/data-issues',...(awaiting?[]:['/api/workspace/storage']),
+        '/api/workspace/data-issues','/api/data-update',
       ],readback.status);
       assert.equal(posts.length,sent,'A workspace read starts nothing');
+    }
+    bodies['/api/data-update']={status:'AWAITING_PREPARATION'};await w.refresh();
+    for(const status of ['QUEUED','RUNNING','CANCEL_REQUESTED','CANCELLED','DEFERRED','RECOVERY_REQUIRED','BLOCKED','SUCCEEDED']) {
+      bodies['/api/workspace/preparation']={status,task_id:'prep-1'};
+      await w.refresh('welcome','',true);
+      assert.ok(!String(w.page()).includes('MENU(Prepare workspace'),'one that is there is not offered again: '+status);
     }
   }
   finish();
 })().catch(e=>{console.error(e);process.exitCode=1;});
-
-{
-const library=require('./workbench_library.cjs'),complete=library.guard("data_issue_count_names_current_cases_apart_from_retained_decisions");
-const _appDir=require('node:path').resolve(process.argv[2]),_project=require('node:path').resolve(__dirname,'../..');
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const {babelParse,traverse}=require(
- require('node:path').join(_project,'third_party/playwright/node_modules/playwright/lib/transform/babelBundle.js'));
-const dir=require('node:path').dirname(_appDir)+'/';
-const source=fs.readFileSync(dir+'app/live-workspace.js','utf8');let fn;
-traverse(babelParse(source,'live-workspace.js',false),{FunctionDeclaration(p){
- if(p.node.id?.name==='issuesSection')fn=source.slice(p.node.start,p.node.end);}});
-assert.ok(fn);
-const c={window:{},document:{documentElement:{}},console,states:new Map(),
- count:String,html:(parts,...values)=>parts.map((s,i)=>s+(values[i]??'')).join(''),
- issues:b=>({current:b.issues.length,recorded:b.recorded_decisions.length}),
- panel:(title,caption,body)=>({title,caption,body}),
- noteLine:()=>({kind:'empty'}),notRead:()=>({kind:'refused'})};
-library.context(c);vm.runInContext(fs.readFileSync(dir+'data/zh.js','utf8'),c);
-vm.runInContext(fs.readFileSync(dir+'app/i18n.js','utf8')+';globalThis.I18N=I18N;',c);
-c.t=c.I18N.t;vm.runInContext(fn+';globalThis.read=issuesSection;',c);
-for(const lang of ['en','zh']) {
- c.I18N.set(lang);
- for(const current of [0,3]) {
-  c.states.set('issues',{body:{issues:Array(current).fill({}),
-   recorded_decisions:Array(6).fill({})}});
-  const read=c.read();
-  assert.ok(read.title.includes('>'+current+'</span>'),'the count is current, not retained');
-  assert.equal(read.caption,c.t('Current cases read'));
-  assert.deepEqual({...read.body},{current,recorded:6});
- }
- c.states.set('issues',{body:{issues:[],recorded_decisions:[]}});
- assert.equal(c.read().kind,'empty');
- c.states.set('issues',{error:'unreadable'});
- assert.equal(c.read().kind,'refused','an unread owner is never a zero count');
-}
-assert.deepEqual(Array.from(c.I18N.untranslated()),[]);
-assert.equal(c.t('Current cases read'),'已读取的当前案例');
-complete();
-}

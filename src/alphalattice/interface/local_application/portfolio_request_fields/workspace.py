@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field
 
 from alphalattice.protocols.actor_execution.bundles import AgentRole
 
-from .contracts import PortfolioResearchOperation, RequestFieldModel
+from .contracts import DECISION_CHOICE, PortfolioResearchOperation, RequestFieldModel
 
 
 class RequestFields(RequestFieldModel):
@@ -29,8 +29,8 @@ class RequestFields(RequestFieldModel):
     never scientific content, and names each problem."""
     decision_id: UUID | None = None
     """The exact decision ID the workspace asked the person to answer."""
-    decision_answer: Literal["approve", "decline"] | None = None
-    """The person's choice for this pending activation."""
+    decision_answer: str | None = Field(default=None, pattern=f"^({DECISION_CHOICE})$")
+    """The person's choice, one the question or the pending activation offers."""
     network_enabled: bool | None = Field(default=None, strict=True)
     """true lets this workspace reach the network; false keeps it offline."""
     usage_reading_enabled: bool | None = Field(default=None, strict=True)

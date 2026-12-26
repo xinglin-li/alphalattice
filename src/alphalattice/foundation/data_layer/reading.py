@@ -19,7 +19,7 @@ import pickle
 import sqlite3
 import struct
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -47,7 +47,7 @@ from alphalattice.kernel.execution import ThreadWork, child_process, execution_p
 READING_DEFERRED = "reading views: deferred (DuckDB's sqlite extension absent)"
 READ_SECONDS = 60
 """How long a read of the views waits for the reader's answer: a stuck reader is ended past it,
-so its caller, which holds the history's lock, never waits on it for ever. The experience read
+so its caller never waits on it for ever. The experience read
 of a 200,000-event log answers in 0.2 s after the reader starts."""
 
 
@@ -184,22 +184,30 @@ class CatalogReader:
 class LogReader:
     """The reading views of the data root's log, read in a process of their own (`serve`) that
     alone opens the log in DuckDB: started ahead by the Host, restarted when it has ended, and
-    released by `close`. A read takes `experience` or `goal_notes` by name with their filters and
-    returns their rows as those functions do. The history serializes its calls under the log's
-    guard."""
+    released by `close`. A read is one of `answer`'s, by name with its filters, and returns what
+    that function does. The reader answers one call at a time, in a turn of its own, and keeps the
+    state a read needs itself (`answer`): no caller holds the log for it, so a slow statement
+    stops no writer."""
 
     def __init__(self, root: Path) -> None:
         """A reader of `root`'s log views and the executor for its request pipe."""
         self.root = root
+        self._turn = Lock()
+        self._ended = False
         self._child: child_process.PipedService | None = None
         self._used = False
         self._answers: ThreadWork | None = None
 
     def start_ahead(self) -> None:
         """Launch once ahead of the first read, without waiting for the child to import."""
-        if self._child is None:
-            with suppress(OSError, MemoryError):
-                self._child = self._launch()  # a refused spawn is still retried on read
+        if not self._turn.acquire(blocking=False):
+            return  # a read has the process already
+        try:
+            if self._child is None and not self._ended:
+                with suppress(OSError, MemoryError):
+                    self._child = self._launch()  # a refused spawn is still retried on read
+        finally:
+            self._turn.release()
 
     def _launch(self) -> child_process.PipedService:
         return child_process.start_piped([sys.executable, "-m", __name__, str(self.root)])
@@ -208,34 +216,42 @@ class LogReader:
         """The answer of the view read `name` (`serve`'s reads) with `filters`, as that read
         returns it; a read's own refusal by its code; refused as `data_layer.history_unavailable`
         when the reader cannot answer, or has not within READ_SECONDS, when its process is ended
-        and the next read starts another."""
-        self._used = True
-        child = self._child
-        if child is None or child.poll() is not None:
-            try:
-                child = self._child = self._launch()
-            except (OSError, MemoryError) as error:
+        and the next read starts another; and once its history has closed."""
+        with self._turn:
+            if self._ended:
                 raise DataError(
-                    f"the reading views at {self.root} did not open ({error})",
-                    code="data_layer.history_unavailable",
-                ) from error
-        if self._answers is None:
-            self._answers = execution_port().open_threads(
-                "log-reader", workers=1, host_lifetime=True
-            )
-        return _ask(child, (name, filters), self._answers, self.root)
+                    f"the history at {self.root} has closed", code="data_layer.history_unavailable"
+                )
+            self._used = True
+            child = self._child
+            if child is None or child.poll() is not None:
+                try:
+                    child = self._child = self._launch()
+                except (OSError, MemoryError) as error:
+                    raise DataError(
+                        f"the reading views at {self.root} did not open ({error})",
+                        code="data_layer.history_unavailable",
+                    ) from error
+            if self._answers is None:
+                self._answers = execution_port().open_threads(
+                    "log-reader", workers=1, host_lifetime=True
+                )
+            return _ask(child, (name, filters), self._answers, self.root)
 
-    def close(self) -> None:
-        """End the reader's process and answer pool. The next read can open both again."""
-        child, self._child = self._child, None
-        used, self._used = self._used, False
-        answers, self._answers = self._answers, None
-        try:
-            if child is not None:
-                _end(child, kill=not used)
-        finally:
-            if answers is not None:
-                answers.close(cancel_pending=False)
+    def close(self, *, ended: bool = False) -> None:
+        """End the reader's process and answer pool once its read is answered. The next read can
+        open both again, unless its history has `ended`."""
+        with self._turn:
+            self._ended = self._ended or ended
+            child, self._child = self._child, None
+            used, self._used = self._used, False
+            answers, self._answers = self._answers, None
+            try:
+                if child is not None:
+                    _end(child, kill=not used)
+            finally:
+                if answers is not None:
+                    answers.close(cancel_pending=False)
 
 
 def _ask(child: child_process.PipedService, request: Any, answers: ThreadWork, root: Path) -> Any:
@@ -304,15 +320,6 @@ def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
     session = duckdb_session(root)
     agent = None  # the agents' statements' own session (`sql_read`), opened at the first
     pending = [] if session is None else [session]
-    reads = {
-        "experience": experience,
-        "goal_notes": goal_notes,
-        "experience_class": experience_class,
-        "brief": brief,
-        "as_of": as_of,
-        "forward_record": forward_record,
-        "market_condition": market_condition,
-    }
     try:
         for name, filters in _requests(requests):
             if name == "sql" and agent is None and (agent := duckdb_session(root)) is not None:
@@ -326,7 +333,7 @@ def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
             pending.clear()
             try:
                 if name != "sql":
-                    _send(answers, (True, reads[name](session, **filters)))
+                    _send(answers, (True, answer(session, name, filters)))
                 elif agent is None:
                     raise DataError(READING_DEFERRED, code="data_layer.history_unavailable")
                 else:
@@ -339,6 +346,27 @@ def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
         for held in (session, agent):
             if held is not None:
                 held.close()
+
+
+def answer(session: Any, name: str, filters: Mapping[str, Any]) -> Any:
+    """One read by its name, all its statements on one committed state of the log, in one
+    transaction, whatever the Host commits meanwhile."""
+    reads = {
+        "trials_and_notes": trials_and_notes,
+        "experience_class": experience_class,
+        "brief": brief,
+        "as_of": as_of,
+        "forward_record": forward_record,
+        "study_measures": study_measures,
+        "market_condition": market_condition,
+    }
+    with storage.transaction(session):
+        return reads[name](session, **filters)
+
+
+def trials_and_notes(con: Any, **filters: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A page of trials with a page of goal notes, as `experience` and `goal_notes` read them."""
+    return experience(con, **filters), goal_notes(con, **filters)
 
 
 def experience(
@@ -786,6 +814,24 @@ _BOOKS = (
     " AND json_extract_string(p.target, '$.kind') = 'research_book'"
     " ORDER BY chain, json_extract_string(p.target, '$.formation_session'), r.seq"
 )
+
+
+_STUDY_MEASURES: Final = (
+    "SELECT CAST(e.task_id AS VARCHAR) AS task, m.metric, arg_min(m.value, m.recorded_seq) AS value"
+    " FROM trial_measure m JOIN experience e USING (trial_id)"
+    " WHERE e.workspace_id = $w AND list_contains($metrics, m.metric) GROUP BY ALL"
+)
+
+
+def study_measures(
+    con: Any, *, workspace: str, metrics: list[str]
+) -> dict[str, dict[str, float | None]]:
+    """What each study `workspace` ran measured of itself, by its Task: the first value recorded of
+    each metric named. A study that measured none has no entry."""
+    found: dict[str, dict[str, float | None]] = {}
+    for row in _rows(con, _STUDY_MEASURES, {"w": workspace, "metrics": metrics}):
+        found.setdefault(row["task"], {})[row["metric"]] = row["value"]
+    return found
 
 
 def forward_record(con: Any, *, workspace: str, cutoff_us: int | None = None) -> dict[str, Any]:

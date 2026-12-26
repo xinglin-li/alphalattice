@@ -5,16 +5,45 @@ This product is licensed under the Apache License, Version 2.0; see LICENSE.
 
 It includes the following third-party material, each under its own license:
 
-- The Geist and Geist Mono fonts
-  (src/alphalattice/interface/local_application/assets/fonts/geist-latin.woff2 and
-  geist-mono-latin.woff2), Copyright 2024 The Geist Project Authors
-  (https://github.com/vercel/geist-font.git), licensed under the SIL Open Font License,
-  Version 1.1, whose text is src/alphalattice/interface/local_application/assets/fonts/OFL.txt.
+- The Inter font (src/alphalattice/interface/local_application/assets/fonts/inter-latin.woff2,
+  version 4.001, the Latin subset Google Fonts serves), Copyright 2020 The Inter Project Authors
+  (https://github.com/rsms/inter), licensed under the SIL Open Font License, Version 1.1, whose
+  text is src/alphalattice/interface/local_application/assets/fonts/OFL-Inter.txt.
+- The Noto Sans SC font
+  (src/alphalattice/interface/local_application/assets/fonts/noto-sans-sc.woff2, a subset made by
+  scripts/subset_chinese_font.py), Copyright 2014-2021 Adobe (http://www.adobe.com/), with
+  Reserved Font Name 'Source', licensed under the SIL Open Font License, Version 1.1, whose text
+  is src/alphalattice/interface/local_application/assets/fonts/OFL-NotoSansSC.txt.
+- The Geist Mono font
+  (src/alphalattice/interface/local_application/assets/fonts/geist-mono-latin.woff2), Copyright
+  2024 The Geist Project Authors (https://github.com/vercel/geist-font.git), licensed under the
+  SIL Open Font License, Version 1.1, whose text is
+  src/alphalattice/interface/local_application/assets/fonts/OFL.txt.
+- The Workbench's icons, and values of its look
+  (src/alphalattice/interface/local_application/assets/workbench-source: js/app/icons.js,
+  design/parameters.json, LAWS.md, js/app/chart.js, css/13-chart.css, js/app/board.js,
+  js/app/live-steps.js, css/19-steps.css and js/app/reader.js): the paths of icons, colours, type
+  sizes, spacing and corners of the design system in MLflow v3.19.0
+  (https://github.com/mlflow/mlflow, under mlflow/server/js/vendor/design-system), and, at its
+  commit 8518056, the form of the charts of its experiment overview
+  (mlflow/server/js/src/experiment-tracking/pages/experiment-overview), the three bars of its
+  IssueSeverityGlyph, and the measures and form of the steps of its trace explorer (its v2) and of
+  the list and reader of its Issues (experiment-issues), Copyright 2018 Databricks, Inc. All rights
+  reserved., licensed under the Apache License, Version 2.0, whose text is LICENSE; the design
+  system's own package.json names the ISC License. Changed: each path is taken out of its React
+  component and written into one table, the values are written as custom properties, and the charts,
+  the steps and the reader are drawn by code of this product, and the bars written in its own
+  templates. No other part of MLflow is included, nor its name or logo as ours.
 - The cl100k_base token encoding
   (src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz): the cl100k_base rank file
   published by OpenAI for tiktoken (https://github.com/openai/tiktoken, MIT License), fetched from
   its published location and shipped gzipped unmodified, checked by its SHA-256, so counting needs
   no download; the same file is redistributed under the MIT License by tiktoken-rs.
+
+- The Chinese company name table
+  (src/alphalattice/interface/local_application/company_names_zh.json) contains names
+  derived from Wikidata data (https://www.wikidata.org/wiki/Wikidata:Licensing),
+  available under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), some corrected.
 
 The software the product installs and the model packs it downloads are not part of this
 distribution and keep their own licenses: the Python packages pinned in uv.lock, the optional

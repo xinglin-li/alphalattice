@@ -1,0 +1,343 @@
+"""A strategy's file in a guarded child of its own, asked one day at a time.
+
+`StrategyChild` holds one child (`strategy_guard`) for as long as its caller asks. It sends a day,
+waits for that day's one answer, and only then can send the next, so no later day is ever in the
+child's process. Three limits bound it: the start, one day, and the whole run. Between a day's
+answer and the next question no limit runs, since that time is its Host's own. `Exchange` keeps
+that order and those limits; `StrategyChild` is the process.
+
+An answer is one line of JSON that carries its question's number, at most `ANSWER_BYTES` long. A
+longer one, one for another question, one that is no JSON, or none, ends the child. So does a
+day past its limit, more memory than `MEMORY_BYTES`, or a stop of the run that asked, which wins
+over an answer that comes after it. After the last day it may write nothing more. An ended child
+is waited for before its folder is removed and its memory given back to the Host, and it can be
+asked nothing more. While its end is not proved, both are kept.
+
+Its memory is reserved in the serving Host's budget before it starts, and one the Host has no room
+for is refused. The child's own limit holds it to that memory natively on Windows and Linux, and
+a Linux that cannot do so is given none of the file; on macOS the memory is watched, and
+`memory_held` says so.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import math
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Self
+
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.control.task_control import plugin_guard, strategy_guard
+from alphalattice.control.task_control.plugin_child import NEXT, child_command, child_environment
+from alphalattice.control.task_control.strategy_day import DayTable
+from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.kernel.resources import TaskResource
+
+MEMORY_BYTES = 2_000_000_000
+"""The memory one strategy's child may hold."""
+START_SECONDS = 120.0
+"""How long the child may take to load the runtime and the file."""
+DAY_SECONDS = 10.0
+"""How long one day's answer may take."""
+RUN_SECONDS = 1800.0
+"""How long one child may be kept, all its days together."""
+ANSWER_BYTES = 1 << 20
+"""The longest answer read: several thousand names."""
+SLOW = "task_control.strategy_too_slow"
+UNANSWERED = "task_control.strategy_unanswered"
+NO_ROOM = "task_control.strategy_no_room"
+UNHELD = "task_control.strategy_memory_unheld"
+_REFUSES = strategy_guard.REFUSES | NEXT.keys() | {UNANSWERED}
+"""The codes a child's refusal may have: each has words that say what to change."""
+
+
+class Exchange(ABC):
+    """A strategy's child as its asker keeps it: one question at a time, each within its limits,
+    and nothing given back before the child has ended. `StrategyChild` is the process itself."""
+
+    def __init__(self, source: bytes, scratch: Path) -> None:
+        """Bind the file's bytes and the folder its child's own scratch folder is made in."""
+        self._source, self._scratch = source, scratch
+        self._listens = False
+        """Whether it can be asked."""
+        self._may_run = False
+        """Whether it was started and its end is not proved."""
+        self._room: TaskResource | None = None
+        self._folder: Path | None = None
+        self._asked = -1
+        self._ends = 0.0
+        self.start_seconds = 0.0
+        """What the start took, the runtime and the file loaded."""
+        self.days_seconds = 0.0
+        """What the file's own code took, all its days together."""
+        self.peak_bytes = 0
+        """The most memory the child held, known once it has ended."""
+        self.memory_held = False
+        """Whether its system held it to its memory, rather than only watching it."""
+
+    @abstractmethod
+    def _begin(self, folder: Path) -> None:
+        """Start the child, with `folder` as its own."""
+
+    @abstractmethod
+    def _line(self, message: bytes, seconds: float) -> bytes:
+        """Send a message and read the child's next line, both within `seconds`; TimeoutError
+        past them."""
+
+    @abstractmethod
+    def _rest(self, seconds: float) -> bytes:
+        """Say there is no other message and read what else it wrote, within `seconds`."""
+
+    @abstractmethod
+    def _end(self) -> None:
+        """Stop the child and wait for its end; raises while that is not proved."""
+
+    def __enter__(self) -> Self:
+        """Reserve its memory, start it, and wait until its file is loaded."""
+        try:
+            self._start()
+        except BaseException:
+            self._close()
+            raise
+        return self
+
+    def __exit__(self, fault: type[BaseException] | None, *_: object) -> None:
+        """Hear that it says nothing after its last answer, then end it, remove its folder and
+        give back its memory."""
+        try:
+            if (
+                fault is None
+                and self._listens
+                and self._bounded(DAY_SECONDS, "its end", self._rest)
+            ):
+                raise StrategyRefused(UNANSWERED, "it wrote more after its last answer")
+        finally:
+            self._close()
+
+    def _start(self) -> None:
+        if spawn.held_memory() is not None:
+            _, self._room = spawn.reserve_host_tree_memory(MEMORY_BYTES, on_close=self._stop)
+            if self._room is None:  # refused, or not provable
+                raise StrategyRefused(NO_ROOM, f"{MEMORY_BYTES / 1e9:.0f} GB are not free")
+        self._folder = Path(tempfile.mkdtemp(prefix="strategy-", dir=self._scratch))
+        began = time.monotonic()
+        self._ends = began + RUN_SECONDS
+        self._may_run = True
+        self._begin(self._folder)
+        self._listens = True
+        opened = {
+            "source": base64.b64encode(self._source).decode(),
+            "scratch": str(self._folder),
+            "lease": {"network": False, "threads": 1, "timeout_ms": RUN_SECONDS * 1000},
+        }
+        self._ask(json.dumps(opened).encode() + b"\n", START_SECONDS, "its start")
+        self.start_seconds = time.monotonic() - began
+
+    def _close(self) -> None:
+        """End the child, then remove its folder and give back its memory. One whose end is not
+        proved may still use both: that is raised, and they are kept."""
+        self._listens = False
+        self._stop()
+        folder, self._folder = self._folder, None
+        room, self._room = self._room, None
+        try:
+            if folder is not None:
+                shutil.rmtree(folder)
+        finally:
+            if room is not None:
+                room.close()
+
+    def _stop(self) -> None:
+        """Prove the child's end, or raise. Its memory is given back only past here, by its asker
+        and by the Task it runs in alike."""
+        if self._may_run:
+            self._end()
+            self._may_run = False
+
+    def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
+        """Ask the file what the part due on `day` holds from the next open, given what it holds
+        now: its answer as it gave it, a pair for each name, unchecked."""
+        answer = self._ask(day.message(self._asked + 1, held), DAY_SECONDS, day.day.isoformat())
+        self.days_seconds += answer["seconds"]
+        return [(name, share) for name, share in answer["shares"]]
+
+    def _ask(self, message: bytes, limit: float, what: str) -> dict[str, Any]:
+        """Send one question and read its one answer; anything else ends the child."""
+        self._asked += 1
+        left = self._ends - time.monotonic()
+        return self._bounded(
+            limit, what, lambda within: read_answer(self._line(message, within), self._asked), left
+        )
+
+    def _bounded[T](
+        self, limit: float, what: str, exchange: Callable[[float], T], left: float = math.inf
+    ) -> T:
+        """Exchange with the child within a limit and what is `left` of its run. Whatever goes
+        wrong ends it, and it has ended before anyone hears why."""
+        if not self._listens:
+            raise RuntimeError("a strategy's child that has ended was asked again")
+        try:
+            if left <= 0:
+                raise TimeoutError
+            return exchange(min(limit, left))
+        except BaseException as error:
+            self._close()
+            if isinstance(error, TimeoutError):
+                whole = left < limit
+                words = f"{'its run' if whole else what} took more than "
+                words += f"{RUN_SECONDS if whole else limit:.0f} s"
+                raise StrategyRefused(SLOW, words) from error
+            raise
+
+
+class StrategyChild(Exchange):
+    """One strategy file's checked bytes, running behind its guard until its caller is done."""
+
+    _session: spawn.InteractiveSession | None = None
+
+    def _begin(self, folder: Path) -> None:
+        home = folder / plugin_guard.HOME
+        home.mkdir()
+        self._session = session = spawn.InteractiveSession(
+            timeout=START_SECONDS,
+            stop_scope="tree",
+            process_kind="strategy_child",
+            leased_memory=MEMORY_BYTES,
+            active_processes=1,
+        )
+        command = child_command(strategy_guard.__name__)
+        session.start(
+            command,
+            stdout=subprocess.PIPE,
+            cwd=Path(command[0]).parent if sys.platform == "win32" else home,
+            env=child_environment(home, threads=1),
+        )
+        assert session.memory is not None
+        require_limit(sys.platform, session.memory.capped, session.memory.unproved)
+
+    def _line(self, message: bytes, seconds: float) -> bytes:
+        with self._within(seconds) as session:
+            return next_line(session, message)
+
+    def _rest(self, seconds: float) -> bytes:
+        with self._within(seconds) as session:
+            return rest_of(session)
+
+    @contextmanager
+    def _within(self, seconds: float) -> Iterator[spawn.InteractiveSession]:
+        """The child's session for one exchange, its limits' ends said as the asker reads them."""
+        assert self._session is not None
+        self._session.timeout = seconds
+        try:
+            yield self._session
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError from error
+        except spawn.TreeMemoryLimit as error:
+            held = f"it held {error.held_bytes / 1e9:.1f} GB"
+            raise StrategyRefused(strategy_guard.MEMORY, held) from error
+
+    def _end(self) -> None:
+        """Stop the child and wait for its end; only then are its peak and its limit known."""
+        if (session := self._session) is None:
+            return
+        try:
+            session.__exit__(None, None, None)
+        finally:
+            if session.memory is not None:
+                self.peak_bytes = session.memory.peak_bytes
+                self.memory_held = session.memory.capped
+
+
+def require_limit(system: str, held: bool, unproved: str | None) -> None:
+    """Refuse a Linux that does not hold a strategy to its memory, before it is sent its file;
+    macOS can only watch it."""
+    if system == "linux" and not held:
+        why = unproved or "no user cgroup manager"
+        limit = f"{MEMORY_BYTES / 1e9:.0f} GB"
+        raise StrategyRefused(UNHELD, f"this system cannot hold it to {limit} ({why})")
+
+
+def next_line(session: spawn.InteractiveSession, message: bytes) -> bytes:
+    """A child's next line, at most one byte more than an answer may be. A stop, a limit or a
+    deadline met meanwhile is raised instead, whatever the child still wrote."""
+    assert session.child is not None and session.child.stdout is not None
+    line = b""
+    try:
+        session.send(message)
+        line = session.child.stdout.readline(ANSWER_BYTES + 1)
+    except (OSError, ValueError):  # a child that ended closed its streams
+        pass
+    if line:
+        session.rest()
+    else:
+        session.__exit__(None, None, None)  # its end brings the memory's verdict
+        session.check()
+    return line
+
+
+def rest_of(session: spawn.InteractiveSession) -> bytes:
+    """The first byte a child writes after its last answer, once it is told there is no other
+    day; nothing when it ends without one."""
+    assert session.child is not None and session.child.stdout is not None
+    more = b""
+    try:
+        session.send(b"")  # its end has a limit of its own
+        session.close_input()
+        more = session.child.stdout.read(1)
+    except (OSError, ValueError):  # a child that ended closed its streams
+        pass
+    session.check()
+    return more
+
+
+def read_answer(line: bytes, asked: int) -> dict[str, Any]:
+    """The one answer to question `asked`, or the child's own refusal of it. Question 0 is the
+    start, answered by the seconds it took; a day is answered by them and its shares.
+
+    Raises:
+        StrategyRefused: The child's refusal; or `task_control.strategy_unanswered` for a line
+            that is too long, missing, no JSON, cut short, or an answer to another question.
+    """
+    if len(line) > ANSWER_BYTES:
+        raise StrategyRefused(UNANSWERED, "its answer was longer than a megabyte")
+    try:
+        if not line.endswith(b"\n"):
+            raise ValueError("a line cut short")
+        answer = json.loads(line)
+        if type(answer["id"]) is not int or answer["id"] != asked:
+            raise ValueError("not this question's answer")
+        if (error := answer.get("error")) is None:
+            return _shaped(answer["result"], ("seconds", "shares") if asked else ("seconds",))
+        if error["code"] not in _REFUSES or type(error["line"]) not in (int, type(None)):
+            raise ValueError("no refusal a child makes")
+        refused = StrategyRefused(error["code"], str(error["detail"])[:300], error["line"])
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        what = "it ended without an answer" if not line else "its answer was not one answer"
+        raise StrategyRefused(UNANSWERED, what) from error
+    raise refused
+
+
+def _shaped(result: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    """A result that has exactly these fields: seconds as a number, shares as pairs."""
+    pairs = result.get("shares", [])
+    if (
+        sorted(result) != list(fields)
+        or type(result["seconds"]) not in (int, float)
+        or not isinstance(pairs, list)
+        or not all(isinstance(pair, list) and len(pair) == 2 for pair in pairs)
+    ):
+        raise ValueError("neither an answer nor a refusal")
+    found: dict[str, Any] = result
+    return found
+
+
+__all__ = ["ANSWER_BYTES", "MEMORY_BYTES", "Exchange", "StrategyChild", "read_answer"]

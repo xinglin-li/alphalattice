@@ -29,6 +29,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_SCORE_TASK_KIND,
 )
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStoreError
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     public_failure,
@@ -108,11 +109,22 @@ def execute(
                 or request.strategy_package_id is not None
             ):
                 raise ValueError("research_update.automation_fields_invalid")
+            said, provenance = request.person_confirmation, REQUEST_PROVENANCE.get()
             return operations._automation_answer(
                 automation.configure(
                     enabled=request.automation_enabled,
                     package_ids=request.automation_package_ids,
                     chosen_by=caller,
+                    relayed=None
+                    if said is None or provenance is None
+                    else {
+                        "question": said.question,
+                        "shown": said.shown,
+                        "words": said.words,
+                        "relayed_at": operations.dispatcher.clock().isoformat(),
+                        "agent_vendor": provenance.vendor,
+                        "agent_session": provenance.session,
+                    },
                 )
             )
         case "RESEARCH_UPDATE_PLAN" | "RESEARCH_UPDATE_RUN" | "RESEARCH_UPDATE_READBACK":
@@ -150,6 +162,12 @@ def execute(
                         "status": "REUSED_EXACT",
                         "task_id": None,
                         "publication_task_id": str(reused_task),
+                        "next_requests": {
+                            "read": {
+                                "operation": "RESEARCH_UPDATE_READBACK",
+                                "task_id": str(reused_task),
+                            }
+                        },
                     }
                 sent = operations.dispatcher.submit(
                     DecisionAdvancementCommand(operations.research_updates, plan)
@@ -166,7 +184,11 @@ def execute(
                     "operation": request.operation,
                     "update_plan_hash": request.update_plan_hash,
                 }
-                return operations._run_answer(sent, plan.data_plan, again=again)
+                answer = operations._run_answer(sent, plan.data_plan, again=again)
+                if sent.refusal_detail is None:
+                    return answer
+                # A refused admission in its code's words, with its way on where it names none.
+                return explain(sent.refusal_detail, strategy_package_id=plan.package_id) | answer
             except RecoveryStartHeld as error:
                 offer = operations._task_replan(error.stopped) or {}
                 return {
@@ -437,7 +459,20 @@ def execute(
 
 
 def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str, object]:
-    """Serve an installed Portfolio operation."""
-    if not call.operations.installed():
-        return refused("research_workspace.strategy_not_installed")
-    return execute(call.operations, call.request, caller=call.caller)
+    """Serve an installed Portfolio operation. A workspace with no strategy yet still says how its
+    daily update stands: off, with nothing to turn on, and nothing that failed."""
+    if call.operations.installed():
+        return execute(call.operations, call.request, caller=call.caller)
+    if call.request.operation == "RESEARCH_UPDATE_AUTOMATION_READBACK":
+        return {
+            "status": "DISABLED",
+            "settings": None,
+            "next_due_at": None,
+            "failure_code": None,
+            "last_attempt_in_service": None,
+            "source_or_fit_authority_granted": False,
+            "detail": "No strategy is installed yet, so nothing runs each day.",
+            "runs_forward": [],
+            "next_requests": {},
+        }
+    return refused("research_workspace.strategy_not_installed")

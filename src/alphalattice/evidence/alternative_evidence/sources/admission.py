@@ -9,7 +9,9 @@ durable campaign's ledger lives beside the Evidence artifact store.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime
 from importlib import resources
@@ -26,6 +28,7 @@ from alphalattice.control.workspace_runtime.network_access import (
 from alphalattice.evidence.alternative_evidence.contracts import (
     DEFAULT_SOURCE_DOCUMENT_BYTES,
     AlternativeEvidenceAdmission,
+    AlternativeEvidenceRequest,
     AlternativeEvidenceSourcePolicy,
     seal_contract,
 )
@@ -83,6 +86,33 @@ def sec_user_agent(environment: Mapping[str, str] | None = None) -> str | None:
 def sec_request_rate() -> float:
     """The product's SEC request rate, requests per second."""
     return float(_sec_contact().get("requests_per_second") or 1.0)
+
+
+_TRIAL_DOCUMENT_LIMIT: ContextVar[tuple[SecEdgarSource, int] | None] = ContextVar(
+    "trial_sec_document_limit", default=None
+)
+
+
+class TrialSecEdgarSource(SecEdgarSource):
+    """The admitted source with a further limit held for one trial Task."""
+
+    def documents_per_issuer(self, request: AlternativeEvidenceRequest) -> int:
+        """Return the admitted ceiling reduced by this source's held trial limit."""
+        admitted = super().documents_per_issuer(request)
+        held = _TRIAL_DOCUMENT_LIMIT.get()
+        return min(admitted, held[1]) if held is not None and held[0] is self else admitted
+
+
+@contextmanager
+def trial_document_limit(source: SecEdgarSource, limit: object) -> Iterator[None]:
+    """Hold a sealed limit through SEC planning and body acquisition."""
+    if not isinstance(source, TrialSecEdgarSource) or type(limit) is not int or limit < 1:
+        raise ValueError("alternative_evidence.source_material_unbound")
+    token = _TRIAL_DOCUMENT_LIMIT.set((source, limit))
+    try:
+        yield
+    finally:
+        _TRIAL_DOCUMENT_LIMIT.reset(token)
 
 
 CONSENT = Path("runtime") / "evidence-source-consent.json"
@@ -327,7 +357,9 @@ def admit_official_source(
     campaign_id: str | None = None,
     workspace_root: Path | None = None,
     now: datetime | None = None,
+    clock: Callable[[], datetime] | None = None,
     read_observations: SecObservationReader | None = None,
+    tryout: bool = False,
 ) -> OfficialSourceAdmission:
     """Compose the official source, or say by name why not.
 
@@ -347,8 +379,9 @@ def admit_official_source(
     document cap are then required -- and a later admission with the same id and totals resumes it
     with only what remains; the same id with other totals is refused as another campaign, and a
     campaign needs the official client (an injected transport spends none of it). A workspace's
-    network control is read on `now`, the caller's clock: the Host's, since a delegation's end is
-    the Host's instant.
+    network control is read on `clock`, the Host's, at admission and again before every request:
+    a delegation's end is the Host's instant, and no request leaves after it. A caller without a
+    clock reads it at `now` alone.
     """
     if maximum_document_bytes is not None:
         AlternativeEvidenceSourcePolicy(maximum_document_bytes=maximum_document_bytes)
@@ -403,9 +436,10 @@ def admit_official_source(
             refusal_code="evidence_review.explicit_sec_network_consent_required",
             **declared,
         )
+    source_type = TrialSecEdgarSource if tryout else SecEdgarSource
     if transport is not None:
         return OfficialSourceAdmission(
-            source=SecEdgarSource(
+            source=source_type(
                 transport,
                 maximum_body_resources=maximum_body_resources,
                 maximum_documents_per_issuer=consent.documents_per_issuer,
@@ -417,11 +451,15 @@ def admit_official_source(
             **declared,
         )
     values = dict(process_config().public if environment is None else environment)
+
     # The workspace's typed network control decides, the operator's offline switch first.
-    access = network_access(workspace_root, values, now=now)
+    def control() -> NetworkAccess:
+        return network_access(workspace_root, values, now=now if clock is None else clock())
+
+    access = control()
     if not access.allowed:
         return OfficialSourceAdmission(
-            source=SecEdgarSource(
+            source=source_type(
                 DeniedSecOfficialTransport(),
                 maximum_body_resources=maximum_body_resources,
                 maximum_documents_per_issuer=consent.documents_per_issuer,
@@ -452,9 +490,9 @@ def admit_official_source(
         declared["campaign"] = ledger.summary()
         declared["campaign_ledger"] = ledger
     return OfficialSourceAdmission(
-        source=SecEdgarSource(
+        source=source_type(
             HeldOfficialTransport(
-                lambda: network_access(workspace_root, values, now=now).allowed,
+                lambda: control().allowed,
                 user_agent=user_agent,
                 maximum_total_attempts=maximum_total_attempts,
                 maximum_total_response_bytes=maximum_total_response_bytes,
@@ -536,6 +574,7 @@ def admit_workspace_source(
     *,
     clock: Callable[[], datetime],
     read_observations: SecObservationReader | None = None,
+    tryout: bool = False,
 ) -> OfficialSourceAdmission:
     """The official source as the workspace admits it now, with no Host restart.
 
@@ -546,7 +585,7 @@ def admit_workspace_source(
     consent = evidence_source_consent(workspace)
     if consent.actor in NOT_GRANTED:
         return admit_official_source(
-            network_consent=False, workspace_root=workspace, environment=environment, now=clock()
+            network_consent=False, workspace_root=workspace, environment=environment, clock=clock
         )
     return admit_official_source(
         network_consent=True,
@@ -557,8 +596,9 @@ def admit_workspace_source(
         maximum_total_response_bytes=consent.total_bytes,
         maximum_body_resources=consent.total_documents,
         campaign_id=consent.campaign_id,
-        now=clock(),
+        clock=clock,
         read_observations=read_observations,
+        tryout=tryout,
     )
 
 

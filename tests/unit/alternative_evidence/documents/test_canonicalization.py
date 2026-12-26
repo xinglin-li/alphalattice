@@ -21,6 +21,7 @@ from alphalattice.evidence.alternative_evidence.documents.canonicalization impor
 from alphalattice.evidence.alternative_evidence.sources.contracts import AcquiredEvidenceDocument
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecEdgarSource
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
+from alphalattice.evidence.live_evidence.online_sources import FilingText
 
 TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/documents/canonicalization.py"
 AT, HTML = datetime(2026, 2, 1, tzinfo=UTC), b"<p>" + b"Quarterly narrative. " * 80 + b"</p>"
@@ -49,7 +50,7 @@ def _cite(document: AcquiredEvidenceDocument, cap: int = 100_000) -> str:
 def test_a_unit_extracts_each_filing_once(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 
-    def extract(html: bytes, *, input_cap_bytes: int, tables: Any = None, **_: bool) -> bytes:
+    def extract(html: bytes, *, input_cap_bytes: int, tables: Any = None) -> bytes:
         if len(html) > input_cap_bytes:
             raise LiveEvidenceError("over its cap", code="live_evidence.schema_invalid")
         calls.append("narrative" if tables is None else "refused" if refuse_carry else "carried")
@@ -58,7 +59,10 @@ def test_a_unit_extracts_each_filing_once(monkeypatch: pytest.MonkeyPatch) -> No
         return f"# Item 1A\n{calls[-1]} text.\n".encode()
 
     refuse_carry, owner = False, "alphalattice.evidence.alternative_evidence"
-    monkeypatch.setattr(f"{owner}.documents.canonicalization.extract_canonical_markdown", extract)
+    monkeypatch.setattr(
+        f"{owner}.documents.canonicalization.extract_filing",
+        lambda html, **given: FilingText(extract(html, **given), missing_passages=None),
+    )
     monkeypatch.setattr(f"{owner}.sources.sec_edgar.extract_canonical_markdown", extract)
     quarterly = _filing("10-Q")
     with use_unit_full_filings(BoundedMemo(capacity=4)):
@@ -68,7 +72,7 @@ def test_a_unit_extracts_each_filing_once(monkeypatch: pytest.MonkeyPatch) -> No
             _cite(quarterly, cap=1_000)  # a held text never lifts a reader's own cap
         _cite(_filing("8-K"))
         assert len(calls) == 2, "another form carries its own tables"
-    assert excerpt == " ".join(canonical.decode().split())[:1600]
+    assert excerpt == " ".join(canonical.markdown.decode().split())[:1600]
     refuse_carry = True
     with use_unit_full_filings(held := BoundedMemo(capacity=4)):
         assert _cite(quarterly) == "# Item 1A narrative text.", "cited from its narrative alone"

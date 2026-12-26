@@ -28,6 +28,7 @@ import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
+from functools import partial
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Final
 
@@ -39,12 +40,20 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     replace_with_retry,
 )
 from alphalattice.capabilities.domain_contracts.waits import PROMPT_WAIT_SECONDS, wait_until
+from alphalattice.control.workspace_runtime.content_store import staging_directory
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import (
     sealed_file_holds,
     verified_file_digest,
 )
-from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
+from alphalattice.foundation.data_layer.arrays import (
+    STAGED,
+    _making,
+    _settled,
+    _staged,
+    _unplaced,
+    _writing,
+)
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import drop as drop_lock
 from alphalattice.foundation.data_layer.log import hold as hold_lock
@@ -174,7 +183,7 @@ def keep_binding(
     manifest = canonical(listed)
     # Written beside the views (on the door's volume for a door), never under blobs/, whose
     # every file a backup copies.
-    name = f".{blake3_filename(binding_hash)}.{os.getpid()}.manifest"
+    name = f".{uuid7()}.manifest"
     staged = (door or root) / VIEWS.parent / name
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_bytes(manifest)
@@ -217,7 +226,8 @@ def carry(
         listed = _listed(root, read, binding_hash, _reading_place(read, binding_hash, workspace))
         make_body_directory(folder)
         for _relative, digest, body in listed:
-            _place(body, folder / digest.partition(":")[2], digest)
+            placed = partial(_place, target=folder / digest.partition(":")[2], digest=digest)
+            _use_body(binding_hash, body, placed)
         _carry_legacy_panels(
             folder, binding_hash, [(name, path) for name, _, path in listed], legacy_panel_path
         )
@@ -234,7 +244,7 @@ def _legacy_panel_proofs(
     document = next((path for name, path in files if name == manifest), None)
     if document is None:
         return []
-    payload = json.loads(document.read_bytes())
+    payload = json.loads(_use_body(binding_hash, document, Path.read_bytes))
     source = payload.get("panel_source_workspace_id") if isinstance(payload, dict) else None
     if source is None:
         return []
@@ -263,7 +273,7 @@ def _carry_legacy_panels(
         body = legacy_panel_path(binding_hash, source, proof)
         digest = proof[2]
         target = folder / digest.partition(":")[2]
-        _place(body, target, digest)
+        _use_body(binding_hash, body, partial(_place, target=target, digest=digest))
         if not sealed_file_holds(target, digest):
             raise DataError(
                 f"Invalid carried legacy Panel part {proof[0]}", code="data_layer.input_invalid"
@@ -271,7 +281,8 @@ def _carry_legacy_panels(
 
 
 def held_legacy_panel_body(root: Path, read: Any, binding_hash: str, digest: str) -> Path | None:
-    """Read the legacy body Data keeps with this exact binding."""
+    """The legacy body Data keeps with this exact binding, at its staged name until its commit
+    places it: its reader opens it, now and later, through `use_kept_body`."""
     relation, found = _known(read, BINDING, binding_hash), _known(read, INPUT, digest)
     if relation is None or found is None or found[1] != "present":
         return None
@@ -545,7 +556,7 @@ def manifest_held(root: Path, read: Any, binding_hash: str, payload: bytes) -> b
     body = next((b for p in present if (b := _body(root, read, INPUT, str(digest), p))), None)
     if body is None:
         return False
-    listed = body.read_bytes()
+    listed = _use_body(binding_hash, body, Path.read_bytes)
     if stage_digest(("input-members", digest), listed, blake3_digest) != digest:
         return False
     wanted = f"{blake3_filename(binding_hash)}/manifest.json"
@@ -586,7 +597,7 @@ def _listed(
         raise DataError(
             f"the research input {binding_hash} is not kept", code="data_layer.input_missing"
         )
-    payload = manifest.read_bytes()
+    payload = _use_body(binding_hash, manifest, Path.read_bytes)
     if place is not None and stage_digest(("input-members", digest), payload, blake3_digest) != (
         digest
     ):
@@ -603,7 +614,7 @@ def _listed(
                 f"a file of the research input {binding_hash} is gone",
                 code="data_layer.input_missing",
             )
-        if copied and not sealed_file_holds(body, str(digest)):
+        if copied and not _use_body(binding_hash, body, partial(_sealed_as, digest=str(digest))):
             raise DataError(
                 f"a file of the research input {binding_hash} at its door is not its kept bytes",
                 code="data_layer.input_invalid",
@@ -629,65 +640,67 @@ def view(
     if copied is None and (folder / binding_name).is_dir():
         return folder
     found = _listed(root, read, binding_hash, place, door=copied)
-    staged = folder / f".{binding_name}.{os.getpid()}{STAGED}"
     if copied is not None:  # every path of the view inside the reader's folder, before any use
-        for path in (folder / binding_name, staged, *(folder / r for r, _d, _b in found)):
+        for path in (folder / binding_name, *(folder / r for r, _d, _b in found)):
             _confine(copied, path)
         # A copied view is the binding only once each verified member is held there.
         if (folder / binding_name).is_dir():
-            if _established(folder, binding_name, found):
+            if _established(folder, binding_hash, found):
                 return folder
             shutil.rmtree(folder / binding_name)
     digests = {relative: digest for relative, digest, _held in found}
-    shutil.rmtree(staged, ignore_errors=True)
-    for relative, _digest, body in found:
-        target = staged / PurePosixPath(relative)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.link(body, target)
-    for shared in (p for p in staged.iterdir() if p.name != binding_name):  # pooled databases
-        for relative, path in folder_files(shared):
-            place = folder / shared.name / relative
-            if place.exists():  # a pooled file another binding placed: the same bytes, or refused
-                if not _holds(place, path, digests[f"{shared.name}/{relative}"]):
-                    raise DataError(
-                        f"a pooled file of the research input {binding_hash} is not its kept bytes",
-                        code="data_layer.input_invalid",
+    folder.mkdir(parents=True, exist_ok=True)
+    with staging_directory(folder) as staged:  # each reader's own: two threads may both make it
+        for relative, _digest, body in found:
+            target = staged / PurePosixPath(relative)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _use_body(binding_hash, body, partial(_link, target))
+        for shared in (p for p in staged.iterdir() if p.name != binding_name):  # pooled databases
+            for relative, path in folder_files(shared):
+                place = folder / shared.name / relative
+                if place.exists():  # another binding placed it: the same bytes, or refused
+                    if not _holds(place, path, digests[f"{shared.name}/{relative}"]):
+                        raise DataError(
+                            f"a pooled file of the research input {binding_hash} is not its kept"
+                            " bytes",
+                            code="data_layer.input_invalid",
+                        )
+                    continue
+                place.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    replace_with_retry(
+                        path, place, delays=DURABLE_REPLACE_DELAYS, settled=place.is_file
                     )
-                continue
-            place.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                replace_with_retry(
-                    path, place, delays=DURABLE_REPLACE_DELAYS, settled=place.is_file
-                )
-            except OSError:  # another reader placed the same body first
-                if not place.is_file():
-                    raise
-    (staged / binding_name).mkdir(parents=True, exist_ok=True)
-    # A scanner that opens a fresh link by its name here holds the folder against its rename
-    # (Windows refuses a folder whose member is open), for an instant: the shared retry waits
-    # it out, and ends at once when another reader placed the same folder first.
-    try:
-        replace_with_retry(
-            staged / binding_name,
-            folder / binding_name,
-            delays=DURABLE_REPLACE_DELAYS,
-            settled=(folder / binding_name).is_dir,
-        )
-    except OSError:
-        if not (folder / binding_name).is_dir():
-            raise
-    finally:
-        shutil.rmtree(staged, ignore_errors=True)
+                except OSError:  # another reader placed the same body first
+                    if not place.is_file():
+                        raise
+        (staged / binding_name).mkdir(parents=True, exist_ok=True)
+        # A scanner that opens a fresh link by its name here holds the folder against its rename
+        # (Windows refuses a folder whose member is open), for an instant: the shared retry waits
+        # it out, and ends at once when another reader placed the same folder first.
+        try:
+            replace_with_retry(
+                staged / binding_name,
+                folder / binding_name,
+                delays=DURABLE_REPLACE_DELAYS,
+                settled=(folder / binding_name).is_dir,
+            )
+        except OSError:
+            if not (folder / binding_name).is_dir():
+                raise
     return folder
 
 
-def _established(folder: Path, binding_name: str, found: list[tuple[str, str, Path]]) -> bool:
+def _established(folder: Path, binding_hash: str, found: list[tuple[str, str, Path]]) -> bool:
     """Whether the view in `folder` holds each verified member's bytes at its path (`_holds`),
     and its binding's folder holds no other file."""
+    binding_name = blake3_filename(binding_hash)
     own = {relative for relative, _d, _b in found if relative.startswith(f"{binding_name}/")}
     try:
         present = {f"{binding_name}/{name}" for name, _ in folder_files(folder / binding_name)}
-        return present == own and all(_holds(folder / r, b, d) for r, d, b in found)
+        return present == own and all(
+            _use_body(binding_hash, b, partial(_holds, folder / r, digest=d)) for r, d, b in found
+        )
     except OSError:
         return False
 
@@ -829,6 +842,52 @@ def _body(
     return target if place is None or target.is_file() else None
 
 
+def _settled_place(body: Path) -> Path:
+    """Where a body found at `body` stands once its commit has run: `.<artifact_id>.<pid>.staging`
+    moves to its artifact's name, and a body in its place stays."""
+    staged = body.name.endswith(STAGED)
+    return body.with_name(body.name[1:].split(".", 1)[0]) if staged else body
+
+
+def use_kept_body[Used](body: Path, use: Callable[[Path], Used]) -> Used:
+    """`use` on a kept body by the path it was found at. Until its commit, which may run on
+    another thread at any moment, a body stands only under its staged name; then only in its
+    settled place. So a staged name is used first and, once it is gone, the settled place; each
+    place is tried once."""
+    settled = _settled_place(body)
+    try:
+        return use(body)
+    except FileNotFoundError:
+        if settled == body or body.exists():  # gone, or `use` misses a file of its own
+            raise
+    return use(settled)
+
+
+def _use_body[Used](binding_hash: str, body: Path, use: Callable[[Path], Used]) -> Used:
+    """`use_kept_body` for a body `_body` found for the binding: the one way this module reads,
+    opens, hashes or links one. A body gone from its places refuses the binding by name."""
+    try:
+        return use_kept_body(body, use)
+    except FileNotFoundError as error:
+        if body.exists() or _settled_place(body).exists():
+            raise
+        raise DataError(
+            f"a file of the research input {binding_hash} is gone", code="data_layer.input_missing"
+        ) from error
+
+
+def _link(target: Path, body: Path) -> None:
+    os.link(body, target)
+
+
+def _sealed_as(body: Path, digest: str) -> bool:
+    """Whether a body holds its digest's bytes; one that is not there is missing, not altered."""
+    held = sealed_file_holds(body, digest)
+    if not held and not body.exists():
+        raise FileNotFoundError(body)
+    return held
+
+
 def _reading_place(
     read: Any, binding_hash: str, holder: str | None, door: Path | None = None
 ) -> str | None:
@@ -924,7 +983,7 @@ def _keep(
             target.parent.mkdir(parents=True, exist_ok=True)
             if private is None:
                 source = _near(log.read, kind, digest, source, root)
-        staged = target.with_name(f".{artifact}.{os.getpid()}{STAGED}")
+        _making[:] = [staged := _staged(target)]
         seal: str | Sealed = digest
         try:
             if private is not None:
@@ -953,6 +1012,7 @@ def _keep(
             staged.unlink(missing_ok=True)
             raise
         _unplaced[target] = staged
+        _making.clear()
         attrs = {
             "type": kind,
             "type_version": version,

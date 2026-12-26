@@ -47,18 +47,16 @@ async function screenshot(page, name) {
 }
 
 async function badgeCount(page, expected) {
-  // At 900px the default dock is its rail; the public navigation toggle reveals its counts.
-  if (await page.locator('#side.side-folded').count())
-    await page.locator('#top [data-action="side-toggle"]').click();
+  // what waits for the person is counted on Today's row alone
   try {
     await page.waitForFunction(n => {
-      const badge = document.querySelector('#side [data-page="tasks"] .side-badge');
+      const badge = document.querySelector('#side [data-entry="today"] .side-badge');
       return n ? badge?.textContent.trim() === String(n) : !badge;
     }, expected, {timeout: 15000});
   } catch (error) {
     const diagnostic = await page.evaluate(() => ({
       tasks: window.AlphaLattice.data.tasks(), decisions: window.AlphaLattice.data.decisions(),
-      actionable: window.AlphaLattice.data.actionableTasks(), side: document.querySelector('#side')?.outerHTML
+      actionable: window.AlphaLattice.data.actionableTasks(), main: document.querySelector('#main')?.innerText, side: document.querySelector('#side')?.outerHTML
     }));
     fs.writeFileSync(path.join(ids.out, 'badge-diagnostic.json'), JSON.stringify(diagnostic, null, 2));
     throw error;
@@ -123,7 +121,7 @@ async function groupedPair(page, place) {
       }
   } else {
     await reading(page, 'overview');
-    await badgeCount(page, 0);
+    await badgeCount(page, 0); // a new workspace waits on no decision of the person's
     assert.equal(await page.evaluate(() => window.AlphaLattice.data.actionableTasks().length), 0,
       'agent-owned stops do not count as a person decision');
     const tasks = await page.evaluate(() => window.AlphaLattice.data.read('/api/tasks'));
@@ -154,10 +152,7 @@ async function groupedPair(page, place) {
       const peerDecision = decisions.decisions.find(row => row.kind === 'STOPPED_TASK' && row.task_id === ids.peer);
       assert.equal(peerDecision?.waits_on, 'AGENT');
       assert.ok(!decisions.decisions.some(row => row.task_id === ids.rebuilt));
-      const needs = page.locator('#main .home-groups .group-head').filter({hasText: 'Needs a decision'});
-      assert.equal(await needs.count(), 0, 'nothing in this fixture waits on the person');
-      assert.equal(await page.locator(`#main .home-groups [data-key="${ids.peer}"]`).count(), 0);
-      assert.equal(await page.locator(`#main .home-groups [data-key="${ids.rebuilt}"]`).count(), 0);
+      assert.equal(await page.locator('#main [data-action="card"][data-value="needs"]').count(), 0, 'no stop waits on the person');
     }
     await screenshot(page, 'overview-900');
     await groupedPair(page, 'tasks');

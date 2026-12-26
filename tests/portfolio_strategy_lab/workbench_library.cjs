@@ -8,12 +8,16 @@ const vm = require('node:vm');
 
 // Create each harness context in one place; only an explicit app directory adds library defaults.
 library.context = function(c, appDir) {
+  c.DATA_PAGES ??= new Set(['portfolio', 'performance', 'compare']); // the book's pages, for a harness that leaves the router out
   const context = vm.createContext(arguments.length === 1 ? c : library.into(c, appDir));
-  for (const [owner, file] of [['WorkspaceInputSummary','input-summary.js'],['CommitteeAgenda','live-committee.js'],['ReviewPositions','review-positions.js']])
+  for (const [owner, file] of [['CommitteeAgenda','live-committee.js'],['ReviewPositions','review-positions.js']])
     if (appDir && fs.existsSync(path.join(appDir,file)) && !vm.runInContext(`typeof ${owner} !== 'undefined'`, context))
       vm.runInContext(fs.readFileSync(path.join(appDir, file), 'utf8'), context);
   return context;
 };
+// The shared pieces of a page, for a harness that reads words and actions alone.
+library.board = {title:(name,state='',end='')=>`TITLE(${name}|${state}|${end})`,rooms:(label,all,now,body)=>`ROOMS(${all.map(x=>x.page+(x.page===now?'*':'')+(x.waits?'='+x.waits:'')).join(',')})${body}`,
+  card:(key,{name,value='',note='',tools=''},body='')=>`CARD(${key}|${name}|${value}|${note}|${tools})${body}`,held:()=>'HELD',none:words=>`NONE(${words})`,state:(key,word)=>word};
 // These pure renderers retain the formats their callers assert, including meaningful spaces.
 library.stubs = {
   empty: ()=>'',
@@ -69,7 +73,9 @@ function builders(c, appDir) {
 }
 // The page chrome a lobby composes (law 136) from outside the library's sections: the first axis,
 // every fact shown, no filter chips, nothing remembered; a harness that reads them keeps its own.
+// The page stands at its top and moves nowhere, and a page's name is its short word.
 const chrome = {
+  lanePlace: () => ({x: 0, y: 0}), laneTo() {}, dockWord: (page) => page,
   readPreference: () => null, savePreference() {}, displayOptions: () => '', filterBar: () => '',
   displayState: (name, spec) => ({show: spec?.current?.show ?? (spec?.shows?.[0]?.[0] || ''), group: spec?.groupings?.[0]?.[0] || '', order: spec?.orderings?.[0]?.[0] || '', props: {}, density: 'comfortable'}),
   setDisplay: (name, patch) => ({...patch}),
@@ -150,7 +156,7 @@ library.readingSource = (appDir) => {
     ';globalThis.pctNumber=pctNumber;globalThis.pctText=pctText;globalThis.pctFraction=pctFraction;' +
     'globalThis.short=short;globalThis.mono=mono;globalThis.roundDecimalText=roundDecimalText;' +
     'globalThis.CODE_WORDS=CODE_WORDS;globalThis.codeWords=codeWords;' +
-    'globalThis.coded=coded;globalThis.methodWords=methodWords;globalThis.countText=countText;' +
+    'globalThis.coded=coded;globalThis.explainCode=explainCode;globalThis.methodWords=methodWords;globalThis.countText=countText;' +
     'globalThis.pluralText=pluralText;globalThis.whenText=whenText;globalThis.prerequisiteWays=prerequisiteWays;';
 };
 // A small isolated prerequisite reader for flow harnesses that deliberately keep their own word
@@ -222,4 +228,6 @@ library.codes = () => {
   if (result.status !== 0) throw new Error('owner enums unreadable: ' + (result.stderr || result.error));
   return JSON.parse(result.stdout);
 };
+// A clock for a harness that never waits: what is put off to the next turn runs there, and nothing with a time of its own beats.
+library.clock = {setTimeout: (go, ms) => ms ? 0 : setImmediate(go), clearTimeout() {}};
 module.exports = library;

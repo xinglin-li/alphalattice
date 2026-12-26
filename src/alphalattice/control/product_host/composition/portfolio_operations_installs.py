@@ -125,8 +125,8 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
 
         The applications read `manifests.current`, so none keeps a stale copy and refuses its
         next plan as `workspace_manifest_changed` on unmoved inputs. The update
-        automation keeps only the hash its settings are approved under, so a new manifest asks
-        for their approval again, as on restart.
+        automation judges its setting by its own strategies' rows in it, so only a move of
+        those asks the person again, as on restart.
 
         Args:
             current: The manifest just published and verified.
@@ -135,8 +135,9 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         assert self.manifests is not None
         self.manifests.current = current  # every application reads this one holder
         with self._owner_lock:
-            if self._automation is not None:
-                self._automation.manifest_hash = current.manifest_hash
+            automation = self._automation  # one built from here on reads the manifest above
+        if automation is not None:
+            automation.manifest = current  # outside the lock: it waits for a day being decided
 
     def installed(self) -> bool:
         """Read whether a strategy is installed, from the packages this Host holds.
@@ -259,17 +260,23 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         """Hold the manifest a person's activation or deactivation published (LS1).
 
         The Host wrote it itself, under its gate, so it is held as published; the daily update
-        offers the packages it now binds, and asks the person again.
+        offers the packages it now binds.
         """
         self._hold(current)
         self._manifest_stamp = _file_stamp(
             self.workspace_session.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
         )
         with self._owner_lock:
-            if self._automation is not None:
-                self._automation.installed = tuple(
+            automation = self._automation
+            if automation is not None:
+                automation.installed = tuple(
                     p for p in self._packages if self._update_configured(p)
                 )
+        if automation is not None:
+            # Once the start has let the writer go: a cycle holds the schedule and waits for it.
+            self.workspace_session.mutation_gate.after_release(automation.follow)
+            # A strategy that starts after its first use's end is what the person's yes waits for.
+            self.workspace_session.mutation_gate.after_release(automation.follow_soon)
 
     def _book_review_standing(self, task_id: UUID) -> dict[str, object]:
         """Compose the Task publication and the review owner's exact-result standing."""
@@ -302,7 +309,6 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 dict[str, object], refused("strategy_activation.research_strategy_required")
             )
         if request.operation == "STRATEGY_DEACTIVATE":
-            assert request.strategy_package_id is not None
             try:
                 return self.activations.deactivate(request.strategy_package_id)
             except MemoryError:
@@ -347,25 +353,35 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             return refused(
                 str(located_failure(error, "strategy_activation.refused")["failure_code"])
             )
+        admitted = self.admit_activation(request.task_id, request.bundle_directory)
+        if request.operation == "STRATEGY_ACTIVATE" and "task_id" in admitted:
+            return self._activation_legacy_result(
+                UUID(str(admitted["task_id"])), admitted, deadline
+            )
+        return admitted
+
+    def admit_activation(
+        self,
+        book_task_id: UUID,
+        bundle_directory: str | None,
+        deployment: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Admit the Task that starts a book's strategy; a `deployment` is the person's yes to
+        what it takes over, which the Task checks again before any work."""
         sent = self.dispatcher.submit(
             self.activation_task.for_book(
-                request.task_id,
-                request.bundle_directory,
-                REQUEST_PROVENANCE.get(),
+                book_task_id, bundle_directory, REQUEST_PROVENANCE.get(), deployment
             )
         )
         if sent.task_id is None:
             return sent.answer()
         task_id = str(sent.task_id)
-        admitted: dict[str, object] = {
+        return {
             "status": sent.disposition,
             "task_id": task_id,
             "lifecycle": sent.lifecycle,
             "next_requests": {"status": {"operation": "STATUS", "task_id": task_id}},
         }
-        if request.operation == "STRATEGY_ACTIVATE":
-            return self._activation_legacy_result(sent.task_id, admitted, deadline)
-        return admitted
 
     def _activation_legacy_result(
         self, task_id: UUID, admitted: dict[str, object], deadline: float
@@ -418,6 +434,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 caller=caller,
                 workspace=self.workspace_session.workspace,
                 first_use_ready=lambda: self.goals.first_use_ready_to_complete(),
+                one_pass=self.workspace_manifest.purpose == "TRYOUT",
             )
 
         if request.operation != "COMMITTEE_READ" or request.wait_seconds is None:
@@ -443,6 +460,10 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         floor's opening asks for the entered book's night, which its PM's facts read."""
         from . import committee  # lazy: this operation reads the committee
 
+        if self.workspace_manifest.purpose == "TRYOUT":
+            if self.review is None or task == "None":
+                return None
+            return self.review.tryout_committee_material(UUID(task))
         if not committee.research_update(
             self.workspace_session.task_control_registry, task, task_required=task_required
         ):
@@ -539,6 +560,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                     )
             finally:
                 REQUEST_PROVENANCE.reset(token)
+            self.work_notes.owe()  # the floor may have closed: its day has come to its word
 
     @staticmethod
     def _stale_confirmation(

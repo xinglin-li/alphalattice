@@ -205,6 +205,26 @@ class RolloutFormat(DomainModel):
     spawn_path: tuple[ShortString, ...]
     parent_key: ShortString
     role_key: ShortString
+    tools_kind: ShortString
+    message_kind: ShortString
+    spawn_tool: ShortString
+    turn_kind: ShortString
+    sandbox_path: tuple[ShortString, ...]
+    read_only_sandbox: ShortString
+
+    def reads_only(self, record: bytes | str) -> bool | None:
+        """Whether a turn's record gives the session a sandbox that may only read; None for a
+        record of another kind."""
+        try:
+            document = json.loads(record)
+            if document[self.kind_key] != self.turn_kind:
+                return None
+            value = document[self.body_key]
+            for key in self.sandbox_path:
+                value = value[key]
+        except (ValueError, RecursionError, LookupError, TypeError):
+            return None
+        return bool(value == self.read_only_sandbox)
 
     def spawn(self, record: bytes | str, session_id: str) -> dict[str, str | None] | None:
         """Project only lineage from an already admitted first record."""
@@ -231,6 +251,30 @@ class RolloutFormat(DomainModel):
             "parent_thread_id": parent,
             "agent_role": role if isinstance(role, str) and 0 < len(role) <= 128 else None,
         }
+
+    def spawn_declaration(self, record: bytes | str) -> tuple[bool, JsonObject | None]:
+        """The spawning tool's declaration in the record that lists a session's tools.
+
+        Returns:
+            Whether the reading ends here, at that list, at a message or at an unreadable
+            record, and the declaration where the list holds one.
+        """
+        try:
+            body = json.loads(record)[self.body_key]
+            kind = body.get(self.kind_key)
+        except (ValueError, RecursionError, LookupError, TypeError, AttributeError):
+            return True, None
+        if kind != self.tools_kind:
+            return kind == self.message_kind, None
+        held = [body]
+        while held:
+            listed = held.pop().get("tools")
+            for tool in listed if isinstance(listed, list) else ():
+                if isinstance(tool, dict):
+                    if tool.get("name") == self.spawn_tool:
+                        return True, tool
+                    held.append(tool)
+        return True, None
 
 
 class TomlSetup(DomainModel):

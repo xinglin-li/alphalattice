@@ -64,7 +64,7 @@ const c={console,URLSearchParams,Date,Number,Math,Set,Map,Object,Array,String,Pr
   document:{hidden:false,addEventListener(){},querySelector:()=>null,activeElement:null,body:{dataset:{page:''},classList:{add(){},remove(){},toggle(){}}}},
   location:{get hash(){return hash.value;},set hash(v){hash.value=v;}},
   history:{replaceState:(_a,_b,url)=>{hash.value=url;},pushState:(_a,_b,url)=>{hash.value=url;}},
-  fetch:fetchMock,matchMedia:()=>({matches:false}),scrollTo(){},
+  fetch:fetchMock,matchMedia:()=>({matches:false}),
   app:{page:'lab',book:null,session:null,input:null,yaml:'',mode:'yaml',tasks:[],inputs:[],compareOther:'',labPane:'declaration'},
   hashParams:()=>new URLSearchParams(hash.value.slice(1)),
   replaceHash:(update)=>{const q=new URLSearchParams(hash.value.slice(1));for(const [k,v] of Object.entries(update))q.set(k,v);hash.value='#'+q;},

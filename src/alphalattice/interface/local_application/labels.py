@@ -9,12 +9,17 @@ identity reads it, so renaming a title moves neither.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, fields
 from functools import cache
 from pathlib import Path
-from typing import Any, Literal, cast, get_args
+from typing import Any, Final, Literal, cast, get_args
+
+from alphalattice.interface.local_application.message_catalog import language_of
 
 _TABLE = Path(__file__).with_name("labels.json")
+_ID: Final = re.compile(r"(?<!\w)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?!\w)", re.ASCII)
+"""How an installed id is spelled, also between Chinese words, which leave no space around it."""
 
 LabelKind = Literal[
     "book_recipe",
@@ -125,6 +130,17 @@ def title(code: str, *, chinese: bool = False) -> str:
     return value.title_zh if chinese else value.title
 
 
+def by_name(text: str) -> str:
+    """An author's words with each installed id as its title, in the language they are written in,
+    and once where the author wrote the title beside it."""
+    chinese = language_of(text) == "zh"
+    for code in {one for one in _ID.findall(text) if label(one)}:
+        name, own = title(code, chinese=chinese), rf"`?(?<!\w){code}(?!\w)`?"
+        beside = rf"{re.escape(name)}\s*(?:[(\uff08]{own}[)\uff09]|{own})"
+        text = re.sub(rf"{beside}|{own}", name, text, flags=re.ASCII)
+    return text
+
+
 def titles_in(answer: object, *, chinese: bool = False) -> dict[str, str]:
     """The title of each installed id an answer names, as a key or a value, in id order.
 
@@ -154,4 +170,13 @@ def titles_in(answer: object, *, chinese: bool = False) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
-__all__ = ["Label", "LabelKind", "LabelTable", "label", "label_table", "title", "titles_in"]
+__all__ = [
+    "Label",
+    "LabelKind",
+    "LabelTable",
+    "by_name",
+    "label",
+    "label_table",
+    "title",
+    "titles_in",
+]

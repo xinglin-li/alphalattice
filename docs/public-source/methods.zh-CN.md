@@ -1,0 +1,72 @@
+# 我们怎么研究，怎么检验
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+
+[English](methods.md)
+
+一个数字能不能信，要看它是怎么来的。下面是 AlphaLattice 在每一步做了什么、防的是哪种自欺。每一行都对应产品里正在运行的代码。
+
+先看五条：
+
+- **试得越多，门槛越高。** 每试一个策略都记一次，挑出来的那个要赢过“碰巧最好”的水平才算通过。
+- **只用当天能知道的数据。** 每个价格、每份财报都记着几点公开，晚于决定时间的一律不用。
+- **跟“什么都不做”比。** 每个策略都和一直拿着同一份名单比，扣掉同样的成本。
+- **重叠的日子不重复算。** 误差按 21 天一段来估，不会因为天数多就显得很准。
+- **说不准就说不准。** 看不出区别的，不算通过。
+
+## 数据
+
+| 做什么 | 怎么做 | 防的是什么 |
+|---|---|---|
+| 名单按日期走 | 某天的名单[只含当天已公开的成分股](../../src/alphalattice/foundation/market_data_ops/sources/membership.py)；用今天的名单时，页面标明“含幸存者偏差” | 只看活下来的公司 |
+| 记下每条数据的公开时间 | 每天的决定以[收盘后两小时](../../src/alphalattice/capabilities/causal_inputs/availability.py)为界，之后才公开的一律不用；财报以公开的时刻为准 | 偷看未来 |
+| 分红、拆股 | 价格按来源的拆股口径保存，[分红和之后的拆股自己算](../../src/alphalattice/foundation/market_data_ops/publication/projection.py)；拆股和分拆分开处理 | 除权被当成大跌 |
+| 可疑价格 | 与拆股比例相近的跳变、五倍以上的跳变，[先拦下再用](../../src/alphalattice/foundation/market_data_ops/sources/price_integrity.py) | 一个错价毁掉一个因子 |
+
+## 因子（自带 53 个）
+
+| 做什么 | 怎么做 | 防的是什么 |
+|---|---|---|
+| 先整理再比较 | [极端值截断，在行业内比较，再标准化](../../src/alphalattice/capabilities/quant/cross_section.py) | 少数股票或某个行业主导结果 |
+| 每天算一次排名相关（IC） | [当天的因子排名，对后面的收益排名](../../src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py) | 只在某几天碰巧好 |
+| 误差考虑重叠 | [Newey–West](../../src/alphalattice/capabilities/validation/screening_statistics.py) | t 值虚高 |
+| 53 个一起校正 | Benjamini–Yekutieli，页面上写出[要过的 t 值](../../src/alphalattice/interface/local_application/factor_page.py) | 测得多总有几个好看 |
+| 方向在训练段定好 | 之后的年份[只检验，不改方向](../../src/alphalattice/foundation/factor_research/evaluation/oos_evidence.py) | 看着答案选方向 |
+| 找出重复的 | [按排名相似度归类](../../src/alphalattice/foundation/factor_research/evaluation/redundancy.py) | 同一件事算两遍 |
+
+## 模型
+
+| 做什么 | 怎么做 | 防的是什么 |
+|---|---|---|
+| 往前滚着考 | 用前三年训练，考后一年，[中间留空档](../../src/alphalattice/investment/alpha_research/experiments/policies.py) | 答案漏进训练 |
+| 和笨办法比 | [Diebold–Mariano 检验](../../src/alphalattice/capabilities/validation/return_model_statistics.py)，对手是历史平均 | 复杂但没用 |
+| 几个候选一起校正 | [Holm](../../src/alphalattice/investment/alpha_research/evaluation/viability.py) | 挑出来的碰巧最好 |
+| 看是否失效 | 最近六个月和之前比，[低过误差的两倍](../../src/alphalattice/investment/alpha_research/evaluation/record.py)就标“衰减” | 靠过去的成绩掩盖近况 |
+| 重新训练后先核对 | 新模型的状态要[落在历次训练的范围里](../../src/alphalattice/investment/alpha_research/evaluation/stability.py) | 新训练的模型偏离原有水平 |
+
+## 组合与风险
+
+| 做什么 | 怎么做 | 防的是什么 |
+|---|---|---|
+| 分三份轮流换 | [每天只动三分之一](../../src/alphalattice/investment/portfolio_strategy_lab/policies/tranche_book.py)；进前 35 名才持有，跌出 70 名才退出 | 频繁进出，成本吃掉收益 |
+| 估波动和相关 | 近期权重更大（0.94 衰减），[相关性做收缩](../../src/alphalattice/investment/risk_research/estimators/covariance.py)（Ledoit–Wolf） | 样本太少，相关性是噪声 |
+| 拆开看风险从哪来 | [市场和行业一块，个股一块](../../src/alphalattice/investment/risk_research/surfaces/decomposition.py) | 看似分散，实际集中在一个方向 |
+| 事后对账 | [预计波动和实际波动的比](../../src/alphalattice/capabilities/portfolio_backtesting/metrics.py) | 风险模型一直偏低 |
+
+## 回测与评判
+
+| 做什么 | 怎么做 | 防的是什么 |
+|---|---|---|
+| 开盘成交，收盘计价 | [持仓随价格漂移](../../src/alphalattice/capabilities/portfolio_backtesting/engine.py)，换手按双边成本扣 | 假装能按收盘价成交 |
+| 每笔交易都计成本 | 策略文件[每边 5 个基点](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py)；组合研究[按每边 5、10、20 个基点各算一遍](../../src/alphalattice/investment/portfolio_strategy_lab/contracts.py) | 成本一高就没了 |
+| 和拿着名单不动比 | [同样的日子、同样的成本](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py) | 大盘涨就当自己厉害 |
+| 门槛随次数上升 | 按试过的文件数调整（[Šidák](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py)） | 三十个里碰巧有一个好 |
+| 最近一年先锁着 | 策略文件[只检验到最新价格的一年之前](../../src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py)，导出给智能体写策略的数据也到那一天为止 | 反复调到刚好好看 |
+| 同一天问两遍 | [打乱顺序再问一次](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_run.py)，答案要一样 | 策略偷偷记住了东西 |
+| 先说把握，再看结果 | 智能体动手前写下成功的概率，[事后打分](../../src/alphalattice/foundation/data_layer/history_file_results.py) | 结果出来才说早知道 |
+
+## 我们不做，或者还没有
+
+- 不算冲击成本和资金容量：资金很大时，结果会偏好。
+- 自带名单的早年部分含幸存者偏差，页面上标明。
+- 收益归因、事件研究、“从哪天起失效”，这一版还没有。
+- 不提供投资建议。这里的每个数字都是研究结果。

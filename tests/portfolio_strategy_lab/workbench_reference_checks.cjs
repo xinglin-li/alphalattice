@@ -25,6 +25,7 @@ const meanings={
   'components.js:CODE_WORDS:COMPLETE':'code wording',
   'components.js:goalReferenceIntegrity:COMPLETE':'nonempty reference integrity',
   'i18n.js:values:COMPLETE':'coverage state wording with recorded shares and review limits',
+  'live-activity.js:delivered:COMPLETE':'a completed goal record: the dated report its own references name, never a verdict on it',
   'live-feature-research.js:contract:PASSED':'required golden examples',
   'live-feature-research.js:held:PASSED':'formula contract admission',
   'live-goals.js:GOAL_STATES:COMPLETE':'record completion',
@@ -36,7 +37,9 @@ const meanings={
   'live-review.js:cycle:COMPLETE':'delivery counts',
   'live-review.js:viewFacts:COMPLETE':'delivery facts',
   'live-views.js:overview:COMPLETE':'a completed goal record: its question no longer titles Home; its outcome is named beside it',
-  'live-workspace.js:HEALTH_STATUS:PASS':'one named data-health check passed, its check id shown beside it'
+  'live-workspace.js:dataAnswer:PASS':'whether the prices can be used: the checks that did not pass, counted of them all',
+  'live-workspace.js:dataRows:PASS':'the checks that did not pass, each by its name',
+  'live-workspace.js:unprepared:COMPLETE':'a completed goal record: a new workspace says again what to ask the agent for'
 };
 assert.deepEqual([...readers].sort(),Object.keys(meanings).sort(),
   'every COMPLETE/PASS reader has a reviewed scope');

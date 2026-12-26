@@ -46,6 +46,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.session_wakes import RoadWake
 from alphalattice.control.task_control.contracts import START_REFUSALS, TaskLifecycle
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
@@ -55,7 +56,9 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     command,
     reflection_offer,
+    worded,
 )
+from alphalattice.interface.local_application.native_usage import HOST_CODEX
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_dispatch_invocation,
@@ -171,16 +174,19 @@ _EVENTS: Final[
     "road.ended": (("outcome",), "optional", True),
     "road.settled": ((), "none", True),
     "road.answer": (("folder", "digest"), "none", True),
+    "road.wake": (("state",), "optional", True),
 }
 """Each road event's required attributes, its text and whether it commits at once: an approval,
 a decision, an end and an answer received are what no record can rebuild. An answer its thread
 accepted carries that answer as its text in its own version (`ROAD_ANSWER_TEXT_VERSION`), which
 the log installs at its first use, so a log an earlier Host made takes it beside its textless
-rows (`RoadState.accepted`)."""
+rows (`RoadState.accepted`). A wake is recorded only when it is held, and once more when it is
+sent or settled, so a Host that stopped in between decides it again."""
 
-_SUBMITTER: Final = ("agent_vendor", "agent_session", "goal_id")
-"""What an inbox entry or an approval keeps of its request's declared sender: references, never
-authority."""
+READS_ONLY: Final = "session_reads_only"
+_SUBMITTER: Final = ("agent_vendor", "agent_session", "goal_id", READS_ONLY)
+"""What an inbox entry or an approval keeps of its request's declared sender: references, and
+whether its session may only read, never authority."""
 
 
 def declared_sender() -> dict[str, str]:
@@ -188,6 +194,8 @@ def declared_sender() -> dict[str, str]:
     delegation, which no road carries."""
     provenance = REQUEST_PROVENANCE.get()
     sent = {} if provenance is None else provenance.subject()
+    if provenance is not None and provenance.reads_only:
+        sent[READS_ONLY] = "1"
     return {key: sent[key] for key in _SUBMITTER if key in sent}
 
 
@@ -979,6 +987,23 @@ class RoadLedger:
         attrs = {"checkpoint_seq": checkpoint_seq, "advancing": True, **requester}
         self._record("road.decided", road_id, attrs, dict(decision), actor="agent")
 
+    def wake(self, road_id: str, state: str, wake: RoadWake | None = None) -> None:
+        """Record a road's wake: HELD with the wake, then what became of it."""
+        self._record("road.wake", road_id, {"state": state}, wake and list(wake))
+
+    def held_wakes(self) -> dict[str, RoadWake]:
+        """Each road's wake a stopped Host still held."""
+        log = self._log()
+        if log.lineage("event_type", "road.wake") is None:
+            return {}
+        rows = log.read(
+            "SELECT e.subject_id, t.text, max(e.seq) FROM event e"
+            " LEFT JOIN event_text t ON t.seq = e.seq WHERE e.type = 'road.wake'"
+            " AND e.subject_kind = ? AND e.workspace_id = ? GROUP BY e.subject_id",
+            (_SUBJECT, self.workspace_id),
+        )  # beside max(), SQLite reads the other columns from that same row
+        return {road: RoadWake(*json.loads(text)) for road, text, _ in rows if text is not None}
+
     def settled(self, road_id: str) -> None:
         """Settle an advance whose answer matches the checkpoint already recorded."""
         self._record("road.settled", road_id, {}, actor="host")
@@ -1146,6 +1171,7 @@ class Roads:
         wake: Mapping[str, Any] | None,
         wait_seconds: float | None,
         caller: OperationCaller,
+        unasked: bool = False,
     ) -> dict[str, Any]:
         """Approve or join the road, let it advance, and answer at its checkpoint or at the bound.
 
@@ -1159,7 +1185,10 @@ class Roads:
         answers once the road moves past it, or STILL_RUNNING at its bound, so a lead that sent
         every answer a checkpoint awaits waits in one call for the next. Named while the road
         still waits on the caller's own step there, it answers the stall `road.caller_step_owed`
-        with that step."""
+        with that step.
+
+        A step nobody was asked to approve (`unasked`) moves the first use's own review alone:
+        any other, or a new one, is refused before anything is written."""
         deadline = monotonic() + min(wait_seconds or _WAIT_SECONDS, CEILING)
         past = checkpoint if decision is None else None
         requester = declared_sender()
@@ -1184,11 +1213,16 @@ class Roads:
                     if joined is not None
                     else self.ledger.selected(spec, inputs, requester)
                 )
-                if fresh := road_id is None:
-                    road_id = self.ledger.approve(
-                        spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
-                    )
+                fresh = road_id is None
                 late = {k: v for k, v in inputs.items() if k in spec.late}  # a join's late ones
+            if unasked and not self.operations.goals.own_review(
+                None if road_id is None else self.ledger.read(road_id)
+            ):
+                return refused("goal.lead_step_not_covered")
+            if road_id is None:
+                road_id = self.ledger.approve(
+                    spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
+                )
             if not fresh and late and (stopped := self._amend(road_id, late)) is not None:
                 return stopped
             state = self.ledger.read(road_id)
@@ -1618,6 +1652,11 @@ class Roads:
                     )
             elif digest not in state.received.get(named, frozenset()):
                 return False
+        # The answer is a helper's; the session it works for waits for it in its own turn.
+        if (observer := self.operations.observer) is not None and (
+            state.requester.get("agent_vendor") == HOST_CODEX
+        ):
+            observer.session_worked(state.requester["agent_session"])
         self._queue_advance(road_id)  # a replay too: the road files what it holds once free
         return True
 
@@ -1820,11 +1859,14 @@ class Roads:
             else:
                 seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
                 checkpoint = (seq, kind, step, refs)
-        if checkpoint is not None:
-            answer = _answer(state, checkpoint, spec)
-        else:
-            answer = self._ended(self.ledger.read(state.road_id) or state)
-        self._wake(state, kind, answer)
+            current = self.ledger.read(state.road_id) or state
+            if checkpoint is not None:
+                answer = _answer(state, checkpoint, spec)
+            else:
+                answer = self._ended(current)
+            # A call that waits on this answer reads it under the same lock: never before its wake
+            # is there for that read to settle.
+            self._wake(current, kind, answer)
         return answer
 
     def _decide(
@@ -2049,23 +2091,20 @@ class Roads:
         held = answer["checkpoint"]
         return {**answer, "checkpoint": {**held, **spec.asked(chain, held)}}
 
-    def _wake(self, state: RoadState, kind: str, answer: Mapping[str, Any] | None = None) -> None:
+    def _wake(self, state: RoadState, kind: str, answer: Mapping[str, Any]) -> None:
         """Queue the road's Codex wake once, at the answer it waits for: a Host-authored line on
         the activity's wake sender, through the Host's own Codex. A refusal's line names the
-        requests it owes before its retry, since a bare run there walks the refused step again."""
-        observer = self.operations.observer
-        if observer is None:
-            return
-        with self._lock:  # a wake registered while this walk ran is read with its checkpoint
-            current = self.ledger.read(state.road_id)
-        thread = ((current or state).wake or {}).get("thread")
-        if not thread:
+        requests it owes before its retry, since a bare run there walks the refused step again.
+        Under the owner's lock, on the state read with that answer, so a wake registered while its
+        walk ran counts."""
+        observer, thread = self.operations.observer, (state.wake or {}).get("thread")
+        if observer is None or not thread:
             return
         line = (
             f"The road {state.road} reached {kind}. "
             f"Read it with: alphalattice road run --road-id {state.road_id}"
         )
-        if answer is not None and answer.get("outcome") == REFUSED_AT_START:
+        if answer.get("outcome") == REFUSED_AT_START:
             owed = [
                 command(request, prefix=("alphalattice",))
                 for request in answer["next_requests"].values()
@@ -2075,17 +2114,13 @@ class Roads:
                 "Task it was given was refused at its start and will never run."
                 + (f" Send: {'; '.join(owed)}." if owed else "")
             )
-        elif kind == "REFUSED" and answer is not None:
+        elif kind == "REFUSED":
             owed = [
                 command(request, prefix=("alphalattice",))
                 for name, request in answer["next_requests"].items()
                 if name != "run"
             ]
-            if (
-                current is not None
-                and current.checkpoint
-                and _stops(self.specs.get(state.road), current.checkpoint)
-            ):
+            if state.checkpoint and _stops(self.specs.get(state.road), state.checkpoint):
                 line = (
                     f"The road {state.road} stopped ({answer['failure_code']}). "
                     f"Read it with: alphalattice road run --road-id {state.road_id}"
@@ -2096,7 +2131,9 @@ class Roads:
                     + (f"Send first: {'; '.join(owed)}. " if owed else "")
                     + f"Then try it again: alphalattice road run --road-id {state.road_id}"
                 )
-        observer.queue_road_wake(str(thread), line)
+        goal, checkpoint = state.requester.get("goal_id"), answer.get("checkpoint_seq")
+        wake = RoadWake(str(thread), line, checkpoint, goal)
+        observer.queue_road_wake(state.road_id, wake)
 
     def _still_running(
         self, road_id: str, *, waked: bool = False, past: int | None = None
@@ -2257,7 +2294,11 @@ def _awaited_folders(
         str(each)
         for each in (held[3] or {}).get("answer_folders") or ()
         if (key := _folder_key(str(each))) not in state.accepted
-        and ((now := folder_answer(str(each))) is None or state.inbox.get(key) != now[1])
+        and (
+            key not in state.inbox
+            or (now := folder_answer(str(each))) is None
+            or state.inbox[key] != now[1]
+        )
     ]
 
 
@@ -2298,7 +2339,8 @@ def _next_requests(
     state: RoadState,
     held_at: tuple[int, str, str, dict[str, Any] | None],
     spec: RoadSpec | None,
-    missing: bool = False,
+    awaited: list[str],
+    missing: bool,
 ) -> dict[str, Any]:
     """The step `_NEXT_MOVER` names the checkpoint's mover owes, then the run that reads past it.
     ANSWERS are its readers' to send, each by its bundle's own route, which the road receives as
@@ -2311,9 +2353,8 @@ def _next_requests(
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": state.road_id}
     owed: dict[str, Any] = {}
     mover, step = _NEXT_MOVER[kind]
-    answers = spec is not None and _resumes_at(spec, held_at) is not None
-    if mover == "CALLER" and step == "ANSWERS" and answers and missing:
-        for at, folder in enumerate(_awaited_folders(state, held_at), start=1):
+    if mover == "CALLER" and step == "ANSWERS" and missing:
+        for at, folder in enumerate(awaited, start=1):
             owed[f"answer_{at}"] = {
                 "operation": "AGENT_ANSWER_SUBMIT",
                 "bundle_directory": folder,
@@ -2392,6 +2433,12 @@ def _answer(
     checkpoint = refs or {}
     if kind == "JUDGEMENT":
         checkpoint = _analyst_checkpoint(checkpoint)
+    awaited = (
+        _awaited_folders(state, held_at)
+        if spec is not None and _resumes_at(spec, held_at) is not None
+        else []
+    )
+    requests = _next_requests(state, held_at, spec, awaited, missing)
     answer: dict[str, Any] = {
         "status": kind,
         **_checkpoint_offer(checkpoint),
@@ -2400,8 +2447,15 @@ def _answer(
         "step": step,
         "checkpoint_seq": seq,
         "checkpoint": checkpoint,
-        "next_requests": _next_requests(state, held_at, spec, missing),
+        "next_requests": requests,
     }
+    if awaited:
+        answer["next_templates"] = {
+            "run": {
+                "request": requests.pop("run"),
+                "condition": worded("road.run_after_receipts"),
+            }
+        }
     if kind == "REFUSED":
         answer["failure_code"] = (refs or {}).get("failure_code") or "road.step_stopped"
         if answer["failure_code"] == "road.step_stopped":  # no answer named a code of its own
@@ -2444,6 +2498,7 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
                     wake=wake,
                     wait_seconds=request.wait_seconds,
                     caller=call.caller,
+                    unasked=(sent := REQUEST_PROVENANCE.get()) is not None and sent.lead_step,
                 )
                 given = request.road_inputs or {}
                 road_id = answer.get("road_id")

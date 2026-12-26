@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from io import BytesIO
 
 import pytest
@@ -18,7 +19,7 @@ from devtools.evaluation import (
     TraceEvent,
     grade,
 )
-from devtools.evaluation.forms import fork_steps, indexed_samples
+from devtools.evaluation.forms import indexed_samples, recorded_refusals
 
 
 @pytest.mark.proves("evaluation.replay_backups_follow_maintenance_receipts")
@@ -152,30 +153,38 @@ def test_indexed_samples_keep_recorded_calls_together_until_capture(tmp_path):
     "case,refusal",
     [
         ("admitted", None),
-        ("absent", "fork_transcript_absent"),
-        ("changed", "fork_transcript_changed"),
-        ("renamed", "step_fork.not_a_session_transcript"),
-        ("folder-gone", "fork_folder_absent"),
-        ("agent-file-gone", "fork_agent_file_absent"),
-        ("held-out-unflagged", "fork_held_out"),
+        ("retry-same-command", None),
+        ("absent", "recorded transcript absent"),
+        ("changed", "recorded transcript changed"),
+        ("renamed", "recorded transcript names another session"),
+        ("held-out-unflagged", "held-out refusal split needs explicit opt-in"),
         ("one-run-in-two-splits", "index_origin_split"),
-        ("missing-key", "key_request_not_later"),
-        ("failed-key", "fork_key_unproved"),
-        ("wrong-verb", "fork_key_mismatch"),
-        ("wrong-argument", "fork_key_mismatch"),
-        ("wrong-exact", "fork_key_mismatch"),
-        ("unproved-refusal", "fork_request_unproved"),
+        ("missing-key", "later recorded response did not succeed"),
+        ("failed-key", "later recorded response did not succeed"),
+        ("wrong-verb", "recorded recovery key differs"),
+        ("wrong-argument", "recorded recovery key differs"),
+        ("wrong-exact", "recorded recovery key differs"),
+        ("wrong-folder", "recorded folder differs"),
+        ("recovery-in-another-folder", None),
+        ("recovery-asks-for-help", "recorded recovery key differs"),
+        ("unproved-refusal", "recorded product refusal not proved"),
     ],
 )
-def test_fork_step_index_reads_only_admitted_recordings(tmp_path, case, refusal):
+def test_recorded_refusals_replay_without_an_agent(tmp_path, case, refusal):
     folder = tmp_path / "fresh"
-    if case != "folder-gone":
-        folder.mkdir()
-        (folder / ("AGENTS.md" if case == "agent-file-gone" else "CLAUDE.md")).touch()
     transcript = tmp_path / ("renamed.jsonl" if case == "renamed" else "session.jsonl")
     rows = []
+    retried = "g1" if case == "retry-same-command" else "g2"
+    elsewhere, moved = case == "recovery-in-another-folder", tmp_path / "moved"
+    if elsewhere:  # it names g2 whole, in the folder that this call ran from
+        retried = (moved / "g2").as_posix()
+    if case == "recovery-asks-for-help":
+        retried = "g2 --help"
     for n, (request, command) in enumerate(
-        (("refused", "alphalattice goal show g1"), ("corrected", "alphalattice goal show g2"))
+        (
+            ("refused", "alphalattice goal show g1"),
+            ("corrected", f"alphalattice goal show {retried}"),
+        )
     ):
         refused = (n == 0 and case != "unproved-refusal") or (n == 1 and case == "failed-key")
         answer = {"surface_version": "1", "outcome": "REFUSED" if refused else "OK"}
@@ -188,7 +197,7 @@ def test_fork_step_index_reads_only_admitted_recordings(tmp_path, case, refusal)
                     "timestamp": f"2026-12-22T03:00:0{2 * n}+00:00",
                     "sessionId": "session",
                     "uuid": "row" if n == 0 else "later",
-                    "cwd": str(folder),
+                    "cwd": str(moved if elsewhere and n else folder),
                     "message": {
                         "content": [
                             {
@@ -240,7 +249,7 @@ def test_fork_step_index_reads_only_admitted_recordings(tmp_path, case, refusal)
         "id": "step-a",
         "target": {
             "verb": "Bash:alphalattice goal show",
-            "argument": "g2",
+            "argument": None if case == "retry-same-command" else "g2",
             "exact": None,
             "request": "corrected",
         },
@@ -254,6 +263,8 @@ def test_fork_step_index_reads_only_admitted_recordings(tmp_path, case, refusal)
         row["target"]["argument"] = "g3"
     if case == "wrong-exact":
         row["target"]["exact"] = ["g2"]
+    if case == "wrong-folder":  # the key names no path, so nothing else reads the folder
+        metadata["setup"]["folder"] = str(tmp_path / "other")
     rows = [row]
     if case == "one-run-in-two-splits":
         rows.append(
@@ -266,8 +277,8 @@ def test_fork_step_index_reads_only_admitted_recordings(tmp_path, case, refusal)
     index = tmp_path / "index.jsonl"
     index.write_text("".join(json.dumps(each) + "\n" for each in rows), encoding="utf-8")
     if refusal is None:
-        (step,) = fork_steps(index, split)
-        assert (step.id, step.transcript, step.at, step.request, step.key_request) == (
+        (step,) = recorded_refusals(index, split)
+        assert (step.id, step.transcript, step.at, step.request, step.recovery_request) == (
             "step-a",
             transcript,
             "row",
@@ -277,9 +288,107 @@ def test_fork_step_index_reads_only_admitted_recordings(tmp_path, case, refusal)
         assert indexed_samples(index, split=split) == ()
         return
     with pytest.raises(ValueError, match=refusal):
-        fork_steps(index, split)
+        recorded_refusals(index, split)
     if case == "held-out-unflagged":
-        assert [step.id for step in fork_steps(index, split, held_out=True)] == ["step-a"]
+        assert [step.id for step in recorded_refusals(index, split, held_out=True)] == ["step-a"]
+
+
+@pytest.mark.proves("evaluation.sample_index_groups_stay_in_one_split")
+@pytest.mark.parametrize(
+    "case,refusal",
+    [
+        ("own-output", None),
+        ("json-output", None),
+        ("json-other-exit", "recorded product refusal not proved"),
+        ("rival-ended", None),
+        ("rival-live", "recorded product refusal not proved"),
+        ("rival-yielded", "recorded product refusal not proved"),
+        ("rival-wait-error", "recorded product refusal not proved"),
+        ("another-cells-result", "recorded product refusal not proved"),
+        ("part-of-the-output", "recorded product refusal not proved"),
+        ("two-commands", "recorded product refusal not proved"),
+        ("two-cells", "recorded product refusal not proved"),
+        ("output-before-the-end", "recorded product refusal not proved"),
+        ("could-not-run", "recorded product refusal not proved"),
+    ],
+)
+def test_a_codex_result_counts_for_the_cell_whose_own_output_holds_it(tmp_path, case, refusal):
+    """regression: the report's reader gives a command to the latest open call,
+    which is no proof that the call ran it."""
+    rows = [{"type": "session_meta", "payload": {"id": "lead", "cwd": str(tmp_path)}}]
+
+    def add(second, **payload):
+        at = f"2026-12-22T03:00:{second:02d}+00:00"
+        rows.append({"type": "response_item", "timestamp": at, "payload": payload})
+
+    def cell(call, second, answer=None):
+        add(second, type="custom_tool_call", call_id=call, name="exec", input="run()")
+        if call != "beside":  # its usage record ends a model response
+            rows.append(rows[-1] | {"type": "token_usage_record", "payload": {}})
+        if answer is not None:
+            ends(call, second + 3, answer)
+
+    def ends(call, second, answer):
+        ended = "failed" if case == "could-not-run" and call == "refused" else "completed"
+        head = "" if answer.startswith("Script running") else f"Script {ended}\nOutput:\n"
+        said = [{"type": "input_text", "text": head + answer}]
+        add(second, type="custom_tool_call_output", call_id=call, output=said)
+
+    def ran(second, command, answer, recorded=None):
+        began = 1000 * datetime.fromisoformat(f"2026-12-22T03:00:{second:02d}+00:00").timestamp()
+        item = {"type": "CommandExecution", "id": f"item-{second}", "exit_code": 0}
+        item |= {"command": ["bash", "-c", command], "aggregated_output": answer}
+        times = {"started_at_ms": began, "completed_at_ms": began}
+        add(recorded or second, type="item_completed", item=item, **times)
+
+    refused = json.dumps({"surface_version": "1", "outcome": "REFUSED", "failure_code": "g.absent"})
+    shown = {
+        "json-output": json.dumps({"exit_code": 0, "output": refused}),
+        "json-other-exit": json.dumps({"exit_code": 1, "output": refused}),
+        "another-cells-result": "another command's text",
+        "part-of-the-output": refused + "\nand more",
+    }.get(case, refused)
+    if case.startswith("rival"):
+        cell("rival", 1)
+        if case != "rival-live":
+            ends("rival", 2, "done" if case == "rival-ended" else "Script running with cell ID 7")
+    if case == "rival-wait-error":  # the wait ended, and not the cell it asked about
+        add(4, type="function_call", call_id="wait", name="wait", arguments='{"cell_id": "7"}')
+        add(5, type="function_call_output", call_id="wait", output="wait timed out")
+    if case == "two-cells":  # of one response, and over before the command began
+        cell("beside", 9)
+        ends("beside", 10, "done")
+    cell("refused", 10, shown)
+    if case != "could-not-run":
+        late = 14 if case == "output-before-the-end" else None
+        ran(11, "alphalattice goal show g1", refused, late)
+    if case == "two-commands":
+        ran(12, "alphalattice goal show g1", refused)
+    if case == "rival-live":
+        ends("rival", 15, "done")
+    if case == "rival-yielded":
+        add(16, type="function_call", call_id="wait", name="wait", arguments='{"cell_id": "7"}')
+        ends("wait", 17, "done")
+    accepted = json.dumps({"surface_version": "1", "outcome": "OK"})
+    cell("corrected", 20, accepted)
+    ran(21, "alphalattice goal show g2", accepted)
+    rows[1:] = sorted(rows[1:], key=lambda row: row["timestamp"])
+    transcript, index = tmp_path / "rollout.jsonl", tmp_path / "index.jsonl"
+    encoded = "".join(json.dumps(row) + "\n" for row in rows).encode()
+    transcript.write_bytes(encoded)
+    sealed = {"path": str(transcript), "blake3": whole_digest(BytesIO(encoded))}
+    setup = {"kind": "fork-step", "host": "codex", "at": "refused", "request": "refused"}
+    setup |= {"folder": str(tmp_path), "transcript": sealed}
+    grouped = {"origin_run": "run", "split_group": "run", "split": "development"}
+    metadata = {"dataset_version": 1, "level": "step", "source": "recorded", "setup": setup}
+    target = {"verb": "Bash:alphalattice goal show", "argument": "g2", "exact": None}
+    row = {"id": "a", "target": target | {"request": "corrected"}, "metadata": metadata | grouped}
+    index.write_text(json.dumps(row) + "\n", "utf-8")
+    if refusal is None:
+        assert [step.id for step in recorded_refusals(index, "development")] == ["a"]
+        return
+    with pytest.raises(ValueError, match=refusal):
+        recorded_refusals(index, "development")
 
 
 def test_acquisition_protocol_rejects_missing_nonfinite_and_contradictory_fields():

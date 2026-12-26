@@ -23,8 +23,9 @@ of those failing refuses before a single owner is called.
 **The session is the person's.** The cookie is issued only at the launch URL, which
 carries a key the Host holds in memory and prints and opens for the person; the
 token is read back only by a request that already holds the cookie. A local
-program that knows the port reads the projections, as any reader may, but cannot
-take an operation only a person may take (HB).
+program that knows the port learns that a Host is here and nothing of its
+workspace: every other answer needs the cookie or the client's token, and the
+client's token never takes an operation only a person may take (HB).
 
 **Nothing leaves the machine.** Assets are inlined from local files, the CSP
 forbids every remote origin including `connect-src`, and there is no font,
@@ -40,28 +41,32 @@ supply chain.
 from __future__ import annotations
 
 import base64
+import html
 import json
 import os
 import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from email.message import Message
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BufferedReader
 from pathlib import Path
 from select import select
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
+from alphalattice.capabilities.domain_contracts.page_frame import page_frame
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RELEASE_ROUTE_COMMANDS,
     ResponseCommands,
+    WorkspacePurpose,
     command_prefix,
 )
 from alphalattice.interface.local_application.call_span import (
@@ -74,6 +79,7 @@ from alphalattice.interface.local_application.call_span import (
 )
 from alphalattice.interface.local_application.cli_contract import (
     BINDING_NOTICE,
+    BROWSER_LANGUAGE,
     CLIENT_HEADER,
     CONTROL_OPERATIONS,
     INSTANCE_HEADER,
@@ -83,6 +89,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     WORKBENCH_LINK_PATH,
     WORKSPACE_HEADER,
+    WORKSPACE_PURPOSE_HEADER,
     RequestProvenance,
     command_table,
     error_projection,
@@ -142,11 +149,15 @@ SESSION_COOKIE = "alphalattice_local_session"
 SESSION_HEADER = "X-Alphalattice-Session"
 LAUNCH_PATH = "/launch"
 """The one route that issues the session cookie, with the Host's launch key."""
+LIVENESS_PATH: Final = "/api/liveness"
+"""A loopback probe answers only for this Host instance."""
 REOPEN_FROM_LAUNCH_URL = "REOPEN_FROM_LAUNCH_URL"
 """The way on from a refused session: open the launch URL the Host printed."""
 OPEN_THE_WORKBENCH: Final = catalog_words()["host.open_the_workbench"]["en"]
 """The step after a launch with `--no-browser`, and in each agent Session's first answer
 (`workbench`): the person watches the Workbench."""
+OPEN_THE_REPORT: Final = catalog_words()["host.open_the_report"]["en"]
+"""The step with a completed Goal's link: its report opens there, and the reply ends with it."""
 
 
 """The token travels in both a cookie and a header.
@@ -156,6 +167,21 @@ forgery this is here to stop. A header alone survives, but only same-origin
 script can set it -- so requiring both means a page on another origin can supply
 at most one of them.
 """
+
+
+_DATED_REPORT: Final = (
+    "review_publication_hash",
+    "update_task_id",
+    "update_publication_hash",
+    "position_basis",
+)
+"""What a reference names when it is a day's reviewed positions, as the Workbench opens them."""
+
+
+def _names_a_dated_report(closed: Mapping[str, Any]) -> bool:
+    """Whether a closed Goal's own references name a reviewed day, whose report its page opens."""
+    rows = (closed.get("report") or {}).get("references") or ()
+    return any(all(row["reference"]["request"].get(name) for name in _DATED_REPORT) for row in rows)
 
 
 def session_cookie_name(port: int) -> str:
@@ -173,6 +199,7 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "img-src 'self' data:",
         "font-src 'self'",
         "connect-src 'self'",
+        "frame-src 'self'",
         "form-action 'self'",
         "frame-ancestors 'none'",
         "base-uri 'none'",
@@ -182,7 +209,8 @@ CONTENT_SECURITY_POLICY = "; ".join(
 """`default-src 'none'` and then only what the page actually uses.
 
 `connect-src 'self'` is the load-bearing one: it is what makes "no telemetry" a
-property of the page rather than a promise about its author.
+property of the page rather than a promise about its author. `frame-src 'self'` lets the
+Workbench show a day's report, the one answer that lets itself be framed (`framed`).
 """
 
 
@@ -205,7 +233,7 @@ class Route:
     mutates: bool = False
     external_client: bool = False
     session: bool = False
-    """A read that answers only the browser holding the session cookie."""
+    """A browser-only read, such as the one that hands the Workbench its session token."""
     otlp: tuple[str, str] | None = None
     """Native signal and catalog workspace id, supplied together by the serving Host."""
     traced: bool = True
@@ -236,6 +264,10 @@ class LocalWebResponse:
     cache_control: str | None = None
     location: str | None = None
     """Where a redirect sends the browser (the launch route only)."""
+    told: Callable[[], None] | None = field(default=None, compare=False, repr=False)
+    """Run once the client has this answer: what it told the client's session."""
+    framed: bool = False
+    """Whether this origin's own pages may frame the answer; no other origin ever may."""
     """How long a browser may keep this response; `None` is `no-store`.
 
     Every API answer and the host page are `no-store`: the product's state is
@@ -246,11 +278,22 @@ class LocalWebResponse:
     """
     """A route-specific policy, when the default one would break the artifact.
 
-    Used by exactly one route: the sealed report page carries its stylesheet
+    Used by the report routes alone: a sealed report page carries its stylesheet
     inline, and `style-src 'self'` forbids that. The answer is not to relax the
     policy for the whole service -- it is to let that response name the exact
     style it contains, by hash.
     """
+
+    @classmethod
+    def report(cls, workspace: Path, sealed_html: str) -> LocalWebResponse:
+        """Serve a saved report with its workspace frame and exact style policy."""
+        page = page_frame(workspace, sealed_html)
+        return cls(
+            HTTPStatus.OK,
+            page.encode("utf-8"),
+            "text/html; charset=utf-8",
+            content_security_policy=report_policy(page),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +317,7 @@ class AdmittedRequest:
     otlp_encoding: str = "identity"
     """The W3C `traceparent` and `baggage` headers the client sent, for its step's span."""
     language: Literal["en", "zh"] = "en"
+    browser_language: Literal["en", "zh"] | None = None
     call: CallSpan | None = None
     """The CLI invocation an external request comes from, whose span its step is under."""
 
@@ -334,15 +378,21 @@ class LocalWebApplication:
     launch_key: str = field(default_factory=_launch_key, repr=False)
     """Held in memory and put only in the launch URL; never on disk or in an answer. A detached
     launch makes it and hands it over in `LAUNCH_KEY_VARIABLE`, taken from the environment once."""
+    page_seen: float = field(default=float("-inf"), init=False, repr=False)
+    """When a page holding this Host's own session last asked it for anything."""
     offered: set[tuple[str, str]] = field(default_factory=set, init=False, repr=False)
     """The agent Sessions whose first answer offered the Workbench, once each per run."""
     offer_keys: set[str] = field(default_factory=set, init=False, repr=False)
     """The launch keys those offers carry: each opens the Workbench once, never the Host's key."""
+    used_keys: set[str] = field(default_factory=set, init=False, repr=False)
+    """Those keys once spent: pressed again, a link opens its page to the browser already signed
+    in, and to no other."""
     _offers: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     external_token: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
     external_instance: str = field(default_factory=lambda: secrets.token_hex(16))
     external_workspace_id: str | None = None
     workspace: Path | None = field(default=None, repr=False)
+    workspace_purpose: WorkspacePurpose | None = None
     cookie_name: str = field(default=SESSION_COOKIE, init=False, repr=False)
     routes: dict[tuple[str, str], Route] = field(
         default_factory=lambda: {
@@ -366,6 +416,14 @@ class LocalWebApplication:
     wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
+    session_asking: Callable[[str], AbstractContextManager[None]] | None = field(
+        default=None, repr=False
+    )
+    """Held around each request of a Codex session until its answer is sent."""
+    session_told: Callable[[str, dict[str, Any]], Callable[[], None] | None] | None = field(
+        default=None, repr=False
+    )
+    """What an answer tells the Codex session that asked, to settle once it is sent."""
     ingress: threading.BoundedSemaphore = field(
         default_factory=lambda: threading.BoundedSemaphore(INGRESS_CAPACITY), init=False, repr=False
     )
@@ -397,8 +455,8 @@ class LocalWebApplication:
             path: The exact route path.
             mutates: Whether the handler may write product state.
             external_client: Whether the external client may call it.
-            session: Whether a read answers only the browser holding the session
-                cookie (the session read, which hands that browser its token).
+            session: Whether a read is browser-only and accepts the session cookie
+                alone as its credential (the session read hands that browser its token).
             otlp: Native signal and the Host's catalog workspace id, separate from its header key.
             traced: Whether a client's call opens a step span (a call's own end does not).
             workspace_admission: Whether the transport handles workspace admission for the route.
@@ -480,7 +538,9 @@ class LocalWebApplication:
             ):
                 return "local_web.external_workspace_or_instance_mismatch"
             token = headers.get(CLIENT_HEADER, "")
-            if not token or not secrets.compare_digest(token, self.external_token):
+            if not token or not secrets.compare_digest(
+                token.encode(), self.external_token.encode()
+            ):
                 return "local_web.external_token_invalid"
             if mutates and headers.get("Content-Type", "").split(";")[0].strip().lower() not in (
                 {"application/json", "application/x-protobuf"} if otlp else {"application/json"}
@@ -525,6 +585,19 @@ class LocalWebApplication:
             return "local_web.session_token_invalid"
         return None
 
+    def _signed_in(self, headers: Mapping[str, str]) -> bool:
+        """Whether the request holds the cookie the launch URL set."""
+        held = headers.get("Cookie")
+        cookie = _cookie(held, self.cookie_name) or _cookie(held, SESSION_COOKIE) or ""
+        return secrets.compare_digest(cookie.encode(), self.session_token.encode())
+
+    def knows(self, headers: Mapping[str, str]) -> bool:
+        """Whether an answer may speak of the workspace: to its own browser, or its client."""
+        token = headers.get(CLIENT_HEADER, "")
+        return self._signed_in(headers) or secrets.compare_digest(
+            token.encode(), self.external_token.encode()
+        )
+
     # -------------------------------------------------------------- serving
 
     def preflight(
@@ -542,15 +615,28 @@ class LocalWebApplication:
         if method == "GET" and path == LAUNCH_PATH:
             return self._launch(parsed.query, headers)
         asset = self.assets.get(path) if method == "GET" else None
+        liveness = method == "GET" and path == LIVENESS_PATH
         route = self.routes.get((method, path))
-        if asset is None and route is None and self.withheld is None:
+        signed_in = self._signed_in(headers)
+        if asset is not None and route is not None:
+            # The shell: its route says which workspace this is, to the signed-in browser alone.
+            asset, route = (None, route) if signed_in else (asset, None)
+        if asset is None and not liveness and route is None and self.withheld is None:
             return self._refuse(HTTPStatus.NOT_FOUND, "local_web.route_unknown")
+        mutates = bool(route and route.mutates)
+        # Anonymous GETs are the static Workbench shell and assets, plus the instance probe.
+        # Even the temporary upgrade Host's withheld reply may describe workspace progress.
+        read_needs_session = asset is None and not liveness and not mutates
+        external = bool(route and route.external_client)
+        client_read = (
+            read_needs_session and not (route and route.session) and CLIENT_HEADER in headers
+        )
         refusal = self._authorised(
             method=method,
             headers=headers,
-            mutates=bool(route and route.mutates),
-            external_client=bool(route and route.external_client),
-            session=bool(route and route.session),
+            mutates=mutates,
+            external_client=external or client_read,
+            session=read_needs_session,
             otlp=bool(route and route.otlp),
         )
         if refusal is not None:
@@ -558,8 +644,16 @@ class LocalWebApplication:
             return self._refuse(
                 HTTPStatus.FORBIDDEN,
                 refusal,
-                next_action=REOPEN_FROM_LAUNCH_URL if route and route.session else None,
+                next_action=REOPEN_FROM_LAUNCH_URL if read_needs_session and not external else None,
             )
+        if liveness:
+            return LocalWebResponse(
+                HTTPStatus.OK,
+                json.dumps({"status": "HOST_HERE", "instance": self.external_instance}).encode(),
+                "application/json; charset=utf-8",
+            )
+        if signed_in:
+            self.page_seen = time.monotonic()
         if asset is None and route is None and self.withheld is not None:
             withheld = self.withheld()
             refused = self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, str(withheld["failure_code"]))
@@ -580,12 +674,12 @@ class LocalWebApplication:
             )
         try:
             # An external client may name its agent session and a goal (OP13).
-            external = route is not None and route.external_client
             provenance = request_provenance(headers) if external else None
             call = request_call(headers) if external else None
         except ValueError as error:
             self.refusals += 1
             return self._refuse(HTTPStatus.BAD_REQUEST, str(error))
+        language: Literal["en", "zh"] = "zh" if headers.get(LANGUAGE_HEADER) == "zh" else "en"
         return AdmittedRequest(
             route=route,
             asset=asset,
@@ -594,7 +688,8 @@ class LocalWebApplication:
             # The session cookie is issued at the launch URL alone (`_launch`).
             issues_session=False,
             provenance=provenance,
-            language="zh" if external and headers.get(LANGUAGE_HEADER) == "zh" else "en",
+            language=language if external else "en",
+            browser_language=language if route is not None and not external else None,
             call=call,
             trace=tuple(  # header names are case-insensitive; a client may send `Traceparent`
                 (name.lower(), value)
@@ -610,18 +705,17 @@ class LocalWebApplication:
 
         The key reaches only the browser the Host opened (and the person who reads
         the printed URL); the answer sets the cookie and sends the browser on to
-        the Workbench, which reads its token with that cookie. Any other key, or
-        none, is refused with the way on.
+        the Workbench, which reads its token with that cookie. A link the Host offered
+        and a browser spent opens again for the browser that holds the session, and
+        sets nothing there. Any other key, or none, is refused with the way on.
         """
         refusal = self._authorised(method="GET", headers=headers, mutates=False)
         keys = parse_qs(query).get("key", [])
-        if refusal is None and (
-            len(keys) != 1
-            or (
-                not secrets.compare_digest(keys[0].encode(), self.launch_key.encode())
-                and not self._spent_offer(keys[0])
-            )
-        ):
+        key = keys[0] if refusal is None and len(keys) == 1 else None
+        opens = key is not None and (
+            secrets.compare_digest(key.encode(), self.launch_key.encode()) or self._spent_offer(key)
+        )
+        if refusal is None and not opens and not (key and self._opens_again(key, headers)):
             refusal = "local_web.launch_key_invalid"
         if refusal is not None:
             self.refusals += 1
@@ -631,9 +725,13 @@ class LocalWebApplication:
             asset=None,
             query={},
             content_length=0,
-            issues_session=True,
+            issues_session=opens,
             launch=True,
         )
+
+    def page_open(self) -> bool:
+        """Whether the Workbench is open in a browser: its page asks at least this often."""
+        return time.monotonic() - self.page_seen < PAGE_QUIET_SECONDS
 
     def workbench_link(self, _query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         """Answer an authenticated local client with one fresh Workbench offer."""
@@ -654,6 +752,8 @@ class LocalWebApplication:
         if closing is not None:
             offer["launch_url"] += "#" + urlencode({"follow": "goal:" + str(closing["goal_id"])})
             offer["goal_hash"] = closing["goal_hash"]
+            if _names_a_dated_report(closing):
+                offer["words"] = OPEN_THE_REPORT
         return offer
 
     def _offer_workbench(
@@ -667,7 +767,9 @@ class LocalWebApplication:
 
         Completion is identified by operation and status, never a nested report.
         Its new key stays one-use even when the first key was spent.
-        The fragment follows that closed Goal; goal_hash binds its sealed revision.
+        The fragment follows that closed Goal. Where it names a day's reviewed positions the page
+        opens their report by itself, and the words end the reply there; any other Goal keeps
+        the start's words. goal_hash binds its sealed revision.
         Other repeated reads keep the existing no-key behavior.
         """
         session = (getattr(provenance, "vendor", None), getattr(provenance, "session", None))
@@ -691,7 +793,16 @@ class LocalWebApplication:
             )
             if found is not None:
                 self.offer_keys.discard(found)
+                self.used_keys.add(found)
         return found is not None
+
+    def _opens_again(self, key: str, headers: Mapping[str, str]) -> bool:
+        """Whether a spent link is pressed again in the browser that already holds the session."""
+        with self._offers:
+            spent = [secrets.compare_digest(k.encode(), key.encode()) for k in self.used_keys]
+        return any(spent) and (
+            self._authorised(method="GET", headers=headers, mutates=False, session=True) is None
+        )
 
     def dispatch(self, admitted: AdmittedRequest, body: bytes) -> LocalWebResponse:
         """Run the route that preflight authorised, over the body it bounded."""
@@ -767,11 +878,27 @@ class LocalWebApplication:
             if held:
                 self.ingress.release()
 
+    @staticmethod
+    def _codex_session(admitted: AdmittedRequest) -> str | None:
+        """The Codex session whose own request this is; its telemetry and call records are not."""
+        route, who = admitted.route, admitted.provenance
+        if route is None or route.path == CALL_PATH or route.otlp or who is None:
+            return None
+        return who.session if who.vendor == "codex" else None
+
+    def asking(self, admitted: AdmittedRequest) -> AbstractContextManager[None]:
+        """The session's request, from its arrival until its answer is sent."""
+        session = self._codex_session(admitted)
+        if session is None or self.session_asking is None:
+            return nullcontext()
+        return self.session_asking(session)
+
     def _dispatch_route(
         self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
     ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         language = REQUEST_LANGUAGE.set(admitted.language)
+        browser_language = BROWSER_LANGUAGE.set(admitted.browser_language)
         called = REQUEST_CALL.set(admitted.call)
         route_commands = RELEASE_ROUTE_COMMANDS.set(
             ResponseCommands(
@@ -864,6 +991,7 @@ class LocalWebApplication:
         finally:
             REQUEST_PROVENANCE.reset(scope)
             REQUEST_LANGUAGE.reset(language)
+            BROWSER_LANGUAGE.reset(browser_language)
             REQUEST_CALL.reset(called)
             RELEASE_ROUTE_COMMANDS.reset(route_commands)
             BINDING_NOTICE.reset(notice)
@@ -887,10 +1015,14 @@ class LocalWebApplication:
             )
 
             answer = {**answer, "yaml": rewrite_in_declaration_dialect(answer["yaml"])}
+        session = self._codex_session(admitted)
         return LocalWebResponse(
             HTTPStatus.OK,
             answer_bytes(answer),
             "application/json; charset=utf-8",
+            told=None
+            if session is None or self.session_told is None or not isinstance(answer, dict)
+            else self.session_told(session, answer),
         )
 
     def _refuse(
@@ -1042,25 +1174,44 @@ def _problem_response(response: LocalWebResponse) -> LocalWebResponse:
     return replace(response, status=status, body=answer_bytes(problem), content_type=_PROBLEM_JSON)
 
 
-def report_policy(page: str) -> str:
+def report_policy(page: str, *, framed: bool = False) -> str:
     """The default policy plus the exact inline styles this page contains.
 
     A sealed report is an artifact: its bytes are the evidence and may not be
     rewritten to carry a nonce. Hashing each `<style>` block gives the browser
     permission for precisely those bytes and nothing else -- narrower than
     `'unsafe-inline'`, which would permit any style anyone later injected.
+
+    Args:
+        page: The page, exactly as it is served.
+        framed: Whether the Workbench shows it in its own frame: this origin alone may then frame
+            it, no script runs in it and it asks for nothing. The full record at its end styles
+            its text by attribute, and each such style is named by its hash too.
     """
-    digests = [
-        "'sha256-"
-        + base64.b64encode(integrity_sha256_browser_style(block.encode("utf-8"))).decode()
-        + "'"
-        for block in re.findall(r"<style[^>]*>(.*?)</style>", page, flags=re.DOTALL)
-    ]
+
+    def named(styles: Iterable[str]) -> list[str]:
+        return [
+            "'sha256-"
+            + base64.b64encode(integrity_sha256_browser_style(style.encode("utf-8"))).decode()
+            + "'"
+            for style in styles
+        ]
+
+    digests = named(re.findall(r"<style[^>]*>(.*?)</style>", page, flags=re.DOTALL))
+    policy = CONTENT_SECURITY_POLICY
+    if framed:
+        worn = sorted({html.unescape(style) for style in re.findall(r'\sstyle="([^"]*)"', page)})
+        digests += ["'unsafe-hashes'", *named(worn)] if worn else []
+        for own, narrower in (
+            ("script-src 'self'", "script-src 'none'"),
+            ("connect-src 'self'", "connect-src 'none'"),
+            ("frame-src 'self'", "frame-src 'none'"),
+            ("frame-ancestors 'none'", "frame-ancestors 'self'"),
+        ):
+            policy = policy.replace(own, narrower)
     if not digests:
-        return CONTENT_SECURITY_POLICY
-    return CONTENT_SECURITY_POLICY.replace(
-        "style-src 'self'", "style-src 'self' " + " ".join(digests)
-    )
+        return policy
+    return policy.replace("style-src 'self'", "style-src 'self' " + " ".join(digests))
 
 
 def _cookie(header: str | None, name: str) -> str | None:
@@ -1073,6 +1224,9 @@ def _cookie(header: str | None, name: str) -> str | None:
     return None
 
 
+PAGE_QUIET_SECONDS: Final = 20.0
+"""A page that asked nothing for this long is closed: an open one reads the activity every 3
+seconds, and every 15 behind another tab."""
 DRAIN_SECONDS = 5.0
 """The longest a refused request's announced body is read and dropped: a client that trickles it
 slower holds a request thread no longer than this, where the socket's timeout bounds one chunk."""
@@ -1113,10 +1267,15 @@ class _Handler(BaseHTTPRequestHandler):
         separate request-log sink.
         """
 
-    def _respond(self, response: LocalWebResponse, *, set_session: bool) -> None:
+    def _respond(
+        self, response: LocalWebResponse, *, set_session: bool, asset: bool = False
+    ) -> None:
         self.close_connection |= cast(_Server, self.server).stopping.is_set()
+        headers = cast(Mapping[str, str], self.headers)
         if _accepts_problem(self.headers.get_all("Accept", [])):
             response = _problem_response(response)
+        # A client killed with its turn never reads the answer its Host worked out meanwhile.
+        told = None if response.told is None or self._client_left() else response.told
         try:
             self.send_response(response.status)
             self.send_header("Content-Type", response.content_type)
@@ -1126,7 +1285,11 @@ class _Handler(BaseHTTPRequestHandler):
                 response.content_security_policy or CONTENT_SECURITY_POLICY,
             )
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "DENY")
+            # A cache may keep an asset for the next reader, so it never names the workspace.
+            purpose = None if asset else self.application.workspace_purpose
+            if purpose is not None and self.application.knows(headers):
+                self.send_header(WORKSPACE_PURPOSE_HEADER, purpose)
+            self.send_header("X-Frame-Options", "SAMEORIGIN" if response.framed else "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
@@ -1145,6 +1308,8 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             self.end_headers()
             self.wfile.write(response.body)
+            if told is not None:
+                told()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             # Delivery can fail after an operation has committed. Close only the
             # socket; never retry dispatch or pretend the client received its result.
@@ -1152,6 +1317,14 @@ class _Handler(BaseHTTPRequestHandler):
         # Stop can begin after the headers were sent. Finish this response but
         # never read another request from its keep-alive socket afterwards.
         self.close_connection |= cast(_Server, self.server).stopping.is_set()
+
+    def _client_left(self) -> bool:
+        """Whether the client closed its end while its answer was worked out."""
+        try:
+            readable, _, _ = select([self.connection], [], [], 0)
+            return bool(readable) and not cast(BufferedReader, self.rfile).peek(1)
+        except (OSError, ValueError):  # a reset, or a socket already closed
+            return True
 
     def _discard_announced_body(self) -> None:
         """Read and drop a refused request's announced body after its answer.
@@ -1210,9 +1383,13 @@ class _Handler(BaseHTTPRequestHandler):
             self._discard_announced_body()
             return
         application = self.application
-        with application.request_scope():
+        with application.request_scope(), application.asking(outcome):
             body = self.rfile.read(outcome.content_length) if outcome.content_length else b""
-            self._respond(application.dispatch(outcome, body), set_session=outcome.issues_session)
+            self._respond(
+                application.dispatch(outcome, body),
+                set_session=outcome.issues_session,
+                asset=outcome.asset is not None,
+            )
 
     def do_GET(self) -> None:
         self._serve("GET")
@@ -1490,7 +1667,14 @@ class LocalWebService:
         """Answer on this socket with `application` from the next request on, keeping its session:
         the browser and launch key the first one admitted stay admitted, on the same port."""
         current = self.application
-        for name in ("session_token", "launch_key", "allowed_hosts", "cookie_name", "offer_keys"):
+        for name in (
+            "session_token",
+            "launch_key",
+            "allowed_hosts",
+            "cookie_name",
+            "offer_keys",
+            "used_keys",
+        ):
             setattr(application, name, getattr(current, name))
         self.application = application
         if self._server is not None:

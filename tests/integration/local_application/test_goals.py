@@ -623,6 +623,10 @@ def test_goal_reference_cannot_execute_or_mislabel_and_a_note_rereads_it(goal_ap
                 ),
                 "HUMAN",
             )
+    another = _reference("tries", operation="EXPERIENCE_RESEARCH", goal_id=str(UUID(int=9)))
+    attach = {"goal_hash": opened["goal_hash"], "change_reason": "Another goal's research"}
+    with pytest.raises(ValueError, match=r"^goal\.research_of_another_goal$"):
+        app.operate(Request(operation="GOAL_ATTACH", goal_reference=another, **attach), "HUMAN")
     attached = _attach(app, opened)
     note = {
         "statement_id": "reviewed",
@@ -1910,7 +1914,37 @@ def test_goal_task_fact_rejects_a_naive_update_time():
         )
 
 
-@pytest.mark.parametrize("resolution", ["corrected_outcome", "unmet_criterion"])
+def _a_trials_close_names_what_is_unanswered_unread_then_unproved(goal_app):
+    """A trial answered MET needs its closed committee report among the evidence that answer cites;
+    a criterion left out is named first, with nothing read."""
+    app, _opened, calls, body, _tasks = goal_app
+    app.tryout = True
+    declared = {**DECLARATION, "kind": "TRYOUT"}
+    del declared["research"]
+    opened = app.operate(Request(operation="GOAL_OPEN", goal_declaration=declared), "HUMAN")
+    review = {"holdings": 8, "units": 1, "analyst_bundles": 0, "floor_passes": 1}
+    body.update(goal_id=opened["goal_id"], stage="CLOSED", tryout_review=review)
+    _attach(app, opened)
+    names = ("folds", "evidence-scope", "analyst-bundle", "committee-pass")
+    met = [{"criterion_id": name, "answer": "MET", "evidence": ["alpha"]} for name in names]
+
+    def missing(criteria):
+        calls.clear()
+        submission = _submission(criteria=criteria)
+        goal_id = UUID(opened["goal_id"])
+        answer = app.operate(
+            Request(operation="GOAL_SUBMIT", goal_id=goal_id, goal_submission=submission), "HUMAN"
+        )
+        return [(item["code"], item["criterion_id"]) for item in answer["missing"]]
+
+    assert missing(met[:-1]) == [("goal.criterion_unanswered", "committee-pass")]
+    assert calls == []
+    assert missing(met) == [("tryout.committee_report_required", "analyst-bundle")]
+    assert calls != []
+
+
+@pytest.mark.proves("product_host.a_close_names_what_it_lacks_before_reading_evidence")
+@pytest.mark.parametrize("resolution", ["corrected_outcome", "unmet_criterion", "trial"])
 def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not(
     goal_app, resolution: str
 ):
@@ -1920,7 +1954,9 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
     from alphalattice.interface.local_application.cli_contract import answer_json, envelope
     from alphalattice.interface.local_application.client import compact_display
 
-    app, opened, _calls, _body, _tasks = goal_app
+    if resolution == "trial":
+        return _a_trials_close_names_what_is_unanswered_unread_then_unproved(goal_app)
+    app, opened, calls, _body, tasks = goal_app
     _attach(app, opened)
 
     def submit(**fields):
@@ -1960,6 +1996,7 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
             ),
         ],
     )
+    calls.clear()
     understated = submit(**partly)
     assert understated["status"] == "INCOMPLETE", understated
     (missing,) = understated["missing"]
@@ -1967,6 +2004,7 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
         "goal.outcome_contradicts_criteria",
         "ACHIEVED",
     )
+    assert calls == []
     shown = compact_display(understated, budget=1400)["data"]
     assert shown.get("missing") == understated["missing"], shown
     answer = envelope(operation="GOAL_SUBMIT", outcome="OK", body=understated, elapsed_seconds=0)
@@ -1982,9 +2020,36 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
     )
     assert [m["code"] for m in unreasoned["missing"]] == ["goal.criterion_reason_required"]
     if resolution == "corrected_outcome":
+        calls.clear()
         unresolved = submit(**{**corrected, "references": partly["references"][:1]})
         assert unresolved["status"] == "INCOMPLETE"
         assert {"code": "goal.reference_absent", "reference_id": "review"} in unresolved["missing"]
+        # Its repair is offered from the update's names, with the update itself unread, whoever
+        # made the day: the schedule, whose update a review of this goal read, or a session of it.
+        update, reviewed = UUID(int=77), UUID(int=78)
+        review = {"update_publication_hash": "blake3:" + "7" * 64}
+        standing = {"status": "REVIEWED", "review_publication_hash": "blake3:" + "8" * 64}
+        named = {"review_selector": review, "review_standing": standing}
+        app.update_names = {update: named}.__getitem__
+        app.update_reviewed = {reviewed: update}.get
+        exported = {"operation": "EVIDENCE_CRO_EXPORT", **review}
+        proofs = [
+            {"operation": "RESEARCH_UPDATE_READBACK", "task_id": str(update)},
+            exported | {"review_publication_hash": standing["review_publication_hash"]},
+        ]
+        tasks[reviewed] = ("chief_risk_officer.portfolio_review", "SUCCEEDED", None)
+        tasks[update] = ("portfolio_public_watermark_advancement", "SUCCEEDED", None)
+        for own in (reviewed, update):  # the second beside the first: offered once all the same
+            app.attribute(
+                app.store.head(UUID(int=1)),
+                Request(operation="EXPERIMENT_RUN", experiment_plan_hash=fixture_digest("p")),
+                {"status": "ADMITTED", "task_id": str(own)},
+                SESSION,
+            )
+            answer = submit(**{**corrected, "references": partly["references"][:1]})
+            offers = [v for k, v in answer["next_requests"].items() if k.startswith("attach:")]
+            assert [offer["goal_reference"]["request"] for offer in offers] == proofs
+        assert calls == []
     else:
         corrected = _submission(
             outcome="NOT_ACHIEVED",
@@ -2111,6 +2176,7 @@ def test_a_session_takes_a_goal_and_its_requests_are_recorded_under_it(
 
 def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live):
     """A served sealing answer offers experience recording once with exact owner reads."""
+    from alphalattice.interface.local_application.cli_contract import choices, command
     from alphalattice.interface.local_application.client import LocalResearchClient, compact_display
     from alphalattice.interface.local_application.message_catalog import catalog_words
     from tests.portfolio_strategy_lab.node_runner import read_in_chinese
@@ -2161,18 +2227,11 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live)
     assert sealed["status"] == "COMPLETE", sealed
     assert "next_action" not in sealed
     template = catalog_words()["goal.experience.optional_recording"]["en"]
-    offer = template.format(subject=gid)
+    form = {"hypothesis": "", "method": "", "conclusion": "", "lessons": []}
+    offer = template.format(subject=gid, note=json.dumps(form))
     assert sealed["detail"] == offer
     assert gid in sealed["detail"] and "alphalattice_maintainer" in sealed["detail"]
-    assert f"`goal:{gid}` in `--reviews`" in sealed["detail"]
-    assert all(
-        operand in sealed["detail"]
-        for operand in (
-            "`alphalattice experience record`",
-            "`--verdict` the outcome success, failure or inconclusive",
-            "`--file` the note",
-        )
-    )
+    assert json.dumps(form) in sealed["detail"] and "next_templates" in sealed["detail"]
     words = read_in_chinese([sealed["detail"]], missing="UI Node unavailable", required=True)
     assert words["missing"] == [] and words["read"] != [sealed["detail"]]
     reads = sealed["next_requests"]
@@ -2181,6 +2240,34 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live)
     assert compact["detail"] == sealed["detail"]
     assert compact["next_requests"] == reads
     assert reads["show"] == {"operation": "GOAL_SHOW", "goal_id": gid}
+    experience = reads["experience"]
+    assert experience["operation"] == "EXPERIENCE_RECORD"
+    assert experience["review_subject"] == f"goal:{gid}"
+    assert set(choices(experience)) == {"review_note", "review_verdict"}
+    offered = command(experience)
+    assert all(
+        word in offered
+        for word in ("experience record", f"goal:{gid}", "--reviews", "--verdict", "--file")
+    )
+    note = {
+        "hypothesis": "The date has a record.",
+        "method": "Read the completed Goal.",
+        "conclusion": "The record was kept.",
+        "lessons": ["Read the Goal's Task facts."],
+    }
+    for key in note:
+        incomplete_note = client.request(
+            {
+                **experience,
+                "review_verdict": "inconclusive",
+                "review_note": {name: value for name, value in note.items() if name != key},
+            }
+        )
+        assert incomplete_note["failure_code"] == "experience.note_incomplete"
+        assert f"review_note.{key}" in incomplete_note["detail"]
+        assert incomplete_note["fields"] == [["review_note", key]]
+    recorded = client.request({**experience, "review_verdict": "inconclusive", "review_note": note})
+    assert recorded["status"] == "RECORDED", recorded
     task_reads = [r for r in reads.values() if r["operation"] == "STATUS"]
     assert task_reads == [{"operation": "STATUS", "task_id": str(task.task_id)}]
     assert client.request(task_reads[0]).get("failure_code") is None
@@ -2373,7 +2460,9 @@ def test_a_goals_head_keeps_a_missing_or_corrupt_revisions_refusal(goal_app):
     ):
         app.operate(request, "HUMAN")
     revision.write_bytes(original)
+    assert not calls
     assert app.operate(request, "HUMAN")["goal_hash"] == identity
+    calls.clear()  # a whole open research is read with what it tried
     # A corrupt head pointer is still the head owner's distinct refusal.
     pointer = app.store.content.root / "heads" / f"{UUID(int=1)}.json"
     pointer.write_bytes(b"{}")

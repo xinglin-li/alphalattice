@@ -4710,11 +4710,15 @@
       "owner": "alphalattice.control.product_host.composition",
       "covers": "the existing revisioned Goal ledger, exact-reference completion offers, request-scoped sealing and report receipts that pass verified reference results through; judgments remain the agent's",
       "defined_by": [
+        "alphalattice.control.product_host.composition.first_use_journey",
         "alphalattice.control.product_host.composition.goals",
-        "alphalattice.control.product_host.composition.goal_check"
+        "alphalattice.control.product_host.composition.goal_check",
+        "alphalattice.control.product_host.composition.tryout_journey"
       ],
       "folds_in": [],
       "consumers": [
+        "src/alphalattice/control/product_host/composition/first_use_journey.py",
+        "src/alphalattice/control/product_host/composition/tryout_journey.py",
         "src/alphalattice/control/product_host/composition/goals.py",
         "src/alphalattice/control/product_host/composition/goal_check.py",
         "src/alphalattice/interface/local_application/web.py",
