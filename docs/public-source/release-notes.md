@@ -5,6 +5,10 @@ Latest released version: [0.3.0](#030). Earlier measurements describe their own 
 
 ## 0.3.0
 
+> **Known problems in 0.3.0.** `strategy judge` measures past years on today's companies, so please do not rely on the "better" it gives yet. A workspace backup does not include price history: restoring on another computer means downloading prices again. Both will be fixed in 0.3.1.
+>
+> **0.3.0 已知问题：** `strategy judge` 用今天的成分股去算过去，它给出的“更好”请先不要当真。工作区备份不含行情，换电脑恢复时需要重新下载。两处都会在 0.3.1 修复。
+
 **AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.**
 
 You talk to Claude Code or Codex as before. What your agent finishes now stands beside the conversation, as a report: done, with its figures, its picture and its conclusion.
