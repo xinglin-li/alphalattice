@@ -290,6 +290,7 @@ def test_a_lagging_provider_resumes_its_data_stage_before_any_feature_work(tmp_p
     with live:
         agent = LocalResearchClient(tmp_path)
         goal = dict(kind="FIRST_USE", title="First use", objective="Build a reviewed book.")
+        goal["first_use_list"] = "large"  # the provider serves its own hundred
         goal["criteria"] = [dict(criterion_id="book", text="A reviewed book.")]
         opened = agent.request(
             dict(operation="GOAL_OPEN", goal_declaration=goal, change_reason="First")

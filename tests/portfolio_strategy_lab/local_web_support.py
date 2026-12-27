@@ -666,12 +666,12 @@ def _run(harness: _Harness, spec: PortfolioResearchSpec) -> PortfolioResearchRes
     return harness.application.run(spec=spec).result
 
 
-def _manifest(workspace_id: str) -> ResearchWorkspaceManifest:
+def _manifest(workspace_id: str, **fields: Any) -> ResearchWorkspaceManifest:
     return ResearchWorkspaceManifest.create(
         workspace_id=workspace_id,
         default_strategy_package_id=TEST_PACKAGE.strategy_id,
         default_score_source_mode="HISTORICAL_ARRAY_REPLAY",
-        strategy_artifacts=(),
+        **{"strategy_artifacts": (), **fields},
     )
 
 

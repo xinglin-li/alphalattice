@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial, wraps
 from time import monotonic
-from typing import Literal, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts import waits
@@ -57,6 +57,7 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
 from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
+from alphalattice.interface.local_application.failure_codes import owner_failure_code
 from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import (
@@ -70,6 +71,9 @@ from alphalattice.kernel.execution import (
     child_process,
     prefer_task,
 )
+
+if TYPE_CHECKING:
+    from alphalattice.interface.local_application.web import LocalWebApplication
 
 
 class _DispatcherClosed(RuntimeError):
@@ -733,6 +737,18 @@ class LocalBackgroundDispatcher:
             self._expire_readers(now)
             self._reader_leases[reference] = now + seconds
 
+    def serve_reading(self, web: LocalWebApplication, seconds: Callable[[], float]) -> None:
+        """Keep the Host for as long as a person reads its page: their own input there holds it for
+        one idle span. It is a reader's lease, so it opens no writer and moves no trim."""
+
+        @web.route(
+            "POST", "/api/session/reading", mutates=True, traced=False, workspace_admission=False
+        )
+        def reading(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+            self.check_task_admission()  # a Host that is stopping says so
+            self.admit_reader("workbench", seconds=seconds())
+            return {"status": "READING"}
+
     def release_reader(self, reference: str) -> None:
         """Release only the external read whose owner accepted its answer."""
         with self._lock:
@@ -1293,7 +1309,9 @@ class LocalBackgroundDispatcher:
                     self._behind.pop(task_id, None)
                     self._lanes.pop(task_id, None)
                     if error is not None:
-                        self._failures[task_id] = f"{type(error).__name__}: {error}"[:400]
+                        self._failures[task_id] = (
+                            f"{type(error).__name__}: {owner_failure_code(error) or error}"[:400]
+                        )
 
                 self._leave_place(task_id, stop)
                 return
@@ -1323,7 +1341,9 @@ class LocalBackgroundDispatcher:
                         self._failures.pop(task_id, None)
                 except Exception as error:
                     with self._lock:
-                        self._failures[task_id] = f"{type(error).__name__}: {error}"[:400]
+                        self._failures[task_id] = (
+                            f"{type(error).__name__}: {owner_failure_code(error) or error}"[:400]
+                        )
                 finally:
                     waits = self._waits_its_turn(task_id, seen)
                     # Cleared whichever way it went: a caller waiting for a
@@ -1339,7 +1359,11 @@ class LocalBackgroundDispatcher:
                         elif not self._start_behind(task_id, redrivable):
                             self._lanes.pop(task_id, None)
                         if error is not None:
-                            self._failures[task_id] = f"{type(error).__name__}: {error}"[:400]
+                            self._failures[task_id] = (
+                                f"{type(error).__name__}: {owner_failure_code(error) or error}"[
+                                    :400
+                                ]
+                            )
 
                     self._leave_place(task_id, leave)
             # The command's return ends the operation a status reads (`masked`): an event.

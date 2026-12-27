@@ -5,6 +5,19 @@ from functools import wraps
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .agent_hosts import (
+    AGENT_APPS,
+    AGENT_HOSTS,
+    PROJECT_DECLARATION_NAME,
+    PROJECT_DECLARATION_SCHEMA,
+    UNNAMED,
+    AgentHost,
+    declared_agent_hosts,
+    declared_host,
+    longest_wait,
+    one_agent,
+    project_declared,
+)
 from .port import (
     BACKUP_ROOT_ENV,
     CACHE_ROOT_ENV,
@@ -37,12 +50,18 @@ from .port import (
 )
 
 __all__ = [
+    "AGENT_APPS",
+    "AGENT_HOSTS",
     "BACKUP_ROOT_ENV",
     "CACHE_ROOT_ENV",
     "CPU_SHARE",
     "DATA_ROOT_ENV",
     "HOST_RESIDENT_ENV",
+    "PROJECT_DECLARATION_NAME",
+    "PROJECT_DECLARATION_SCHEMA",
     "ROOTS_EXPLICIT_ENV",
+    "UNNAMED",
+    "AgentHost",
     "Change",
     "Config",
     "ConfigEvent",
@@ -59,11 +78,16 @@ __all__ = [
     "data_root",
     "declare",
     "declare_native_startup",
+    "declared_agent_hosts",
+    "declared_host",
+    "longest_wait",
     "maintainer_entry",
     "native_override",
+    "one_agent",
     "override",
     "pinned_root",
     "process_override",
+    "project_declared",
     "roots_explicit",
     "using",
 ]

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Protocol
 
@@ -174,16 +175,20 @@ def fetch_universe_source(
                 sleep(float(2 ** (attempt - 1)))
                 continue
             if response.status_code == 429:
-                retry_after_text = response.headers.get("Retry-After", "0")
-                try:
-                    retry_after = float(retry_after_text)
-                except ValueError:
-                    retry_after = 0.0
+                header = response.headers.get("Retry-After")
+                now = clock() if header else None
+                retry_at = _retry_after(header, now) if header and now is not None else None
+                retry_after = (
+                    (retry_at - now).total_seconds()
+                    if retry_at is not None and now is not None
+                    else 0.0
+                )
                 if retry_after > 120 or attempt == 3:
                     raise DataProviderError(
                         "universe source rate limited",
                         code="data.rate_limited",
                         retryable=True,
+                        retry_after_at=retry_at,
                     )
                 sleep(max(retry_after, float(2 ** (attempt - 1))))
                 continue
@@ -204,6 +209,22 @@ def fetch_universe_source(
     finally:
         if owned_client is not None:
             owned_client.close()
+
+
+def _retry_after(header: str, now: datetime) -> datetime | None:
+    """Read the source's earliest retry from seconds or an HTTP date."""
+    try:
+        seconds = float(header)
+    except ValueError:
+        try:
+            told = parsedate_to_datetime(header)
+        except (ValueError, OverflowError):
+            return None
+        return max(now, told if told.tzinfo is not None else told.replace(tzinfo=UTC))
+    try:
+        return now + timedelta(seconds=max(seconds, 0.0))
+    except (ValueError, OverflowError):
+        return None
 
 
 def parse_membership(

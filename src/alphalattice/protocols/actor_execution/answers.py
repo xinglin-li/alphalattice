@@ -23,11 +23,12 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.kernel.config import declared_host
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 ANSWER_CORRECTION_BOUND: int = 2
@@ -85,7 +86,7 @@ class AgentRun(BaseModel):  # type: ignore[misc]
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    host: Literal["claude-code", "codex"]
+    host: Annotated[str, AfterValidator(declared_host)]
     session_id: str = Field(min_length=1, max_length=128)
     agent_id: str | None = Field(default=None, min_length=1, max_length=128)
     role: str | None = Field(default=None, min_length=1, max_length=64)

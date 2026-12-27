@@ -9,10 +9,12 @@
  *       say: (row) => markup,     what a row says of it; nothing draws a grey dash
  *       by: (row) => value,       what it is sorted by, where it can be
  *       width: 'number' | 'count' | 'date' | 'state' | 'judged' | 'figures' | 'wide' | 'bar' | 'rest', sum: its own summary, face: a scale in its word's place, least: 1 | 2 | 'under',
+ *       under: (row) => words,    small under its figure in a table under 800 px wide, in place of the column that has left,
  *       off: true}],              one that a reader brings in from the menu
  *     open: (row) => ({page, extra}) or true, where a press opens the row in the panel (Panel.follow reads it), or {act} where
  *                                          the panel follows another field than the row's own,
- *     order: [key, up], unit, find: {word, of: (row) => words, or ask: (words) => … where the Host looks}, lead: markup, compare: action,
+ *     order: [key, up], unit, find: {word, of: (row) => words, or ask: (words) => … where the Host looks}, lead: markup,
+ *     compare: action, among: (row) => whether it can stand beside others: every row, unless said,
  *     under: (row) => words,      a grey line under the name,
  *     before: (row) => markup,    the mark a row's name stands behind, where it has no dot,
  *     total,                      how many rows there are where the page holds the first of them: a page turned to is drawn anew,
@@ -66,7 +68,8 @@ const DataTable = (() => {
   /* What marks a row before its name: the dot it has in the picture (`ink`), and in the same place, under the pointer and on every
    * row once one is ticked, the box that ticks it, in the dot's colour. */
   const marked = ({compare, ink, before}) => Boolean(compare || ink || before);
-  const mark = (id, {compare, ink, before}, row, key, on) => html`<span class="table-mark"${ink ? html` style="--dot-ink:${ink(row)}"` : ''}>${ink ? html`<i class="table-dot" aria-hidden="true"></i>` : before?.(row) || ''}${compare ? html`<input type="checkbox" data-table-tick="${id}" value="${key}" aria-label="${say('choose')}"${on ? ' checked' : ''}>` : ''}</span>`;
+  const mark = (id, {compare, among, ink, before}, row, key, on) => html`<span class="table-mark"${ink ? html` style="--dot-ink:${ink(row)}"` : ''}>${ink ? html`<i class="table-dot" aria-hidden="true"></i>` : before?.(row) || ''}${compare && (among?.(row) ?? true) ? html`<input type="checkbox" data-table-tick="${id}" value="${key}" aria-label="${say('choose')}"${on ? ' checked' : ''}>` : ''}</span>`;
+  const beneath = (said) => isBlank(said) ? '' : html`<span class="table-under is-narrow is-early">${said}</span>`;
   function named(id, {spec, hidden, ticked}, row, columns) {
     const narrow = columns.filter((x) => x.least === 'under').map((x) => x.say(row)).filter((said) => !isBlank(said));
     const key = spec.key(row), face = cell(spec.columns[0].say(row)), way = spec.open === true ? {} : spec.open?.(row), off = hidden.has(key);
@@ -77,7 +80,7 @@ const DataTable = (() => {
   const acts = (all) => html`<td class="is-acts">${all.map((a) => btnAttrs(icon(a.ic), a.action, a.value, 'icon-btn compact table-act', html`aria-label="${a.word}" data-tip="${a.word}"`))}</td>`;
   function line(id, s, row, columns) {
     const key = s.spec.key(row), on = s.ticked.has(key), still = typeof s.spec.open === 'function' && !s.spec.open(row); // it opens nothing
-    return html`<tr data-key="${key}"${s.spec.peek ? ' data-peek' : ''}${on || still ? html` class="${on ? 'is-ticked' : 'is-still'}"` : ''}${s.spec.here === key ? ' aria-current="true"' : ''}>${columns.map((x, i) => i ? html`<td class="${place(x, i)}">${cell(x.say(row))}</td>` : named(id, s, row, columns))}${s.spec.acts ? acts(s.spec.acts(row)) : ''}</tr>`;
+    return html`<tr data-key="${key}"${s.spec.peek ? ' data-peek' : ''}${on || still ? html` class="${on ? 'is-ticked' : 'is-still'}"` : ''}${s.spec.here === key ? ' aria-current="true"' : ''}>${columns.map((x, i) => i ? html`<td class="${place(x, i)}">${cell(x.say(row))}${beneath(x.under?.(row))}</td>` : named(id, s, row, columns))}${s.spec.acts ? acts(s.spec.acts(row)) : ''}</tr>`;
   }
   /* A row on its way: a grey bar where each word will stand, so that the row and its columns are as high and as wide as they
    * will be. */
@@ -92,7 +95,8 @@ const DataTable = (() => {
     return html`<th scope="col" class="${place(x, i)}"${on ? html` aria-sort="${way}"` : ''}>${face}${x.sum ? html`<small>${x.sum}</small>` : ''}</th>`;
   }
   function body(id, s) {
-    const {rows, columns, plain, short = 0, way = '', unit = '', empty = ''} = s.spec, shown = columns.filter((x, i) => !i || !s.shut.has(x.key));
+    const {rows, columns, plain, short = 0, way = '', unit = '', lead = ''} = s.spec, shown = columns.filter((x, i) => !i || !s.shut.has(x.key));
+    const {empty = isBlank(lead) ? '' : html`<p class="page-none">${say('not_found')}</p>`} = s.spec; // what a choice above it left none of is said
     if (rows && !rows.length) return empty;
     const found = rows ? arranged(s) : [], total = s.spec.total ?? found.length, pages = short ? 1 : Math.ceil(total / LONG) || 1, at = s.at = Math.min(s.at, pages - 1), here = short ? found.slice(0, short) : found.slice(at * LONG, (at + 1) * LONG);
     const does = Boolean(s.spec.acts);
@@ -149,11 +153,24 @@ const DataTable = (() => {
     if (spec.rows) { const held = new Set(spec.rows.map(spec.key)); for (const set of [s.ticked, s.hidden]) for (const key of [...set]) if (!held.has(key)) set.delete(key); }
     return html`<section class="table" data-table="${id}" aria-label="${spec.label}">${controls(id, s)}<div class="table-body">${body(id, s)}</div></section>`;
   }
+  /* A figure is never cut: a column whose figures its width does not hold takes the widest one's, and the name beside it gives that room. */
+  function fit() {
+    for (const table of $$('.is-sheet')) {
+      const cols = [...table.querySelectorAll('col')], held = new Map();
+      for (const cell of table.querySelectorAll('td:is(.is-number, .is-count, .is-figures) > .table-cell')) {
+        const td = cell.parentElement, wide = cell.scrollWidth + td.offsetWidth - cell.clientWidth;
+        if (cell.scrollWidth > cell.clientWidth + 1) held.set(td.cellIndex, Math.max(held.get(td.cellIndex) || 0, wide));
+      }
+      for (const [i, wide] of held) cols[i].style.width = `${wide}px`;
+      if (held.size) cols[0].style.width = 'auto';
+    }
+  }
   /* The rows alone, drawn again where they stand: a field being typed in and an open menu keep their place. */
   function paint(id) {
     const here = placeOf(id)?.querySelector(':scope > .table-body'), held = here?.contains(document.activeElement) ? {...document.activeElement.dataset} : null;
     if (!here) return;
     here.innerHTML = html`${body(id, tables.get(id))}`;
+    fit();
     if (held?.action) here.querySelector(`[data-action="${held.action}"][data-value="${CSS.escape(held.value)}"]`)?.focus({preventScroll: true});
     Controls.sync();
     Window.markDetail();
@@ -192,5 +209,5 @@ const DataTable = (() => {
   function untick(id) { kept(id).ticked.clear(); patchMain(); }
   function eye(value) { const [id, key] = split(value), {hidden} = kept(id); if (!hidden.delete(key)) hidden.add(key); patchMain(); }
   const setOf = (name) => (id) => tables.get(id)?.[name] || new Set();
-  return {render, comparison: (id) => compared(kept(id)), near, has, peek, at: (id) => kept(id).at, restart, paint, ticked: setOf('ticked'), hidden: setOf('hidden'), sort, column, openMenu, openPart, look, turn, tick, untick, eye};
+  return {render, comparison: (id) => compared(kept(id)), near, has, peek, at: (id) => kept(id).at, restart, paint, fit, ticked: setOf('ticked'), hidden: setOf('hidden'), sort, column, openMenu, openPart, look, turn, tick, untick, eye};
 })();

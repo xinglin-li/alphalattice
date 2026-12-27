@@ -33,7 +33,7 @@ import os
 import shutil
 import sqlite3
 import threading
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import date, datetime, timedelta
 from importlib import resources
@@ -649,6 +649,16 @@ class StorePort:
             yield self.lake
 
     @contextmanager
+    def writing_now(self) -> Iterator[Any]:
+        """`writing` for one that does not wait: None in its place when another writer has it."""
+        held = self._writer.acquire(blocking=False)
+        try:
+            yield self.lake if held else None
+        finally:
+            if held:
+                self._writer.release()
+
+    @contextmanager
     def hold_disjoint_catalog(self, since: int, input_schema: str) -> Iterator[int | None]:
         """Hold the writer through use of an unchanged schema's catalog inputs."""
         with self._writer:
@@ -930,7 +940,7 @@ class StorePort:
             ).complete()
             self.lake.register("carried_versions", versions)
             try:
-                plans = []
+                plans, held_here = [], {}
                 for table in sorted(set(versions.column("world_table").to_pylist())):
                     columns = self._catalog_columns(f"lake.world.{table}", ("admission_id",))
                     rows = (
@@ -951,18 +961,7 @@ class StorePort:
                             " names; carry it from the data root it was published on",
                             code="market_data_ops.catalog_selection_unavailable",
                         )
-                    same = " AND ".join(
-                        f"h.{name} IS NOT DISTINCT FROM c.{name}" for name in columns
-                    )
-                    if run(
-                        f"SELECT 1 FROM lake.world.{table} h JOIN ({rows}) c"
-                        f" ON h.version_id = c.version_id WHERE NOT ({same}) LIMIT 1"
-                    ).fetchall():
-                        raise DataError(
-                            f"this catalog holds a carried {table} version with other content;"
-                            " nothing was carried",
-                            code="data_layer.carried_version_conflict",
-                        )
+                    held_here[table] = rows, columns
                     plans.append(
                         (
                             table,
@@ -970,21 +969,111 @@ class StorePort:
                             f" lake.world.{table} h USING (version_id)",
                         )
                     )
+                refuse_conflict(self.lake, held_here)
                 return sum(self._carried(table, rows) for table, rows in plans)
             finally:
                 self.lake.unregister("carried_versions")
                 run("DETACH DATABASE IF EXISTS carried").complete()
 
-    def _carried(self, table: str, rows: str) -> int:
-        """Write one table's carried versions, never current, in a snapshot owing its event."""
+    def carry_known(self, table: str, rows: str, superseded: str, rewritten: str) -> int:
+        """Carry the versions of one world table kept outside a catalog (`world_backup`) into this
+        one as they were known: each with its version id and its knowledge times. `rows` is a
+        relation of the table's columns but the admission, `superseded` and `rewritten` of the
+        version ids that were, each with when. A key of which a version the rows lack stood here is
+        this catalog's own from the first moment one did: a carried version is what was known
+        before that moment, and never current after. A version held already is not written again;
+        one held as an observation that never stood takes the time the rows know it by, where this
+        catalog knew no other. A carry cut short is finished by the next. One snapshot, owing its
+        admission event. Refused by name, with nothing carried: a version this catalog holds with
+        other content (data_layer.carried_version_conflict). Returns the versions written."""
+        run, key = self.lake.execute, ", ".join(WORLD_KEYS[table])
+        noted = f"table_id = world_table_id('{table}')"
+        never = f"ended = {NEVER_CURRENT} AND (until IS NULL OR until > known_asof)"
+        with self._writer:
+            try:
+                run(f"CREATE OR REPLACE TEMP TABLE known AS {rows}").complete()
+                columns = self._catalog_columns(f"lake.world.{table}", ("admission_id",))
+                refuse_conflict(self.lake, {table: ("SELECT * FROM temp.known", columns)})
+                run(
+                    f"CREATE OR REPLACE TEMP TABLE known_here AS SELECT {key}, version_id,"
+                    " known_asof, superseded_asof,"
+                    " superseded_asof IS NULL OR superseded_asof > known_asof AS stood"
+                    f" FROM lake.world.{table} LEFT JOIN (SELECT version_id, superseded_asof"
+                    f" FROM lake.world.superseded WHERE {noted}) USING (version_id)"
+                    f" SEMI JOIN temp.known USING ({key})"
+                ).complete()
+                run(
+                    f"CREATE OR REPLACE TEMP TABLE known_line AS SELECT k.version_id, k.known_asof,"
+                    " o.since, h.version_id IS NULL AS fresh, h.stood, h.superseded_asof AS ended,"
+                    " CASE WHEN o.since IS NULL THEN e.moment WHEN k.known_asof < o.since"
+                    f" THEN least(e.moment, o.since) ELSE {NEVER_CURRENT} END AS until"
+                    f" FROM temp.known k LEFT JOIN (SELECT {key}, min(known_asof) AS since"
+                    " FROM temp.known_here WHERE stood GROUP BY ALL HAVING NOT bool_and("
+                    f"version_id IN (SELECT version_id FROM temp.known))) o USING ({key})"
+                    f" LEFT JOIN ({superseded}) e ON e.version_id = k.version_id"
+                    " LEFT JOIN temp.known_here h ON h.version_id = k.version_id"
+                ).complete()
+                line = "FROM temp.known_line WHERE"
+                return self._carried(
+                    table,
+                    "SELECT * FROM temp.known WHERE version_id IN"
+                    f" (SELECT version_id {line} fresh)",
+                    ends=f"SELECT version_id, until {line} until IS NOT NULL AND"
+                    f" (fresh OR {never} OR stood AND ended IS NULL AND since IS NULL)",
+                    again="SELECT version_id, moment FROM"
+                    f" ({rewritten}) JOIN temp.known_line USING (version_id)"
+                    " WHERE since IS NULL OR moment < since"
+                    " EXCEPT SELECT version_id, source_observed_at FROM lake.world.rewritten"
+                    f" WHERE {noted}",
+                    stand=f"SELECT version_id {line} {never}",
+                )
+            finally:
+                run("DROP TABLE IF EXISTS temp.known").complete()
+                run("DROP TABLE IF EXISTS temp.known_here").complete()
+                run("DROP TABLE IF EXISTS temp.known_line").complete()
+
+    def _carried(
+        self,
+        table: str,
+        rows: str,
+        *,
+        ends: str | None = None,
+        again: str | None = None,
+        stand: str = "SELECT NULL::UUID AS version_id WHERE false",
+    ) -> int:
+        """Write one table's carried versions in a snapshot owing its event: never current, or,
+        with `ends` and `again`, ended and written again as those relations say. The held versions
+        that `stand` names stop being never current, and end where `ends` says."""
         run = self.lake.execute
         run(f"CREATE OR REPLACE TEMP TABLE carrying AS {rows}").complete()
         try:
+            run(
+                "CREATE OR REPLACE TEMP TABLE carrying_ends AS "
+                + (
+                    ends
+                    or f"SELECT version_id, {NEVER_CURRENT} AS superseded_asof FROM temp.carrying"
+                )
+            ).complete()
+            run(
+                "CREATE OR REPLACE TEMP TABLE carrying_again AS "
+                + (
+                    again
+                    or "SELECT NULL::UUID AS version_id, NULL::TIMESTAMPTZ AS moment WHERE false"
+                )
+            ).complete()
+            run(f"CREATE OR REPLACE TEMP TABLE carrying_stand AS {stand}").complete()
             parts, count = self._parts(table, "SELECT * FROM temp.carrying")
-            if not count:
+            (ended, rewritten, standing) = storage.first(
+                run(
+                    "SELECT (SELECT count(*) FROM temp.carrying_ends),"
+                    " (SELECT count(*) FROM temp.carrying_again),"
+                    " (SELECT count(*) FROM temp.carrying_stand)"
+                )
+            )
+            if not (count or ended or rewritten or standing):
                 return 0
             staged = Staged(str(uuid7()), table, None, count, None)
-            owed = self._owed(staged, self.log.clock(), parts, count, {}, 0)
+            owed = self._owed(staged, self.log.clock(), parts, count, {}, int(rewritten))
             admission = staged.admission_id
             with storage.transaction(self.lake, begin="BEGIN"):
                 info = {"version": OWED_EVENTS_VERSION, "events": [owed]}
@@ -997,13 +1086,21 @@ class StorePort:
                     f" SELECT *, '{admission}' AS admission_id"
                     f" FROM temp.carrying ORDER BY {', '.join(WORLD_KEYS[table])}"
                 ).complete()
-                run(
-                    f"INSERT INTO lake.world.superseded SELECT world_table_id('{table}'),"
-                    f" version_id, {NEVER_CURRENT}, '{admission}' FROM temp.carrying"
-                ).complete()
+                if standing:
+                    run(
+                        "DELETE FROM lake.world.superseded WHERE table_id ="
+                        f" world_table_id('{table}') AND superseded_asof = {NEVER_CURRENT}"
+                        " AND version_id IN (SELECT version_id FROM temp.carrying_stand)"
+                    ).complete()
+                for target, source in (("superseded", "ends"), ("rewritten", "again")):
+                    run(
+                        f"INSERT INTO lake.world.{target} SELECT world_table_id('{table}'), *,"
+                        f" '{admission}' FROM temp.carrying_{source} ORDER BY ALL"
+                    ).complete()
         finally:
-            run("DROP TABLE IF EXISTS temp.carrying").complete()
-        self._committed(staged, count, {}, 0)
+            for made in ("", "_ends", "_again", "_stand"):
+                run(f"DROP TABLE IF EXISTS temp.carrying{made}").complete()
+        self._committed(staged, count, {}, 0, retained=True)
         return count
 
     def _committed(
@@ -2246,6 +2343,26 @@ def lag_rule(spec: Mapping[str, Any], name: str, version: int) -> tuple[int, str
             code="data_layer.lag_rule_unknown",
         )
     return seconds, start
+
+
+def refuse_conflict(lake: Any, carried: Mapping[str, tuple[str, Iterable[str]]]) -> None:
+    """Refuse by name carried rows of world tables, each table's relation and columns, when the
+    catalog of `lake` holds one of their versions with another value in a column."""
+    if not carried:
+        return
+    differs = " UNION ALL ".join(
+        f"SELECT '{table}' AS world_table FROM lake.world.{table} h JOIN ({rows}) c"
+        " ON h.version_id = c.version_id WHERE NOT ("
+        + " AND ".join(f"h.{name} IS NOT DISTINCT FROM c.{name}" for name in columns)
+        + ")"
+        for table, (rows, columns) in carried.items()
+    )
+    (found,) = storage.first(lake.execute(f"SELECT min(world_table) FROM ({differs})"))
+    if found is not None:
+        raise DataError(
+            f"this catalog holds a carried {found} version with other content; nothing was carried",
+            code="data_layer.carried_version_conflict",
+        )
 
 
 def newest(table: str) -> str:

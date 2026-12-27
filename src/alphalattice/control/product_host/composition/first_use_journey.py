@@ -10,10 +10,16 @@ from uuid import UUID
 
 from alphalattice.control.product_host.publication.goals import first_use_review_road, sessions_of
 from alphalattice.control.workspace_runtime.network_access import network_access
-from alphalattice.interface.local_application.cli_contract import refusal_words, worded
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    refusal_words,
+    worded,
+)
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASKS,
     FIRST_USE_ANALYST_BUNDLES,
+    LARGE_LIST,
+    NASDAQ_100,
     Goal,
     GoalDeclaration,
     GoalSession,
@@ -21,7 +27,9 @@ from alphalattice.interface.local_application.goals import (
     target_sessions,
 )
 from alphalattice.interface.local_application.operations import FIRST_USE_STEPS
+from alphalattice.interface.local_application.portfolio_research import NASDAQ_100_STEPS
 from alphalattice.interface.local_application.questions import AnalystReadLimit
+from alphalattice.kernel.config import one_agent
 
 from .first_use_road import (
     daily_road,
@@ -49,6 +57,24 @@ class FirstUseJourney(GoalJourney):
     def belongs(self) -> None:
         if self.facts.tryout:
             raise ValueError("tryout.not_first_use")
+
+    @override
+    def declared(self, declaration: GoalDeclaration) -> GoalDeclaration:
+        """With its list: the workspace's own first use's, whatever is named now, and for a new
+        one the list named, else the Nasdaq-100. A first use older than the field names none."""
+        first = self.existing()
+        own = (
+            declaration.first_use_list or NASDAQ_100
+            if first is None
+            else first.declaration.first_use_list
+        )
+        return declaration.model_copy(update={"first_use_list": own})
+
+    @override
+    def steps_of(self, goal: Goal) -> frozenset[str]:
+        """One on the Nasdaq-100 starts its example and activates no book."""
+        small = goal.declaration.first_use_list == NASDAQ_100
+        return NASDAQ_100_STEPS if small else self.steps
 
     @override
     def route(self, declaration: GoalDeclaration) -> dict[str, Any] | None:
@@ -101,11 +127,17 @@ class FirstUseJourney(GoalJourney):
         self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
     ) -> dict[str, Any]:
         """Read from its owners whether the daily question is answered, and what would hold a
-        yes back."""
+        yes back; and say so where another list was named than the one it began on."""
         from .person_answers import held_answers  # lazy: a first use's open
 
+        first, asked = self.existing(), (declaration or {}).get("first_use_list")
+        if first is not None and asked is not None:
+            own = first.declaration.first_use_list or LARGE_LIST
+            if asked != own:
+                kept = worded("first_use.keeps_its_list")
+                answer = {**answer, "list_kept": str(kept).format(own=own, asked=asked)}
         access = network_access(self.facts.workspace, now=self.facts.clock())
-        held = None
+        provenance, held = REQUEST_PROVENANCE.get(), None
         if access.decided_by in {"OPERATOR_OFFLINE_SWITCH", "RUN_HELD_OFFLINE"}:
             held = str(worded("first_use.yes_waits_for_the_network")).format(
                 reason=access.body()["detail"]
@@ -116,6 +148,7 @@ class FirstUseJourney(GoalJourney):
             daily_answered=(access.set_by or {}).get("asked") in DAILY_NETWORK_ASKS
             or bool(held_answers(self.facts.store.decisions, ["network.daily_updates"])),
             held_offline=held,
+            one_agent=provenance is not None and one_agent(provenance.vendor),
         )
 
     def _stopped_preparation(self, task: str) -> bool:
@@ -240,7 +273,10 @@ class FirstUseJourney(GoalJourney):
             "nearest_date_support": "QUALIFIED_LOCAL_INPUTS" if nearest else "UNAVAILABLE",
             "new_workspace": {
                 "choose": ["workspace", *([] if nearest else ["supported_date"])],
-                "command_template": first_use_command("<new-workspace>", objective, named),
+                "command_template": first_use_command(
+                    *("<new-workspace>", objective, named),
+                    starts_on=goal.declaration.first_use_list or LARGE_LIST,
+                ),
             },
             "next_requests": requests,
         }

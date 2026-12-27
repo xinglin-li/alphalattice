@@ -1,0 +1,265 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:e61ccee92a7c02dff41406f3dd1e6070b8ecfcda2b735a261a516387ee57e89c",
+   "successor": "blake3:77e428451c92659de87fb5b236ca0ef3a7209c3a660040277b0065de0cfbd994",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:969374cbc87f918c765ec799af68cafcd1963bf658b4bdd1778badd684c4ab5c",
+   "successor": "blake3:e8dfb25ec7c87d86196bfabe7b2a7f44e38f4fa4ee10b41a33848e20da4e6e4e",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:2c35131409870de3f2ec08e25081376ea0951dfd9f1371ea530fc987b5c200aa",
+   "successor": "blake3:ef97193b2944d6b0e52af7d78f76b81c70f5455552c3eca023546870c27ffb07",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "chief_risk_officer.portfolio_review_policy",
+   "predecessor": "blake3:908b0beab96c57576f610e7afdbbdc3f8414c46521a3a0851e003ab8171e4629",
+   "successor": "blake3:e467979a2d735242508370d2d2c55d3033c53ab3bed7376cdf68e7c7e6d84ab0",
+   "change": "A day that nothing new was filed on keeps its review, in whatever order its findings are listed",
+   "reason": "The review question names the same findings; only their order has left it, and the cited findings are mapped by what they are."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:46d7af24747e3534a654f5e96ce8afbd53e48407444c844763c540a3a2efdfc6",
+   "successor": "blake3:b776b090dc9ba739d0192c934663ad3db3f4fb82ce81df0fda8513890843e313",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.ABSOLUTE_STATE",
+   "predecessor": "blake3:9db15ef2224856dfe2a908c026a7e12196e8227f478905a4a5b41f20a1ca9110",
+   "successor": "blake3:3c7fbfbfaae66e9b564b426630872b1931d07a2b690044bbc3fd063af5582d4a",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.DOWNSIDE_TAIL",
+   "predecessor": "blake3:e5a3aa593291a8a986f1f2caa38d3adeccc121fd92231ae96233e5bf017880e4",
+   "successor": "blake3:bc8cadf3d594fabdfe416b507dbf732841c669f73600c060c6cae41263ad26f0",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.FACTOR_FORMULA",
+   "predecessor": "blake3:33d247b758202f23c475fb17d62c1becd7e63fe5f92730be8cb5bc9906ad72e7",
+   "successor": "blake3:af9b3077a0aaf7ea4b12aeafbc85bd778bfddaef8f360fc4873af063d7dfd7b3",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.OPEN_INTRADAY",
+   "predecessor": "blake3:c8f72c9511be129c712338abdddecc01e427b8fd8bbffa33bb1b7b9c84c39abe",
+   "successor": "blake3:40be8dfbdc9d77a94e4fb22698952b2b8f3cfcca9ecfb5383e155540baa21095",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.RESIDUAL_REVERSAL",
+   "predecessor": "blake3:6c1d06b46ce1f9915cb57368f4bfdfe73fb9d1e3c6d6362d53209dedc7de2f0d",
+   "successor": "blake3:9d93428e6fc7fa8e3991345a01206f1940b331920787a246e1c39b442cbe0aab",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.SECTOR_LEADER_LAG",
+   "predecessor": "blake3:38a74f6b5ae8d33ec8e2f52bfc69a67e99c37975035f45dbbe0baa067eb7c5a4",
+   "successor": "blake3:1fc64a5acd945bf6ed104abae1477a1633ed2089c23dc958b5433093622954d4",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.SESSION_LIQUIDITY",
+   "predecessor": "blake3:be025eaedace953b40ecb049142432475facb959e204335d643a6523239a9859",
+   "successor": "blake3:eeab80b6f9faab8d3c951b6c7b17bd92027ba003e64b98861ad8075da24e3e8d",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.SESSION_OBSERVATION",
+   "predecessor": "blake3:1ea5d1c315cbd8d631ed6f4c4e626f268c4dda375a28db303aeb6ce3ed3a6346",
+   "successor": "blake3:ef9786062943af84cefe34287225b923a7c39e0c7276b35b52195d6c486ea962",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.STATE_INTERACTION",
+   "predecessor": "blake3:094aee16aeb94edd3bc490c3a9f1bcc6f7fa7031b7e686eeba62c2f876cba023",
+   "successor": "blake3:40ff0ca86df4640a2f93a43fdb2496f09a57f7806713dd6ec3048a3c736a30ff",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.factor_value.controls",
+   "predecessor": "blake3:d3fe0d9278280fd973e84ee3e9e5b577982e1e4588daa28be225c9b74f523487",
+   "successor": "blake3:6b0cd95ac1e3b50ac24ba0131d8ab0d985fdc3645616f6dd021796c80037bf1c",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:fda3f42bbf73fb53beb7522cd21d7d339c983e2a68daa1c84283922c4122183f",
+   "successor": "blake3:92f5b7c33c675dbe95038593cc043e2951c20514ac27fd4f7ca554d5da802601",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:ccd5180cb97d9a83604a5056c3ad7d3ed739a054c76eef100cba47607e2bba6d",
+   "successor": "blake3:f55ecd676b48929f2c47b96d6bdda6e0ffdc59479d281c089a5046d8f55bbd17",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:739d09f299a6fa3af5fb10d3220b33b6b1c25aa90cff23e2a4caf9d1b6fe540f",
+   "successor": "blake3:95334b515038beb2e5f9f81ac67a3b1b7134f4c902cf79b7212113e32a622832",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:d60cefe761576b773c0877ef98fe8ee7cbf68732ca8732b8e2257fc913c15309",
+   "successor": "blake3:b320ac3f877c7fce3fdfc82283f41b05be9ce99a36485cacf146cfebe5e071c7",
+   "change": "Write a strategy or a model as one file, put it to work, and see whether it still does as its history did",
+   "reason": "No value moves: the development replay reads ALL EQUAL over every record. A daily update gained the days of a strategy file beside a package's, a file that learns is asked with what it had learned, a book's replay series is read by one function two readers share, and the ledger keeps the promise a history made. What an installed strategy is asked and answers comes out the same."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:96fd8a9da97819193e5828b9b04328c0e789d8bbdc99ca8e9bfefd0e71cf5e18",
+   "successor": "blake3:e2d1d628abfe43a92af8f5062aef815ac6f2980273934c02db2c94e6a9c4bdfd",
+   "change": "Write a strategy or a model as one file, put it to work, and see whether it still does as its history did",
+   "reason": "No value moves: the development replay reads ALL EQUAL over every record. A daily update gained the days of a strategy file beside a package's, a file that learns is asked with what it had learned, a book's replay series is read by one function two readers share, and the ledger keeps the promise a history made. What an installed strategy is asked and answers comes out the same."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:4af3162f61d00bd43587fe71f0b5c0c2633f976dd8a57c90a5540f9de0fe8c93",
+   "successor": "blake3:62e0016059087ff1afadb52b3a7f990a16ec95d7f9e26e414e0ad2c5d8947d5d",
+   "change": "Write a strategy or a model as one file, put it to work, and see whether it still does as its history did",
+   "reason": "No value moves: the development replay reads ALL EQUAL over every record. A daily update gained the days of a strategy file beside a package's, a file that learns is asked with what it had learned, a book's replay series is read by one function two readers share, and the ledger keeps the promise a history made. What an installed strategy is asked and answers comes out the same."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:3a16f73be21096b26e4280772069f78e7c6c4a41db7f19a9e4b577470226dde1",
+   "successor": "blake3:b0a4ef7f268a151a3fd29661f36d6c0d717bb78b72ec16b58d27a6ee5fd17b6c",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:8102a1bebf6c1832dfd92f016ca73f46059dcf3c6ad5b19b5352b02fbe75dd43",
+   "successor": "blake3:1be9ac99f9d00a60d786a2569e465ca41f5a75c9aa8c4d11ef4729f6838ba1c0",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:bc64bf5861c1eb750d8560e993d20e70d20bc3e3d9aa9ef5fd05ed9c5d0a09d5",
+   "successor": "blake3:e62a22aabe5f7c9cf8da04ba5606d7e92535b77c294817df4f9be84d1f7e536d",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:dc66ee1ba48be3b3e5f27fa8214ca27eaaee2d3dec8d820b81c0d9bb6f2742dd",
+   "successor": "blake3:6edee6b9e7370f3c5a53ce36e9a0ed46f96e0915b5986858a31c4f2efa0ae1c5",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:a2732bd9f3d8c6ce3d2f330f5f60a340401b111cd793e26a5f8705efbc761915",
+   "successor": "blake3:f0f3d3dd2786f152e7b847b9d620cda38834c0269276bf19845d8a0bc60d61be",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c9421a3f98e4f38021ba4ec5677d706c618334c73152644a903535680a48295f",
+   "successor": "blake3:b1995c10e9e46feedc3952703207874d39c785a649c1b87245b92944ba799a16",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e93c2a78901c42052d1a1f0030484c63e5ad7673ae5478a3523ba46e91ecb86b",
+   "successor": "blake3:28beaf7d91b7063dbfb26be355e49b1b1dec504316a959a52acfaa0b7cec2637",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:493ed607b16652f2ee1dac3916b67098a1427aed395f1bb82d7e0fe3184f3e6e",
+   "successor": "blake3:1bddfc77c0f50429540613f60fc09910c3e0f62f6a6cd7f3d1a3f23c08a5de48",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:38e02243d5988dca9e40509caf8b17fb352c39e01e80a59336bd5f273dced47b",
+   "successor": "blake3:3e00c0d40edab2c99bebb89fa2aedb02c35a07aa23ceae4d3668cac97e3ce7ad",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:6b1c5536b353e761c9b11ad2b4f018a8d0494a80ec9144d98e200a1ab63139d9",
+   "successor": "blake3:b17ae1baa6a585329df734ad4b776b4a48e0ff562c45c6364058c5515be27d65",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:6b1c5536b353e761c9b11ad2b4f018a8d0494a80ec9144d98e200a1ab63139d9",
+   "successor": "blake3:b17ae1baa6a585329df734ad4b776b4a48e0ff562c45c6364058c5515be27d65",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:f6ab44a3d3226895a2cce35911955b477c29a778951e48f97684f39c7604a6b0",
+   "successor": "blake3:0c2adec87280a61bb9061c68c10045c60618b28a71c5405070e8959148a3f46d",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:fc1585b83ed03c6c601d22737eed2c1710e5f4cb39dacd3894ef3e841c88380b",
+   "successor": "blake3:bf0c894553ae4eb7e5fc0963aefa1ce2a008a60f6c9f1c608d48c5cf6983a6b7",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d5d0790590cbbe2851a51973baa46ccdb96be780b32434b3966a10416c505c05",
+   "successor": "blake3:00c6875ba406bd091271bc6e74e27046732f477f12ba238eecccd2b540b3c05e",
+   "change": "A book that keeps one distance from its benchmark shows no information ratio",
+   "reason": "No value moves: the ranks, the rank correlation, the Newey-West lag, the correction for many tests, the decile spread, beta and the Sharpe ratio are computed by one function each, in the arithmetic each reader had, and the scalar Factor formulas nothing called are gone. Old and new give the same bits over random series and ties, constants, short and missing ones; the development replay reads ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:cb80c9f806b897544010f1321eff64fea430a0a342fa47dd04979946da22e06a",
+   "successor": "blake3:0f3c4bda29b60c964578677d57c948401274ee19d6e20bf5ab0ce4b692a7b1cc",
+   "change": "A first use starts on the Nasdaq-100 with a list of its own",
+   "reason": "The sources these roles read now also serve a list whose sectors may be small and a strategy file started before it is judged. A first use on the large list and its next day replay equal over 47,381 records, and every market family reads ALL EQUAL."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:6ef12c5c0e90dc40700d7ea932d4431d36968c9fdb96872a8c85f7ce304541d2",
+   "successor": "blake3:f5fccc2f3d6f410ab65b4efaf8af6015a4c9dde4b0252960c3c6d79f70c3a2f0",
+   "change": "A first use starts on the Nasdaq-100 with a list of its own",
+   "reason": "The sources these roles read now also serve a list whose sectors may be small and a strategy file started before it is judged. A first use on the large list and its next day replay equal over 47,381 records, and every market family reads ALL EQUAL."
+  }
+ ]
+}

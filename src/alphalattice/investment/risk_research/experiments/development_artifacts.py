@@ -33,6 +33,7 @@ from alphalattice.capabilities.domain_contracts.sealing import scoped_model_dige
 from alphalattice.foundation.data_layer import history, risk_history
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage import world
+from alphalattice.foundation.market_data_ops.storage.duckdb import holds_market
 from alphalattice.investment.risk_research.contracts import (
     HistoricalCovarianceChunk,
     RiskFormationEvaluation,
@@ -428,10 +429,7 @@ def risk_covariance_upgrade_family(holder: Callable[[Path], str | None]) -> Fami
     def deferred(workspace: Path) -> bool:
         # A workspace backup restores market tables as exports, not as a live market database.
         # Its packed Risk chunks remain readable until authoritative listings have arrived.
-        if (
-            not (workspace / "held-state" / "generation.json").is_file()
-            or (workspace / "market-data.duckdb").is_file()
-        ):
+        if not (workspace / "held-state" / "generation.json").is_file() or holds_market(workspace):
             return False
         return any(
             risk_history.unregistered_risk_listings(store.coordinate_axis(chunk, axis)) != []

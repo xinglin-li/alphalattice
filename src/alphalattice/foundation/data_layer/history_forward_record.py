@@ -1,20 +1,23 @@
-"""The forward record's events: a day's research book, its review and its outcome, each recorded
-in the log when it becomes known, so the log's own knowledge time tells a forward day from a
-backfilled one (`reading.forward_record`). A book is a prediction of its workspace; its review and
-its outcome name it. Nothing here re-dates a day: a book published again is a new prediction, read
-as a correction of the first, never in its place."""
+"""The forward record's events: a day's research book, its review and its outcome, and the range a
+return was said to end in. Each is recorded in the log when it becomes known, so the log's own
+knowledge time tells a forward day from a backfilled one (`reading.forward_record`). A book is a
+prediction of its workspace; its review and its outcome name it. Nothing here re-dates a day: a book
+published again is a new prediction, read as a correction of the first, never in its place."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+from collections.abc import Callable, Mapping
 from datetime import date
-from typing import Final
+from typing import Any, Final
 
-from alphalattice.foundation.data_layer.history_runtime import define_in
-from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
 
 BOOK: Final = "research_book"
 """A forward-record prediction's `target.kind`."""
+RANGE: Final = "return_range"
+"""The `target.kind` of a range a return was said to end in. Whether it held is worked out from the
+prices when it is read, so it has no outcome here."""
 REVIEWED: Final = "review.published"
 """The event a published review of a day's book records, its subject that book's prediction."""
 NET_RETURN: Final = "net_simple_return"
@@ -43,6 +46,15 @@ _BOOK_OF = (
     " AND json_extract(target, '$.kind') = 'research_book' AND json_extract(target, ?) = ?"
     " ORDER BY registered_seq LIMIT 1"
 )
+_OF_ONE = (
+    " FROM prediction WHERE workspace_id = ? AND json_extract(target, '$.kind') = 'return_range'"
+    " AND json_extract(target, '$.of') = ?"
+)
+_RANGE_OF = (
+    f"SELECT target, confidence{_OF_ONE} AND json_extract(target, '$.said') = ?"
+    " AND json_extract(target, '$.sessions') = ? ORDER BY registered_seq LIMIT 1"
+)
+_RANGES = f"SELECT target, confidence{_OF_ONE} ORDER BY registered_seq DESC"
 _REVIEW_OF = (
     "SELECT 1 FROM event WHERE type = 'review.published' AND subject_kind = 'prediction'"
     " AND subject_id = ? AND json_extract(attrs, '$.publication') = ?"
@@ -82,6 +94,67 @@ def record_book(
             text=f"The research book {publication} for {formation_session.isoformat()}.",
             workspace=workspace,
         )
+
+
+def record_range(
+    log: HostLog,
+    workspace: str,
+    *,
+    of: str,
+    name: str,
+    said: date,
+    settles: date,
+    sessions: int,
+    low: float,
+    high: float,
+    chance: float,
+    method: str,
+    horizon_us: int,
+    before_open: Callable[[], bool],
+) -> dict[str, Any] | None:
+    """The range one thing's return was said to end in, once a thing, said day and span: the first
+    of the three, registered here unless it stands. `of` is its listing, which a new symbol leaves
+    as it is, or a Sector's name; `name` is what it went by that day. Once the market has opened
+    (`before_open`) only a range that stands is given, else None, and it is asked again when the
+    log's write unit is held, since the bell may ring while another writer holds it."""
+    target = {
+        "kind": RANGE,
+        "of": of,
+        "name": name,
+        "said": said.isoformat(),
+        "settles": settles.isoformat(),
+        "sessions": sessions,
+        "low": low,
+        "high": high,
+        "method": method,
+    }
+    key = (workspace, of, target["said"], sessions)
+    if not before_open():  # a question of the trading day takes no write unit
+        found = log.read(_RANGE_OF, key)
+        return _range_row(*found[0]) if found else None
+    with log.unit() as con:
+        found = con.execute(_RANGE_OF, key).fetchone()
+        if found is not None:
+            return _range_row(*found)
+        if not before_open():
+            return None
+        log.record(
+            "prediction.registered",
+            ("prediction", uuid7()),
+            {"target": target, "horizon_us": horizon_us, "confidence": chance},
+            text=f"The return of {name} from {said} to {settles}: {low:+.2%} to {high:+.2%}.",
+            workspace=workspace,
+        )
+        return target | {"chance": chance}
+
+
+def ranges(log: HostLog, workspace: str, of: str) -> list[dict[str, Any]]:
+    """Every range said of one thing in the workspace, the newest first, with its chance."""
+    return [_range_row(*row) for row in log.read(_RANGES, (workspace, of))]
+
+
+def _range_row(target: str, chance: float) -> dict[str, Any]:
+    return dict(json.loads(target), chance=chance)
 
 
 def record_review(log: HostLog, workspace: str, *, publication: str, review: str) -> None:

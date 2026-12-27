@@ -42,17 +42,15 @@ const LiveModels = (() => {
     return objectRow({state, name: nameOf(m), to}, {key: m.model_id, word: t(word), props: [contractWords(m), trialWords(m)], actions: act(m, 'menu-row')});
   };
   function refusedPacket(m) {
-    const command = m.next_commands?.check;
     return refusal(m, 'warning', {
       catalog: true,
       next: prerequisiteWays(m.next_requests),
-      more: html`${command ? codeRef(t('Model check command'), command, 'text') : ''}${codeRef(t('Exact review packet (JSON)'), m)}`,
     });
   }
   function page() {
     if (!pages.has(app.page)) return null;
     const id = addressed();
-    const top = html`${S.error ? notRead(t('Models not read'), S.error, explain(String(S.error).split(':')[0]), btn(t('Read again'), 'models-refresh', '', 'button compact')) : ''}${S.refused ? notRead(t('Model action refused'), S.refused, explainCode(S.refused)) : ''}${S.notice ? noteLine(t('Last operation'), S.notice) : ''}`;
+    const top = html`${S.error ? notRead(t('Models not read'), S.error, explainCode(S.error), btn(t('Read again'), 'models-refresh', '', 'button compact')) : ''}${S.refused ? notRead(t('Model action refused'), S.refused, explainCode(S.refused)) : ''}${S.notice ? noteLine(t('Last operation'), S.notice) : ''}`;
     if (!id) {
       const head = objectHead(t('Models'), t('Every Alpha model this workspace may fit: the installed ones and those an agent added. An agent declares, checks and sandboxes a model; a person activates it for this workspace. Reading this page fits nothing.'), '');
       if (!S.body) return html`${head}${top}${S.error ? '' : skeleton('rows')}`;
@@ -64,7 +62,7 @@ const LiveModels = (() => {
     if (!m) return html`${top}${objectHead(html`<span class="mono">${id}</span>`, '', '')}${emptyState(t('This model is not in the list now.'), btn(t('All models'), 'models-list', '', 'button'))}`;
     if (m.status === 'REFUSED') return html`${top}${objectHead(nameOf(m), '', '', '', [], {object: true, id: m.model_id})}${refusedPacket(m)}`;
     const [state, word] = STATE[m.state] || ['metadata', m.state];
-    return html`${top}${objectHead(nameOf(m), html`<p class="lede">${t(LEDES[m.state] || '')}</p>`, act(m, 'button'), stateLine(state, {word: t(word), next: ''}), [], {object: true, id: m.model_id})}${contract(m)}${identity(m)}${trial(m)}${activation(m)}${environment(m)}${codeRef(t('Exact review packet (JSON)'), m)}`;
+    return html`${top}${objectHead(nameOf(m), html`<p class="lede">${t(LEDES[m.state] || '')}</p>`, act(m, 'button'), stateLine(state, {word: t(word), next: ''}), [], {object: true, id: m.model_id})}${contract(m)}${identity(m)}${trial(m)}${activation(m)}${environment(m)}`;
   }
   /* The contract: each check by name, in its order; a failed one names its code. */
   function contract(m) {
@@ -122,6 +120,6 @@ const LiveModels = (() => {
   const turn = (way) => { S.page = Math.max(0, (S.page || 0) + (way === 'next' ? 1 : -1)); render(); };
   /* What the page of trained models draws of this: every kind of model, and what the last request came to. */
   const all = () => S.body ? S.body.models || [] : null;
-  const told = () => html`${S.error ? notRead(t('Models not read'), S.error, explain(String(S.error).split(':')[0])) : ''}${S.refused ? notRead(t('Model action refused'), S.refused, explainCode(S.refused)) : ''}${S.notice ? noteLine(t('Last operation'), S.notice) : ''}`;
+  const told = () => html`${S.error ? notRead(t('Models not read'), S.error, explainCode(S.error)) : ''}${S.refused ? notRead(t('Model action refused'), S.refused, explainCode(S.refused)) : ''}${S.notice ? noteLine(t('Last operation'), S.notice) : ''}`;
   return {pages, all, told, act, ensure, leave, refresh, page, open, list: () => navigate('models', {model: ''}), confirm, commit, turn};
 })();

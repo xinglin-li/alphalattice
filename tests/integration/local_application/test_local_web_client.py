@@ -416,9 +416,9 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
         try:
             descriptor = LocalResearchConnection.path(workspace).read_bytes()
             assert serve_conflict(workspace, monkeypatch) == 2
-            assert (
+            assert (  # its record names a Host that has ended: no Host is in this start's way
                 json.loads(capsys.readouterr().out)["failure_code"]
-                == "local_web.serving_host_unverified"
+                == "local_web.detached_breakaway_denied"
             )
             assert LocalResearchConnection.path(workspace).read_bytes() == descriptor and lease.held
         finally:
@@ -791,7 +791,11 @@ def test_authored_text_is_never_a_reference_and_one_reference_has_two_spellings(
         whole_references({"result_hash": "blake3:" + authored}, tmp_path)
     compact_plan = "blake3:abcdef123456"
     plan = compact_plan + "0" * 52
-    ReferenceLedger(tmp_path).record([plan, task])
+    other = str(uuid4())
+    for _start in range(2):  # a Host started again writes no line twice
+        ReferenceLedger(tmp_path).record({"last": [plan, task], "tasks": [{"task_id": other}]})
+    kept = (tmp_path / "runtime" / client.REFERENCE_LEDGER_NAME).read_text("utf-8").splitlines()
+    assert kept[-3:] == [plan, other, f"{other} task_id"] and len(set(kept)) == len(kept)
     issued = {"history_entry_id": f"result:{plan}", "result_hash": plan}
     compact = short_references(issued)
     assert compact == {"history_entry_id": f"result:{compact_plan}", "result_hash": compact_plan}
@@ -815,6 +819,32 @@ def test_authored_text_is_never_a_reference_and_one_reference_has_two_spellings(
         "notes": [task[:12]],
     }
     assert request["goal_submission"]["references"][0]["request"]["task_id"] == task
+    nested = {
+        "operation": "GOAL_SUBMIT",
+        "goal_submission": {
+            "references": [
+                {
+                    "reference_id": task,
+                    "request": {"operation": "EXPERIMENT_READBACK", "task_id": task},
+                }
+            ],
+        },
+    }
+    for document in (
+        nested,
+        {"operation": "GOAL_ATTACH", "goal_reference": nested["goal_submission"]["references"][0]},
+    ):
+        compact = short_references(document)
+        ref = (
+            compact["goal_reference"]
+            if "goal_reference" in compact
+            else compact["goal_submission"]["references"][0]
+        )
+        assert ref["reference_id"] == task
+        assert ref["request"]["task_id"] == task[:12]
+        whole_references(compact, tmp_path)
+        assert compact == document
+
     with pytest.raises(LocalResearchClientError, match="unknown"):
         whole_references({"task_id": "00000000-000"}, tmp_path)
     answer = tmp_path / "answer.json"
@@ -855,7 +885,7 @@ def test_compact_output_is_non_authoritative_and_saved_exports_stay_exact(tmp_pa
     assert view["omitted_sections"] and len(json.dumps(view)) < len(original) / 10
     assert body["json"] == original
     output = tmp_path / "exact.json"
-    _save_output(output, body, json.dumps(body).encode(), "json")
+    _save_output(output, body, "json")
     assert output.read_bytes() == original.encode("utf-8")
 
 

@@ -13,11 +13,17 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping, host_stop_scope
-from alphalattice.control.task_control.strategy_authoring import STARTS, sample_days
+from alphalattice.control.task_control.file_exam import sample_days, sample_past
+from alphalattice.control.task_control.model_authoring import START
+from alphalattice.control.task_control.model_file import read_model
+from alphalattice.control.task_control.strategy_authoring import STARTS
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.control.task_control.strategy_learning import Learns, PastDays, WrittenPast
 from alphalattice.foundation.feature_engine.runtime.strategy_days import DayRevisions, StrategyDay
+from alphalattice.investment.portfolio_strategy_lab.application.model_trial import ModelRun
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learning
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import (
     FileRun,
     KeptAnswers,
@@ -27,6 +33,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_run imp
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_run.py"
 
 FILE = read_strategy(STARTS["hold-the-list"].encode())
+MODEL = replace(read_model(START.encode()), learns=None)
 TABLES = {table.day: table for table in sample_days(("vol_63",))}
 SESSIONS = tuple(TABLES)
 RUN = {"file": FILE.hash, "market": "one"}
@@ -47,7 +54,9 @@ class Child:
     def __init__(self, rule: Answer) -> None:
         self.rule, self.asked = rule, list[date]()
         self.start_seconds = self.days_seconds = 0.0
-        self.peak_bytes, self.memory_held = 0, True
+        self.peak_bytes, self.memory_held, self.fit_seconds = 0, True, 0.0
+        self.model: bytes | None = None
+        self.fitted = list[date]()
 
     def __enter__(self) -> Self:
         return self
@@ -58,6 +67,10 @@ class Child:
     def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
         self.asked.append(day.day)
         return list(self.rule(day, held, len(self.asked)).items())
+
+    def fit(self, day: DayTable, past: WrittenPast) -> bytes:
+        self.fitted.append(day.day)
+        return day.day.isoformat().encode()
 
 
 def days_of(sessions: Sequence[date]) -> Iterator[StrategyDay]:
@@ -114,6 +127,35 @@ def test_a_stopped_run_goes_on_after_its_last_whole_line(tmp_path: Path) -> None
     assert part.read_bytes() == whole.read_bytes()
     assert again() == len(SESSIONS)
     assert walk(part)[0] == [], "every day is answered: no child is started"
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_stopped_run_goes_on_after_its_last_kept_day")
+def test_a_stopped_models_run_goes_on_and_asks_its_days_again(tmp_path: Path) -> None:
+    """A model is told of nothing it holds. The days its first start scored are asked again by
+    the second with the others, and one that then scores another way is refused with its day."""
+
+    def by_place(day: DayTable, held: object, asked: int) -> dict[str, float]:
+        assert held is None
+        return {name: float(place) for place, name in enumerate(day.names[1:])}
+
+    def once(rule: Answer, until: int) -> tuple[list[Mapping[str, float]], ModelRun]:
+        kept = KeptAnswers(tmp_path / "answers.jsonl", RUN, 1)
+        run = ModelRun(MODEL, SESSIONS, list_days(), kept, tmp_path, child=lambda *_: Child(rule))
+        with run:
+            scored = [run.ask(index) for index in range(until)]
+        kept.close()
+        return scored, run
+
+    first, _ = once(by_place, 5)
+    scored, run = once(by_place, len(SESSIONS))
+
+    assert scored[:5] == first
+    assert scored[0]["listing-NAME002"] == 1.0 and "listing-NAME000" not in scored[0]
+    assert run.ask_again() == len(SESSIONS)
+    _, changed = once(lambda day, held, asked: {day.names[0]: 1.0}, len(SESSIONS))
+    with pytest.raises(StrategyRefused, match="differently when asked again") as refused:
+        changed.ask_again()
+    assert refused.value.day == SESSIONS[0]
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_stopped_run_goes_on_after_its_last_kept_day")
@@ -277,3 +319,67 @@ def test_a_file_that_keeps_something_between_days_is_refused(tmp_path: Path, sto
         again()
     assert refused.value.code == "strategy_check.remembers"
     assert refused.value.day in SESSIONS
+
+
+LEARNER = replace(FILE, learns=Learns("quarter", 60, 5))
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_day_is_asked_with_what_was_learned_by_then")
+@pytest.mark.parametrize("stopped", [False, True], ids=["in-one-run", "stopped-in-its-fits"])
+def test_each_day_is_asked_with_the_last_fit_made_by_it(tmp_path: Path, stopped: bool) -> None:
+    """Fits due on the first day and the sixth are made before any day is asked, each in a child
+    of its own, and kept: a run stopped after the first makes the second alone. Each day, asked
+    first and asked again in another order, has what the last fit by it returned."""
+    due, told = (SESSIONS[0], SESSIONS[5]), dict[date, set[bytes | None]]()
+    children: list[Child] = []
+
+    def rule(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
+        told.setdefault(day.day, set()).add(children[-1].model)
+        return {day.names[0]: 0.5}
+
+    def child(*_: object) -> Child:
+        children.append(Child(rule))
+        return children[-1]
+
+    def past(days: Sequence[date]) -> Iterator[tuple[StrategyDay, PastDays]]:
+        assert LEARNER.learns is not None
+        for day in days_of(days):
+            yield day, sample_past(LEARNER.learns, day.table)
+
+    def run() -> None:
+        kept = KeptAnswers(tmp_path / "answers.jsonl", RUN, 1)
+        learning = Learning(due, past)
+        try:
+            with FileRun(
+                LEARNER, SESSIONS, list_days(), kept, tmp_path, learning=learning, child=child
+            ) as going:
+                for index in range(len(SESSIONS)):
+                    going.ask(index, {})
+                going.ask_again()
+        finally:
+            kept.close()
+
+    if stopped:
+        with (
+            host_stop_scope(lambda: any(one.fitted for one in children)),
+            pytest.raises(HostStopping),
+        ):
+            run()
+        assert [one.fitted for one in children] == [[due[0]]] and not told
+    run()
+
+    assert [one.fitted for one in children] == [[due[0]], [due[1]], [], []]
+    learned = [{day.isoformat().encode()} for day in due]
+    assert [told[day] for day in SESSIONS] == [learned[0]] * 5 + [learned[1]] * 7
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_day_is_asked_with_what_was_learned_by_then")
+def test_a_file_that_learns_is_not_run_without_its_past(tmp_path: Path) -> None:
+    """Nor is another given one: a file without fit reads no past days."""
+    kept = KeptAnswers(tmp_path / "answers.jsonl", RUN, 1)
+    try:
+        for strategy, learning in ((LEARNER, None), (FILE, Learning((), lambda _: iter(())))):
+            with pytest.raises(ValueError, match="no other does"):
+                FileRun(strategy, SESSIONS, list_days(), kept, tmp_path, learning=learning)
+    finally:
+        kept.close()

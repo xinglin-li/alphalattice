@@ -75,7 +75,7 @@ def _as_published(operations: Any, task: TaskRecord, name: str) -> dict[str, obj
     )
     if not issued and value.content_hash != plan.get("parent_hash"):
         return None
-    checkpoint = updates.store.load_decision_checkpoint(
+    checkpoint = updates.store.load_running_book(
         value.input_checkpoint_hash or value.checkpoint_hash
     )
     body = updates.publication_body(checkpoint, value, chain[: at + 1], task_id=task.task_id)
@@ -85,7 +85,7 @@ def _as_published(operations: Any, task: TaskRecord, name: str) -> dict[str, obj
 def read_review_update(
     operations: Any,
     task_id: UUID,
-    publication_hash: str,
+    publication_hash: str | None,
     *,
     readback: dict[str, object] | None = None,
     floor: Callable[[str, str], Floor | None] | None = None,
@@ -99,7 +99,7 @@ def read_review_update(
     Args:
         operations: The Host's operations owner: its updates, Task registry, goals and clock.
         task_id: The update's Task.
-        publication_hash: The exact publication the review reads.
+        publication_hash: The exact publication the review reads; None for the update's newest.
         readback: A readback this request already verified, reused when it matches.
         floor: The caller's one read of a publication's floor by its Task and name; the goals'
             store when None.
@@ -126,7 +126,7 @@ def read_review_update(
         raise ValueError("product_host.evidence_review_update_task_mismatch")
     publication = None if readback is None else readback.get("publication")
     shown = None
-    if not proved and task.lifecycle is TaskLifecycle.SUCCEEDED:
+    if publication_hash is not None and not proved and task.lifecycle is TaskLifecycle.SUCCEEDED:
         shown = _as_published(operations, task, publication_hash)
     if (
         readback is not None

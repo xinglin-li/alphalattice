@@ -7,8 +7,8 @@ const LiveHoldings = (() => {
   const say = (key, slots) => t('workbench.page.holdings_' + key, slots);
   const day = (iso) => String(iso).slice(5);
   /* Whether the day on screen is one the book ran: a replayed one takes its place only once it is read. */
-  const ran = () => Data.performanceMode() === 'forward' || Data.portfolioReading() && Data.acceptedMode() === 'forward';
-  const asked = () => hashParams().get('performance') === 'forward'; // a day the book ran, whether or not its read has come
+  const ran = () => Boolean(running()?.file) || Data.performanceMode() === 'forward' || Data.portfolioReading() && Data.acceptedMode() === 'forward';
+  const asked = () => hashParams().get('performance') === 'forward' || hashParams().has('strategy'); // a day the book ran, whether or not its read has come
   /* Another day is on its way: the one on screen stays whole until it comes. */
   const reading = () => Boolean(Data.today().other || !asked() && Data.portfolioReading());
   /* A day of the backtest, as the book's own read tells it. */
@@ -37,34 +37,36 @@ const LiveHoldings = (() => {
     return v && (!named() || [v.earlier_update, v.selector.update_task_id].includes(named())) ? v : null;
   }
 
-  /* No strategy runs here, or none did on the day asked for: the page says so, and what to say so that one does. */
+  /* No strategy runs here, or none did on the day asked for: the page says so, and what to say so that one does; the strategy
+   * file asked for has no day yet. */
   function noneRuns() {
     const {value, loading, error} = Data.today();
     return !loading && !error && value?.status !== 'TODAY';
   }
   function none() {
-    const v = Data.today().value, saved = LiveStrategies.first();
-    return html`${objectHead(t(dockWord('portfolio')), '', '', v?.date ? LiveToday.days(v) : '', [], {plain: true})}${v?.date ? LiveToday.missed(v) : emptyState(say('none'), '', 'page-empty', '', {ask: saved ? say('none_ask', {name: saved.name}) : saved === null ? t('workbench.page.strategies_none_ask') : ''})}`;
+    const v = Data.today().value, file = hashParams().has('strategy'), saved = file ? null : LiveStrategies.first();
+    return html`${objectHead(t(dockWord('portfolio')), '', '', v?.date ? LiveToday.days(v) : '', [], {plain: true})}${v?.date ? LiveToday.missed(v) : file ? emptyState(LiveToday.say('no_day'), '', 'page-empty') : emptyState(say('none'), '', 'page-empty', '', {ask: saved ? say('none_ask', {name: saved.name}) : saved === null ? t('workbench.page.strategies_none_ask') : ''})}`;
   }
 
   /* ---- the day: a book the group opens, and the switcher ---- */
   /* No book in the address is the running strategy's; a day it ran stands at that day's update, which a link may name
-   * though no later one exists. What a day's page shows is its own read and its companies': the whole book comes after them. */
+   * though no later one exists. What a day's page shows is its own read and its companies': the whole book comes after them,
+   * and a strategy file has none. */
   function ensure() {
     if (!DATA_PAGES.has(app.page)) return;
     const v = running();
-    if (!v || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate())) return;
+    if (!v || v.file || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate())) return;
     const {value, error} = app.page === 'portfolio' ? companiesOf(v) : {value: v};
     if (!value && !error) return;
     void Data.openPortfolio(v.book_task_id, null, app.page, app.compareOther || null, null, 'forward', Data.navigationIntent().generation, named() || v.earlier_update || ''); // the same visit: the day is not asked for again
   }
   const RAN = 'ran:';
   /* Every day of the book in view, the newest first: those it ran, then its replay's; a comparison reads a replayed one, and what a
-   * day changed is told of those it ran alone. */
+   * day changed is told of those it ran alone. The example holds a few of the replay's, and says how many. */
   function days() {
     const v = app.page !== 'compare' && (running() || asked() && Data.today().value), read = book() && !changesAsked() ? Data.sessions() : [];
     const ran = v?.days || [], own = v?.date && !ran.includes(v.date) ? [...ran, v.date].sort().reverse() : ran; // a day it did not run stands among them, as on the first page
-    return [...own.map((d) => RAN + d), ...[...read].reverse()];
+    return [...own.map((d) => RAN + d), ...read.filter((day) => Data.holds('portfolio_session', day)).reverse()];
   }
   /* The day the figures on screen are of, as their own read says it. */
   const figuresOf = () => !replayed() ? current()?.date || dated()?.entry_session || '' : book()?.holdings_basis?.formation_session || Data.subject()?.session || '';
@@ -81,7 +83,7 @@ const LiveHoldings = (() => {
   function switcher() {
     const v = running(), noted = v ? LiveHistory.noted(v.book_task_id) : new Map();
     const shown = shownDay(), all = days().map((value) => ({value, title: LiveToday.dayWords(value.replace(RAN, '')).join(''), meta: value.startsWith(RAN) ? noted.get(value.slice(RAN.length)) || '' : say('replayed')}));
-    return shown.replace(RAN, '') ? Board.days('holdingsSession', 'holdings-day', all, shown, shown.replace(RAN, ''), reading(), chosenDay()) : '';
+    return shown.replace(RAN, '') ? Board.days('holdingsSession', 'holdings-day', all, shown, shown.replace(RAN, ''), reading(), chosenDay(), Data.example && !changesAsked() ? t('workbench.example.days', {n: count(all.length), all: count(all.length + Data.sessions().filter((day) => !Data.holds('portfolio_session', day)).length)}) : '') : '';
   }
   /* The review's state in one word: the day's own, or the standing of the book a replay is of. */
   function standing() {
@@ -132,7 +134,7 @@ const LiveHoldings = (() => {
     if (!value) return Board.card('risk', at, error ? Board.unread(say('risk_unread'), 'researches-again') : Board.held());
     const all = (value.rows || []).filter((row) => row.now > 0 && row.risk != null).sort((a, b) => b.risk - a.risk), few = all.slice(0, FEW), sum = (key) => percents(fmt(few.reduce((n, row) => n + row[key], 0), 1));
     if (!all.length) return why ? Board.card('risk', at, Board.none(codeWords(why))) : '';
-    const dot = (row, i) => ({key: 'held:' + row.ticker, name: row.name || row.ticker, x: row.now, y: row.risk, ...(i < FEW ? {told: row.ticker, kind: 'lead'} : {}), said: [[LiveToday.say('weight'), percents(fmt(row.now))], [say('risk_share'), percents(fmt(row.risk, 1))]]});
+    const saidOf = (row) => [[LiveToday.say('weight'), percents(fmt(row.now))], [say('risk_share'), percents(fmt(row.risk, 1))]], dot = (row, i) => ({key: 'held:' + row.ticker, lifts: Chart.lifts(row.ticker, saidOf(row)), name: row.name || row.ticker, x: row.now, y: row.risk, ...(i < FEW ? {told: row.ticker, kind: 'lead'} : {}), said: saidOf(row)});
     return Board.card('risk', {...at, value: sum('risk'), note: say('risk_few', {n: count(few.length), weight: sum('now')})}, Chart.points({label: say('risk_most'), rows: all.map(dot), x: {name: LiveToday.say('weight'), words: percents}, y: {name: say('risk_share'), words: percents}, same: say('risk_even'), lined: true, opens: say('risk_opens')}));
   }
   function pictures(v) {

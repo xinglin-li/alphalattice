@@ -19,21 +19,27 @@ function controlAttrs(cls) {
 const segmentAttr = ' data-control="segment"';
 const STATUS_ATTR = ' data-ui-role="status"';
 
+/* What can be pressed here. The example holds no workspace to change (`Data.example`), so each builder below asks this of what it draws:
+ * a control whose press sends a change (`CHANGE_ACTIONS`), or opens what a Host alone gives (`HOST_ACTIONS`), keeps its place and its
+ * state, stands unavailable, and its tip says why. */
+const heldBy = (action) => typeof Data === 'undefined' || !Data.example ? '' : CHANGE_ACTIONS.has(action) ? t('workbench.example.held') : HOST_ACTIONS.has(action) ? t('workbench.example.not_recorded') : '';
+const heldAttrs = (action) => heldBy(action) ? html` aria-disabled="true" data-tip="${heldBy(action)}"` : ''; // reached by the keyboard, where its tip is read
+
 const ACTION_LABELS = {context: 'Inspect research context', 'research-map': 'Open research map'};
 
 /* Plain action button (no type attribute, as in the original shell markup). */
 function btn(label, action, value = '', cls = 'button', mutate = false) {
   const aria = ACTION_LABELS[action] ? ` aria-label="${t(ACTION_LABELS[action])}"` : '';
-  return html`<button${aria} class="${cls}" data-action="${action}" data-value="${(value)}"${mutate ? ' data-mutating="true"' : ''}${controlAttrs(cls)}>${label}</button>`;
+  return html`<button${aria}${heldAttrs(action)} class="${cls}" data-action="${action}" data-value="${(value)}"${mutate ? ' data-mutating="true"' : ''}${controlAttrs(cls)}>${label}</button>`;
 }
 /* Same button with explicit type and optional attributes (aria-label, aria-pressed, id …). */
 function btnAttrs(label, action, value, cls, attrs = '') {
-  return html`<button${attrs ? ' ' + attrs : ''} class="${cls}" data-action="${action}" data-value="${(value)}"${controlAttrs(cls)}>${label}</button>`;
+  return html`<button${heldAttrs(action)}${attrs ? ' ' + attrs : ''} class="${cls}" data-action="${action}" data-value="${(value)}"${controlAttrs(cls)}>${label}</button>`;
 }
 /* Typed button used by the task, evidence and review surfaces. `disabled` carries the reason. */
 function typedBtn(label, action, value = '', cls = 'button', disabled = '', extra = '', reasonAttr = 'title') {
-  let off = '';
-  if (disabled) {
+  let off = heldAttrs(action);
+  if (disabled && !off) {
     // data-reason keeps the English source; Controls.sync renders the localized note and title.
     if (reasonAttr === 'title') off = ` disabled data-tip="${esc(disabled)}"`;
     else off = ` disabled data-reason="${esc(disabled)}" data-tip="${esc(t(disabled))}"`;
@@ -110,13 +116,27 @@ function refusalParts(error) {
   if (match) return {code: match[1], detail: match[2]};
   return {code: body?.failure_code || body?.refusal_code || body?.refused || body?.disposition || text, detail: body?.message || body?.detail || body?.explanation || body?.refusal_detail || ''};
 }
+/* What heads a command that did not come through: `words`, or that nobody knows, where its answer was lost. */
+const unsettled = (code, words) => String(code).startsWith('local_web.outcome_unknown') ? t('local_web.outcome_unknown.word') : words;
+/* Law 17, a refusal in words: why, where its owner says it in the reader's language. A crash's name and a sentence no catalog holds
+ * say nothing to a reader, so they wait under `more` with the code, to be copied for a report; `whole` where nothing more waits there. */
+function refusalWords(error, words = '') {
+  const {code, detail} = refusalParts(error), own = said(detail || (/\s/.test(code) ? code : '')), whole = [code, detail].filter(Boolean).join(': ');
+  const foreign = /:[0-9a-f]{8}$/.test(code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
+  const told = words || (own && !foreign ? own : '') || explainCode(code);
+  const more = whole ? html`<details class="reveal-details is-plain refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '';
+  return {code, why: told || t('workbench.page.read_failed_why'), more, whole: Boolean(told) && (told === own || !detail)};
+}
 function notRead(title, error, words = '', action = '') {
-  // law 17, a refusal in words: what could not be read, and why where its owner says it in the reader's language; a crash's name and
-  // a sentence no catalog holds say nothing to a reader, so they wait under the details with the code, to be copied for a report
-  const failure = refusalParts(error), own = said(failure.detail || (/\s/.test(failure.code) ? failure.code : '')), whole = [failure.code, failure.detail].filter(Boolean).join(': ');
-  const foreign = /:[0-9a-f]{8}$/.test(failure.code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
-  const why = words || (own && !foreign ? own : '') || explainCode(failure.code) || t('workbench.page.read_failed_why');
-  return banner(title, why, 'warning', action, 'info', true, whole ? html`<details class="reveal-details refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '');
+  const {code, why, more} = refusalWords(error, words);
+  return banner(unsettled(code, title), why, 'warning', action, 'info', true, more);
+}
+/* The same in a list or a card, where it stands under the row whose control was pressed and is a part of it: its sentence, and the way
+ * to read again only where that can change the answer, which it cannot where the owner refused what was `sent`, and details only
+ * where they say more than the sentence does. NOTICE names its source. */
+function refusedRow(error, {sent = false, again = ''} = {}) {
+  const {code, why, more, whole} = refusalWords(error), lost = unsettled(code, '');
+  return html`<div class="form-refused" role="alert" data-code="${code}">${icon('info')}<div>${lost ? html`${lost} \u00b7 ` : ''}${why}${again && (lost || !sent) ? html` ${btn(t('Read again'), again, '', 'text-btn')}` : ''}${whole ? '' : more}</div></div>`;
 }
 /* The one instrument rail: facts side by side over a hairline, wrapping 4 → 2 → 1 by
  * the lane; each item is `stat()`'s label / value / note with an optional tile. `cls` names the page's rail for its own rules. */
@@ -232,7 +252,7 @@ function pickerItems(rows, {action, multiple, chosen, selected}) {
   });
 }
 const pickerMore = (n) => n > 0 ? html`<p class="menu-more">${t('{n} more', {n: count(n)})}</p>` : ''; // the search field above says how to narrow
-function picker(id, choices, {placeholder = '', disabled = false, action = 'picker-choose', selected = '', kind = 'long', labelId = '', label = '', searchThreshold = 8, attrs = '', multiple = false, face = null, context = ''} = {}) {
+function picker(id, choices, {placeholder = '', disabled = false, action = 'picker-choose', selected = '', kind = 'long', labelId = '', label = '', searchThreshold = 8, attrs = '', multiple = false, face = null, context = '', foot = ''} = {}) {
   const rows = choices.map(pickerChoice), chosen = multiple ? new Set(Array.isArray(selected) ? selected : []) : null, current = multiple ? null : rows.find((row) => row.value === selected), popupId = id + 'Popup', listId = id + 'List', searchable = rows.length > searchThreshold;
   // a picker with nothing to choose is held and says so: its face a word, no empty popup to open
   const empty = !multiple && !rows.length, held = disabled || empty;
@@ -247,7 +267,7 @@ function picker(id, choices, {placeholder = '', disabled = false, action = 'pick
     shown = rows.slice(from, from + PICKER_WINDOW); more = rows.length - shown.length;
     PICKER_ROWS.set(popupId, {rows, action, selected});
   } else PICKER_ROWS.delete(popupId);
-  const items = html`${pickerItems(shown, {action, multiple, chosen, selected})}${pickerMore(more)}`;
+  const items = html`${pickerItems(shown, {action, multiple, chosen, selected})}${pickerMore(more)}${foot ? html`<p class="menu-more">${foot}</p>` : ''}`;
   const labelled = labelId ? html` aria-labelledby="${labelId} ${id}"` : html` aria-label="${label}"`;
   const faceCls = kind === 'theme' ? 'ui-field picker-trigger theme-select' : kind === 'text' ? 'ui-field picker-trigger picker-text' : kind === 'chip' ? 'filter-chip-main picker-trigger picker-chip' : kind === 'switch' ? 'icon-btn compact picker-trigger picker-switch' : 'ui-field picker-trigger';
   const faceWords = kind === 'switch' ? icon('chevron') : html`<span class="picker-trigger-label">${title}</span><span class="picker-chevron" aria-hidden="true">${icon('chevron')}</span>`; // a switch is the chevron beside a name the head already says (E1)
@@ -259,7 +279,7 @@ function subjectChoice(label, id, choices, {selected = '', disabled = false, act
 }
 /* One segment of a segmented control (aria-pressed selection; the container carries `ui-segments`). */
 function segBtn(label, action, value, pressed, extra = '', mutate = false) {
-  return html`<button${extra ? ' ' + extra : ''} aria-pressed="${pressed}" class="" data-action="${action}" data-value="${(value)}"${mutate ? ' data-mutating="true"' : ''}${segmentAttr}>${label}</button>`;
+  return html`<button${heldAttrs(action)}${extra ? ' ' + extra : ''} aria-pressed="${pressed}" class="" data-action="${action}" data-value="${(value)}"${mutate ? ' data-mutating="true"' : ''}${segmentAttr}>${label}</button>`;
 }
 /* Tabs (law 110; the user's reading of 2026-09-22: "the capsules are tacky"): the views of one
  * thing -- an object's pages, a panel's modes, an editor's two faces -- are words over the strip's
@@ -329,8 +349,10 @@ function formRow({title, line = '', control = '', detail = '', mono = false, act
 }
 /* A boolean row: the native checkbox drawn as a switch, the row its label. */
 function switchRow(id, on, title, line = '', {disabled = false} = {}) {
+  const why = heldBy(id), tip = why ? html` data-tip="${why}"` : ''; // the row is the switch's label: both say why
+  disabled = disabled || Boolean(why);
   const says = disabled && line; // a held switch's own line says why (CT7): it describes the switch
-  return html`<label class="form-row" for="${id}"><span class="form-words"><span class="form-title">${title}</span>${line ? html`<small class="form-line"${says ? html` id="${id}-why"` : ''}>${line}</small>` : ''}</span><span class="form-control"><input id="${id}" class="switch" type="checkbox" role="switch"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}${says ? html` aria-describedby="${id}-why"` : ''}></span></label>`;
+  return html`<label class="form-row" for="${id}"${tip}><span class="form-words"><span class="form-title">${title}</span>${line ? html`<small class="form-line"${says ? html` id="${id}-why"` : ''}>${line}</small>` : ''}</span><span class="form-control"><input id="${id}" class="switch" type="checkbox" role="switch"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}${tip}${says ? html` aria-describedby="${id}-why"` : ''}></span></label>`;
 }
 /* A short question with two or three answers (macOS's alert): a bold title, one line of
  * body, equal pills; anything with a body of facts stays a dialog. */
@@ -765,7 +787,7 @@ function refusal(body, tone = 'warning', o = {}) {
   // 2026-09-26: `TASK_CANCELLED_BEFORE_START` beside the stop's own sentence)
   const cause = why ? html`${code && !known ? html`<span data-tip="${code}">${why}</span>` : why}${known ? html` · ${coded(code)}` : ''}` : code ? (known ? coded(code) : html`<span class="coded" data-tip="${code}">${codeWords(code)}</span>`) : '';
   const after = o.next !== undefined ? o.next : nextLine; // A state alone cannot name a route; the caller supplies its next press or command (ST6).
-  return html`<div class="banner ${tone} refusal${o.cls ? ' ' + o.cls : ''}"${tone === 'neutral' ? '' : ' data-box="decision"'} role="alert"${o.attrs ? html` ${o.attrs}` : ''}><div class="grow">${stateLine(state, {word: o.word, next: ''})}${why || code ? html`<p>${cause}</p>` : ''}${after ? html`<p class="refusal-next">${t('Next step')}: ${after}</p>` : ''}${errorInfoLines(b.error_info)}${o.more || ''}</div>${o.action || ''}</div>`;
+  return html`<div class="banner ${tone} refusal${o.cls ? ' ' + o.cls : ''}"${tone === 'neutral' ? '' : ' data-box="decision"'} role="alert"${o.attrs ? html` ${o.attrs}` : ''}><div class="grow">${stateLine(state, {word: unsettled(code, o.word), next: ''})}${why || code ? html`<p>${cause}</p>` : ''}${after ? html`<p class="refusal-next">${t('Next step')}: ${after}</p>` : ''}${errorInfoLines(b.error_info)}${o.more || ''}</div>${o.action || ''}</div>`;
 }
 /* An ordinary JSON refusal's registered error metadata (`error_info`), in the shared catalog's words in either locale:
  * its specific message, its category and exact reason as tokens, and each field path whole, eight at most with the
@@ -1109,18 +1131,9 @@ function noteLine(title, text = '', tone = 'info', action = '', ic = '') {
 const textHash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); };
 function factsRef(title, body, cls = '') {
   // a document is never a Facts body; a page that tries throws into the render boundary
-  if (/<pre[\s>]/.test(String(body))) throw new Error('factsRef: a document (a <pre>) is a code dialog (codeRef), never a Facts body: ' + String(title).replace(/<[^>]+>/g, '').slice(0, 60));
+  if (/<pre[\s>]/.test(String(body))) throw new Error('factsRef: a document (a <pre>) is never a Facts body: ' + String(title).replace(/<[^>]+>/g, '').slice(0, 60));
   const id = 'facts-' + textHash(String(title) + String(body));
   return html`<p class="facts-ref${cls ? ' ' + cls : ''}">${btnAttrs(html`${title}${icon('arrow')}`, 'facts-open', id, 'text-btn')}<template data-facts-id="${id}">${body}</template></p>`;
-}
-/* A document's opener: the same text link as a fact section's, but the body is a
- * document -- JSON, YAML, a list of references -- and it opens in the code dialog, never in the
- * side column. `text` is the exact text the dialog shows and copies (a value is stringified as
- * JSON); it travels inert in a template beside the link. */
-function codeRef(title, text, lang = 'json', cls = '') {
-  const body = typeof text === 'string' ? text : JSON.stringify(text, null, 2);
-  const id = 'code-' + textHash(String(title) + body);
-  return html`<p class="facts-ref${cls ? ' ' + cls : ''}">${btnAttrs(html`${title}${icon('arrow')}`, 'code-open', id, 'text-btn')}<template data-code-id="${id}" data-code-lang="${lang}" data-code-title="${String(title).replace(/<[^>]+>/g, '')}">${body}</template></p>`;
 }
 /* A record's facts under its title as read-only property chips: the same
  * chip as the declaration's, pressed it says who recorded the value. The last chip opens the
@@ -1800,6 +1813,7 @@ function pctText(s, threshold = null) {
 // a fraction of one (0.6 -> "60%")
 // Owner words; hover/exports keep exact codes.
 const CODE_WORDS = {
+  'example.read_only': 'workbench.example.held', 'example.not_recorded': 'workbench.example.not_recorded', // what the example's own pages refuse
   'alternative_evidence.scoped_refresh': 'Refresh Evidence',
   'REFUSED_SOURCE_CONSENT_REQUIRED': 'Set the SEC source consent',
   'REFUSED_REVIEW_NEEDS_ITS_ROAD': 'evidence_cro.review_needs_its_road.label', // an update's review goes only through its road
@@ -2069,8 +2083,15 @@ const CODE_WORDS = {
   EXPERIENCE_RECALL: "experience.label.recall",
   EXPERIENCE_RESEARCH: "experience.label.research",
   EXPERIENCE_SQL: "experience.label.sql",
+  DATA_SHOW: "data_ask.label.show",
+  DATA_ASK: "data_ask.label.ask",
+  DATA_TAKE: "data_take.label.take",
   EXPERIENCE_BRIEF: "experience.label.brief",
   EXPERIENCE_RECORD: "experience.label.review",
+  EXPERIENCE_WEIGH: "experience.label.weigh",
+  EXPERIENCE_ABOUT: "experience.label.about",
+  DIRECTION_KEEP: "direction.label.keep",
+  DIRECTION_TAKE_BACK: "direction.label.take_back",
   RESEARCH_INPUTS: "Research inputs",
   RESEARCH_INPUT_READBACK: "Read input publication",
   RESEARCH_STRATEGY_CONTROLS: "Strategy preparation controls",
@@ -2107,6 +2128,7 @@ const CODE_WORDS = {
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",
   STRATEGY_SCORE_RUN: "Run scoring",
+  STRATEGY_WATCH: "strategy_watch.label.read",
   TASKS: "Tasks",
   TASK_GUARDIAN: "Task supervision",
   TASK_INCIDENTS: "Task incidents",
@@ -2144,6 +2166,10 @@ const CODE_WORDS = {
   "OPEN": "state|Open",
   "REJECTED": "Rejected",
   "claude-code": "Claude Code",
+  "cursor": "workbench.app.cursor",
+  "deepseek-harness": "workbench.app.deepseek_harness",
+  "vs-code": "workbench.app.vs_code",
+  "agent": "Agent",
   "codex": "Codex",
   "model": "Model",
   "assignment": "Assignment",
@@ -2226,6 +2252,11 @@ const CODE_WORDS = {
   POLICY_CONSUMED_RISK_ALLOCATION_PLUS_REPORT_ONLY_DFD_PRIME_PLUS_E: 'Risk allocation consumed by the policy; DFD′ + E report only',
   // the owner's comparison (installed and authored): disposition and dimensions
   DECLARED_PATH_COMPARISON_NO_SELECTION: 'Declared paths compared; nothing is selected', HOLDINGS: 'Holdings', CONCENTRATION: 'Concentration', COST: 'Cost', TURNOVER: 'Turnover', PERFORMANCE: 'Performance', LIMITATIONS: 'Limitations',
+  LOCAL_MODEL_LIFECYCLE_RESEARCH_NOT_ORIGINAL_RESEARCH_RESULTS: 'workbench.page.study_limit_trained_here',
+  LOCAL_FROZEN_RECIPE_RECONSTRUCTION_NOT_ORIGINAL_RESEARCH_RESULTS: 'workbench.page.study_limit_rebuilt_here',
+  NO_STRATEGY_OR_CURRENT_ACTIVATION: 'No strategy is activated', POST_OBSERVED_LOCAL_QA_OUTCOMES_NOT_HOLDOUT_RELEASE: 'workbench.page.study_limit_seen_outcomes',
+  'source-authority.provider-daily-bars': 'workbench.page.source_daily_prices', 'source-authority.provider-daily-bars-as-traded': 'workbench.page.source_daily_as_traded', 'source-authority.market-reference-derived': 'workbench.page.source_market',
+  'source-authority.sector-aggregate-derived': 'workbench.page.source_sector_figures', 'source-authority.sector-classification-map': 'workbench.page.source_sector', 'source-authority.verified-panel-child': 'workbench.page.source_panel_part',
   DEVELOPMENT_EVIDENCE_ONLY: 'Development evidence only', DEVELOPMENT_EVIDENCE_ONLY_NEVER_PUBLISHED: 'Development evidence only · never published',
   NO_FOUNDATION_OR_STRATEGY_ACTIVATION: 'No Foundation or strategy is activated', NO_INDEPENDENT_SCIENTIFIC_VALIDATION: 'No independent scientific validation',
   RECORDED_CURATION_POLICY_NOT_CURRENT_ADMISSION: 'A recorded curation policy, not a current admission', POST_OBSERVED_DEVELOPMENT_NOT_INDEPENDENT_VALIDATION: 'Post-observed development, not independent validation',
@@ -2244,7 +2275,7 @@ const CODE_WORDS = {
   NO_FINDING_IN_SCOPE: 'No finding in scope', CONCERNS_NOT_ADJUDICATED: 'Concerns not adjudicated', NO_ADVERSE_ISSUE: 'No adverse issue', ISSUE_NOTED_WITHIN_LIMITS: 'Issue noted within limits', EVIDENCE_GAP: 'Evidence gap', HUMAN_REVIEW_REQUIRED: 'Human review required', ISSUE_STANDS: 'Issue stands',
   NO_MATERIAL_OBJECTION: 'No material objection', ACCEPT_WITH_LIMITS: 'Accept with limits', REQUEST_EVIDENCE_REFRESH: 'Request an evidence refresh', MATERIAL_OBJECTION: 'Material objection', RECONSIDER_CANDIDATE: 'Reconsider the candidate',
   COMPLETE: 'complete', PARTIAL: 'partial', UNIQUE_CURRENT: 'the one current analysis', DEVELOPMENT_RESULT: 'Development result', INSTALLED_RESULT: 'Installed result',
-  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
+  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', years_behind: 'workbench.page.work_years_behind', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
   'research_workspace.manifest_from_newer_build': 'Written by a newer build', // R13 (B13)
   'research_authoring.section_key_unknown': 'A key its section does not name', // Owner refusal.
   // a formula factor's packet -- what activation adds and does, a trial's outcome and steps, the Alpha study's change, the refusals
@@ -2365,6 +2396,7 @@ const CODE_LINES = {
     'REFUSED_PREPARATION_EXPIRED':'The packet\'s cutoff window has expired. Read the source preview again to prepare as of a new cutoff; the old packet stays readable.',
     'REFUSED_PREPARATION_SUPERSEDED':'The packet was prepared under a contract this workspace has since superseded; what it read stays readable. Read the source preview again and prepare under the current contract.',
     'REFUSED_PREPARATION_BINDING_CHANGED':'The workspace\'s evidence authority changed under the captured intent, so nothing was prepared. Read the source preview again for the current binding.',
+    'REFUSED_PREPARATION_OF_A_REPLACED_DAY':'evidence.replaced_day.explained',
     'REFUSED_ACQUISITION_WINDOW_CLOSED':'The acquisition window of this request has closed, so nothing was fetched. Read the source preview again for a new window.',
     'alternative_evidence.minimum_entity_coverage_not_met':'Too few of the unit\'s issuers hold an admitted document for the admitted floor, so the unit was refused whole and is reported as not reviewed by that name; the other units are unaffected.',
     'REQUIRED_BASELINE_MISSING':'evidence.baseline_missing.explained',
@@ -2407,7 +2439,7 @@ const explainCode = (message) => { const s = String(message || ''); const code =
 /* LABELS from labels.json owns installed titles and their Chinese form; ids stay in code cell tips/copy. */
 const labelOf = (id) => (typeof LABELS !== 'undefined' && id !== null && id !== undefined && Object.prototype.hasOwnProperty.call(LABELS, String(id)) ? LABELS[String(id)] : null);
 const labelWords = (label) => (typeof I18N !== 'undefined' && I18N.locale === 'zh-CN' ? label.title_zh : label.title);
-const declaredCodeWord = (code) => CODE_WORDS[code] || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
+const declaredCodeWord = (code) => CODE_WORDS[code] || (typeof TOOL_WORDS === 'object' && TOOL_WORDS[code]) || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
 const codeWords = (code) => {
   if (code === null || code === undefined || code === '') return '';
   if (labelOf(code)) return labelWords(labelOf(code));
@@ -2459,6 +2491,8 @@ const methodWords = (token) => labelOf(token) ? labelWords(labelOf(token)) : MET
 /* The words with the code on hover: a reader who needs the exact token still has it. */
 // A code the catalog knows is said in words; a sentence the owner already wrote stays words; only a bare token is shown as one.
 const coded = (code) => html`<span class="coded" data-tip="${code ?? ''}">${codeWords(code)}</span>`;
+/* A factor's evidence class: one that would pass on today's members cannot be told, as the factor page says it (factor_page.py's state_of). */
+const evidenceClass = (code, study) => code === 'POSITIVE_OOS_EVIDENCE' && study?.timing?.temporal_scope?.survivorship_bias !== false ? html`<span class="coded" data-tip="${t('report.strategy.untold')}">${t('workbench.page.judged_untold')}</span>` : coded(code);
 /* Prerequisites and offered routes, retaining each input's {id, binding} and the owner's selectors. */
 const PREREQ_RESULTS = {FACTOR_STUDY: 'Factor studies', ALPHA_STUDY: 'Alpha studies', RISK_STUDY: 'Risk studies', BOOK: 'Books'};
 const PREREQ_MISSING = {CURATED_FACTOR_STUDY: 'a curated Factor study', ALPHA_STUDY: 'a completed Alpha study', BOOK: 'a completed book'};
@@ -2477,7 +2511,7 @@ function prerequisiteWays(next, input = null) {
     if (['TASK_STATUS','STATUS','TASK_RECOVERY'].includes(r.operation) && r.task_id) return btn(t('Open the Task'), 'task', r.task_id, 'button compact');
     if (r.operation === 'RESEARCH_INPUTS') return link(t('Research inputs'), 'inputs', 'button compact');
     if (r.operation === 'WORKSPACE_SHOW') return link(t('Workspace'), 'overview', 'button compact');
-    if (['STORAGE_CAP_SET','STORAGE_CAP_SHOW'].includes(r.operation)) return link(t('Storage cap'), 'settings', 'button compact', {row: 'storageCap'});
+    if (['STORAGE_CAP_SET','STORAGE_CAP_SHOW'].includes(r.operation)) return link(t('workbench.page.settings_limit'), 'settings', 'button compact', {row: 'storageCap'});
     if (['WORKSPACE_BACKUPS','STORAGE_READBACK'].includes(r.operation)) return link(t('Storage and backups'), 'storage', 'button compact');
     return ''; // EXPERIMENT_PLAN is the page's own primary
   }).filter(Boolean);

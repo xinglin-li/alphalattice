@@ -15,6 +15,7 @@ from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import task_payload_digest
+from alphalattice.control.data_platform.index_changes import RULE, IndexChangeTaken
 from alphalattice.control.data_platform.maintenance.contracts import (
     RemovedMemberTail,
     WorkspaceDataChange,
@@ -190,13 +191,25 @@ class WorkspaceDataChanges:
             A sealed change proposal, or None when no change is required.
         """
         market = readiness.market_data
-        decision = readiness.assess(observed_at=observed_at)
+        proposal = readiness.assess(observed_at=observed_at).proposal
         manifest = market.load_universe_manifest_revision(state.manifest_revision)
         heads = tuple((root, value[0]) for root, value in sorted(obligations.items()))
-        if decision.proposal is not None:
-            proposal = decision.proposal
+        taken: IndexChangeTaken | None = None
+        document: dict[str, object] | None = None
+        if proposal is not None:
             record = market.readiness.load(manifest.profile.market_profile_id)
             assert record is not None
+            document = record.pending_candidate_manifest_document
+        elif (own := readiness.index_change()) is not None and own.settled:
+            proposal, document = own.proposal, own.document
+            given = own.yes
+            taken = IndexChangeTaken(
+                rule=RULE,
+                read_on=own.read_on[:2],
+                yes_at=None if given is None else given.given_at,
+                settings_hash=None if given is None else given.settings_hash,
+            )
+        if proposal is not None:
             held = {v for _, ids in obligations.values() for v in ids}
             retained = tuple(
                 v.listing_id
@@ -206,7 +219,7 @@ class WorkspaceDataChanges:
             return WorkspaceDataChange.seal(
                 action="UNIVERSE",
                 transition_id=proposal.transition_id,
-                candidate_document_hash=canonical_hash(record.pending_candidate_manifest_document),
+                candidate_document_hash=canonical_hash(document),
                 additions=proposal.additions,
                 removals=proposal.removals,
                 book_heads=heads,
@@ -215,6 +228,8 @@ class WorkspaceDataChanges:
                 )
                 if retained
                 else None,
+                taken_under=taken,
+                renamed=proposal.renamed,
             )
         return None
 

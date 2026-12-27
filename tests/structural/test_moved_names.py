@@ -49,6 +49,15 @@ CASES = {
         f"from {LOCAL}.cli import command_parser\n",
         f"it is now {LOCAL}.cli.command_parser",
     ),
+    # an alias written as a type statement still stands; the name removed beside it is gone
+    "type statement": (
+        "src/alphalattice/capabilities/quant/cross_section.py",
+        "Vector = list\nRow = tuple\n",
+        "type Vector = list\n",
+        "from alphalattice.capabilities.quant.cross_section import Row\n",
+        "from alphalattice.capabilities.quant.cross_section import Vector\n",
+        "cross_section.Row moved",
+    ),
     # a moved module's consumer, found by string
     "moved module": (
         "tests/environment.py",
@@ -76,6 +85,15 @@ CASES = {
         + SETATTR.format("regularized_linear", "Lasso"),
         "monkeypatch.setattr('sklearn.linear_model.Lasso', 1)\n",
         "regularized_linear.Lasso moved",
+    ),
+    # a type once imported, now declared where it was bound: its importers still find it
+    "declared type": (
+        f"src/{HOST.replace('.', '/')}/statistics.py",
+        "from numpy import floating as Values\ntype Row = tuple[int, ...]\n",
+        "type Values = tuple[float, ...]\n",
+        f"from {HOST}.statistics import Row\n",
+        f"from {HOST}.statistics import Values\n",
+        f"it is now {HOST}.statistics.Values",
     ),
     # a module moved under identity bindings: its import is refused, its stable name is kept
     "stable name": (

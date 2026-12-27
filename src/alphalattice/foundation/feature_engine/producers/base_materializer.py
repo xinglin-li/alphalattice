@@ -1,9 +1,7 @@
 """Vectorized daily materialization for the immutable core-equity registry.
 
-The formal ``compute_factor`` function is intentionally a scalar, as-of oracle.
 This module calculates one listing/time block at a time: it never builds a
-Python ``listing x session x factor`` frame-slicing loop.  A small oracle probe
-is kept separate and compares selected rows to the Quant implementation.
+Python ``listing x session x factor`` frame-slicing loop.
 """
 
 from __future__ import annotations
@@ -17,6 +15,7 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import downside_deviation
 from alphalattice.capabilities.quant.factor_formulas import (
     ANNUALIZATION,
     REASON_INSUFFICIENT_HISTORY,
@@ -418,7 +417,8 @@ def _feature_series(
     for factor_id, window in (("vol_21", 21), ("vol_63", 63), ("vol_252", 252)):
         values[factor_id] = _rolling_stat(returns, window, statistic="std") * ANNUALIZATION
     values["downside_vol_63"] = (
-        np.sqrt(_rolling_stat(np.minimum(returns, 0.0) ** 2, 63, statistic="mean")) * ANNUALIZATION
+        downside_deviation(returns, lambda losses: _rolling_stat(losses, 63, statistic="mean"))
+        * ANNUALIZATION
     )
     values["skew_63"] = _rolling_stat(returns, 63, statistic="skew")
     values["skew_252"] = _rolling_stat(returns, 252, statistic="skew")

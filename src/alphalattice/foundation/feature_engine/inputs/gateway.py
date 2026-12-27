@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from math import ceil
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import TypeAdapter
 
@@ -48,6 +48,7 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     journal_members,
     membership_identity,
 )
+from alphalattice.foundation.market_data_ops.sources.price_integrity import REFUSED_ROW_CODES
 from alphalattice.kernel.identity import is_blake3
 
 from .contracts import (
@@ -143,7 +144,8 @@ class ListingQualityEvidence:
     ``evidence_hash`` is the identity of everything observed, and it moves
     with every appended session. ``anomaly_signature_hash`` is the identity
     of the anomaly alone (the unexplained moves with their observations, the
-    action-explained sessions and the evaluator policy), so an unchanged
+    action-explained sessions and the evaluator policy; or the price rows a
+    refresh refused, `refused_rows_signature`), so an unchanged
     historical anomaly reads the same across windows; it is a comparison
     basis for a standing decision, never an admission identity.
     """
@@ -421,6 +423,18 @@ class FeatureInputAgentCase:
             raise ValueError("feature_input.case_identity_mismatch")
 
     @property
+    def prices(self) -> frozenset[tuple[str, str, str]]:
+        """What a question about prices is about: each company, its code and the signature of the
+        very prices, whatever the day. Empty for any other question."""
+        own = [item for item in self.evidence if item.listing_id in self.listing_ids]
+        if any(i.failure_code not in PRICE_CODES or i.anomaly_signature_hash is None for i in own):
+            return frozenset()
+        return frozenset(
+            (item.listing_id, str(item.failure_code), str(item.anomaly_signature_hash))
+            for item in own
+        )
+
+    @property
     def issue_hash(self) -> str:
         """Same evidence/options apart from the rolling quarantine deadline.
 
@@ -472,6 +486,9 @@ class FeatureInputAgentCase:
 
 QUARANTINE_CONTINUATION_RULE = "recoverable_quarantine.unchanged_unexplained_move.v1"
 WITHOUT_BARS_RULE = "recoverable_quarantine.source_still_without_bars.v1"
+REFUSED_ROW_RULE = "recoverable_quarantine.unchanged_refused_row.v1"
+PRICE_CODES: frozenset[str] = REFUSED_ROW_CODES | {"data.unexplained_raw_move"}
+"""The questions about prices themselves, whose evidence names the very ones it is about."""
 WITHOUT_BARS_CODES: frozenset[str] = frozenset(
     {"data.maintenance_stale_payload", "data.empty_payload", "data.provider_fetch_failed"}
 )
@@ -479,6 +496,41 @@ WITHOUT_BARS_CODES: frozenset[str] = frozenset(
 no rows, or no answer for the name (a delisted one). It says nothing new of the listing."""
 _WITHOUT_BARS_REASONS = frozenset((code.upper().replace(".", "_"),) for code in WITHOUT_BARS_CODES)
 CONTINUABLE_OPTION_IDS: frozenset[str] = frozenset({"recoverable_quarantine"})
+
+
+def sets_aside_by_choice(receipt: Mapping[str, Any]) -> bool:
+    """Whether a saved choice sets its companies aside and is a person's or an agent's own."""
+    return (
+        receipt["submission"]["proposal"]["option_id"] in CONTINUABLE_OPTION_IDS
+        and receipt["actor_submission"]["actor_kind"] != "HOST_FALLBACK"
+    )
+
+
+def choices_still_waiting(
+    opened: Iterable[tuple[FeatureInputAgentCase, Mapping[str, Any] | None]],
+    asked: Sequence[FeatureInputAgentCase],
+) -> list[str]:
+    """The earlier cases, by token, whose choice to set aside has had no effect yet and still may:
+    the day asks of the very same prices. Any other is closed by the day's own assessment."""
+    prices = {case.prices for case in asked if case.prices}
+    return [
+        case.case_token
+        for case, saved in opened
+        if case.prices in prices
+        and saved is not None
+        and not saved.get("effect")
+        and saved.get("receipt")
+        and sets_aside_by_choice(saved["receipt"])
+    ]
+
+
+def _continuation_rule(failure_code: str | None) -> str:
+    """The rule a standing decision is carried on by, by what its listing fails on now."""
+    if failure_code in WITHOUT_BARS_CODES:
+        return WITHOUT_BARS_RULE
+    if failure_code in REFUSED_ROW_CODES:
+        return REFUSED_ROW_RULE
+    return QUARANTINE_CONTINUATION_RULE
 
 
 @dataclass(frozen=True)
@@ -521,12 +573,7 @@ class QuarantineContinuation:
         # record says; and the row's own identity recomputes from its fields.
         row, evidence = self.quarantine, self.evidence
         if (
-            self.rule
-            != (
-                WITHOUT_BARS_RULE
-                if evidence.failure_code in WITHOUT_BARS_CODES
-                else QUARANTINE_CONTINUATION_RULE
-            )
+            self.rule != _continuation_rule(evidence.failure_code)
             or row.continued_from_quarantine_hash != self.continued_from_quarantine_hash
             or row.execution_receipt_hash != self.original_execution_receipt_hash
             or row.listing_id != self.listing_id
@@ -1034,7 +1081,8 @@ class FeatureInputGateway:
         history start), the anomaly is the same in substance (the unexplained
         moves with their two observations, the action-explained sessions, the
         reasons and failure code -- compared by value, not by the signature
-        alone), nothing new was observed (no correction, no new reason), the
+        alone; for a price row the refresh refused, the row itself, by its
+        signature), nothing new was observed (no correction, no new reason), the
         policies are the ones the decision was made under, and the listing
         still fails. A listing whose source still has no bar for the session is
         continued whatever it was set aside for: there is nothing new to judge
@@ -1107,6 +1155,12 @@ class FeatureInputGateway:
             reasons.append("REASON_CODES_CHANGED")
         if without_bars:
             pass
+        elif current.failure_code in REFUSED_ROW_CODES:
+            # The rows its refresh refused, whatever day it ran on: the same ones or not.
+            if original.anomaly_signature_hash is None:
+                reasons.append("ORIGINAL_ANOMALY_SIGNATURE_ABSENT")
+            elif current.anomaly_signature_hash != original.anomaly_signature_hash:
+                reasons.append("ANOMALY_CHANGED")
         elif original.anomaly_signature_hash is None or not original.unexplained_moves:
             reasons.append("ORIGINAL_ANOMALY_SIGNATURE_ABSENT")
         elif current.anomaly_signature_hash is None or not current.unexplained_moves:
@@ -1136,7 +1190,7 @@ class FeatureInputGateway:
             continued_from_quarantine_hash=quarantine.quarantine_hash,
         )
         return QuarantineContinuation(
-            rule=WITHOUT_BARS_RULE if without_bars else QUARANTINE_CONTINUATION_RULE,
+            rule=_continuation_rule(current.failure_code),
             listing_id=quarantine.listing_id,
             original_case_token=original_case.case_token,
             original_option_id=original_option_id,
@@ -1836,7 +1890,8 @@ class FeatureInputGovernanceService:
             name = sector_by_listing_id[listing]
             counts[name] = counts.get(name, 0) + 1
         policy = self.gateway.policy
-        if not admitted or any(count < policy.minimum_sector_size for count in counts.values()):
+        measured = parent.measured_sectors(counts, policy.minimum_sector_size)
+        if not admitted or any(c < policy.minimum_sector_size for c in measured.values()):
             raise FeatureBaselinePopulationError(
                 _population_shortfall(
                     session=qualification.session,
@@ -2095,11 +2150,21 @@ class FeatureInputGovernanceService:
         # Reopen the exact pending catalog after a poll/restart. Regenerating
         # timestamped options is not a new problem or a new decision authority.
         prior = {}
+        waiting = map(
+            FeatureInputAgentCase.read_document,
+            self.panel_state.feature_input_case_documents(
+                candidate_manifest.revision_sha256, lifecycle="WAITING"
+            ),
+        )
+        opened = [
+            (case, self.panel_state.feature_input_resolution(case.case_token)) for case in waiting
+        ]
         for document in self.panel_state.feature_input_case_documents(
             candidate_manifest.revision_sha256
         ):
             case = FeatureInputAgentCase.read_document(document)
             resolution = self.panel_state.feature_input_resolution(case.case_token)
+            opened.append((case, resolution))
             effect = (resolution or {}).get("effect", {})
             retry_at = effect.get("retry_after_at")
             if retry_at is not None and datetime.fromisoformat(str(retry_at)) <= observed_at:
@@ -2116,6 +2181,7 @@ class FeatureInputGovernanceService:
             result=result,
             temporal_boundary=temporal_boundary,
             observed_at=observed_at,
+            still_waiting=choices_still_waiting(opened, result.agent_cases),
         )
         return result
 

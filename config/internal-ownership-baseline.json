@@ -44,10 +44,10 @@
   "nontrivial_module_dependency_components": [],
   "nontrivial_package_dependency_components": [],
   "packaged_system_resource_identity": {
-    "resource_count": 49,
-    "resource_identity_hash": "blake3:11ded39ea8afb600b23989a513ee9e2b77b45578a87f2571986daa7ee3d348af",
+    "resource_count": 45,
+    "resource_identity_hash": "blake3:477eb85474d78d7e40d89f3cecea67e77e37e3bd6e79d73fdbb76824d4d54f5f",
     "resource_kind_counts": {
-      "knowledge": 4,
+      "knowledge": 0,
       "package_arg_spec": 45,
       "prompt": 0,
       "skill": 0

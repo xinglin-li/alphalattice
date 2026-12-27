@@ -1,0 +1,56 @@
+{
+ "title": {
+  "en": "Using a figure before it was public",
+  "zh": "使用尚未公布的数据"
+ },
+ "names": {
+  "en": [
+   "look-ahead",
+   "point in time",
+   "as known then",
+   "publication date"
+  ],
+  "zh": [
+   "前视偏差",
+   "未来函数",
+   "时点数据"
+  ]
+ },
+ "claim": {
+  "en": "A figure belongs to the day it became public and not to the period it describes.",
+  "zh": "数据应归属其公布日，而非其描述的期间。",
+  "by": [
+   "cfr_13f",
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A quarter's results are used from the quarter's last day, weeks before anyone could read them, and the backtest earns what nobody could have.",
+  "zh": "季度业绩从季末当天起就被使用，而外界数周后才能看到，回测因此得到现实中无法取得的收益。"
+ },
+ "instead": {
+  "en": "Give every input the time it became public, and let a past day see only what was public by then.",
+  "zh": "为每项输入记录公开时间，过去某一日只能使用当时已公开的内容。"
+ },
+ "fails": {
+  "en": "Prices of the day itself are known at its close, once they are final.",
+  "zh": "当日价格在收盘并定稿后即为已知。",
+  "see": [
+   "data/the-newest-day"
+  ]
+ },
+ "against": {
+  "en": "A lag wide enough for the slowest company is safe but late: it throws away weeks in which most companies had reported.",
+  "zh": "按最慢的公司设置滞后虽然安全，却偏晚：多数公司早已披露，这几周的信息被白白舍弃。"
+ },
+ "measured": {
+  "en": "In 36 reports of large US companies in November and December 2026, a quarterly report came 28.5 days after its period ended at the median (24 reports) and an annual one 45.5 days (12). Managers of 100 million dollars or more have 45 days to report a quarter's holdings.",
+  "zh": "2026 年 11 月至 12 月美国大型公司的 36 份报告中，季报距期末的中位数为 28.5 天（24 份），年报为 45.5 天（12 份）。管理规模达 1 亿美元的机构，须在季末后 45 天内披露持仓。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "strategy days",
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

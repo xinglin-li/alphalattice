@@ -1,5 +1,5 @@
 # Downloads, data sources and terms
-Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
 AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](../../NOTICE) lists included material and separately installed model licenses.
 
@@ -52,7 +52,7 @@ Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_t
 
 Requests use the [project's declared SEC contact](../../src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json). An operator who needs a different contact can set `SEC_USER_AGENT` to a contact containing `@`. Each client starts at most five requests per second, with at least 0.2 seconds between starts. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply. This limit applies per client.
 
-Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused local filings imply no fresh acquisition. User-supplied official documents carry declared access rights for local research; AlphaLattice grants no license.
+Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. A review takes the filings the SEC had accepted by its reading cutoff, and states that cutoff. User-supplied official documents carry declared access rights for local research; AlphaLattice grants no license.
 
 ## Cost and scope
 

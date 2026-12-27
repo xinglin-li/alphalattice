@@ -23,13 +23,14 @@ const LiveOverview = (() => {
   }
 
   /* ---- the line ---- */
-  /* The strategy that runs, else the first there is: its line over a span, and over it what the last day came to. Its place is
-   * held while the strategies are read, where one `ran`. */
+  /* The strategy that runs, else the first there is: its line over a span, and over it what the last day came to, or before any
+   * day of its own has a result what its backtest did beside the index. Its place is held while the strategies are read, where
+   * one `ran`. */
   function strategy(v, ran) {
     const x = LiveStrategies.first(), failed = LiveStrategies.failed(), r = v?.result;
     if (!x && !failed && !(ran && x === undefined) && !v) return ''; // no day, and no strategy is known of
-    const day = r ? {value: r.ours, note: say('day', {day: r.day.slice(5), name: r.names[1], value: r.index})} : v ? {value: LiveToday.say('unsettled'), note: waited(v)} : {};
-    const drawn = x && LiveStrategies.drawn(x, v);
+    const drawn = x && LiveStrategies.drawn(x, v), tested = drawn && say('tested', {ours: signedShare(drawn.ends.ours), name: x.against, index: signedShare(drawn.ends.index)});
+    const day = r ? {value: r.ours, note: say('day', {day: r.day.slice(5), name: r.names[1], value: r.index})} : {value: tested || (v && x !== undefined ? LiveToday.say('unsettled') : ''), note: v ? waited(v) : ''};
     return Board.card('strategy', {name: x?.name || v?.strategy || t(dockWord('strategies')), ...day, tools: html`${drawn?.lengths || ''}${way('strategy', 'strategies')}`}, x === undefined ? Board.held(true) : failed || drawn?.picture || '');
   }
 
@@ -52,8 +53,8 @@ const LiveOverview = (() => {
     const prices = priced(needs, x), why = prices ? countText(prices, 'workbench.page.overview_prices_one', 'workbench.page.overview_prices') : x.why;
     return work(LiveRecord.titleOf(x), Board.state('stopped', say('halted', {why})), (x.session || '').slice(5), prices ? {page: 'data'} : {page: 'requests', extra: {card: x.id}});
   }
-  const WORTH = 2; // the few worth a look, by worth and never by date; one alone beside an update that stopped
-  const found = ({worth}, few) => worth.length ? part(say('worth', {n: count(worth.length)}), html`<ul class="page-rows">${worth.slice(0, few).map((x) => work(x.name, x.said, aged(x.at), x.way))}</ul>`) : '';
+  const WORTH = 2; // the few worth a look, by worth and never by date, a strategy below its history first; one alone beside an update that stopped
+  const found = (worth, few) => worth.length ? part(say('worth', {n: count(worth.length)}), html`<ul class="page-rows">${worth.slice(0, few).map((x) => work(x.name, x.said, aged(x.at), x.way))}</ul>`) : '';
   /* What it did a day over two weeks of the reader's own days, by kind: today's count beside the day they come to on average, over a bar a day whose press goes
    * to its works. One day alone has no average beside it. */
   const SPAN = 14, INKS = {day: 'var(--work-day)', research: 'var(--work-research)', backtest: 'var(--work-backtest)', factor: 'var(--work-factor)', model: 'var(--work-model)'}, KINDS = Object.keys(INKS);
@@ -76,8 +77,8 @@ const LiveOverview = (() => {
   const HELD = 'held'; // before the day has come, when nothing else is asked for
   function agent(needs, come, stops = []) {
     const week = come === HELD ? undefined : come ? LiveHistory.week(studied()) : null, runs = Data.tasks().filter((x) => x.lifecycle === 'RUNNING').map(doing), asked = needs.asked();
-    const said = week === undefined ? html`<div class="work-held" aria-busy="true">${Board.bar()}</div>` : week ? found(week, stops.length ? 1 : WORTH) : come && LiveHistory.failed(), did = come === HELD ? {body: Board.held()} : come ? done() : null;
-    const parts = [stops.length && html`<div class="work-part"><ul class="page-rows">${stops.map((x) => halted(needs, x))}</ul></div>`, runs.length && part(Board.state('running', say('doing')), html`<ul class="page-rows">${runs}</ul>`), asked ? part(t('report.yours'), html`${asked}${waits(needs)}`) : '', said].filter((one) => one && !isBlank(one));
+    const low = come === true ? LiveStrategies.below() : [], said = [found([...low, ...week?.worth || []], stops.length ? 1 : WORTH), week === undefined ? html`<div class="work-held" aria-busy="true">${Board.bar()}</div>` : week ? '' : come && LiveHistory.failed()], did = come === HELD ? {body: Board.held()} : come ? done() : null;
+    const parts = [stops.length && html`<div class="work-part"><ul class="page-rows">${stops.map((x) => halted(needs, x))}</ul></div>`, runs.length && part(Board.state('running', say('doing')), html`<ul class="page-rows">${runs}</ul>`), asked ? part(t('report.yours'), html`${asked}${waits(needs)}`) : '', ...said].filter((one) => one && !isBlank(one));
     const body = [did?.body, parts.length && parts].filter((one) => one && !isBlank(one));
     return did || body.length ? Board.card('agent', {name: say('agent'), value: did?.value, note: did?.note, tools: html`${asked ? '' : waits(needs)}${way('agent', 'requests')}`}, body.length ? html`<div class="work-both">${body.map((one) => html`<div>${one}</div>`)}</div>` : '') : '';
   }
@@ -86,7 +87,7 @@ const LiveOverview = (() => {
   const changes = (v) => v.compared ? Board.card('changes', {name: t(dockWord('changes')), value: count(LiveToday.movedOf(v)), note: LiveToday.kindWords(v), tools: way('changes', 'portfolio', {...LiveToday.dayNamed(), list: 'changes'})}, LiveToday.biggest(v)) : '';
   function review(v) {
     const n = v.reviewed_as?.levels.find((x) => x.level === 'watch').count, to = LiveToday.reviewAt(v);
-    return Board.card('review', {name: LiveToday.say('review'), value: v.verdict ? LiveToday.verdictOf(v).words : LiveToday.unfinished(v.review), note: n ? say('risks', {n: count(n)}) : '', tools: way('review', to.page, to.extra)}, LiveToday.risks(v));
+    return Board.card('review', {name: LiveToday.say('review'), value: v.verdict ? LiveToday.verdictOf(v).words : LiveToday.unfinished(v), note: n ? say('risks', {n: count(n)}) : '', tools: way('review', to.page, to.extra)}, LiveToday.risks(v));
   }
   /* The industry that weighs the most, over a bar an industry; a day whose industries are not known says how many it holds. */
   function holdings(v) {

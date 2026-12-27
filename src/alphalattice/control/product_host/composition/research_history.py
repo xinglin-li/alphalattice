@@ -59,8 +59,8 @@ if TYPE_CHECKING:
         AlternativeEvidenceArtifactStore,
     )
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
-        PortfolioDecisionCheckpoint,
         PortfolioUpdatePublication,
+        RunningBook,
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
     from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
@@ -137,6 +137,12 @@ def _review_metadata(
 _UPDATES: Final = (ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND)
 _ENDED: Final = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED})
 """The states in which a Task publishes nothing more, so its last write says when it ended."""
+
+
+def strategy_key(book: RunningBook) -> str:
+    """What the pages know a running book's strategy by: the saved book it goes on from, or for a
+    strategy file the try it was judged under."""
+    return str(getattr(book, "entry", None) or getattr(book, "book_task_id", None))
 
 
 def refuse_unread(
@@ -445,14 +451,15 @@ class ResearchHistory:
         self.session, self.experiments, self.pipeline = session, experiments, pipeline
         self.updates, self.research_updates = updates, research_updates
         self.review_artifacts = review_artifacts
-        self._checkpoints: dict[str, PortfolioDecisionCheckpoint] = {}
+        self._checkpoints: dict[str, RunningBook] = {}
 
-    def checkpoint(self, sealed: str) -> PortfolioDecisionCheckpoint:
-        """The checkpoint an update's plan sealed, opened once in the life of this join."""
+    def checkpoint(self, sealed: str) -> RunningBook:
+        """The running book an update's plan sealed, a model's or a strategy file's, opened once
+        in the life of this join."""
         if sealed not in self._checkpoints:
             updates = self.updates()
             assert updates is not None  # the update is one of its publications
-            self._checkpoints[sealed] = updates.store.load_decision_checkpoint(sealed)
+            self._checkpoints[sealed] = updates.store.load_running_book(sealed)
         return self._checkpoints[sealed]
 
     def listing(

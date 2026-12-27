@@ -34,18 +34,18 @@ body[data-page] .step-face { display: flex; flex: 1 1 0; align-items: center; mi
 html body[data-page] #main .step-head > h2 { min-width: 0; margin: 0; font-size: var(--style-name-size); line-height: var(--style-name-leading); font-weight: var(--weight-strong); }
 .step-head > small { display: flex; gap: var(--space-4); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 html body[data-page] #main .step-one > .tabs { margin: 0; padding: 0 var(--space-5); }
-.step-body { padding: var(--space-2) var(--space-5) var(--space-8); }
+.step-body { padding: var(--space-4) var(--space-5) var(--space-8); }
 .step-body > * { max-width: var(--reading-text); }
 .step-part + .step-part { margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--line); }
 .step-part > header { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-md); }
 .step-part > header > .icon-btn[aria-expanded="false"] > .icon { transform: rotate(-90deg); }
 .step-holds { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-1) 0; }
 .step-card { border: 1px solid var(--line); border-radius: var(--radius-block); }
-.step-card > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2); }
+.step-card > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-3) var(--space-4) var(--space-2); }
 .step-card > header > .kind.is-tile, .step-link > .kind.is-tile { width: var(--space-5); height: var(--space-5); }
 .step-card > header > b { font-weight: var(--weight-strong); }
 .step-card > header > small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
-.step-card > :is(p, .text-btn, details) { margin: 0 var(--space-2) var(--space-2); }
+.step-card > :is(p, .text-btn, details) { margin: 0 var(--space-4) var(--space-3); }
 :is(.step-card, .step-said) > p { max-width: none; overflow-wrap: anywhere; white-space: pre-line; }
 .step-said > p { margin: 0; }
 .step-facts { margin: var(--space-2) 0 0; padding-left: var(--space-5); color: var(--muted); }
@@ -60,7 +60,7 @@ body[data-page] .step-link:hover { background: var(--over); }
 .step-link > small { display: flex; flex: none; gap: var(--space-3); }
 /* ---- its grades ---- */
 .step-grades { min-width: 0; padding: var(--space-3) var(--space-4) var(--space-4); }
-.step-grade { margin-top: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-block); }
+.step-grade { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
 .step-grade > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .step-grade > header > small { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .step-grade ul { margin-top: var(--space-1); }

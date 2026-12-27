@@ -558,6 +558,7 @@ def test_an_activation_a_held_file_stopped_offers_the_first_use_again(
         objective="Positions, please.",
         target_date=date(2026, 8, 6),
         scope=None,
+        first_use_list=None,
     )
     now = datetime(2026, 8, 5, tzinfo=UTC)
     first = SimpleNamespace(

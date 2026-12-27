@@ -239,6 +239,61 @@ def test_each_reader_is_a_step_from_when_its_reading_reached_it() -> None:
 
 
 @pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({}, True),
+        ({"sessions": "aba"}, False),
+        ({"sessions": "aab"}, False),
+        ({"accepted": (40,)}, False),
+        ({"accepted": (60,)}, False),
+        ({"codes": (0, 0, 2)}, False),
+        ({"kind": "STANCE"}, False),
+        ({"alone": False}, False),
+    ],
+    ids=[
+        "one-session",
+        "another-reads-the-risks",
+        "another-rules",
+        "risks-refused",
+        "reading-refused",
+        "verdict-refused",
+        "no-verdict",
+        "helpers",
+    ],
+)
+def test_the_report_says_where_one_session_did_every_part(
+    change: dict[str, Any], says: bool
+) -> None:
+    """Only a review whose reading, risks and verdict were each accepted from one session, by an
+    app without helpers, says so: an answer sent and refused did no part of it."""
+    case = {"sessions": "aaa", "accepted": (40, 60), "codes": (0, 0, 0), "kind": "VERDICT"} | change
+    at = {"id": "M1", "member": "PM", "of": None, "at": "1970-01-01T00:01:25+00:00"}
+    ruled = [at | {"kind": case["kind"], "words": ["Held."], "facts": []}]
+    kept: dict[str, list[dict[str, Any]]] = {"handed": [], "answers": []}
+    for second, reader in ((40, "alphalattice_evidence_analyst"), (60, "alphalattice_cro")):
+        kept["handed"] += answered(f"bundle submit {second}", second, reader)["handed"]
+        host = {"kind": "acceptance", "by": "alphalattice_host", "to": reader, "bundle": "b"}
+        if second in case["accepted"]:
+            kept["handed"].append(host | {"trace": f"bundle submit {second}", "at_us": second * S})
+    steps = (("bundle submit", 40), ("bundle submit", 60), ("committee submit", 80))
+    codes = [
+        code if name == "committee submit" or second in case["accepted"] else 2
+        for (name, second), code in zip(steps, case["codes"], strict=True)
+    ]
+    calls = [
+        call(name, began, began + 10, code, conversation=session)
+        for (name, began), code, session in zip(steps, codes, case["sessions"], strict=True)
+    ]
+    alone = case.get("alone", True)
+    shown = page(calls, Told(said=ruled, one_agent=alone), **kept).answer()
+    said = [part.get("text", "") for part in shown["steps"][0]["gives"]]
+    assert any("were done in one session" in text for text in said) is says
+    names = {row[1] for row in tree(shown)}
+    assert (("Part 1" if alone else "Analyst 1") in names) == (40 in case["accepted"])
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
 def test_two_readers_that_answer_at_once_keep_their_own_words() -> None:
     """Two calls that overlap each hold both answers; the bundle says whose each one is."""
     analyst, found = "alphalattice_evidence_analyst", {"issuer": "OXY", "summary": "It owes."}

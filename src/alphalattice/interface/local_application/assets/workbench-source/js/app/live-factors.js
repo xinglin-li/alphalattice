@@ -1,7 +1,7 @@
 /* Which factors still tell the returns that follow: one finished study at a time (`/api/workbench/factors`). A picture of every
  * factor's t value and spread, with the mark the correction for all of them asks for: what holds stands past it. Then the
- * table of them, and each factor opened in the panel: what it measures, where it comes from and what is known against it, then
- * its results. The study's own page keeps its address (`study`). */
+ * table of them, and each factor opened in the panel: its results, then what is known of its limits; what it measures and
+ * where it comes from stand beside them. The study's own page keeps its address (`study`). */
 const LiveFactors = (() => {
   const S = {kind: ''}, say = (key, slots) => t('workbench.page.factor_' + key, slots), tried = (key, slots) => t('workbench.page.tries_' + key, slots), share = (part) => Researches.share(part, 2); // what a few days bring is hundredths of a percent
   const shows = () => app.page === 'factor' && !hashParams().get('study');
@@ -21,7 +21,7 @@ const LiveFactors = (() => {
   const counted = (key, x) => countText(x.horizon, 'workbench.page.factor_' + key + '_one', 'workbench.page.factor_' + key), each = (x) => counted('each', x);
 
   /* The factors of one choice: those the study was asked about, every one, or those that ended one way. */
-  const ENDED = ['passed', 'failed', 'short'], KINDS = {asked: (one) => one.asked, all: () => true, ...Object.fromEntries(ENDED.map((state) => [state, (one) => one.state === state]))};
+  const ENDED = ['passed', 'untold', 'failed', 'short'], RARE = new Set(['untold', 'short']), KINDS = {asked: (one) => one.asked, all: () => true, ...Object.fromEntries(ENDED.map((state) => [state, (one) => one.state === state]))};
   const kindIn = (x) => S.kind && x.factors.some(KINDS[S.kind]) ? S.kind : some(x) ? 'asked' : 'all';
 
   /* ---- the study in figures ---- */
@@ -56,8 +56,9 @@ const LiveFactors = (() => {
     const dot = (one) => ({key: away ? `${x.study}:${one.factor}` : one.factor, name: nameOf(one), x: one.t, y: one.spread, kind: near.has(one) ? 'lead' : '', told: near.has(one) ? `${nameOf(one)} ${number(one.t, 2)}`.replace('\uff09 ', '\uff09') : '', faded: !shown(one), said: [[tried('ended'), wordOf(one)], [tried('t'), number(one.t, 2)], [say('spread'), share(one.spread)]]});
     return Chart.points({label: say('picture'), rows: placed.map(dot), x: {name: tried('t')}, y: {name: say('spread_over', {each: each(x)}), words: Chart.parts}, mark: {value: x.needed, name: tried('mark_now', {mark: number(x.needed, 2)})}, act: away ? 'factors-open' : 'card'});
   }
-  /* Its card opens with how many passed, and how the highest stands to the mark. */
-  const stood = (x) => [say('passed', {n: count(x.passed)}), say('stands', {mark: number(x.needed, 2), most: number(placedOf(x)[0].t, 2)})];
+  /* Its card opens with how many passed, or on a list that cannot tell how many would have, and how the highest stands to the mark. */
+  const untold = (x) => x.factors.filter(KINDS.untold).length;
+  const stood = (x) => [untold(x) ? t('workbench.page.judged_untold_n', {n: count(untold(x))}) : say('passed', {n: count(x.passed)}), say('stands', {mark: number(x.needed, 2), most: number(placedOf(x)[0].t, 2)})];
   function picture(x, shown) {
     const own = drawn(x, {shown}), [value, note] = own ? stood(x) : [];
     return own && Board.card('t', {name: say('picture'), value, note}, own);
@@ -76,11 +77,11 @@ const LiveFactors = (() => {
   /* `x` is the test of the study in view; without it the table holds its place while they are read. */
   function table(studies = [], study = null, x = null) {
     const rows = x?.factors, n = (kind) => rows?.filter(KINDS[kind]).length, kind = x ? kindIn(x) : 'all';
-    const kinds = Board.choose(tried('ended'), 'factors-show', kind, [...(x && some(x) ? [['asked', say('asked_about'), n('asked')]] : []), ['all', tried('all'), n('all')], ...ENDED.filter((state) => state !== 'short' || n(state)).map((state) => [state, t('workbench.page.judged_' + state), n(state)])]);
+    const kinds = Board.choose(tried('ended'), 'factors-show', kind, [...(x && some(x) ? [['asked', say('asked_about'), n('asked')]] : []), ['all', tried('all'), n('all')], ...ENDED.filter((state) => !RARE.has(state) || n(state)).map((state) => [state, t('workbench.page.judged_' + state), n(state)])]);
     const columns = [
       {key: 'name', word: say('factor'), say: nameOf},
       {key: 'family', word: say('family'), least: 1, width: 'state', say: (one) => Board.kind('family', from(one).family || 'own'), by: familyOf},
-      {key: 'state', word: tried('ended'), width: 'state', say: stateOf, by: (one) => one.state === 'passed' ? 1 : 0},
+      {key: 'state', word: tried('ended'), width: 'state', say: stateOf, by: (one) => -ENDED.indexOf(one.state)},
       {key: 't', word: tried('t'), width: 'number', say: (one) => number(one.t, 2), by: (one) => one.t},
       {key: 'ic', word: say('ic'), width: 'number', say: (one) => number(one.ic, 3), by: (one) => one.ic},
       {key: 'recent', word: say('recent'), width: 'figures', sum: rows?.length ? say('since', {month: Researches.month(rows[0].spans.at(-1).from)}) : '', least: 1, off: true, say: (one) => number(one.spans.at(-1).ic, 3), by: (one) => one.spans.at(-1).ic},
@@ -100,11 +101,16 @@ const LiveFactors = (() => {
     const [, stem, n] = FORM.exec(one.factor) || [null, one.factor, ''];
     return worded(one) ? say('how_' + stem, {n}) : Researches.factor(one.factor).value?.formula || '';
   }
-  /* What it measures and how, where it comes from and what is known against it, each with its paper. */
+  /* What it measures and how, and where it comes from. */
   function about(one) {
-    const {family, paper: own, person, origin, against} = from(one), {published} = S.sources, cite = (word, by) => html`<span class="factor-known">${word}${by ? html` ${paper(by)}` : ''}</span>`;
-    return held([[say('measures'), worded(one) && say('says_' + one.factor)], [say('how'), worked(one)], [say('source'), own ? paper(own) : person || origin && say('origin_' + origin)],
-      [say('known'), family && html`${cite(say('known_' + family), against)}${own ? cite(say('known_after'), published) : ''}`]]);
+    const {paper: own, person, origin} = from(one);
+    return held([[say('measures'), worded(one) && say('says_' + one.factor)], [say('how'), worked(one)], [say('source'), own ? paper(own) : person || origin && say('origin_' + origin)]]);
+  }
+  /* What is known of its limits, in the words of the entry that covers it, each with its papers; and what a published one earns
+   * afterwards. */
+  function limits(one) {
+    const {known, paper: own} = from(one), said = known ? [...S.sources.known[known], own && S.sources.published].filter(Boolean) : [];
+    return said.length ? Panel.section(say('known'), said.map((x) => html`<p class="factor-known">${I18N.zh ? x.zh : x.en}${x.by.map((by) => html` ${paper(by)}`)}</p>`)) : '';
   }
   /* Its study's days, one span after another: how well it ranked the companies in each, and what the highest tenth came to over the
    * lowest. */
@@ -147,7 +153,7 @@ const LiveFactors = (() => {
     const one = x.factors.find((y) => y.factor === key);
     if (!one) return null;
     const measures = held([[tried('t'), number(one.t, 2), '', tried('mark', {mark: number(x.needed, 2)})], [say('ic'), number(one.ic, 3)], [say('spread'), rise(one.spread), '', one.spread_t == null ? '' : `t ${number(one.spread_t, 2)}`], [say('hit'), Researches.plain(one.hit_rate, 0)], [say('q'), number(one.q, 3)]]);
-    return {kind: Board.kind('family', from(one).family || 'own'), name: nameOf(one), state: stateOf(one), measures, body: html`${byYear(one, x)}${ends(one)}${alike(one, x)}${used(one)}`,
+    return {kind: Board.kind('family', from(one).family || 'own'), name: nameOf(one), state: stateOf(one), measures, body: html`${one.state === 'untold' ? html`<p>${t('report.strategy.untold')}</p>` : ''}${byYear(one, x)}${limits(one)}${ends(one)}${alike(one, x)}${used(one)}`,
       aside: [{title: say('about'), rows: about(one)}, {title: say('this_test'), rows: held([[say('better'), say('better_' + one.better)], [tried('span'), html`${Researches.months(x.from, x.to)}${Researches.biased(x).map((word) => html`<small>${word}</small>`)}`], [say('looks'), counted('ahead', x)], [say('tested'), count(x.tested)], [say('from_work'), study?.goal_id ? link(titleOf(study), 'requests', 'text-btn', {card: study.goal_id, part: ''}) : '']])}]};
   }
 

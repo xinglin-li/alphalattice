@@ -8,7 +8,7 @@ from contextlib import ExitStack, closing
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -20,8 +20,12 @@ from alphalattice.control.data_platform.contracts import (
     DataRemediationActorSubmission,
     DataRemediationExecutionReceipt,
 )
-from alphalattice.control.data_platform.data_decision_rule import SHIPPED_PRECISION
+from alphalattice.control.data_platform.data_decision_rule import (
+    SHIPPED_PRECISION,
+    choice_in_waiting,
+)
 from alphalattice.control.data_platform.delegation import DataIssueDelegation
+from alphalattice.control.data_platform.index_changes import IndexReading, Judged, renames_said
 from alphalattice.control.data_platform.maintenance.contracts import (
     ActionAuditChainReceipt,
     ActionAuditScope,
@@ -45,6 +49,7 @@ from alphalattice.control.data_platform.preflight import (
     resolve_trading_session_authority,
 )
 from alphalattice.control.data_platform.readiness import (
+    ManifestRefreshProposal,
     WorkspaceReadinessGate,
     WorkspaceReadinessStatus,
 )
@@ -62,7 +67,10 @@ from alphalattice.foundation.feature_engine.contracts import (
     TemporalKnowledgeBoundary,
     canonical_hash,
 )
-from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
+from alphalattice.foundation.feature_engine.inputs.contracts import (
+    FEATURE_QUALIFICATION_DOMAINS,
+    ListingQuarantine,
+)
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputAdmission,
     FeatureInputAgentCase,
@@ -219,6 +227,40 @@ def _reconciliation_cause(error: ValueError) -> dict[str, object]:
     }
 
 
+_WHY_ASKED: Final = {
+    "many": "more companies moved at once than an index moves in a day",
+    "shrank": "the page lists fewer than nine tenths of the companies it did",
+    "renamed": "a company only changed its ticker",
+    "unlisted": "the SEC lists no such ticker",
+    "unsettled": "five trading days read it and no two in turn the same",
+    "unread": "five trading days read it and the SEC's list could not be read",
+}
+"""Why a change the person's yes could have covered is asked all the same."""
+
+
+def _list_changed(
+    proposal: ManifestRefreshProposal | None, seen_at: datetime | None, judged: Judged | None
+) -> dict[str, object] | None:
+    """Which companies an index took in and dropped, and the day that was seen, as the cause of
+    the stop that waits for the person's yes to the new list."""
+    if proposal is None:
+        return None
+    why = judged or Judged("ASK")
+    moved = (
+        ("Joined", proposal.additions),
+        ("Left", proposal.removals),
+        ("Same company, new ticker", renames_said(proposal.renamed)),
+        ("Not in the SEC's list", why.unlisted),
+        ("Seen", () if seen_at is None else (seen_at.date().isoformat(),)),
+        ("Asked because", (_WHY_ASKED[why.why],) if why.why else ()),
+    )
+    return {
+        "exception_type": "ListChanged",
+        "detail": ". ".join(f"{said}: {', '.join(names)}" for said, names in moved if names),
+        "step": "membership_check",
+    }
+
+
 def _feature_failure_cause(coverage_summary: Mapping[str, object]) -> dict[str, object] | None:
     """What a Feature build that failed saw, in the stage's words, or None.
 
@@ -284,6 +326,12 @@ class WorkspaceMaintenanceRecords(Protocol):
         """Moves a cycle to its next phase and status."""
         ...
 
+    def record_index_reading(
+        self, cycle_id: str, reading: IndexReading, *, observed_at: datetime
+    ) -> None:
+        """Records a change of the index the cycle read while no one was asked about it."""
+        ...
+
     def record_market_data_scope(
         self,
         cycle_id: str,
@@ -300,6 +348,12 @@ class WorkspaceMaintenanceRecords(Protocol):
         self, cycle_id: str, *, manifest_revision: str, authority: str, observed_at: datetime
     ) -> None:
         """Records the membership a cycle made active, in the cycle's own event log."""
+        ...
+
+    def record_membership_work(
+        self, cycle_id: str, *, manifest_revision: str, observed_at: datetime, **about: Any
+    ) -> None:
+        """Records what a cycle is about to change of the stock list's journal."""
         ...
 
     def working_manifest(self, cycle_id: str) -> str | None:
@@ -552,6 +606,19 @@ class WorkspaceMaintenanceCoordinator:
             operation_started_at=request.request_clock,
         )
         hold.take()
+        if readiness.change is not None:
+            self.registry.record_index_reading(
+                cycle.cycle_id,
+                IndexReading(
+                    session=request.target_market_session,
+                    joined=readiness.change.proposal.additions,
+                    left=readiness.change.proposal.removals,
+                    read_on=readiness.change.read_on,
+                    settled=readiness.change.settled,
+                    names=readiness.change.names,
+                ),
+                observed_at=now,
+            )
         if readiness.status is WorkspaceReadinessStatus.INITIALIZATION_REQUIRED:
             return self._finish(
                 cycle.cycle_id,
@@ -567,6 +634,9 @@ class WorkspaceMaintenanceCoordinator:
                 status=MaintenanceStatus.BLOCKED,
                 observed_at=now,
                 failure_code="workspace_maintenance.manifest_update_consent_required",
+                failure_cause=_list_changed(
+                    readiness.proposal, self.readiness_gate.list_seen_at(), readiness.judged
+                ),
             )
         if readiness.status is WorkspaceReadinessStatus.SOURCE_VERIFICATION_BLOCKED:
             return self._finish(
@@ -1602,6 +1672,22 @@ class WorkspaceMaintenanceCoordinator:
             universe_point_in_time_qualified=False,
             sector_point_in_time_qualified=False,
         )
+        ending = [
+            held
+            for domain in FEATURE_QUALIFICATION_DOMAINS
+            for held in self.panel_state.active_listing_quarantines(
+                parent.revision_sha256, include_profile_history=True, qualification_domain=domain
+            )
+            if held.listing_id in qualification.eligible_listing_ids
+        ]
+        if ending and bootstrap is not None and self._cycle_id is not None:
+            self.registry.record_membership_work(
+                self._cycle_id,
+                manifest_revision=parent.revision_sha256,
+                observed_at=observed_at,
+                listings={held.listing_id for held in ending},
+                quarantines=[held.quarantine_hash for held in ending],
+            )
         try:
             result = self.feature_input.admit_feature_baseline(
                 candidate_manifest=parent,
@@ -1777,7 +1863,8 @@ class WorkspaceMaintenanceCoordinator:
         # Before admission, candidate pass rate is not the Panel denominator.
         # Existing members cannot be removed above; the numerical Panel retains
         # its own coverage and Sector floors over the actual admitted Universe.
-        if any(count < policy.minimum_sector_size for count in sector_distribution.values()):
+        measured = parent.measured_sectors(sector_distribution, policy.minimum_sector_size)
+        if any(count < policy.minimum_sector_size for count in measured.values()):
             return "sector.partial_current_sector"
 
         boundary = TemporalKnowledgeBoundary(
@@ -2597,18 +2684,26 @@ class WorkspaceMaintenanceCoordinator:
         request: WorkspaceMaintenanceRequest,
         *,
         since: date | None = None,
+        document: Mapping[str, object] | None = None,
     ) -> ListingQualityEvidence:
-        """What a request's failed refresh of one listing says of it, from its first bar on."""
+        """What a request's failed refresh of one listing says of it, from its first bar on, with
+        the rows it refused as its document names them, by which a decision on them stands."""
+        refused = (document or {}).get("refused_rows")
         code = failure_code or "data.quality_evidence_missing"
         return ListingQualityEvidence(
             listing_id=listing_id,
             provider=self.provider.name,
             range_start=since or request.target_market_session,
             range_end=request.target_market_session,
-            evidence_hash=canonical_hash([listing_id, failure_code, request.request_hash]),
+            # another row is another question, also on a retry of the same request
+            evidence_hash=canonical_hash(
+                [listing_id, failure_code, request.request_hash]
+                + ([] if refused is None else [str(refused)])
+            ),
             failure_code=code,
             reason_codes=(code.upper().replace(".", "_"),),
             retry_exhausted=True,
+            anomaly_signature_hash=None if refused is None else str(refused),
         )
 
     def _quality_evidence(
@@ -2685,18 +2780,22 @@ class WorkspaceMaintenanceCoordinator:
             observed_failure_code = item.failure_code if item is not None else None
             admission = inputs.admissions.get(listing.listing_id)
             closes = raw_closes.get(listing.listing_id)
+            change = (item.change_document if item is not None else None) or {}
             if admission is None or closes is None or not len(closes):
                 unread = self.failed_listing_evidence(
-                    listing.listing_id, observed_failure_code, request
+                    listing.listing_id, observed_failure_code, request, document=change
                 )
                 evidence.append(replace(unread, reason_codes=("QUALITY_EVIDENCE_MISSING",)))
                 continue
-            change = (item.change_document if item is not None else None) or {}
             failure_code = observed_failure_code
             if failure_code is not None:
                 evidence.append(
                     self.failed_listing_evidence(
-                        listing.listing_id, failure_code, request, since=closes.session(0)
+                        listing.listing_id,
+                        failure_code,
+                        request,
+                        since=closes.session(0),
+                        document=change,
                     )
                 )
                 continue
@@ -2754,7 +2853,10 @@ class WorkspaceMaintenanceCoordinator:
         )
         panel_impact = (
             PanelImpactProjection(
-                sector_distribution=sector.sector_distribution,
+                sector_distribution=quality_manifest.measured_sectors(
+                    sector.sector_distribution,
+                    self.feature_input.gateway.policy.minimum_sector_size,
+                ),
                 panel_coverage=1.0,
                 available_factor_count=len(self.feature_foundation.catalog.factor_ids),
                 lineage_compatible=True,
@@ -2905,6 +3007,23 @@ class WorkspaceMaintenanceCoordinator:
                 case_panel_impact = governance.panel_impact
                 actor_submission = None
                 saved = self.panel_state.feature_input_resolution(case.case_token)
+                carried = (
+                    choice_in_waiting(
+                        self.panel_state.feature_input_decisions(),
+                        case,
+                        self.feature_input.gateway.policy.policy_hash,
+                        waiting=self.panel_state.feature_input_case_documents(
+                            case.manifest_revision, lifecycle="WAITING"
+                        ),
+                    )
+                    if saved is None and case_panel_impact is not None
+                    else None
+                )
+                if carried is not None:
+                    # Decided on an earlier day that never ran again: that choice has its effect
+                    # now, on its own case, and the day's evidence then carries it on.
+                    case, saved = carried
+                    active_case, case_evidence = case, case.evidence
                 if saved is not None and saved.get("effect", {}).get("failure_reasons"):
                     awaiting_choice = True
                     continue
@@ -2959,6 +3078,8 @@ class WorkspaceMaintenanceCoordinator:
                             case_panel_impact,
                             self.agent_budget,
                         )
+                    if carried is not None:
+                        break  # its prices are the day's own, by their signature
                     fresh = self._govern_quality(
                         maintenance_id,
                         request=request,
@@ -3061,7 +3182,9 @@ class WorkspaceMaintenanceCoordinator:
                         if listing_id not in excluded:
                             distribution[name] += 1
                     case_panel_impact = PanelImpactProjection(
-                        sector_distribution=distribution,
+                        sector_distribution=governance.manifest.measured_sectors(
+                            distribution, self.feature_input.gateway.policy.minimum_sector_size
+                        ),
                         panel_coverage=min(
                             case_panel_impact.panel_coverage,
                             sum(distribution.values()) / len(governance.manifest.listings),
@@ -3360,21 +3483,26 @@ class WorkspaceMaintenanceCoordinator:
         effective_session = membership_effective_session(
             observed_at=observed_at, decided_at=observed_at, not_before=effective_session
         )
-        self.mutation_gate.run(
-            self.market_data.append_membership_events,
-            membership_events_for_transition(
-                market_profile_id=profile_id,
-                current_listing_ids=current,
-                next_listing_ids=following,
-                effective_session=effective_session,
-                observed_at=observed_at,
-                decided_at=observed_at,
-                authority=authority,
-                reference_hash=reference_hash,
-                manifest_revision=manifest.revision_sha256,
-                first_sequence=(events[-1].sequence + 1) if events else 1,
-            ),
+        changes = membership_events_for_transition(
+            market_profile_id=profile_id,
+            current_listing_ids=current,
+            next_listing_ids=following,
+            effective_session=effective_session,
+            observed_at=observed_at,
+            decided_at=observed_at,
+            authority=authority,
+            reference_hash=reference_hash,
+            manifest_revision=manifest.revision_sha256,
+            first_sequence=(events[-1].sequence + 1) if events else 1,
         )
+        if self._cycle_id is not None:
+            self.registry.record_membership_work(
+                self._cycle_id,
+                manifest_revision=manifest.revision_sha256,
+                observed_at=observed_at,
+                events=[item.event_hash for item in changes],
+            )
+        self.mutation_gate.run(self.market_data.append_membership_events, changes)
 
     def _record_bootstrap_if_first(self, published: PublishedFeaturePanelSnapshot) -> None:
         """Freeze U0 and T0 at the first Gateway-qualified publication, once.

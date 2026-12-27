@@ -452,9 +452,9 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     resolve_book = service.review.resolve_book
     book_reads = []
 
-    def counted(selector):
+    def counted(selector, **opened):
         book_reads.append((str(selector.update_task_id), selector.update_publication_hash))
-        return resolve_book(selector)
+        return resolve_book(selector, **opened)
 
     with monkeypatch.context() as observed:
         observed.setattr(service.review, "resolve_book", counted)

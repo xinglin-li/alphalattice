@@ -225,9 +225,9 @@ const folder=async(page)=>{c.app.page=page;route.set('page',page);};
   const acceptedBefore=JSON.stringify(accepted),readCount=reads.length;
   record.conversation.push(accepted);record.message_count++;
   record.open_assignments=[];record.closed_assignments=[{bundle_reference:accepted.bundle_reference,state:'COMPLETED',receipt:{answer_reference:accepted.answer_reference}}];
-  assert.ok(shows('Closed assignments',accepted.answer_reference)&&hides('Open assignments'));
+  assert.ok(shows('Closed assignments')&&hides('Open assignments'));
   const retainedMessages=record.conversation;record.conversation=[];record.message_count=0;
-  assert.ok(shows('Closed assignments',accepted.answer_reference));
+  assert.ok(shows('Closed assignments'));
   record.conversation=retainedMessages;record.message_count=retainedMessages.length;
   assert.ok(shows(accepted.summary,'Accepted answer','Alternative Analyst',
     'Submitted by <span tabindex="0" data-tip="pm">Main PM',
@@ -251,19 +251,18 @@ const folder=async(page)=>{c.app.page=page;route.set('page',page);};
   record.conversation.pop();record.message_count--;
   // the results: the references with their verification
   await folder('goal-results');
-  assert.ok(shows('Alpha VERIFIED_READBACK','Recorded evidence and limitations',
+  assert.ok(shows('Alpha VERIFIED_READBACK',
       'Revision recorded by: HUMAN','Not submitted yet: an agent submits it through the CLI.'),
       'the results name the saved revision recorder while no completion is submitted');
   assert.ok(hides('Submitted by'),'saving a revision is not labelled as submitting completion');
   await folder('goal');
-  // the exact revision is Facts, a document link, never a pre block
+  // the exact revision is Facts, in words
   assert.equal(c.live.hasFacts(),true);
   assert.equal(c.live.factsSections().map(s=>s.title).join(','),'Exact revision');
   const exact=String(c.live.factsSections()[0].body);
   assert.ok(exact.includes('Revision recorded by: HUMAN')
-    &&exact.includes(c.t('Read the exact revision (JSON)'))&&exact.includes('"goal_id": "g"')
-    &&exact.includes('"submitted_by": "HUMAN"')&&!exact.includes('<pre'),
-    'the exact goal is in Facts as a document link (), never a pre block');
+    &&!exact.includes('"submitted_by"')&&!exact.includes('<pre'),
+    'the exact revision is in Facts in words, and no page shows its code');
   // Navigating to another goal while its verification is pending, then back: the stale
   // answer for the left goal settles after the newer selection and is dropped.
   route=new URLSearchParams('page=goal&goal=two');
@@ -430,8 +429,7 @@ const folder=async(page)=>{c.app.page=page;route.set('page',page);};
         assert.ok(shows(attribution)&&hides('Submitted by','提交者'),
           language+' '+page+' names the revision recorder: '+String(c.live.page()).slice(0,600));
         const facts=String(c.live.factsSections()[0].body);
-        assert.ok(facts.includes(attribution)&&facts.includes('"submitted_by": "'+actor+'"'),
-          language+' Exact revision names the same recorder and keeps the owner field');
+        assert.ok(facts.includes(attribution),language+' Exact revision names the same recorder');
         if(page==='goal-results') {
           if(completed)assert.ok(shows(words.t('Submission'),'A synthetic attributed outcome.')&&
             hides(words.t('Not submitted yet: an agent submits it through the CLI.')),

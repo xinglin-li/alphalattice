@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -69,6 +69,15 @@ _ADMISSION_SUBJECT_EVENT = "task.admission_subject"
 _RECOVERY_LINK_STOPPED = frozenset(
     {TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED, TaskLifecycle.RECOVERY_REQUIRED}
 )
+_WAITING_TASKS = frozenset(
+    {
+        TaskLifecycle.QUEUED,
+        TaskLifecycle.DEFERRED,
+        TaskLifecycle.BLOCKED,
+        TaskLifecycle.RECOVERY_REQUIRED,
+    }
+)
+"""The Tasks no writer holds, which their owner may end for one that does their work."""
 _NORMAL_ENDS = frozenset(
     {"work_item.ready_for_verification", "work_item.verified", "work_item.blocked"}
 )
@@ -404,6 +413,8 @@ class DuckDbTaskControlRegistry:
             # A Task authority beside the real one is refused by name: none is read or written.
             raise TaskControlDatabaseAuthorityError("task_control.registry_database_not_canonical")
         self.gate = gate
+        # Asked as a Task that continues stopped ones succeeds: which of them its owner finds done.
+        self.works_done: Callable[[UUID, Collection[UUID]], Collection[UUID]] = lambda *_: ()
         self._answers: dict[object, tuple[tuple[object, ...], object]] = {}
         self._new_admission_check: ContextVar[Callable[[], None]] = ContextVar(
             "new_task_admission_check"
@@ -836,6 +847,9 @@ class DuckDbTaskControlRegistry:
         same_work: Callable[[TaskRecord], bool] | None = None,
         supersede_owed: bool = False,
         supersede_blocked: tuple[TaskRecord, ...] = (),
+        replaces: tuple[TaskRecord, ...] = (),
+        continues: tuple[TaskRecord, ...] = (),
+        admission_request: dict[str, Any] | None = None,
     ) -> TaskAdmission:
         """Admit sealed work or reuse a matching nonterminal task before consuming a place.
 
@@ -853,12 +867,21 @@ class DuckDbTaskControlRegistry:
                 recovery claimed is running, and is joined.
             supersede_blocked: Exact blocked Tasks of this kind that the owner has replaced with
                 this admission. Their previous execution and input are retained.
+            replaces: The exact Tasks this input's plan names as those it is made in place of:
+                each ends in this transaction and leaves its waiting place to the new one.
+            continues: The exact stopped Tasks whose work this input does. Each names the new one
+                from this transaction on, keeps its recovery until that one succeeds, and ends in
+                the write of that success.
+            admission_request: The request that admits this input. With it, each Task this
+                admission ends for the new one names it, in the same transaction.
 
         Returns:
             The task record and duplicate-admission disposition.
 
         Raises:
             TaskQueueFull: Every configured waiting place is taken.
+            TaskVersionStale: A Task to be replaced has moved since its owner read it.
+            TaskTransitionRejected: A Task to be replaced is held by a writer or has succeeded.
             ValueError: Clock or request-derived record validation fails.
         """
         self._db_time(observed_at)
@@ -877,39 +900,47 @@ class DuckDbTaskControlRegistry:
                 return duplicate
             if (check := self._new_admission_check.get(None)) is not None:
                 check()
+            if any(
+                record.lifecycle is not TaskLifecycle.BLOCKED
+                or record.task_kind != input_envelope.task_kind
+                for record in supersede_blocked
+            ):
+                raise TaskTransitionRejected("task_control.supersession_requires_blocked_task")
+            replaced = replaces if owed is None else (*replaces, owed)
             queued_count = connection.execute(
                 "SELECT COUNT(*) FROM workspace_task"
                 " WHERE workspace_id = ? AND lifecycle = 'QUEUED'",
                 [self.workspace_id],
-            ).fetchone()[0]
+            ).fetchone()[0] - sum(t.lifecycle is TaskLifecycle.QUEUED for t in replaced)
             places, reason = waiting_places(read_queue_setting(self.database_path.parent))
             if queued_count >= places:
                 raise _queue_full(queued_count, places, reason)
             task_id = UUID(uuid7())  # Host-minted, time-ordered
-            if supersede_blocked:
-                superseded.extend(
-                    self._supersede_blocked(
-                        connection,
-                        supersede_blocked,
-                        input_envelope.task_kind,
-                        task_id,
-                        observed_at,
-                    )
-                )
-            if owed is not None:
-                # Read in this transaction at RECOVERY_REQUIRED, no writer holds it.
-                self._cancel_task(
-                    connection, owed, observed_at=observed_at, boundary="WRITER_STOPPED"
-                )
-                self._event(
+            ended = (
+                *self._supersede(
                     connection,
-                    task_id=owed.task_id,
-                    execution_id=owed.latest_execution_id,
-                    kind="task.superseded",
-                    details={"by": str(task_id)},
-                    observed_at=observed_at,
-                )
-                superseded.append(owed.task_id)
+                    {t.task_id: t.record_hash for t in supersede_blocked},
+                    task_id,
+                    observed_at,
+                    code=f"TASK_SUPERSEDED:{task_id}",
+                ),
+                *self._supersede(
+                    connection,
+                    {t.task_id: t.record_hash for t in replaced},
+                    task_id,
+                    observed_at,
+                    request=admission_request,
+                ),
+            )
+            superseded.extend(task.task_id for task in ended)
+            self._supersede(
+                connection,
+                {t.task_id: t.record_hash for t in continues},
+                task_id,
+                observed_at,
+                request=admission_request,
+                ends=False,
+            )
             identity = {
                 "task_id": task_id,
                 "task_kind": input_envelope.task_kind,
@@ -974,6 +1005,14 @@ class DuckDbTaskControlRegistry:
                     "input_hash": input_envelope.input_hash,
                     "goal_hash": goal.goal_hash,
                     "plan_hash": plan.plan_hash,
+                    **(
+                        {
+                            "continues": {str(t.task_id): t.record_hash for t in continues},
+                            "request": admission_request,
+                        }
+                        if continues
+                        else {}
+                    ),
                 },
                 observed_at=observed_at,
             )
@@ -1386,12 +1425,26 @@ class DuckDbTaskControlRegistry:
 
         Returns:
             Updated task state, succeeded when every stage is verified, or the pending
-            cancellation if it won the final transition.
+            cancellation if it won the final transition. A stopped Task this one was admitted to
+            continue, unmoved since, ends in the write of that success where its owner finds its
+            work done (`works_done`), and otherwise stays as it is.
 
         Raises:
             TaskTransitionRejected: Execution, definition, verifier, ready state, evidence or
                 verified status disagrees.
         """
+
+        last = self._read(  # the owner is asked before the write is held, at the last stage alone
+            lambda connection: connection.execute(
+                "SELECT details_json FROM workspace_task_event WHERE task_id = ?1"
+                " AND kind = 'task.admitted' AND NOT EXISTS (SELECT 1 FROM workspace_task_work_item"
+                " WHERE task_id = ?1 AND lifecycle != 'VERIFIED' AND stage_id != ?2)",
+                [str(receipt.task_id), receipt.stage_id],
+            ).fetchone()
+        )
+        admitted = {} if last is None else json.loads(last[0])
+        continued = {UUID(k): version for k, version in admitted.get("continues", {}).items()}
+        done = self.works_done(receipt.task_id, continued) if continued else ()
 
         def operation(connection):
             task = self._task_row(connection, receipt.task_id)
@@ -1478,9 +1531,24 @@ class DuckDbTaskControlRegistry:
                     details={"plan_hash": task.plan.plan_hash},
                     observed_at=receipt.observed_at,
                 )
+                if done:
+                    ended.extend(
+                        self._supersede(
+                            connection,
+                            {task_id: continued[task_id] for task_id in done},
+                            task.task_id,
+                            receipt.observed_at,
+                            unmoved_only=True,
+                            request=admitted["request"],
+                        )
+                    )
             return task
 
-        return self._write(operation)
+        ended: list[TaskRecord] = []
+        verified = self._write(operation)
+        if ended:
+            self._refresh_projections([stopped.task_id for stopped in ended])
+        return verified
 
     def block_work_item(
         self,
@@ -1824,52 +1892,112 @@ class DuckDbTaskControlRegistry:
             self._resolved(task.task_id, command_id, self._db_time(observed_at), "CANCELLED")
         return task
 
-    def _supersede_blocked(
+    def end_waiting(
+        self,
+        task: TaskRecord,
+        *,
+        next_request: dict[str, Any] | None,
+        successor_task_id: UUID | None = None,
+        observed_at: datetime,
+        failure_code: str = "TASK_CANCELLED_AFTER_WRITER_STOPPED",
+    ) -> TaskRecord:
+        """End an exact waiting Task and write what goes on in its place, in one transaction.
+
+        Args:
+            task: The Task as its owner read it.
+            next_request: The request its owner sends next for the same work, or the one that
+                admitted `successor_task_id`; None where its work can no longer be done.
+            successor_task_id: The Task that did its work, where one has.
+            observed_at: Aware operational clock supplied by the caller.
+            failure_code: Why it ended, in its owner's own words.
+
+        Returns:
+            The cancelled record.
+
+        Raises:
+            TaskVersionStale: The Task has moved since it was read.
+            TaskTransitionRejected: A writer holds it, or it has succeeded.
+        """
+        self._db_time(observed_at)
+        (ended,) = self._write(
+            lambda connection: self._supersede(
+                connection,
+                {task.task_id: task.record_hash},
+                successor_task_id,
+                observed_at,
+                code=failure_code,
+                request=next_request,
+            )
+        )
+        self._refresh_projections([task.task_id])
+        return ended
+
+    def _supersede(
         self,
         connection: sqlite3.Connection,
-        expected: tuple[TaskRecord, ...],
-        kind: str,
-        successor: UUID,
+        expected: Mapping[UUID, str],
+        successor: UUID | None,
         observed_at: datetime,
-    ) -> tuple[UUID, ...]:
-        """Replace exact blocked records in this admission, reading each table once."""
-        versions = {str(record.task_id): record.record_hash for record in expected}
-        keys = json.dumps(list(versions))
+        *,
+        unmoved_only: bool = False,
+        code: str = "TASK_CANCELLED_AFTER_WRITER_STOPPED",
+        request: dict[str, Any] | None = None,
+        ends: bool = True,
+    ) -> tuple[TaskRecord, ...]:
+        """End the Tasks no writer holds at the exact versions `expected` names, each table read
+        once, and link each to the Task, and with it the request, that goes on with its work.
+        `ends` false only links them; `unmoved_only` leaves one that moved since as it is, where
+        it otherwise refuses the whole write."""
+        if not expected:
+            return ()
         rows = read_json_rows(
             connection,
             "SELECT json_group_array(json_array(task_id, record_json))"
             " FROM workspace_task WHERE workspace_id = ?"
             " AND task_id IN (SELECT value FROM json_each(?))",
-            [self.workspace_id, keys],
+            [self.workspace_id, json.dumps([str(task_id) for task_id in expected])],
         )
-        held_records = {
-            stored: self._verified_record(stored, document) for stored, document in rows
+        held = {stored: self._verified_record(stored, document) for stored, document in rows}
+        tasks = {
+            stored: record
+            for stored, record in held.items()
+            if record.record_hash == expected[record.task_id]
         }
-        if versions != {stored: record.record_hash for stored, record in held_records.items()}:
+        if not unmoved_only and len(tasks) != len(expected):
             raise TaskVersionStale("task_control.supersession_version_stale")
         if any(
-            record.lifecycle is not TaskLifecycle.BLOCKED or record.task_kind != kind
-            for record in held_records.values()
+            record.lifecycle not in _WAITING_TASKS | {TaskLifecycle.CANCELLED}
+            for record in tasks.values()
         ):
-            raise TaskTransitionRejected("task_control.supersession_requires_blocked_task")
+            raise TaskTransitionRejected("terminal task cannot be cancelled")
 
+        keys = json.dumps(list(tasks))
+        ending = json.dumps([k for k, v in tasks.items() if v.lifecycle in _WAITING_TASKS])
         items: dict[str, list[str]] = {}
-        for stored, document in read_json_rows(
-            connection,
-            "SELECT json_group_array(json_array(task_id, state_json))"
-            " FROM workspace_task_work_item WHERE lifecycle != 'VERIFIED'"
-            " AND task_id IN (SELECT value FROM json_each(?))",
-            [keys],
+        for stored, document in (
+            read_json_rows(
+                connection,
+                "SELECT json_group_array(json_array(task_id, state_json))"
+                " FROM workspace_task_work_item WHERE lifecycle != 'VERIFIED'"
+                " AND task_id IN (SELECT value FROM json_each(?))",
+                [ending],
+            )
+            if ends
+            else ()
         ):
             items.setdefault(stored, []).append(document)
         commands: dict[str, list[str]] = {}
-        for stored, command_id in read_json_rows(
-            connection,
-            "SELECT json_group_array(json_array(task_id, command_id)"
-            " ORDER BY accepted_us, command_id)"
-            " FROM workspace_task_command WHERE resolution IS NULL"
-            " AND task_id IN (SELECT value FROM json_each(?))",
-            [keys],
+        for stored, command_id in (
+            read_json_rows(
+                connection,
+                "SELECT json_group_array(json_array(task_id, command_id)"
+                " ORDER BY accepted_us, command_id)"
+                " FROM workspace_task_command WHERE resolution IS NULL"
+                " AND task_id IN (SELECT value FROM json_each(?))",
+                [ending],
+            )
+            if ends
+            else ()
         ):
             commands.setdefault(stored, []).append(command_id)
         sequences = dict(
@@ -1881,32 +2009,38 @@ class DuckDbTaskControlRegistry:
                 [keys],
             )
         )
-        for stored in versions:
-            task = self._save_cancelled(
-                held_records[stored],
-                items.get(stored, ()),
-                commands.get(stored, ()),
-                observed_at=observed_at,
-                failure_code=f"TASK_SUPERSEDED:{successor}",
-            )
-            sequence = sequences.get(stored, 0) + 1
-            self._record_event(
-                task_id=task.task_id,
-                execution_id=task.latest_execution_id,
-                kind="task.cancelled",
-                details={"boundary": "WRITER_STOPPED"},
-                observed_at=observed_at,
-                sequence=sequence,
-            )
-            self._record_event(
-                task_id=task.task_id,
-                execution_id=task.latest_execution_id,
-                kind="task.superseded",
-                details={"by": str(successor)},
-                observed_at=observed_at,
-                sequence=sequence + 1,
-            )
-        return tuple(held_records[stored].task_id for stored in versions)
+        for stored, task in tasks.items():
+            events: list[tuple[str, dict[str, Any]]] = []
+            if ends and task.lifecycle is not TaskLifecycle.CANCELLED:
+                task = tasks[stored] = self._save_cancelled(
+                    task,
+                    items.get(stored, ()),
+                    commands.get(stored, ()),
+                    observed_at=observed_at,
+                    failure_code=code,
+                )
+                events.append(("task.cancelled", {"boundary": "WRITER_STOPPED"}))
+            if ends and successor is not None:
+                events.append(("task.superseded", {"by": str(successor)}))
+            if request is not None:
+                link = TaskRecoveryLink.create(
+                    source_task_id=task.task_id,
+                    source_record_hash=task.record_hash,
+                    admission_request=json.loads(self._json(request)),
+                    successor_task_id=successor,
+                    recorded_at=observed_at.astimezone(UTC),
+                )
+                events.append((_RECOVERY_LINK_EVENT, link.model_dump(mode="json")))
+            for sequence, (kind, details) in enumerate(events, sequences.get(stored, 0) + 1):
+                self._record_event(
+                    task_id=task.task_id,
+                    execution_id=None if kind == _RECOVERY_LINK_EVENT else task.latest_execution_id,
+                    kind=kind,
+                    details=details,
+                    observed_at=observed_at,
+                    sequence=sequence,
+                )
+        return tuple(tasks.values())
 
     def reconcile_after_writer_acquisition(
         self,
@@ -2501,7 +2635,7 @@ class DuckDbTaskControlRegistry:
     ) -> TaskRecoveryLink:
         """Append a sealed preview or its matching confirmed successor to the event journal.
 
-        A preview is admitted only for the current stopped source version. A confirmed
+        A preview is admitted only for the current version of a source no writer holds. A confirmed
         successor must match a prior preview and exist as a distinct canonical Task of
         the same kind. Its source may have advanced after admission; that link retains
         the confirmed source hash so readers can leave the newer version unresolved.
@@ -2534,7 +2668,7 @@ class DuckDbTaskControlRegistry:
             if successor_task_id is None:
                 if source.record_hash != source_record_hash:
                     raise TaskVersionStale("task_control.recovery_link_source_version_stale")
-                if source.lifecycle not in _RECOVERY_LINK_STOPPED:
+                if source.lifecycle not in _RECOVERY_LINK_STOPPED | _WAITING_TASKS:
                     raise TaskTransitionRejected("task_control.recovery_link_source_not_stopped")
                 if existing is not None:
                     return existing

@@ -44,9 +44,11 @@ from alphalattice.interface.local_application.cli_contract import (
     host_checked,
     worded,
 )
+from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS
+from alphalattice.interface.local_application.tool_table import ROUTES as TOOL_ROUTES
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import BLAKE3_PATTERN
-from devtools.architecture import structural
+from devtools.architecture import requests_page, structural, tool_table
 from devtools.architecture.neutral_changes import source_syntax_tree
 from devtools.architecture.registries import refusal_entries
 
@@ -310,16 +312,33 @@ def _plus_null(entry: Any) -> Any:
     return {"required": entry["required"], "schema": {"anyOf": [base, {"type": "null"}], **kept}}
 
 
+def _another_kind(frozen: Any, live: Any, since: Any) -> Any:
+    """The live field, where it differs from the frozen one by its one plain kind alone and `since`
+    names a commit; None otherwise."""
+    if not (isinstance(since, str) and re.fullmatch(r"[0-9a-f]{40}", since)):
+        return None
+    if not (isinstance(frozen, dict) and isinstance(live, dict)):
+        return None
+    kinds = [(one.get("schema") or {}).get("type") for one in (frozen, live)]
+    plain = all(isinstance(kind, str) for kind in kinds)
+    alike = {**frozen, "schema": None} == {**live, "schema": None}
+    return live if plain and alike and kinds[0] != kinds[1] else None
+
+
 def _corrected(key: str, row: Any, frozen: Any, live: Any) -> bool:
-    """One release's correction of a frozen answer field: its kind gains null and nothing else."""
-    if not isinstance(row, dict) or row.keys() != {"from", "to", "reason", "release"}:
+    """One release's correction of a frozen answer field: its kind gains null and nothing else, or,
+    where no release ever sent the kind it declares, becomes the one it has sent since the commit
+    the row names (`sent_since`)."""
+    sent = isinstance(row, dict) and "sent_since" in row
+    keys = {"from", "to", "reason", "release"} | ({"sent_since"} if sent else set())
+    if not isinstance(row, dict) or row.keys() != keys:
         return False
     try:
         Version(row["release"])
     except (TypeError, ValueError):
         return False
     # A frozen kind that cannot gain null widens to nothing, and an absent field is no widening.
-    widened = _plus_null(frozen)
+    widened = _another_kind(frozen, live, row["sent_since"]) if sent else _plus_null(frozen)
     return (
         key.startswith("answer:")
         and isinstance(row["reason"], str)
@@ -406,7 +425,8 @@ def surface_problems(
             corrected.add(key)
         else:
             out.append(
-                f"{prefix} {key}: invalid correction; only an answer field's kind gains null"
+                f"{prefix} {key}: invalid correction; an answer field's kind only gains null, "
+                "or becomes the kind sent since a named commit where its own never was"
             )
     active = set()
     for key, row in transitions.items():
@@ -476,7 +496,7 @@ def _route_operations(root: Path) -> set[str]:
 
     source = root / "src/alphalattice/control/product_host/composition/local_web_session.py"
     tree = source_syntax_tree(source)
-    found: set[str] = set()
+    found = set(TOOL_ROUTES)
     for node in ast.walk(tree):
         if isinstance(node, ast.Tuple) and len(node.elts) == 3:
             values = [e.value if isinstance(e, ast.Constant) else None for e in node.elts]
@@ -1346,7 +1366,7 @@ def problems(root: Path) -> list[str]:
             out.append(f"{operation}'s alternatives name {name}, which it does not take")
     # The help lists each object the CLI has once, and its common path only commands.
     grouped = sorted(noun for _group, nouns in HELP_GROUPS for noun, _purpose in nouns)
-    objects = {noun for noun, _verb in (*COMMANDS, *cli.CLIENT_COMMANDS)} | {"serve", "request"}
+    objects = {noun for noun, _verb in (*COMMANDS, *cli.CLIENT_COMMANDS)} | set(ROOT_COMMANDS)
     if grouped != sorted(objects):
         out.append(f"the help's groups list objects other than each once: {grouped}")
     for command in COMMON_PATH:
@@ -1376,6 +1396,8 @@ def problems(root: Path) -> list[str]:
         if name not in known:
             out.append(f"{', '.join(sorted(files))} offers {name}, which is not an operation")
     out.extend(text_served_as_code(root))
+    out.extend(tool_table.problems(root))
+    out.extend(requests_page.problems(root))
     out.extend(named_commands(root))
     out.extend(incomplete_offers(root))
     out.extend(userspace_problems(root))
@@ -1449,6 +1471,10 @@ _OFFLINE_CASES: Final[dict[tuple[str, str], list[tuple[str, list[str], int, str]
     ],
     ("plugin", "verify"): [
         ("no plugin composed", ["absent-plugin"], 2, "REFUSED"),
+        ("a missing field", [], 1, "INVALID_INPUT"),
+    ],
+    ("model", "new"): [
+        ("no plugin composed", ["absent-model"], 2, "REFUSED"),
         ("a missing field", [], 1, "INVALID_INPUT"),
     ],
     ("strategy", "new"): [
@@ -1607,9 +1633,23 @@ def main() -> int:
         )
         return 0
     if sys.argv[1:] == ["--write"]:
+        try:
+            brought = tool_table.write(root)
+        except tool_table.ToolRefused as error:
+            print(error)
+            return 1
+        command = [sys.executable, "-m", "devtools.architecture.operation_registry", "--write"]
+        if brought:  # this process read the front as it was: one that starts now reads the new rows
+            return int(spawn.run(command, cwd=root).returncode)
         from alphalattice.interface.local_application.operations import TABLE, table_text
 
         TABLE.write_bytes(table_text().encode("utf-8"))
+        # the requests page, the interfaces and the command reference are read from the table just
+        # written
+        requests_page.write(root)
+        command[2] = "devtools.architecture.interface_registry"
+        if refused := spawn.run(command, cwd=root).returncode:
+            return int(refused)
     # The checkout command composes the same walk the gate uses. Its other
     # checks are selected only by the gate itself.
     compose_walk = run_path(str(root / "scripts/check_playpen.py"))["_walk_operation_registry"]

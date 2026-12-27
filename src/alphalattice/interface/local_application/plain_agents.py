@@ -1,4 +1,7 @@
-"""A Codex session that lists none of our roles starts each specialist as a plain agent.
+"""How a member's part is done where the session has no agent of that role to start.
+
+An app that starts no helpers has one agent, which does each part itself, one after another
+(`own_part`). A Codex session that lists none of our roles starts each specialist as a plain agent.
 
 Codex reads a project's roles only as a session starts in a folder it trusts, so the session
 that installs the plugin lists none. The answer that hands out a bundle then carries the call
@@ -12,7 +15,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.interface.local_application.cli_contract import agent_session
@@ -24,6 +27,7 @@ from alphalattice.interface.local_application.native_usage import (
     codex_spawn_tool,
     native_profile,
 )
+from alphalattice.interface.local_application.review_evidence import CONTINUE_THE_REVIEW
 
 
 def session_tool(session: tuple[str, str] | None) -> SpawnTool | None:
@@ -37,6 +41,34 @@ def session_reads_only(environ: Mapping[str, str]) -> bool:
     if session is None or session[0] != HOST_CODEX:
         return False
     return codex_reads_only(session[1], home=environ.get(native_profile(HOST_CODEX).home_variable))
+
+
+_OWN_PART: Final = (
+    "Your app starts no helpers, so do this part yourself: read the bundle's README.md whole, "
+    "judge from it alone, write its answer file and submit it by its route before you open "
+    "another member's bundle."
+)
+_OWN_PARTS: Final = {
+    "DISPATCH_ANALYSTS": "Your app starts no helpers, so do the Analysts' parts yourself, one "
+    "after another: take the folders of `analyst_packs` in order, read each one's README.md "
+    "whole, judge from it alone, write its answer and submit it by its route before you open the "
+    f"next. {CONTINUE_THE_REVIEW}",
+    "DISPATCH_CRO": f"{_OWN_PART} With its receipt back, `review continue --dir` on that folder "
+    "publishes the review.",
+}
+"""What an answer that hands a part out says to the one agent of an app without helpers."""
+
+
+def own_part(body: dict[str, Any]) -> dict[str, Any]:
+    """The answer that hands a member's part out, said to the one agent that does it."""
+    action = str(body.get("next_action"))
+    if action not in _OWN_PARTS and body.get("status") != "AGENT_BUNDLE_READY":
+        return body  # the committee's own words already say who holds each seat
+    said: dict[str, Any] = {"detail": _OWN_PARTS.get(action, _OWN_PART)}
+    checkpoint = body.get("checkpoint")
+    if isinstance(checkpoint, Mapping) and "detail" in checkpoint:
+        said["checkpoint"] = {**checkpoint, **said}
+    return {**body, **said}
 
 
 def plain_dispatch(

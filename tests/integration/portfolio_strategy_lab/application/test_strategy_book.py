@@ -92,12 +92,12 @@ def test_one_half_of_the_pair_as_a_file_holds_what_the_installed_book_holds(
                 factor_ids=("mom_252_21",),
                 factors=scores[index][:, None],
                 ranks=scores[index][:, None],
-                sessions=(),
-                returns=nothing.T,
+                sessions=(days[index],) * 252,  # every name has traded for its year
+                returns=np.zeros((252, NAMES)),
                 score_ids=(),
                 scores=nothing,
             )
-            return answer(child, table, held)
+            return answer(strategy, child, table, held)
 
         book = StrategyBook(
             market, parts=strategy.parts, largest_name=1.0, ask=ask, kept=kept.append

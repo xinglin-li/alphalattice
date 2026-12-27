@@ -22,18 +22,46 @@ It includes the following third-party material, each under its own license:
 - The Workbench's icons, and values of its look
   (src/alphalattice/interface/local_application/assets/workbench-source: js/app/icons.js,
   design/parameters.json, LAWS.md, js/app/chart.js, css/13-chart.css, js/app/board.js,
-  js/app/live-steps.js, css/19-steps.css and js/app/reader.js): the paths of icons, colours, type
+  js/app/live-steps.js, css/19-steps.css, js/app/reader.js and css/02-shell.css): the paths of icons, colours, type
   sizes, spacing and corners of the design system in MLflow v3.19.0
   (https://github.com/mlflow/mlflow, under mlflow/server/js/vendor/design-system), and, at its
   commit 8518056, the form of the charts of its experiment overview
   (mlflow/server/js/src/experiment-tracking/pages/experiment-overview), the three bars of its
-  IssueSeverityGlyph, and the measures and form of the steps of its trace explorer (its v2) and of
+  IssueSeverityGlyph, the measures of the strip that describes an experiment, and the measures and form of the steps of its trace explorer (its v2) and of
   the list and reader of its Issues (experiment-issues), Copyright 2018 Databricks, Inc. All rights
   reserved., licensed under the Apache License, Version 2.0, whose text is LICENSE; the design
   system's own package.json names the ISC License. Changed: each path is taken out of its React
   component and written into one table, the values are written as custom properties, and the charts,
   the steps and the reader are drawn by code of this product, and the bars written in its own
-  templates. No other part of MLflow is included, nor its name or logo as ours.
+  templates. No other part of MLflow is included, nor its name or logo as ours. In the same
+  js/app/chart.js, a course inside the range its history gives has the form of the cone of pyfolio
+  (https://github.com/quantopian/pyfolio, pyfolio/plotting.py), Copyright 2018 Quantopian, Inc.,
+  licensed under the Apache License, Version 2.0; it is drawn by code of this product, and no code
+  of pyfolio is included.
+- The form of a setting that was refused
+  (src/alphalattice/interface/local_application/assets/workbench-source: js/app/components.js and
+  css/04-surfaces.css): from DeepSeek Harness (https://github.com/deepseek-ai/deepseek-harness, at
+  its commit e018ed8, packages/client/ui-settings-general/src/client/DeveloperToolsRow.tsx),
+  Copyright (c) 2026 DeepSeek, the sentence that stands under the switch that was pressed.
+  Licensed under the MIT License, whose text follows. Changed: the row, its mark, its words and
+  every line of code are this product's own. No other part of it is included, nor its name or logo
+  as ours.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+  associated documentation files (the "Software"), to deal in the Software without restriction,
+  including without limitation the rights to use, copy, modify, merge, publish, distribute,
+  sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+  NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+  DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 - The cl100k_base token encoding
   (src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz): the cl100k_base rank file
   published by OpenAI for tiktoken (https://github.com/openai/tiktoken, MIT License), fetched from
@@ -51,11 +79,15 @@ Playwright browser tooling pinned in third_party/playwright/package-lock.json (A
 Version 2.0, Copyright (c) Microsoft Corporation, with code derived from the Puppeteer project,
 Apache License, Version 2.0), and these model packs, each at the revision the product pins:
 
+- hotchpotch/bekko-static-embedding-v1 (MIT License)
+- cross-encoder/ettin-reranker-17m-v1 (Apache License, Version 2.0)
+
+Earlier releases downloaded these packs. This release reads them where a store still holds them
+and downloads none:
+
 - BAAI/bge-small-en-v1.5 (MIT License)
 - sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 (Apache License, Version 2.0)
 - Qwen/Qwen3-Embedding-0.6B (Apache License, Version 2.0)
 - Qwen/Qwen3-Reranker-0.6B (Apache License, Version 2.0)
 - Xenova/ms-marco-MiniLM-L-6-v2, ONNX weights converted from
   cross-encoder/ms-marco-MiniLM-L-6-v2 (Apache License, Version 2.0)
-- hotchpotch/bekko-static-embedding-v1 (MIT License)
-- cross-encoder/ettin-reranker-17m-v1 (Apache License, Version 2.0)

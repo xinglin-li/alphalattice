@@ -3,26 +3,30 @@ number of files tried."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import create_data_root, return_series
 from alphalattice.foundation.data_layer import history_file_tries as tries
+from alphalattice.foundation.data_layer.history_entries import entries
 from alphalattice.foundation.data_layer.history_file_results import (
     BOOK_MEASURES,
     NOT_RUN,
     Chance,
     FileResult,
+    ScoresResult,
     file_result,
+    judged,
     record_failure,
     record_result,
 )
-from alphalattice.foundation.data_layer.history_runtime import define_in
-from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.log import HostLog, define_in
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/history_file_results.py"
@@ -57,9 +61,9 @@ def log(tmp_path: Path) -> Iterator[HostLog]:
         yield opened
 
 
-def begun(log: HostLog, name: str) -> str:
+def begun(log: HostLog, name: str, **said: Any) -> str:
     """A file of this name entered and started: its trial."""
-    entry = replace(ENTRY, file=f"blake3:{name}", label=name)
+    entry = replace(ENTRY, file=f"blake3:{name}", label=name, **said)
     trial = tries.enter(log, "w1", entry, actor=AGENT).trial_id
     under = {"judge": entry.judge, "costs": entry.costs}
     tries.start(log, "w1", trial, entry.file, **under, actor=AGENT)
@@ -102,6 +106,41 @@ def test_a_result_is_read_back_with_the_files_tried_then_and_now(log: HostLog) -
         ('{"book":"strategy","year":2025}', -0.02),
         ('{"book":"strategy"}', 0.1),
     ]
+
+
+@pytest.mark.proves("data_layer.a_judged_file_has_its_measures_when_its_try_ends")
+def test_a_models_result_is_read_back_and_counted_with_the_strategies(log: HostLog) -> None:
+    """After one strategy it is the second file tried. Its ranking, never a year's, is what its
+    chance is settled by, and one its own file stopped has a scorecard of its kind."""
+    begun(log, "strategy")
+    trial = begun(log, "model", kind="model", costs={})
+    result = ScoresResult(RESULT.scorecard, 0.03, 0.012, 2247, 84, [(2024, 0.9)], tells=True)
+
+    record_result(log, "w1", trial, result, actor=AGENT)
+    stopped = begun(log, "stopped", kind="model", costs={})
+    record_failure(
+        *(log, "w1", stopped, tries.FileFault.OVER_TIME, "blake3:" + "b" * 64),
+        kind="model",
+        actor=AGENT,
+    )
+
+    held, failed = file_result(log, trial), file_result(log, stopped)
+    assert held is not None and held[:5] == (RESULT.scorecard, 0.03, 0.012, 2, 3)
+    assert held.chance == Chance(0.3, True, pytest.approx(0.49), None)
+    assert failed is not None and failed[1:5] == (None, None, 3, 3)
+    asked = log.read("SELECT target FROM prediction WHERE trial_id = ?", (trial,))[0][0]
+    assert json.loads(asked) == {"kind": "strategy_file", "true_when": "ranking_above_zero"}
+    kinds = log.read(
+        "SELECT DISTINCT n.name FROM artifact a JOIN definition_name n"
+        " ON n.definition_id = a.type_id ORDER BY 1"
+    )
+    assert [row[0] for row in kinds] == ["model_scorecard"]
+    (one,) = judged(log, "w1", "model")
+    assert (one.trial, one.goal, judged(log, "w1", "strategy")) == (trial, None, [])
+    assert one.scorecard == file_result(log, trial).scorecard
+    (listed,) = [row for row in entries(log, workspace="w1").entries if row.subject == trial]
+    tried = listed.tries[0]
+    assert (tried.lead, tried.error, tried.sessions, tried.together) == (0.03, 0.012, 2247, 84)
 
 
 @pytest.mark.proves("data_layer.a_judged_file_has_its_measures_when_its_try_ends")

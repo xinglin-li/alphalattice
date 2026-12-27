@@ -175,6 +175,7 @@ _TILE: Final[Mapping[str, str]] = {
 _TASK_TILE: Final[Mapping[str, str]] = {
     "workspace_preparation": "data",
     "workspace_data_update": "data",
+    "years_behind": "data",
     "model_training_input_preparation": "data",
     "research_feature_materialization": "data",
     "research_input_capture": "data",
@@ -227,6 +228,8 @@ class Told(NamedTuple):
     """What the person was asked and answered: `code`, `words` and `answer`."""
     companies: Mapping[str, str] = {}
     """A company's name by its ticker, in the reader's language."""
+    one_agent: bool = False
+    """Whether the work's app starts no helpers, so a part of it names no analyst."""
 
 
 class Lost(NamedTuple):
@@ -344,12 +347,36 @@ class ProcessPage:
             root.takes.append(self._said(work.asked, self._word("you"), person=True))
         if work.conclusion:
             root.gives.append(self._said(work.conclusion, self._word("agent")))
+        if self._one_session_did_all():
+            root.gives.append(self._said(self._word("one_agent"), None))
         spans = root.spans()
         root.began = min(start for start, _ in spans)
         if work.ended_us is not None:
             root.ended = max(work.ended_us, *(end for _, end in spans))
         root.ran = [] if root.ended is None else [(root.began, root.ended)]
         return root
+
+    def _one_session_did_all(self) -> bool:
+        """Whether the filings, the risks and the verdict were each accepted, and every answer
+        taken and every word said on the floor came from one recorded session."""
+        took = [one for one in self.kept["handed"] if one["kind"] == "acceptance"]
+        readers = {one["to"] == _CRO for one in took}
+        ruled = any(line["kind"] == "VERDICT" for line in self.told.said)
+        if not (self.told.one_agent and ruled and readers == {True, False}):
+            return False
+        by = {call["trace_id"]: call["conversation"] for call in self.calls}
+        sessions = {by.get(one["trace"]) for one in took}
+        for line in self.told.said:
+            sessions |= self._sent_in(_said_at(line)) or {None}
+        return len(sessions) == 1 and None not in sessions
+
+    def _sent_in(self, at_us: int) -> set[str | None]:
+        """The sessions with a call under way at this moment that was taken."""
+        return {
+            call["conversation"]
+            for call in self.calls
+            if call["exit_code"] in _TAKEN and call["started_us"] <= at_us <= call["ended_us"]
+        }
 
     def _groups(self) -> list[_Step]:
         """Each run of calls that do one thing, with what stands under it."""
@@ -558,7 +585,7 @@ class ProcessPage:
             every += len(found)
             one = _Step(
                 call["span_id"] + "-read",
-                self._word("analyst", n=place),
+                self._word("part" if self.told.one_agent else "analyst", n=place),
                 "agent",
                 self._handed(call),
                 call["ended_us"],
@@ -581,7 +608,8 @@ class ProcessPage:
                 one.gives.append(self._said(answer["notes"], one.name))
             step.under.append(one)
         if step.under:
-            step.name = self._word("readers", n=len(step.under))
+            readers = "parts" if self.told.one_agent else "readers"
+            step.name = self._word(readers, n=len(step.under))
             step.more = self._word("more.findings", n=every)
 
     def _finding(self, finding: Mapping[str, Any]) -> dict[str, Any]:
@@ -632,7 +660,7 @@ class ProcessPage:
         said: dict[str, _Step] = {}
         before = step.ran[0][1] if step.ran else step.began
         for line in self.told.said:
-            at = round(datetime.fromisoformat(line["at"]).timestamp() * 1e6)
+            at = _said_at(line)
             who, rules = self._member(line["member"]), line["kind"] in _RULINGS
             name = f"{who} \u00b7 {self._word(f'said.{line["kind"].lower()}')}"
             one = _Step(
@@ -801,6 +829,11 @@ def _reason(call: Mapping[str, Any], category: str | None) -> str:
     return {"INVALID_ARGUMENT": "wrong", "FAILED_PRECONDITION": "early"}.get(
         category or "", "plain"
     )
+
+
+def _said_at(line: Mapping[str, Any]) -> int:
+    """When a word was said on the floor."""
+    return round(datetime.fromisoformat(line["at"]).timestamp() * 1e6)
 
 
 def _moment(at_us: int) -> str:

@@ -80,6 +80,8 @@ run('workbench_table',async()=>{
     const row=/<tr data-key="Momentum"[^]*?<\/tr>/.exec(r.draw())[0];assert.deepEqual([...row.matchAll(/<td class="([^"]*)"/g)].map(([,kind])=>kind),['is-name','is-text is-least-1']);
     assert.equal(words(row.split('</td>')[0]),'Momentum came to 2.9');assert.equal(under(),3,'a row without the words has no line for them');
     r.press('table-column','tries:why');assert.equal(under(),0);
+    const early=table({columns:[{key:'name',word:'Name',say:row=>row.name},{key:'t',word:'t value',say:row=>row.t,under:row=>row.t===null?'':'of '+row.t}]}),one=/<tr data-key="Momentum"[^]*?<\/tr>/.exec(early.draw())[0];
+    assert.ok(/2\.9<\/span><span class="table-under is-narrow is-early">of 2\.9<\/span><\/td>/.test(one),'and what stands beside a figure is small under it, in its own cell: '+one);
   });
   await check('a column put away stays away on the next visit, and the name never goes',async()=>{
     const r=table({columns:[{key:'name',word:'Name',say:row=>row.name},{key:'t',word:'t value',say:row=>row.t},{key:'n',word:'Days',say:()=>'743'}]});

@@ -1285,6 +1285,9 @@ _ENVIRONMENT_READERS = {
     "src/alphalattice/evidence/alternative_evidence/runtime/execution.py": (
         "the machine a Task ran on, recorded beside its reuse"
     ),
+    "src/alphalattice/interface/local_application/example_pack.py": (
+        "the installed release, set against the one the example was recorded on"
+    ),
 }
 """Every module that reads the interpreter, the platform or an installed version, and why.
 
@@ -1534,7 +1537,7 @@ _SCHEMA_DISPLAYS = frozenset(
     {
         *(
             ("src/alphalattice/control/product_host/composition/goal_check.py", m)
-            for m in ("GoalDeclaration", "GoalReferenceRequest", "GoalStatement", "GoalSubmission")
+            for m in ("GoalDeclaration", "GoalEnding", "GoalReferenceRequest", "GoalStatement")
         ),
         (
             "src/alphalattice/control/product_host/composition/portfolio_operations_settings.py",
@@ -1557,10 +1560,9 @@ _SCHEMA_DISPLAYS = frozenset(
         ("src/alphalattice/interface/local_application/cli.py", "full_request_document"),
         ("src/alphalattice/interface/local_application/cli.py", "RiskSection"),
         ("src/alphalattice/interface/local_application/cli.py", "answer"),
-        (
-            "src/alphalattice/interface/local_application/operations.py",
-            "full_request_document",
-        ),
+        # The command table is written from these two; it is read by the command line alone.
+        ("src/alphalattice/interface/local_application/operations.py", "full_request_document"),
+        ("src/alphalattice/interface/local_application/operations.py", "shape"),
         ("src/alphalattice/interface/local_application/portfolio_research.py", "_request_document"),
         ("src/alphalattice/capabilities/domain_contracts/identity.py", "cast"),
         ("src/alphalattice/capabilities/domain_contracts/identity.py", "schema"),

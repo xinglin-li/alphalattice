@@ -29,6 +29,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
+from alphalattice.control.product_host.composition.research_update_automation import OVERTAKEN
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.interface.local_application.cli import main
@@ -883,7 +884,7 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
 
 def _still_awaited(tasks: Any, wanted: Any, automation: Any) -> dict[str, object]:
     """What a day that did not end still waits for: each Task not over, each update never asked
-    for, and the schedule's own last attempt, which names a refusal."""
+    for, each overtaken one, and the schedule's own last attempt, which names a refusal."""
     updates = [t.input.payload["plan"] for t in tasks if t.task_kind == ADVANCEMENT_TASK_KIND]
     asked = {(plan["package_id"], plan["target"]) for plan in updates}
     ended = {"SUCCEEDED", "BLOCKED", "CANCELLED"}
@@ -895,6 +896,7 @@ def _still_awaited(tasks: Any, wanted: Any, automation: Any) -> dict[str, object
             if task.lifecycle.value not in ended
         ],
         "never_asked": sorted(set(wanted) - asked),
+        "overtaken": [str(task.task_id) for task in tasks if task.failure_code in OVERTAKEN],
         "last_attempt": schedule["last_attempt_in_service"],
         "next_due_at": schedule["next_due_at"],
     }
@@ -915,8 +917,9 @@ def test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old(
         return activation_cli(live, capsys, *argv)
 
     def done(what: str, *wanted: tuple[str, str]) -> dict[tuple[str, str], Any]:
-        """Every strategy's update of a session, once the wanted ones have ended; a stop is a red
-        at once."""
+        """Every strategy's update of a session, once the wanted ones have ended. The day is what
+        a person needs: one that newer data overtook is the schedule's to plan again, however the
+        two updates of the day fall; any other stop is a red at once."""
 
         def ended(_left: float) -> dict[tuple[str, str], Any] | None:
             found, open_ = {}, False
@@ -924,6 +927,8 @@ def test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old(
                 if task.task_kind not in {ADVANCEMENT_TASK_KIND, STRATEGY_ACTIVATION_TASK_KIND}:
                     continue
                 state = task.lifecycle.value
+                if state == "BLOCKED" and task.failure_code in OVERTAKEN:
+                    continue
                 stopped = (what, state, task.failure_code, live.dispatcher.failure(task.task_id))
                 assert state in {"QUEUED", "RUNNING", "SUCCEEDED"}, stopped
                 open_ = open_ or state != "SUCCEEDED"

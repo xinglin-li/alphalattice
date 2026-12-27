@@ -31,6 +31,7 @@ from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import
     current_universe_maintenance_id,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.foundation.market_data_ops.sources.price_integrity import REFUSED_ROW_CODES
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseMaintenanceListing,
 )
@@ -93,7 +94,7 @@ def leave_out_waiting_candidates(
         universe_point_in_time_qualified=False,
         sector_point_in_time_qualified=False,
     )
-    quarantines = _still_set_aside(coordinator, waiting, request, observed_at)
+    quarantines = still_set_aside(coordinator, waiting, request, observed_at)
     admission = FeatureInputAdmission.create(
         candidate_manifest_revision=working.revision_sha256,
         admitted_listing_ids=kept,
@@ -199,7 +200,7 @@ def _carry_progress(
     )
 
 
-def _still_set_aside(
+def still_set_aside(
     coordinator: Any,
     waiting: Mapping[str, CurrentUniverseMaintenanceListing],
     request: WorkspaceMaintenanceRequest,
@@ -226,7 +227,9 @@ def _still_set_aside(
     recheck = next_us_session_day_start(observed_at)
     for listing_id, row in sorted(waiting.items()):
         held = standing.get(listing_id)
-        if row.failure_code not in WITHOUT_BARS_CODES and held is not None:
+        # A refused price is judged below, as a member's is: another row takes no old decision on.
+        judged_codes = WITHOUT_BARS_CODES | REFUSED_ROW_CODES
+        if row.failure_code not in judged_codes and held is not None:
             quarantines.append(
                 ListingQuarantine.create(
                     listing_id=listing_id,
@@ -250,7 +253,11 @@ def _still_set_aside(
             )
             continue
         evidence = coordinator.failed_listing_evidence(
-            listing_id, row.failure_code, request, since=next(iter(sessions[listing_id]), None)
+            listing_id,
+            row.failure_code,
+            request,
+            since=next(iter(sessions[listing_id]), None),
+            document=row.change_document,
         )
         judged = held and coordinator.feature_input.judge_standing_quarantine(
             candidate_manifest=working, quarantine=held, current=evidence, observed_at=observed_at

@@ -21,12 +21,12 @@ const bodies={
   '/api/workspace/storage/confirm':{status:'COMPLETED'},
 };
 let delayed=null,failed=null,modal=null;
-const c={console,URLSearchParams,Settings:{dailyUpdate:()=>({value:null,refused:''}),rooms:body=>body,size:n=>n+' bytes'},LivePrices:{nameOf:()=>'',late:()=>null,loaded:p=>p?.status==='PREVIEW'?'LOADED':'',read(){},report:around=>`PRICES(${JSON.stringify(around)})`},Board:require('./workbench_library.cjs').board,LiveToday:{dayOnly:(d)=>String(d||'').slice(0,10)},app:{page:'data'},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage']},
+const c={console,URLSearchParams,Settings:{dailyUpdate:()=>({value:null,refused:''}),rooms:body=>body,size:n=>n+' bytes'},LivePrices:{nameOf:()=>'',late:()=>null,loaded:p=>p?.status==='PREVIEW'?'LOADED':'',read(){},report:around=>`PRICES(${JSON.stringify(around)})`},Board:require('./workbench_library.cjs').board,LiveToday:{wholeDay:iso=>iso,dayOnly:(d)=>String(d||'').slice(0,10)},app:{page:'data'},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage']},
   Data:{read:async p=>{reads.push(p);const key=p.split('?')[0];return bodies[key]!==undefined?bodies[key]:bodies[p];},post:async(p,b)=>{posts.push([p,JSON.parse(JSON.stringify(b))]);if(p===failed)throw Error('owner_refused');if(delayed?.path===p)await delayed.wait;return bodies[p];},setInputs(){},
     setWorking(){},clocks:()=>({data:''}),setPreparation(b){discovered.push(b?.task_id||null);discovery.current=b;},experiments:()=>null,preparation:()=>discovery.current,dailyHeld:()=>false,inputVersion:()=>null,inputs:()=>[],workspace:()=>'ws',workspaceName:()=>'ws',tasks:()=>[],runsOf:(k)=>c.Data.tasks().filter(v=>k==='task'||['workspace_data_update','workspace_preparation'].includes(v.task_kind)).map(v=>({id:v.task_id,kind:v.task_kind,name:v.task_kind,state:v.lifecycle,starter:'',started:v.running_since||'',finished:v.last_activity_at||'',current:v.current_stage||'',verified:[v.verified_stage_count,v.total_stage_count],object:v})),groupByDay:(rs)=>{const g=new Map();for(const r of rs){const k=String(r.finished||r.started||'').slice(0,10)||'Undated';if(!g.has(k))g.set(k,[]);g.get(k).push(r);}return g;},},
   LiveTasks:{select:async id=>tasks.push(id),standing:v=>['attention','info',v.lifecycle],liveness:v=>v.liveness?.status||''},LiveResearch:{useInput:async key=>drafts.push(key)},
   html:(s,...v)=>s.reduce((a,p,i)=>a+p+(v[i]??''),''),t:(s,vars)=>s.replace(/^[a-z0-9-]+\|/,'').replace(/\{(\w+)\}/g,(m,k)=>vars&&vars[k]!==undefined?vars[k]:m),render(){renders.push(c.app.page);},patchMain(){patches.push(c.app.page);},closeDialog(){},notify:(m)=>toasts.push(m),
-  openDialog:(a,b,content)=>{modal={title:b,content};},raw:(v)=>String(v),esc:(v)=>String(v),json:(v)=>JSON.stringify(v,null,2),btnAttrs:(label)=>String(label),
+  openDialog:(a,b,content,foot)=>{modal={title:b,content,foot:String(foot)};},raw:(v)=>String(v),esc:(v)=>String(v),json:(v)=>JSON.stringify(v,null,2),btnAttrs:(label)=>String(label),
   meter:()=>'',notRead:(title,error,words='',action='')=>`<div class="warning">${title}:${error}${words?' '+words:''}${action}</div>`,noteLine:(title,body='',tone='',action='')=>`<p class="note-line">${title}${body?' · '+body:''}${action||''}</p>`,hint:(term)=>term,factsRef:(title,body)=>`<p>${title}</p>${body}`,codeRef:(title,text)=>'<p>'+title+'</p><template>'+(typeof text==='string' ? text : JSON.stringify(text))+'</template>',refCell:(uri)=>'<span>'+uri+'</span>',hashCell:(h)=>'<span>'+(h||'—')+'</span>',readingPane:(title,kind,body,close)=>'<aside>'+title+body+'</aside>',sourceRows:(rows)=>rows.map((r)=>[r.label,r.value]),kv:rows=>JSON.stringify(rows),panel:(a,b,content)=>a+b+content,rail:(items)=>String(items),separator:()=>'',stat:(a,b,n)=>a+':'+b+':'+(n||''),figureTile:(label,value,to)=>'FIG('+label+':'+value+(to?'>'+(to.page||to.action):'')+')',measureStrip:(items)=>String(items),tabStrip:(label,items)=>'TABS('+items.map(x=>x.word+(x.count?'='+x.count:'')+(x.on?'*':'')).join(',')+')',refusal:(b,tone='warning',o={})=>'REFUSAL('+(tone)+':'+(o.word||o.state||'refused')+'|'+(b?.code||b?.failure_code||'')+'|'+String(b?.detail||b?.reason||'')+'|next:'+(o.next||'')+'|more:'+(o.more||'')+')'+(o.action||''),banner:(a,b,tone,action='')=>a+b+(action||''),dateRange:(a,b)=>(a||'—')+' — '+(b||'—'),dateMove:(a,b)=>(a||'—')+' → '+(b||'—'),badge:(s,l)=>l||s,stateLine:(x,o={})=>o.word||(typeof x==='string'?x:(x?.lifecycle??x?.state??x?.status??'')),statusDot:(s,l)=>l||s,skeleton:(shape='rows')=>'SKELETON('+shape+')',emptyState:(s,a='')=>'EMPTY('+s+')'+(a||''),icon:()=>'',STATUS_ATTR:'',
   PREPARATION_STEPS:[['freeze_sources','Freeze sources',''],['prepare_data','Prepare market data',''],['prepare_features','Prepare Features',''],['publish_inputs','Publish research inputs',''],['verify_inputs','Verify inputs','']],
   typedBtn:(a,b,v,cls,reason)=>`${a}:${b}:${v}:${reason}`,btn:(l,name,v='')=>name==='copy-text' ? `COPY(${v})` : '',toAsk:(words,whole=words)=>`ASK(${words})COPY(${whole.replace('\n',' ')})`,formRow:({title,line='',control=''})=>`FORM(${title}|${line}|${control})`,link:(l,page='',cls='',extra={})=>'LINK:'+l+'@'+page+(extra.row?'#row='+extra.row:''),table:()=>'',tr:()=>'',picker:(id,choices,o={})=>choices.map(ch=>{const [v,l]=Array.isArray(ch)?ch:[ch.value,ch.title];return '('+(v===o.selected?'*':'')+l+')';}).join(''),objectHead:(name,meta,actions,_state,tools)=>'H1:'+name+'|'+(meta||'')+'|'+(actions||'')+(tools||[]).map(x=>'MENU('+x.word+'|'+x.action+':'+x.value+')').join('')};
@@ -167,7 +167,7 @@ c.objectRow=publicBuilders.objectRow;
     publicBuilders.fillStackSlot(slot,body,'box');
     assert.equal(slot.innerHTML,body);assert.equal(slot.dataset.stackBox,'box');
   }
-  await w.preview('update');assert.equal(posts.length,1);assert.ok(modal.content.includes('additions'));
+  await w.preview('update');assert.equal(posts.length,1);assert.ok(modal.content.includes('Source access')&&!modal.content.includes('additions'),'what it would do stands in words, and its plan is not shown as code: '+modal.content);
   w.dismissConfirmation();await w.commit();assert.equal(posts.length,1);
   let release;delayed={path:'/api/data-update/plan',wait:new Promise(r=>{release=r;})};modal=null;
   const old=w.preview('update');await Promise.resolve();w.dismissConfirmation();release();await old;delayed=null;
@@ -175,6 +175,18 @@ c.objectRow=publicBuilders.objectRow;
   await w.preview('update');const before=posts.length,readsBeforeRun=reads.length;await Promise.all([w.commit(),w.commit()]);
   assert.deepEqual(posts.slice(before).map(v=>v[0]),['/api/data-update/confirm','/api/data-update/run']);
   assert.deepEqual(tasks,[],'the update scene is the data page, not the Task Center');assert.ok(reads.slice(readsBeforeRun).includes('/api/data-update'),'the page re-reads the update owner after admission');
+  {
+    // The owner offers another yes beside the one for this change: to the index's later changes too. The page shows it only then.
+    const plan='/api/data-update/plan',alone=bodies[plan],once={operation:'DATA_CHANGE_CONFIRM',update_plan_hash:'plan'};
+    await w.preview('update');assert.ok(!modal.foot.includes(':later:'),modal.foot);
+    bodies[plan]={...alone,next_requests:{confirm:once,confirm_and_later:{...once,later_index_changes:true}}};
+    await w.preview('update');assert.ok(modal.foot.includes(':later:'),modal.foot);assert.ok(!modal.content.includes('NEWT'),modal.content);
+    const both=posts.length;await w.commit('later');bodies[plan]=alone;
+    assert.deepEqual(posts.slice(both),[['/api/data-update/confirm',{update_plan_hash:'plan',later_index_changes:true}],['/api/data-update/run',{update_plan_hash:'plan'}]]);
+    // A company that only changed its ticker is named under both, in the question itself.
+    bodies[plan]={...alone,change:{...alone.change,renamed:[['OLDT','NEWT']]}};
+    await w.preview('update');assert.ok(modal.content.includes('workbench.page.index_renamed'),modal.content);bodies[plan]=alone;w.dismissConfirmation();
+  }
   failed='/api/data-update/confirm';await w.preview('update');const blocked=posts.length;await w.commit();failed=null;
   assert.deepEqual(posts.slice(blocked).map(v=>v[0]),['/api/data-update/confirm'],'failed approval must not run data work');
   failed='/api/data-update/plan';await w.preview('update');failed=null;
@@ -210,6 +222,13 @@ c.objectRow=publicBuilders.objectRow;
       await w.refresh();const page=String(w.page());
       assert.deepEqual([counted(page,'waiting'),counted(page,'settled'),counted(page,'left')],[String(current),'7','1']);assert.ok(!page.includes('NOWrule'));assert.equal(page.split('PG&E Corporation').length,2,'the company left out is named once');
     }
+    // a settled move says its company, its ticker and its day; asked of twice, after its prices were read again, it is one row
+    const move=(token,ticker,name,day)=>past(token,{listing_ids:[ticker],subjects:{[ticker]:ticker},companies:{[ticker]:name},sessions:[day]});
+    bodies['/api/workspace/data-issues']={issues:[],recorded_decisions:[move('a','APA','APA Corporation','2020-03-09'),move('b','GL','Globe Life','2024-04-11'),move('c','APA','APA Corporation','2020-03-09'),move('d','APA','APA Corporation','2021-05-05')],
+      left_out:[{message:'data.left_out.not_chosen',why:'data.left_out.sector',companies:['Fiserv'],symbols:['FISV']}]};
+    await w.refresh();const rows=[...String(w.page()).matchAll(/<span class="plain-name">([^<]*)<small>([^<]*)<\/small>/g)].map(m=>m[1]+' | '+m[2]);
+    assert.deepEqual(rows,['APA Corporation | APA \u00b7 '+c.codeWords('data.unexplained_raw_move')+' \u00b7 2020-03-09','Globe Life | GL \u00b7 '+c.codeWords('data.unexplained_raw_move')+' \u00b7 2024-04-11','APA Corporation | APA \u00b7 '+c.codeWords('data.unexplained_raw_move')+' \u00b7 2021-05-05','Fiserv | FISV \u00b7 Data.left_out.sector']);
+    bodies['/api/workspace/data-issues']={issues:Array.from({length:3},(_,i)=>one(i)),recorded_decisions:[],left_out:[]};await w.refresh();
     const read=c.Data.read;c.Data.read=async p=>{if(p==='/api/workspace/data-issues')throw Error('unreadable');return read(p);};
     await w.refresh();const unread=String(w.page());assert.ok(unread.includes('unreadable')&&counted(unread,'waiting')==='3','an owner that no longer answers is named beside what was read last, never a zero count');
     c.Data.read=read;bodies['/api/workspace/data-issues']=held;c.app.page=was;complete();
@@ -274,7 +293,7 @@ c.objectRow=publicBuilders.objectRow;
   fresh.resource_estimate={cpu_budget:'auto',cpu_cores:11,cpu_sampled_at:'2026-07-31T12:00:00+00:00',cpu_selection:'RUN_START',cpu_detail:'The CPU budget affects scheduling; resources are chosen when the Task starts.',wall_seconds:390,wall_status:'ESTIMATED',elapsed_scope:'FULL_TASK',peak_memory_bytes:5368709120};
   modal=null;await w.preview('prepare');
   assert.deepEqual(posts.at(-1),['/api/workspace/preparation/plan',{}]);
-  assert.ok(modal.content.includes('2026-07-31') && modal.content.includes('New work') && modal.content.includes('not known at this preview') && modal.content.includes('plan-1'),'the confirmation names the scope, reuse versus new work and the storage estimate honestly');
+  assert.ok(modal.content.includes('2026-07-31') && modal.content.includes('New work') && modal.content.includes('not known at this preview'),'the confirmation names the scope, reuse versus new work and the storage estimate honestly');
   assert.ok(modal.content.includes('CPU budget') && modal.content.includes('Auto') && modal.content.includes('11 cores') && modal.content.includes('Load sampled') && modal.content.includes('CPU scheduling') && modal.content.includes('Estimated run time'));
   bodies['/api/workspace/preparation/plan']={...fresh,source_mode:'REUSE_CAPTURED_SOURCES_REVALIDATE_LOCAL_STATE',predecessor_task_id:'kept-task',resource_estimate:{...fresh.resource_estimate,wall_seconds:234,elapsed_scope:'REMAINING_WORK',memory_scope:'FULL_TASK_CONSERVATIVE'},recovery_work:{reused_stages:['freeze_sources'],retained_verified_stages:['freeze_sources','prepare_data'],remaining_stages:['prepare_data','prepare_features','publish_inputs','verify_inputs'],sources_may_be_accessed:['yfinance']}};
   await w.preview('prepare');
@@ -283,7 +302,7 @@ c.objectRow=publicBuilders.objectRow;
   bodies['/api/workspace/preparation/plan']=fresh;await w.preview('prepare');
   w.dismissConfirmation();markup=w.page();
   assert.ok(markup.includes('Preparation scope · preview') && markup.includes('Confirm preparation:workspace-preview:reoffer'),'the retained preview stays on the page with its own confirm');
-  modal=null;const plans=posts.length;await w.preview('reoffer');assert.equal(posts.length,plans,'re-offering the retained preview plans nothing again');assert.ok(modal.content.includes('plan-1'));
+  modal=null;const plans=posts.length;await w.preview('reoffer');assert.equal(posts.length,plans,'re-offering the retained preview plans nothing again');assert.ok(modal);
   // A refused preview reads its network owner; workspace controls retain their Settings route.
   const netRefused=(by,allowed=false)=>({...bodies['/api/workspace/preparation/plan'],confirmation_available:false,source_access_failure:'workspace_preparation.source_access_not_admitted',
     source_access:{status:'NETWORK_CONTROL_REQUIRED',network_access:{status:'NETWORK_ACCESS',network_allowed:allowed,decided_by:by,detail:'owner words'},authorization_required:true,restart_only_when_idle:true,workspace_path:'C:/qa/ws',verified_source_checkpoint_retained:false,network_requests:'UNKNOWN_UNTIL_EXECUTION'}});
@@ -315,7 +334,7 @@ c.objectRow=publicBuilders.objectRow;
   assert.equal(delegated(false,EARLIER),'Closed when your first use ended','past its end, the control says the first use ended');
   assert.ok(!delegated(false,LATER).includes('first use'),'closed before its end: its control words');
   assert.ok(!delegated(false,EARLIER,'OPERATOR_OFFLINE_SWITCH').includes('first use'),'the operator switch decides first');
-  bodies['/api/workspace/preparation/plan']=confirmable;modal=null;await w.preview('prepare');assert.ok(modal?.content.includes('plan-1'),'an allowed preview offers its confirmation again');
+  bodies['/api/workspace/preparation/plan']=confirmable;modal=null;await w.preview('prepare');assert.ok(modal,'an allowed preview offers its confirmation again');
   const explicitPlans=posts.filter(([p])=>p==='/api/workspace/preparation/plan').length; // every PLAN so far was a press
   bodies['/api/workspace/preparation/confirm']={status:'ADMITTED',task_id:TASK,lifecycle:'QUEUED'};
   bodies['/api/workspace/preparation']=readback('RUNNING',{task_id:TASK,plan_hash:'plan-1',progress:{phase:'prepare_data',candidates:120,raw_ready:25,quality_eligible:25,failed:0,retry_after_at:null}});
@@ -566,7 +585,7 @@ c.objectRow=publicBuilders.objectRow;
   bodies['/api/workspace/preparation']=readback('BLOCKED',{task_id:TASK,plan_hash:'plan-1',failure_code:'data.truth_review_required',execution_binding_changed:false,confirmation_available:null,next_requests:{confirm:{operation:'WORKSPACE_PREPARE_CONFIRM',preparation_plan_hash:'plan-1'}}});
   await w.refresh('welcome');markup=w.page();
   assert.ok(markup.includes('Blocked') && markup.includes('Retry this Task:workspace-preview:continue-preparation:') && markup.includes('LINK:Data issues') && !markup.includes('Resume this Task:task-recovery'),'a stopped Task retries only after the owner offers its confirm');
-  modal=null;await w.preview('continue-preparation');assert.ok(modal && modal.content.includes('plan-1'),'the continuation is confirmed explicitly');
+  modal=null;await w.preview('continue-preparation');assert.ok(modal,'the continuation is confirmed explicitly');
   bodies['/api/workspace/preparation/confirm']={status:'ADMITTED',task_id:TASK,lifecycle:'RECOVERY_REQUIRED'};await w.commit();
   assert.deepEqual(posts.at(-1),['/api/workspace/preparation/confirm',{preparation_plan_hash:'plan-1'}],'the continuation is the owner\'s own confirmation under the same plan');
   bodies['/api/workspace/preparation']=readback('BLOCKED',{task_id:TASK,plan_hash:'plan-1',failure_code:'catalog.replace_blocked',execution_binding_changed:false,next_requests:{}});

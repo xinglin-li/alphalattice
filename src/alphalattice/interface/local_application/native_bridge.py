@@ -55,6 +55,16 @@ from alphalattice.interface.local_application.native_usage import (
     native_profile,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    project_declared,
+)
+from alphalattice.kernel.config import (
+    PROJECT_DECLARATION_NAME as PROJECT_DECLARATION_NAME,
+)
+from alphalattice.kernel.config import (
+    PROJECT_DECLARATION_SCHEMA as PROJECT_DECLARATION_SCHEMA,
+)
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.identity import (
     blake3_filename,
@@ -236,14 +246,12 @@ SPAWN_HOPS = 4
 specialist's specialist and two more."""
 # One producer identity per foreground host; the Team page shows the host as source
 # information, never as authentication (the product philosophy, 2026-09-22).
-HOSTS = ("codex", "claude-code")
+HOSTS = tuple(AGENT_HOSTS)
 USAGE_READINGS = ("READ", "OFF")
 """Whether the Host receives and reads this Session's numerical telemetry (AU): the
 binding's ``usage``, ``READ`` when it names none."""
 USAGE_MODEL_ROWS = 32
 """The most model rows a complete optional reading publishes; overflow publishes no rows."""
-PRODUCERS = {"codex": "codex-native", "claude-code": "claude-code-native"}
-USAGE_CHANNELS = {"codex": "CODEX_OTLP", "claude-code": "CLAUDE_CODE_OTLP"}
 LEAD_ROLE = "research_lead"
 _USAGE_COUNTS = (
     "responses",
@@ -255,38 +263,17 @@ _USAGE_COUNTS = (
 _ROLE_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
-# Written by configure beside the host settings; the one mark of a product project.
-PROJECT_DECLARATION_NAME = "alphalattice-project.local.json"
-PROJECT_DECLARATION_SCHEMA = "alphalattice.native-project.v1"
-
-
 class NativeBridgeError(ValueError):
     """Only code-owned error text is allowed across the bridge boundary."""
 
 
 def declares_product(folder: Path, host: str) -> bool:
     """Read the bounded configure-owned project declaration, never hook configuration."""
-    declaration = folder / native_configuration(host)
-    marker = declaration.parent / PROJECT_DECLARATION_NAME
-    if any(
-        path.is_symlink() or (os.name == "nt" and path.is_junction())
-        for path in (folder, declaration.parent, declaration, marker)
-    ):
-        raise NativeBridgeError("native_bridge.configuration_path_invalid")
+    configuration = native_configuration(host)
     try:
-        with marker.open("rb") as stream:
-            data = stream.read(64 * 1024 + 1)
-    except FileNotFoundError:
-        return False
-    if len(data) > 64 * 1024:
-        raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    try:
-        document = json.loads(data)
-    except (ValueError, UnicodeError):
+        return project_declared(folder, configuration, host)
+    except ValueError:
         raise NativeBridgeError("native_bridge.configuration_path_invalid") from None
-    if document != {"schema": PROJECT_DECLARATION_SCHEMA, "host": host}:
-        raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    return True
 
 
 def session_project(start: Path, host: str | None) -> Path:
@@ -712,7 +699,7 @@ def _usage_content(
             else {}
         ),
         "native_host": usage["host"],
-        "input_channel": USAGE_CHANNELS[usage["host"]],
+        "input_channel": AGENT_HOSTS[usage["host"]].usage_channel,
         "sample_time_kind": "LATEST_USAGE_RECORD_AT"
         if usage["last_at"] is not None
         else "NOT_OBSERVED",
@@ -952,7 +939,7 @@ def observation_request(
         raise NativeBridgeError("native_bridge.activity_correlation_invalid")
     return {
         "event_kind": kind,
-        "producer_id": PRODUCERS[binding.host],
+        "producer_id": AGENT_HOSTS[binding.host].producer_id,
         "producer_session": producer_scope(project, binding),
         "producer_sequence": int(blake3_hex(_digest(identity))[:15], 16),
         "occurred_at": occurred_at,

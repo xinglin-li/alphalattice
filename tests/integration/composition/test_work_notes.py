@@ -171,3 +171,10 @@ def test_the_writer_lets_the_hosts_own_work_go_first(
 
     assert written.wait(30) and notes.close(30)
     assert unconcluded(*opened) == ()
+
+
+@pytest.mark.proves("composition.a_worker_never_started_closes_quietly")
+def test_a_writer_its_host_failed_before_starting_closes_quietly(host: Host) -> None:
+    """A Host that fails before it starts its workers closes them all the same: nothing is waited
+    for, and nothing is raised over the failure that stopped it."""
+    assert WorkNotes(host, Timers()).close(0.0)

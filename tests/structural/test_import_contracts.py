@@ -1440,14 +1440,13 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
 
 
 @pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
-@pytest.mark.parametrize("adapter", ("claude_code", "codex"))
 def test_native_host_edges_stay_behind_the_guarded_entry(
-    adapter: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     policy = load_package_architecture_registry(
         Path(__file__).resolve().parents[2] / "config/package-architecture.json"
     )
-    hosts = "alphalattice.control.product_host.plugins"
+    hosts, adapter = "alphalattice.control.product_host.plugins", "agent_app"
     vendor = f"{hosts}.{adapter}"
     core = "alphalattice.interface.local_application"
     planted = {
@@ -1467,27 +1466,26 @@ def test_native_host_edges_stay_behind_the_guarded_entry(
         == ()
     )
 
-    if adapter == "codex":
-        activity = "alphalattice.control.product_host.composition.workspace_activity"
-        direct = 'command = [executable, "queue", "--thread", thread, "--message", line]'
-        setup = f"{core}.native_setup"
-        legacy_path = 'declarations = ROOT / ".codex/config.toml"'
-        sources = {activity: direct, setup: legacy_path}
-        expected = (
-            f"{activity}:1: retired-literal '--message'",
-            f"{setup}:1: retired-literal '.codex/config.toml'",
-        )
-        monkeypatch.setenv(structural.SCAN_CACHE_ENV, str(tmp_path))
-        assert import_contract_violations(sources, registry=policy) == expected
+    activity = "alphalattice.control.product_host.composition.workspace_activity"
+    direct = 'command = [executable, "queue", "--thread", thread, "--message", line]'
+    setup = f"{core}.native_setup"
+    legacy_path = 'declarations = ROOT / ".codex/config.toml"'
+    sources = {activity: direct, setup: legacy_path}
+    expected = (
+        f"{activity}:1: retired-literal '--message'",
+        f"{setup}:1: retired-literal '.codex/config.toml'",
+    )
+    monkeypatch.setenv(structural.SCAN_CACHE_ENV, str(tmp_path))
+    assert import_contract_violations(sources, registry=policy) == expected
 
-        parse = ast.parse
+    parse = ast.parse
 
-        def parse_without_repeating_the_scan(source, *args, **options):
-            assert source not in (direct, legacy_path)
-            return parse(source, *args, **options)
+    def parse_without_repeating_the_scan(source, *args, **options):
+        assert source not in (direct, legacy_path)
+        return parse(source, *args, **options)
 
-        monkeypatch.setattr(ast, "parse", parse_without_repeating_the_scan)
-        assert import_contract_violations(sources, registry=policy) == expected
+    monkeypatch.setattr(ast, "parse", parse_without_repeating_the_scan)
+    assert import_contract_violations(sources, registry=policy) == expected
 
 
 @pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")

@@ -102,6 +102,15 @@ JOIN log.definition_lineage tl ON tl.definition_id = a.type_id
 JOIN log.definition_lineage ml ON ml.definition_id = m.metric_id
 WHERE a.trial_id IS NOT NULL;
 
+-- Conclusions, lessons and the person's word, each with its text; a lesson of a deleted workspace is read nowhere.
+CREATE VIEW note_said AS
+SELECT e.*, k.named, x.text
+FROM log.event e
+JOIN log.event_type_name k ON k.type = e.type AND k.named IN ('conclusion.drawn', 'lesson.recorded', 'feedback.given')
+LEFT JOIN log.event_text x ON x.seq = e.seq
+LEFT JOIN log.workspace w ON w.workspace_id = e.workspace_id
+WHERE k.named <> 'lesson.recorded' OR w.status IS DISTINCT FROM 'deleted';
+
 -- A goal's own notes remain visible before it has a trial. Optional attribution comes from the note itself.
 CREATE VIEW goal_note AS
 SELECT e.event_id AS note_id, e.workspace_id, e.subject_id AS goal_id, e.type, x.text,
@@ -110,15 +119,16 @@ SELECT e.event_id AS note_id, e.workspace_id, e.subject_id AS goal_id, e.type, x
        make_timestamptz(e.recorded_us) AS recorded_at
 FROM log.event e LEFT JOIN log.event_text x ON x.seq = e.seq
 JOIN log.event_type_name k ON k.type = e.type AND k.named IN ('conclusion.drawn', 'lesson.recorded')
-WHERE e.subject_kind = 'goal';
+LEFT JOIN log.workspace w ON w.workspace_id = e.workspace_id
+WHERE e.subject_kind = 'goal' AND (k.named <> 'lesson.recorded' OR w.status IS DISTINCT FROM 'deleted');
 
--- The index of conclusions and lessons: every one the log holds, on a goal, a hypothesis or a trial, with the goal,
+-- The index of conclusions and lessons: every one the log holds, on a goal, a hypothesis, a Task or a trial, with the goal,
 -- hypothesis and method it informs, so an agent finds them across workspaces by any of the three. A note on a trial
--- reaches them through the trial, one on a hypothesis its goal; a note's own attributes name a hypothesis or method
+-- reaches them through the trial, one on a Task or a hypothesis its goal; a note's own attributes name a hypothesis or method
 -- its subject does not. A forgotten note keeps its row, with no text.
 CREATE VIEW note_index AS
 SELECT e.event_id AS note_id, e.seq, k.named AS kind, e.subject_kind, e.subject_id, e.workspace_id,
-       coalesce(ts.goal_id, h.goal_id, CASE WHEN e.subject_kind = 'goal' THEN e.subject_id END) AS goal_id,
+       coalesce(ts.goal_id, ks.goal_id, h.goal_id, CASE WHEN e.subject_kind = 'goal' THEN e.subject_id END) AS goal_id,
        coalesce(json_extract_string(e.attrs, '$.hypothesis_id'), t.hypothesis_id,
                 CASE WHEN e.subject_kind = 'hypothesis' THEN e.subject_id END) AS hypothesis_id,
        coalesce(json_extract_string(e.attrs, '$.method'), rl.name) AS method,
@@ -126,11 +136,14 @@ SELECT e.event_id AS note_id, e.seq, k.named AS kind, e.subject_kind, e.subject_
 FROM log.event e
 JOIN log.event_type_name k ON k.type = e.type AND k.named IN ('conclusion.drawn', 'lesson.recorded')
 LEFT JOIN log.event_text x ON x.seq = e.seq
+LEFT JOIN log.workspace w ON w.workspace_id = e.workspace_id
 LEFT JOIN log.trial t ON e.subject_kind = 'trial' AND t.trial_id = e.subject_id
 LEFT JOIN log.trial_scope ts ON ts.trial_id = t.trial_id
+LEFT JOIN log.task_scope ks ON e.subject_kind = 'task' AND ks.task_id = e.subject_id
 LEFT JOIN log.recipe r ON r.recipe_key = t.recipe_key
 LEFT JOIN log.definition_lineage rl ON rl.definition_id = r.method_id
-LEFT JOIN log.hypothesis h ON e.subject_kind = 'hypothesis' AND h.hypothesis_id = e.subject_id;
+LEFT JOIN log.hypothesis h ON e.subject_kind = 'hypothesis' AND h.hypothesis_id = e.subject_id
+WHERE k.named <> 'lesson.recorded' OR w.status IS DISTINCT FROM 'deleted';
 
 -- One row per trial, as state, action, effect and new state: what an agent studies before it tries something.
 -- It reads profiles and measures only, so it is whole whether or not any artifact body still exists.
@@ -171,26 +184,20 @@ LEFT JOIN log.event he ON he.seq = h.stated_seq
 LEFT JOIN log.event_text ht ON ht.seq = h.stated_seq
 -- adopted is the person's newest word; deployed: a book followed one of the trial's artifacts, at activation or a rebalance
 LEFT JOIN (SELECT e.subject_id AS trial_id,
-                  list(x.text) FILTER (WHERE k.named = 'conclusion.drawn') AS conclusions,
-                  list(x.text) FILTER (WHERE k.named = 'lesson.recorded') AS lessons,
-                  arg_max(CAST(json_extract_string(e.attrs, '$.adopted') AS BOOLEAN), e.seq) FILTER (WHERE k.named = 'feedback.given') AS adopted
-           FROM log.event e LEFT JOIN log.event_text x ON x.seq = e.seq
-           JOIN log.event_type_name k ON k.type = e.type AND k.named IN ('conclusion.drawn', 'lesson.recorded', 'feedback.given')
-           WHERE e.subject_kind = 'trial'
+                  list(e.text) FILTER (WHERE e.named = 'conclusion.drawn') AS conclusions,
+                  list(e.text) FILTER (WHERE e.named = 'lesson.recorded') AS lessons,
+                  arg_max(CAST(json_extract_string(e.attrs, '$.adopted') AS BOOLEAN), e.seq) FILTER (WHERE e.named = 'feedback.given') AS adopted
+           FROM note_said e WHERE e.subject_kind = 'trial'
            GROUP BY e.subject_id) n ON n.trial_id = t.trial_id
 LEFT JOIN (SELECT e.subject_id AS hypothesis_id,
-                  list(x.text) FILTER (WHERE k.named = 'conclusion.drawn') AS conclusions,
-                  list(x.text) FILTER (WHERE k.named = 'lesson.recorded') AS lessons
-           FROM log.event e LEFT JOIN log.event_text x ON x.seq = e.seq
-           JOIN log.event_type_name k ON k.type = e.type AND k.named IN ('conclusion.drawn', 'lesson.recorded')
-           WHERE e.subject_kind = 'hypothesis'
+                  list(e.text) FILTER (WHERE e.named = 'conclusion.drawn') AS conclusions,
+                  list(e.text) FILTER (WHERE e.named = 'lesson.recorded') AS lessons
+           FROM note_said e WHERE e.subject_kind = 'hypothesis'
            GROUP BY e.subject_id) hn ON hn.hypothesis_id = t.hypothesis_id
 LEFT JOIN (SELECT e.subject_id AS goal_id,
-                  list(x.text) FILTER (WHERE k.named = 'conclusion.drawn') AS conclusions,
-                  list(x.text) FILTER (WHERE k.named = 'lesson.recorded') AS lessons
-           FROM log.event e LEFT JOIN log.event_text x ON x.seq = e.seq
-           JOIN log.event_type_name k ON k.type = e.type AND k.named IN ('conclusion.drawn', 'lesson.recorded')
-           WHERE e.subject_kind = 'goal'
+                  list(e.text) FILTER (WHERE e.named = 'conclusion.drawn') AS conclusions,
+                  list(e.text) FILTER (WHERE e.named = 'lesson.recorded') AS lessons
+           FROM note_said e WHERE e.subject_kind = 'goal'
            GROUP BY e.subject_id) gn ON gn.goal_id = ts.goal_id
 LEFT JOIN (SELECT DISTINCT a.trial_id FROM log.event e
            JOIN log.artifact a ON a.artifact_id = json_extract_string(e.attrs, '$.holding_artifact')

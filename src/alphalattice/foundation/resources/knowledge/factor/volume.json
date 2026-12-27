@@ -1,0 +1,54 @@
+{
+ "title": {
+  "en": "What volume adds",
+  "zh": "成交量的信息"
+ },
+ "names": {
+  "en": [
+   "price_volume_corr_63",
+   "volume_trend_slope_63",
+   "volume_vol_63",
+   "volume_zscore_21",
+   "trading volume"
+  ],
+  "zh": [
+   "成交量",
+   "量价关系",
+   "放量"
+  ]
+ },
+ "claim": {
+  "en": "Volume rises with the size of a price move, up or down, and in stocks it is also somewhat higher when prices rise.",
+  "zh": "成交量随价格变动幅度上升，不论涨跌；在股票市场，上涨时成交量也略高。",
+  "by": [
+   "karpoff"
+  ]
+ },
+ "ignored": {
+  "en": "Heavy volume is read as a forecast, though it mostly says that something has just happened.",
+  "zh": "把放量当作预测，而它多半只说明刚刚发生了什么。"
+ },
+ "instead": {
+  "en": "Measure volume against the stock's own usual level, leave out days of index changes and expiries, and test it together with the return.",
+  "zh": "以个股自身的常态水平衡量成交量，剔除指数调整日和到期日，并与收益一并检验。"
+ },
+ "fails": {
+  "en": "The newest day's volume is not whole until the evening.",
+  "zh": "最新交易日的成交量到当晚才完整。",
+  "see": [
+   "data/the-newest-day"
+  ]
+ },
+ "against": {
+  "en": "That volume tells something the price does not is shown in a model, and how much it earns is not.",
+  "zh": "成交量含有价格之外的信息，这一点由理论模型给出，其中并未说明能带来多少收益。",
+  "by": [
+   "blume"
+  ]
+ },
+ "use": [
+  "study run",
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

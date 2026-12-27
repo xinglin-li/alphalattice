@@ -34,6 +34,7 @@ from alphalattice.interface.local_application.native_usage import (
     NativeHostProfileReader,
     install_native_hosts,
 )
+from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
 from alphalattice.protocols.plugin_contract import (
@@ -60,6 +61,8 @@ _GROUP: Final = "alphalattice.capabilities"
 _EVIDENCE_GROUP: Final = "alphalattice.evidence_sources"
 _AGENT_HOST_GROUP: Final = "alphalattice.agent_hosts"
 _PACKAGE: Final = Path(__file__).resolve().parents[3]
+_AGENT_APP: Final = "alphalattice.control.product_host.plugins.agent_app:project"
+"""What answers for every app a file in `agent_apps` declares."""
 _NAME = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*")
 _ENTRY = re.compile(r"[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*:[a-zA-Z_]\w*", re.ASCII)
 _SourcePath = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_./-]+$")]
@@ -421,7 +424,11 @@ class PluginRegistry:
     def _host_actions(self) -> dict[str, _Activation]:
         with self._source_lock:
             if self._hosts is None:
-                self._hosts = _packaged_actions(_AGENT_HOST_GROUP, self._root)
+                installed = _packaged_actions(_AGENT_HOST_GROUP, self._root)
+                declared = _product_agent_hosts()
+                if both := sorted(installed.keys() & declared.keys()):
+                    raise PluginRefused("plugin_registry.capability_conflict", both[0])
+                self._hosts = {**declared, **installed}
             return self._hosts
 
     def agent_host_profile(self, name: str) -> HostProfile:
@@ -741,12 +748,14 @@ def _builtin_entries() -> metadata.EntryPoints:
 
 
 def _packaged_actions(group: str, workspace: Path | None) -> dict[str, _Activation]:
-    """Read an installed guarded group, without importing an entry point."""
-    builtin = product_entry_points().select(group=group)
+    """Read an installed guarded group, without importing an entry point. The product's own agent
+    apps are files (`_declared_app`), so of that group only other packages' entries count."""
+    own = metadata.EntryPoints() if group == _AGENT_HOST_GROUP else product_entry_points()
+    builtin = own.select(group=group)
     installed = metadata.entry_points(group=group)
     entries = [
         *builtin,
-        *(entry for entry in installed if entry not in builtin or not _product_entry(entry)),
+        *(entry for entry in installed if not _product_entry(entry)),
     ]
     names: set[str] = set()
     for entry in entries:
@@ -807,7 +816,28 @@ def _installed_action(entry: metadata.EntryPoint, pinned: str) -> _Registration:
 
 @lru_cache(maxsize=1)
 def _product_agent_hosts() -> dict[str, _Activation]:
-    return _packaged_actions(_AGENT_HOST_GROUP, None)
+    """The apps this release declares, one file each (`AGENT_HOSTS`): the file is the app's profile
+    and nothing more, since every app is asked the same way and one adapter answers for all; the
+    reply is held to the request and the profile where it is read (`HostReply.binds`)."""
+    return {name: _Activation(_declared_app(name)) for name in AGENT_HOSTS}
+
+
+def _declared_app(name: str) -> _Registration:
+    path = Path("control/product_host/plugins/agent_apps") / f"{name}.json"
+    module, _, _ = _AGENT_APP.partition(":")
+    try:
+        body = confined_file(_PACKAGE, path).read_bytes()
+        manifest = _Manifest(
+            effect_mode=EffectMode.READ_ONLY,
+            lease=Lease(memory_bytes=512 * 1024 * 1024, threads=1, timeout_ms=10_000),
+            input_schema={"type": "object"},
+            output_schema={"type": "object"},
+            files=(module.removeprefix("alphalattice.").replace(".", "/") + ".py",),
+            host_profile=HostProfile.model_validate_json(body),
+        )
+    except (OSError, ValueError) as error:
+        raise PluginRefused("plugin_registry.manifest_invalid", name) from error
+    return _Registration(name, _AGENT_APP, _PACKAGE, path, manifest, body, None, "alphalattice")
 
 
 def _agent_host(

@@ -6,6 +6,7 @@ from contextlib import suppress
 from functools import partial
 from time import monotonic
 from typing import (
+    TYPE_CHECKING,
     Any,
     cast,
 )
@@ -22,6 +23,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 )
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
     _LIVE_LIFECYCLES,
+    _RECOVERY_SOURCES,
     _REVIEW_TASK_KIND,
     PORTFOLIO_RUN_COMMAND,
     PortfolioRunCommand,
@@ -35,11 +37,13 @@ from alphalattice.control.product_host.composition.review_updates import (
     sealed_readback,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
+    DECISION_ADVANCEMENT_SCHEMA,
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_ACTIVATION_TASK_KIND,
     STRATEGY_JUDGE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
+    TaskAttentionFact,
     resolved_read,
     stop_detail,
 )
@@ -75,6 +79,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
 
 
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
@@ -302,7 +309,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body.update(self.preparation.activity_readback(record))
         fact = self.supervisor.attention((record,))[task_id]
         body["attention"] = fact.model_dump(mode="json")
-        resolved_read(body, fact)
+        self._led_on(body, record, fact)
         # What the stopped stage's owner saw beside its code.
         cause = next((item.failure_cause for item in items if item.failure_cause), None)
         if cause is not None:
@@ -347,7 +354,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                         "cleanup": {"operation": "STORAGE_PLAN"},
                     }
         if projection.task_kind == STRATEGY_JUDGE_TASK_KIND:
-            body |= self.judge_task.status(record, projection)
+            body |= self.judge_task.status(record, projection, self.goals)
         if not body.get("next_requests"):
             body.update(self._onward(record))
         return body
@@ -419,12 +426,57 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         )
 
         assert self.research_updates is not None and task_id is not None
-        return {
-            **self._research_update_way(task_id, self._advancement_readback(task_id)),
+        read = self._advancement_readback(task_id)
+        if read.get("status") == "RECOVERY_REQUIRED":
+            visible = self.dispatcher.status(task_id)
+            if visible.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING):
+                read = {
+                    **read,
+                    "status": visible.lifecycle.value,
+                    "failure_code": None,
+                    "next_requests": {
+                        **cast(dict[str, Any], read.get("next_requests") or {}),
+                        "wait": {
+                            "operation": "STATUS",
+                            "task_id": str(task_id),
+                            "wait_seconds": 20,
+                        },
+                    },
+                }
+        body = {
+            **self._research_update_way(task_id, read),
             "daily_health": daily_health_body(
                 self.workspace_session.task_control_registry, task_id
             ),
         }
+        if read.get("status") in _RECOVERY_SOURCES:
+            task = self.workspace_session.task_control_registry.task(task_id)
+            self._led_on(body, task, self.supervisor.attention((task,))[task_id])
+        return body
+
+    def _led_on(
+        self, body: dict[str, object], task: TaskRecord, fact: TaskAttentionFact | None
+    ) -> None:
+        """Lead a read of a stop another Task ended to that Task, and of a dated update's to the
+        positions of its own day beside it: that Task may have published later days as well."""
+        resolved_read(body, fact)
+        if (
+            self.research_updates is None
+            or fact is None
+            or fact.resolution != "SUCCESSOR_SUCCEEDED"
+            or task.input.input_schema_id != DECISION_ADVANCEMENT_SCHEMA
+        ):
+            return
+        with suppress(ValueError):  # a day whose record cannot be read keeps the Task's own read
+            published = self.research_updates.published_day(task)
+            positions = cast(dict[str, Any], published.get("next_requests") or {})
+            body["next_requests"] = {
+                **cast(dict[str, Any], body.get("next_requests") or {}),
+                **positions,
+            }
+            if task.failure_code == "research_update.parent_advanced":  # that day stood published
+                said = published.keys() & body.keys() & {"detail", "next_action"}
+                body.update({key: published[key] for key in said})
 
     def _advancement_readback(
         self, task_id: UUID, *, publication_hash: str | None = None
@@ -448,9 +500,11 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         *,
         committee_context: dict[str, Any] | None = None,
         before: dict[str, str] | None = None,
+        day: PublishedDay | None = None,
     ) -> dict[str, object]:
         """Owner position rows and Committee context at the Host clock, and a caller's offer;
-        `before` takes each listing's share before the date (`position_rows`)."""
+        `before` takes each listing's share before the date (`position_rows`), and a page's `day`
+        says how its review stands."""
         # lazy: only this operation needs evidence review delivery.
 
         from . import committee  # lazy: this operation reads the committee
@@ -473,6 +527,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 partial(
                     EvidenceReviewDelivery(self.review).review_standing,
                     read_update=partial(self._read_review_update, readback=body),
+                    day=day,
                 )
                 if self.review is not None
                 else None
@@ -533,11 +588,12 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             )
         offer = self._resume_offer(task_id) if read.get("status") == "BLOCKED" else {}
         code = read.get("failure_code")
-        way = (
-            self._stopped_way(task_id, code, "BLOCKED")
-            if read.get("status") == "BLOCKED" and isinstance(code, str)
-            else {}
-        )
+        way: dict[str, Any] = {}
+        if read.get("status") == "BLOCKED" and isinstance(code, str):
+            way = self._stopped_way(task_id, code, "BLOCKED")
+            if not (way.get("detail") or read.get("detail")):  # the stop's owner words it
+                task = self.workspace_session.task_control_registry.task(task_id)
+                way = {**way, "detail": stop_detail(task.task_kind, code, "TASK_CONTROL")}
         if not (offer or way):
             return read
         offered = cast(dict[str, Any], read.get("next_requests") or {})

@@ -1,0 +1,58 @@
+{
+ "title": {
+  "en": "Optimised against equal weights",
+  "zh": "优化权重与等权"
+ },
+ "names": {
+  "en": [
+   "optimizer",
+   "mean-variance",
+   "equal weights",
+   "1/N"
+  ],
+  "zh": [
+   "组合优化",
+   "等权",
+   "均值方差"
+  ]
+ },
+ "claim": {
+  "en": "On unseen data, none of 14 optimising methods was consistently better than equal weights: errors of estimation cost more than diversification gained.",
+  "zh": "在样本外，14 种优化方法无一能持续跑赢等权：估计误差的损失超过了分散化的收益。",
+  "by": [
+   "demiguel"
+  ]
+ },
+ "ignored": {
+  "en": "The gain inside the fitting years is read as one to come. For 50 assets, the estimates need about 6,000 months of data to win.",
+  "zh": "把拟合期内的改善当作未来收益。对 50 只资产，约需 6,000 个月的数据，估计才足以跑赢等权。",
+  "by": [
+   "demiguel"
+  ]
+ },
+ "instead": {
+  "en": "Hold the same names at equal weights beside every optimised book, after costs, and optimise only where that wins.",
+  "zh": "每个优化组合都与相同股票的等权组合对照，均扣除成本；仅在跑赢时采用优化。"
+ },
+ "fails": {
+  "en": "Where the aim is a limit, as a cap on one stock, the comparison does not decide.",
+  "zh": "目标为约束而非收益时，例如限制单只股票，不以此对照为准。"
+ },
+ "against": {
+  "en": "A later study finds that the first tested designs that trade heavily on large errors. Two simple rules that trade little beat equal weights even after high costs.",
+  "zh": "后续研究指出，前述检验针对的是换手高、误差大的方案；两种低换手的简化方法，在较高成本下仍跑赢等权。",
+  "by": [
+   "kirby"
+  ]
+ },
+ "measured": {
+  "en": "On 466 large US companies over 735 days from September 2021, raising the weight on risk from 0.3 to 30 cut the yearly excess over the market's share from 14.6% to -0.7%, and beta from 1.19 to 0.56. Companies of the 2026 list alone.",
+  "zh": "466 只美国大型股，自 2021 年 9 月起 735 个交易日：风险厌恶系数由 0.3 升至 30，扣除市场部分后的年化超额由 14.6% 逐级降至 -0.7%，贝塔由 1.19 降至 0.56。股票池为 2026 年的名单。",
+  "when": "2026-08"
+ },
+ "use": [
+  "strategy judge",
+  "study compare"
+ ],
+ "checked": "2026-12-25"
+}

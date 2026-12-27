@@ -1,0 +1,668 @@
+"""A workspace's prices inside a backup: every version in world of what it has selected, each with
+its version id and when it was known, replaced and written again, so a computer that never saw the
+workspace reads on each past day what was known then.
+
+The rows name their provider, list, sector scheme and market instead of carrying the ids one
+machine's log gave them. They are kept by the month each became known, so a day adds that day's
+and no closed month is written again; a row known before every day is kept apart. StorePort alone
+writes them back (`StorePort.carry_known`)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Final, NamedTuple, TypedDict
+
+import pyarrow as pa
+import pyarrow.compute as pc
+from pyarrow import parquet
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.database import open_workspace_database, table_columns
+from alphalattice.control.workspace_runtime.reader_threads import sql_row_hashes
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.root import sql_path
+from alphalattice.foundation.data_layer.store import LINEAGES, refuse_conflict
+from alphalattice.foundation.market_data_ops.publication.projection import (
+    adjusted_close_observation_wire,
+)
+from alphalattice.kernel import storage
+
+from . import market_snapshots
+from .world import (
+    CALENDARS,
+    DATASET,
+    DISPLAY_ALIAS,
+    JOURNAL,
+    LISTING_ALIAS,
+    PROVIDERS,
+    REVISED,
+    UniverseWorkspaceReader,
+    _log_connection,
+    _log_rows,
+    _record_admission_summary,
+    admit_universe_manifest,
+    world_listing,
+)
+from .world_companies import LIST, _columns
+
+FORMAT: Final = "alphalattice.world-rows.v1"
+"""The form of the rows in a backup; a product that does not know a form refuses it by name."""
+FOLDER: Final = Path("held-state") / "world"
+"""Where a restore leaves the rows for the Host that opens the workspace first (`admit`)."""
+_DONE: Final = Path("held-state") / "world-admitted"
+"""The same folder once world has the rows, while it is being removed."""
+CARRIED: Final = (
+    "session",
+    "listing",
+    "provider_symbol",
+    "raw_bar",
+    "corporate_action",
+    "sector",
+    "universe_member",
+)
+"""World's tables a workspace's prices stand in, in the order they are written back. A market has
+no row of its own here: a listing and a session name it."""
+DATED: Final = (
+    "session",
+    "listing",
+    "provider_symbol",
+    "raw_bar",
+    "corporate_action",
+    "sector",
+    "universe_member",
+    "superseded",
+    "rewritten",
+    "selection",
+)
+"""The tables kept by month: world's, what ended their versions, and the workspace's selection
+where it is not each key's newest version as world wrote it."""
+UNDATED: Final = "undated-"
+"""Before a table's name: its rows known before every day."""
+_NAMES: Final = {**LINEAGES, "market_id": "market"}
+"""The columns that hold an id of one machine, by what their text names instead."""
+_UUIDS: Final = {
+    "definition": (),
+    "session": ("version_id",),
+    "superseded": ("version_id",),
+    "rewritten": ("version_id",),
+    "selection": ("version_id", "catalog_listing_id"),
+}
+"""The columns that hold an id of world, where a table's are not its version's and its listing's."""
+_AT: Final = {"superseded": "superseded_asof", "rewritten": "source_observed_at"}
+"""When world says a version was ended, or written again."""
+_CATALOG: Final = "workspace_market"
+_MONTH: Final = "strftime(timezone('UTC', {0}), '%Y-%m')"
+
+
+class Prices(TypedDict):
+    """What a backup holds of a workspace's prices, as they were known on each day: the form of
+    their rows, and the snapshot of the machine's catalog all of them were read at."""
+
+    format: str
+    snapshot: int
+
+
+class Part(NamedTuple):
+    """One object of a backup: a table's rows of one month, or its rows of no day."""
+
+    table: str
+    month: str | None
+    rows: pa.Table
+
+
+def read(connection: Any, workspace_id: str) -> tuple[Prices, Iterator[Part]] | None:
+    """What a backup keeps of the prices of the workspace in `connection`: every version of each
+    key its selection names, so also those its research inputs name, which were frozen from that
+    selection, and it never drops a key. None for a workspace that has published no selection. The
+    rows come one part at a time, from one snapshot of the catalog. Refused by name when the
+    catalog lacks a version the selection names."""
+    if not market_snapshots.enabled(connection) or not market_snapshots.anchored(connection):
+        return None
+    port = history.store()
+    where = history.data_root() if port is None else port.root
+    # The selection is taken once, before the catalog's snapshot: every version it names is there.
+    connection.execute(
+        f"CREATE OR REPLACE TEMP TABLE held_index AS FROM {market_snapshots.VERSIONS}"
+    )
+    connection.attach_market_catalog(where)
+    snapshot = storage.first(
+        connection.execute(f"SELECT max(snapshot_id) FROM {_CATALOG}.snapshots()")
+    )[0]
+    _select(connection, workspace_id, snapshot, where)
+    return Prices(format=FORMAT, snapshot=int(snapshot)), _parts(connection)
+
+
+def _select(connection: Any, workspace_id: str, snapshot: int, root: Path) -> None:
+    """Put the rows a backup keeps in temporary tables `held_<table>` of the connection."""
+
+    def world(table: str) -> str:
+        return f"(SELECT * FROM {_CATALOG}.world.{table} AT (VERSION => {int(snapshot)}))"
+
+    def make(name: str, query: str) -> None:
+        connection.execute(f"CREATE OR REPLACE TEMP TABLE {name} AS {query}")
+
+    with _log_connection(root) as log:
+        if log is None:
+            raise ValueError("market_data_ops.catalog_selection_unavailable")
+        connection.register(
+            "held_name_rows",
+            _strings(
+                ("id", "family", "name"),
+                _log_rows(
+                    "SELECT definition_id, family, name FROM definition_lineage"
+                    " WHERE family IN ('provider', 'universe', 'sector_scheme', 'world_table')",
+                    (),
+                    log=log,
+                ),
+            ),
+        )
+        make("held_name", "FROM held_name_rows")
+        connection.unregister("held_name_rows")
+        mine = _workspace_universes(log, workspace_id)
+        key = "world_table, catalog_listing_id, provider, day, action_key"
+        make("held_key", f"SELECT {key}, version_id FROM held_index")
+        connection.register("held_mine", pa.table({"name": pa.array(sorted(mine), pa.string())}))
+        make(
+            "held_company",
+            "SELECT DISTINCT catalog_listing_id AS listing_id FROM held_key",
+        )
+        kinds = {
+            "raw_bar": ("session_date", "''"),
+            "corporate_action": ("effective_date", "r.action_id"),
+            "provider_symbol": ("valid_from", "''"),
+        }
+        chosen = {
+            table: "JOIN held_name p ON p.id = r.provider_id AND p.family = 'provider'"
+            " WHERE EXISTS (SELECT 1 FROM held_key k WHERE k.world_table ="
+            f" '{table}' AND k.catalog_listing_id = r.listing_id AND k.provider = p.name"
+            f" AND k.day = r.{day} AND k.action_key = {action})"
+            for table, (day, action) in kinds.items()
+        }
+        of_company = " WHERE r.listing_id IN (SELECT listing_id FROM held_company)"
+        chosen["provider_symbol"] += (
+            f" OR p.name IN ('{LISTING_ALIAS}', '{DISPLAY_ALIAS}')"
+            " AND r.listing_id IN (SELECT listing_id FROM held_company)"
+        )
+        chosen["listing"] = chosen["sector"] = of_company
+        chosen["universe_member"] = (
+            "JOIN held_name u ON u.id = r.universe_id AND u.family = 'universe'"
+            f"{of_company} AND (starts_with(u.name, '{LIST}')"
+            " OR u.name IN (SELECT name FROM held_mine))"
+        )
+        make(
+            "held_market",
+            "SELECT DISTINCT m.market_id, m.mic FROM"
+            f" {world('market')} m JOIN {world('listing')} r USING (market_id){of_company}",
+        )
+        chosen["session"] = " WHERE r.market_id IN (SELECT market_id FROM held_market)"
+        for table in CARRIED:
+            (columns,) = _columns(
+                connection.sql(
+                    "SELECT column_name FROM duckdb_columns() WHERE database_name = ?"
+                    " AND schema_name = 'world' AND table_name = ?"
+                    " AND column_name <> 'admission_id' ORDER BY column_index",
+                    params=[_CATALOG, table],
+                )
+            )
+            make(
+                f"held_{table}",
+                f"SELECT {', '.join(map(_named, columns))} FROM {world(table)} r {chosen[table]}",
+            )
+        every = " UNION ALL ".join(
+            f"SELECT '{table}' AS world_table, version_id FROM held_{table}" for table in CARRIED
+        )
+        for table in ("superseded", "rewritten"):
+            make(
+                f"held_{table}",
+                f"SELECT t.name AS world_table, s.version_id, s.{_AT[table]} AS moment FROM"
+                f" {world(table)} s"
+                " JOIN held_name t ON t.id = s.table_id AND t.family = 'world_table'"
+                f" SEMI JOIN ({every}) v ON v.world_table = t.name AND v.version_id = s.version_id",
+            )
+        _define(connection, log)
+    missing = storage.first(
+        connection.execute(
+            "SELECT count(*) FROM held_key k WHERE version_id NOT IN (SELECT version_id"
+            f" FROM ({every}))"
+        )
+    )
+    if missing[0]:
+        raise ValueError("market_data_ops.catalog_selection_unavailable")
+    derived = _newest_as_written(connection)
+    same = " AND ".join(
+        f"d.{column} IS NOT DISTINCT FROM i.{column}"
+        for column, _ in table_columns(connection, market_snapshots.VERSIONS)
+    )
+    row = "(world_table, listing_id, provider, day, action_key)"
+    make(
+        "held_selection",
+        f"SELECT i.* FROM held_index i WHERE NOT EXISTS (SELECT 1 FROM {derived} d WHERE {same})"
+        " UNION ALL BY NAME SELECT world_table, listing_id, provider, day, action_key,"
+        f" catalog_listing_id FROM {derived} WHERE {row} NOT IN"
+        f" (SELECT {row} FROM held_index)",
+    )
+
+
+def _named(column: str) -> str:
+    """A world column in a backup's row: an id of one machine is written by name."""
+    if column == "market_id":
+        return "(SELECT mic FROM held_market m WHERE m.market_id = r.market_id) AS market_id"
+    if (family := LINEAGES.get(column)) is None:
+        return f"r.{column}"
+    return (
+        f"(SELECT name FROM held_name n WHERE n.id = r.{column} AND n.family = '{family}')"
+        f" AS {column}"
+    )
+
+
+def _strings(columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> pa.Table:
+    """A few rows as a table of text."""
+    kept = [tuple(map(str, row)) for row in rows]
+    return pa.table(
+        {name: pa.array([row[at] for row in kept], pa.string()) for at, name in enumerate(columns)}
+    )
+
+
+def _workspace_universes(log: Any, workspace_id: str) -> set[str]:
+    """The workspace's own universes in world: each profile's, and the frozen sets its manifests
+    and its bootstraps name."""
+    own, mine = "l.family = 'universe' AND instr(l.name, ?) = 1", f"{workspace_id}/"
+    found = _log_rows(
+        f"SELECT l.name FROM definition_lineage l WHERE {own} UNION"
+        " SELECT s.name FROM definition_version v"
+        " JOIN definition_lineage l USING (definition_id) JOIN definition_lineage s"
+        f" ON s.definition_id = json_extract(v.spec, '$.member_set') WHERE {own} UNION"
+        " SELECT s.name FROM event e JOIN definition_lineage l ON l.definition_id ="
+        " e.subject_id JOIN definition_lineage s ON s.definition_id ="
+        " json_extract(e.attrs, '$.member_set')"
+        f" WHERE e.type = 'universe.bootstrapped' AND {own}",
+        (mine, mine, mine),
+        log=log,
+    )
+    return {str(name) for (name,) in found}
+
+
+def _define(connection: Any, log: Any) -> None:
+    """Put what another machine's log must know of the names the rows carry in `held_definition`:
+    each definition in its versions. A profile's own universe is registered by its manifests."""
+    families, names = _columns(
+        connection.sql(
+            "SELECT 'provider' AS family, provider_id AS name FROM held_raw_bar"
+            " UNION SELECT 'provider', provider_id FROM held_corporate_action"
+            " UNION SELECT 'provider', provider_id FROM held_provider_symbol"
+            " UNION SELECT 'sector_scheme', scheme_id FROM held_sector"
+            " UNION SELECT 'universe', universe_id FROM held_universe_member"
+            + "".join(
+                f" UNION SELECT 'lag_rule', lag_rule FROM held_{table} WHERE lag_rule IS NOT NULL"
+                for table in CARRIED
+                if table != "session"
+            )
+            + " ORDER BY ALL"
+        )
+    )
+    rows = _log_rows(
+        "SELECT l.family, l.name, v.version, v.text, v.spec FROM definition_version v"
+        " JOIN definition_lineage l USING (definition_id) JOIN json_each(?) n"
+        " ON l.family = json_extract(n.value, '$[0]') AND l.name = json_extract(n.value, '$[1]')"
+        " WHERE json_extract(v.spec, '$.member_set') IS NULL ORDER BY 1, 2, 3",
+        (json.dumps(list(zip(families, names, strict=True))),),
+        log=log,
+    )
+    connection.register(
+        "held_definition", _strings(("family", "name", "version", "text", "spec"), rows)
+    )
+
+
+def _newest_as_written(connection: Any) -> str:
+    """The workspace's version index as a publish writes it, from the rows alone: each key's
+    version that nothing superseded, with the stamps world keeps of it. What the workspace's own
+    index says otherwise is kept as its `selection`."""
+    (listings,) = _columns(connection.sql("SELECT listing_id FROM listing"))
+    connection.register(
+        "held_local",
+        _strings(("local_id", "listing_id"), [(one, world_listing(one)) for one in listings]),
+    )
+    standing = (
+        " r JOIN held_local l ON l.listing_id = CAST(r.listing_id AS VARCHAR) WHERE NOT EXISTS"
+        " (SELECT 1 FROM held_superseded s WHERE s.world_table = '{0}'"
+        " AND s.version_id = r.version_id)"
+    )
+    connection.register(
+        "held_adjusted",
+        sql_row_hashes(
+            connection,
+            f"SELECT version_id, {adjusted_close_observation_wire('a')} AS adjusted_hash FROM"
+            " (SELECT r.version_id, l.local_id AS listing_id, r.provider_id AS provider,"
+            f" r.session_date, r.adjusted_close FROM held_raw_bar{standing.format('raw_bar')}"
+            " AND r.adjusted_close IS NOT NULL) a",
+            hashed=("adjusted_hash",),
+        ),
+    )
+    stamp = "timezone('UTC', r.source_observed_at)"
+    connection.execute(
+        "CREATE OR REPLACE TEMP TABLE held_written AS"
+        " SELECT 'raw_bar' AS world_table, l.local_id AS listing_id, r.provider_id AS provider,"
+        " r.session_date AS day, '' AS action_key, r.version_id,"
+        f" r.listing_id AS catalog_listing_id, r.source_payload_digest AS payload_hash,"
+        f" {stamp} AS observed_at, h.adjusted_hash,"
+        f" CASE WHEN h.adjusted_hash IS NOT NULL THEN {stamp} END AS adjusted_at,"
+        " NULL::BIGINT AS exact_volume FROM held_raw_bar r"
+        " LEFT JOIN held_adjusted h ON h.version_id = r.version_id"
+        f"{standing.format('raw_bar').removeprefix(' r')}"
+        " UNION ALL SELECT 'corporate_action', l.local_id, r.provider_id, r.effective_date,"
+        f" r.action_id, r.version_id, r.listing_id, r.source_payload_digest, {stamp},"
+        f" NULL, NULL, NULL FROM held_corporate_action{standing.format('corporate_action')}"
+        " UNION ALL SELECT 'provider_symbol', l.local_id, r.provider_id, r.valid_from, '',"
+        " r.version_id, r.listing_id, NULL, NULL, NULL, NULL, NULL"
+        f" FROM held_provider_symbol{standing.format('provider_symbol')}"
+        f" AND r.provider_id NOT IN ('{LISTING_ALIAS}', '{DISPLAY_ALIAS}')"
+    )
+    connection.unregister("held_adjusted")
+    connection.unregister("held_local")
+    return "held_written"
+
+
+def _parts(connection: Any) -> Iterator[Part]:
+    """The rows `_select` found, a month at a time in one order, so equal rows are equal bytes."""
+    yield Part("definition", None, connection.sql("FROM held_definition").to_arrow_table())
+    known = " UNION ALL ".join(
+        f"SELECT version_id, known_asof FROM held_{table}"
+        for table in ("raw_bar", "corporate_action", "provider_symbol")
+    )
+    for table in DATED:
+        at = "moment" if table in _AT else "known_asof"
+        source = f"held_{table}"
+        if table == "selection":  # by when its version was known; a key left out has none
+            source = f"(SELECT s.*, k.known_asof FROM held_selection s LEFT JOIN ({known}) k"
+            source += " USING (version_id))"
+        dropped = " EXCLUDE (known_asof)" if table == "selection" else ""
+        ordered = connection.sql(
+            f"SELECT CASE WHEN isfinite({at}) THEN {_MONTH.format(at)} END AS held_month,"
+            f" *{dropped} FROM {source} ORDER BY ALL NULLS FIRST"
+        )
+        yield from _months(table, ordered)
+
+
+def _months(table: str, ordered: Any) -> Iterator[Part]:
+    """A table's rows, read once in the order of their `held_month` and cut where it changes, so
+    one month is held at a time. A table without rows is one part, which says its columns."""
+    held: list[pa.RecordBatch] = []
+    month: str | None = None
+
+    def part() -> Part:
+        return Part(table, month, pa.Table.from_batches(held, columns).combine_chunks())
+
+    with ordered.to_arrow_reader(market_snapshots.RECORD_BATCH_ROWS) as batches:
+        columns = batches.schema.remove(batches.schema.get_field_index("held_month"))
+        for batch in batches:
+            runs, start = pc.run_end_encode(batch.column("held_month")), 0
+            named = runs.values.to_numpy(zero_copy_only=False)
+            rows = batch.drop_columns("held_month")
+            for one, end in zip(named, runs.run_ends.to_numpy(), strict=True):
+                if held and one != month:
+                    yield part()
+                    held.clear()
+                month = one
+                held.append(rows.slice(start, end - start))
+                start = end
+    yield part()
+
+
+def name(part: Part) -> str:
+    """A part's table as a backup's entry names it."""
+    dated = part.month is not None or part.table not in DATED
+    return part.table if dated else UNDATED + part.table
+
+
+WHOLE: Final = frozenset({"definition", *(UNDATED + table for table in DATED)})
+"""The parts of no month, as a backup's entries name them."""
+
+
+def known_form(form: str) -> None:
+    """Refuse by name rows in a form this product does not know."""
+    if form != FORMAT:
+        raise DataError(
+            f"the backup keeps its prices as {form}, which this product does not know;"
+            " restore it with the newer product that wrote it",
+            code="market_data_ops.backup_prices_newer",
+        )
+
+
+def encode(rows: pa.Table) -> memoryview:
+    """A part's bytes: equal rows give equal ones, whatever time zone the machine is in."""
+    sink = pa.BufferOutputStream()
+    parquet.write_table(rows, sink, compression="zstd", store_schema=False, write_statistics=False)
+    return memoryview(sink.getvalue())
+
+
+def _files(folder: Path, table: str) -> list[Path]:
+    """The files a restore left of one table: its months, and its rows of no day."""
+    months, whole = folder / table, folder / f"{UNDATED if table in DATED else ''}{table}.parquet"
+    found = sorted(months.iterdir()) if months.is_dir() else []
+    return [*found, *([whole] if whole.is_file() else [])]
+
+
+def _rows(folder: Path, table: str) -> str:
+    """One table's rows in the files a restore left, as a relation."""
+    files = ", ".join(f"'{sql_path(path)}'" for path in _files(folder, table))
+    return f"read_parquet([{files}], union_by_name => true)"
+
+
+def _load(connection: Any, folder: Path) -> None:
+    """Read the rows a restore left in `folder` as the temporary tables `held_<table>`."""
+    for table in DATED:
+        _load_one(connection, folder, table)
+    _load_one(connection, folder, "definition")
+
+
+def _load_one(connection: Any, folder: Path, table: str) -> None:
+    ids = _UUIDS.get(table, ("version_id", "listing_id"))
+    casts = ", ".join(f"CAST({column} AS UUID) AS {column}" for column in ids)
+    replaced = f" REPLACE ({casts})" if casts else ""
+    connection.execute(
+        f"CREATE OR REPLACE TEMP TABLE held_{table} AS SELECT *{replaced}"
+        f" FROM {_rows(folder, table)}"
+    )
+
+
+def select_again(connection: Any, folder: Path) -> None:
+    """Give a restored workspace's market store the version index its backup was made with, from
+    the rows in `folder`, which world has once a Host opens the workspace."""
+    _load(connection, folder)
+    key = "world_table, listing_id, provider, day, action_key"
+    columns = ", ".join(
+        column for column, _ in table_columns(connection, market_snapshots.VERSIONS)
+    )
+    connection.execute(
+        f"INSERT INTO {market_snapshots.VERSIONS} SELECT {columns}"
+        f" FROM {_newest_as_written(connection)}"
+        f" ANTI JOIN held_selection USING ({key})"
+        f" UNION ALL SELECT {columns} FROM held_selection WHERE version_id IS NOT NULL"
+    )
+    # The journal goes on after its last number, and names every profile and every correction, so
+    # that the publish of the first start writes them into the log it opens on.
+    numbered = [f"SELECT max(seq) AS n FROM {JOURNAL}"] + [
+        f"SELECT max(reapplied_seq) FROM {table}"
+        for table in REVISED
+        if "reapplied_seq" in dict(table_columns(connection, table))
+    ]
+    (last,) = storage.first(
+        connection.execute(f"SELECT 1 + coalesce(max(n), 0) FROM ({' UNION ALL '.join(numbered)})")
+    )
+    connection.execute(f"CREATE OR REPLACE SEQUENCE market_delta_seq START {int(last)}")
+    connection.execute(
+        f"INSERT INTO {JOURNAL} BY NAME SELECT nextval('market_delta_seq') AS seq, kind,"
+        " market_profile_id AS scope, make_timestamp(a.cutoff_us) AS observed_at"
+        f" FROM market_profile, {market_snapshots.ANCHOR} a,"
+        " (VALUES ('reference'), ('universe')) k(kind)"
+    )
+    revised = " UNION ALL ".join(
+        f"SELECT '{kind}' AS kind, observed_at, revision_id FROM {table}"
+        for table, kind in REVISED.items()
+    )
+    connection.execute(
+        f"INSERT INTO {JOURNAL} BY NAME SELECT nextval('market_delta_seq') AS seq, * FROM"
+        f" (SELECT * FROM ({revised}) ANTI JOIN {JOURNAL} USING (revision_id) ORDER BY ALL)"
+    )
+
+
+def refuse_unfit(folder: Path, root: Path) -> None:
+    """Refuse by name, before a restored workspace stands, rows the catalog of `root` holds with
+    another content; a root that holds no catalog yet refuses none."""
+    with history.catalog_session(root) as lake, _log_connection(root) as log:
+        if lake is not None and log is not None:
+            _refuse_conflicts(lake, log, folder)
+
+
+def _refuse_conflicts(lake: Any, log: Any, folder: Path) -> None:
+    """Refuse by name, of all the tables at once, rows the catalog holds with another content."""
+    ids, columns = _ids(lake, log), _world_columns(lake)
+    refuse_conflict(
+        lake,
+        {
+            table: (_by_this_log(_rows(folder, table), ids, kinds), kinds)
+            for table, kinds in columns.items()
+        },
+    )
+
+
+def admit(workspace: Path, workspace_id: str) -> int | None:
+    """A Host's open: write to world the prices a restore left in the workspace's folder, as they
+    were known, before anything reads or publishes there. World has each version once, so an open
+    cut short is finished by the next one. The rows leave the folder when world has them all.
+    Returns the versions written; None where a restore left none."""
+    done, folder = workspace / _DONE, workspace / FOLDER
+    if done.is_dir():  # an open that ended before the folder was gone
+        shutil.rmtree(done)
+    port = history.store()
+    if port is None or not folder.is_dir():
+        return None
+    database = workspace / "market-data.duckdb"
+    started = port.log.clock()
+    own = "starts_with(r.universe_id, '{}/')".format(workspace_id.replace("'", "''"))
+    with port.writing() as lake:
+        with port.log.reading() as log:
+            _refuse_conflicts(lake, log, folder)  # before the first table is carried
+        try:
+            _load(lake, folder)
+            _register(lake)
+            (providers,) = _columns(
+                lake.sql(
+                    "SELECT name FROM temp.held_definition WHERE family = 'provider' ORDER BY 1"
+                )
+            )
+            provider = port.log.require_lineage("provider", CALENDARS)
+            (markets,) = _columns(
+                lake.sql(
+                    "SELECT DISTINCT market_id FROM temp.held_listing UNION"
+                    " SELECT DISTINCT market_id FROM temp.held_session ORDER BY 1"
+                )
+            )
+            for mic in markets:
+                port.market_id(mic, provider)
+            columns, written = _world_columns(lake), 0
+            with port.log.reading() as log:
+                ids = _ids(lake, log)
+
+            def carry(table: str, only: str = "true") -> int:
+                rows = _by_this_log(f"temp.held_{table}", ids, columns[table])
+                ended, again = (
+                    f"SELECT version_id, moment FROM temp.held_{which}"
+                    f" WHERE world_table = '{table}'"
+                    for which in ("superseded", "rewritten")
+                )
+                carried: int = port.carry_known(table, f"{rows} WHERE {only}", ended, again)
+                return carried
+
+            for table in CARRIED:
+                written += carry(table, f"NOT {own}" if table == "universe_member" else "true")
+            # A profile's own universe has its id from its first manifest, whose symbols are read
+            # from the prices just written.
+            with closing(open_workspace_database(database, read_only=True)) as connection:
+                market_snapshots.bind_market_reads(connection, database)
+                reader = UniverseWorkspaceReader(workspace, through=connection)
+                (manifests,) = _columns(
+                    connection.sql(
+                        "SELECT manifest_id FROM universe_manifest"
+                        " ORDER BY market_profile_id, as_of_date, manifest_id"
+                    )
+                )
+                for manifest in manifests:
+                    admit_universe_manifest(
+                        reader._workspace_load_universe_manifest(manifest), workspace_id
+                    )
+            with port.log.reading() as log:
+                ids = _ids(lake, log)
+            written += carry("universe_member", own)
+        finally:
+            lake.execute(
+                "; ".join(f"DROP TABLE IF EXISTS temp.held_{one}" for one in (*DATED, "definition"))
+            )
+    # The rows are this workspace's own, published: a publish now takes what its journal names.
+    _record_admission_summary(
+        workspace_id, providers, {"dataset": DATASET, "journal": None, "rows": {}}, started
+    )
+    history.flush()
+    folder.rename(done)
+    shutil.rmtree(done)
+    return written
+
+
+def _register(lake: Any) -> None:
+    """Register the names the rows carry in this machine's log, each version it lacks."""
+    history.define("provider", CALENDARS, PROVIDERS[CALENDARS])  # a session's market is named by it
+    columns = "family, name, CAST(version AS BIGINT) AS version, text, spec"
+    held = _columns(lake.sql(f"SELECT {columns} FROM temp.held_definition ORDER BY ALL"))
+    for family, name, version, text, spec in zip(*held, strict=True):
+        history.define(family, name, text, json.loads(spec), version=int(version))
+
+
+def _ids(lake: Any, log: Any) -> str:
+    """The ids this machine gave each named provider, universe, scheme and market."""
+    rows = _log_rows(
+        "SELECT family, name, definition_id FROM definition_name"
+        " WHERE family IN ('provider', 'universe', 'sector_scheme')",
+        (),
+        log=log,
+    )
+    markets = _columns(
+        lake.sql(
+            "SELECT 'market', m.mic, CAST(m.market_id AS VARCHAR) FROM lake.world.market m"
+            " WHERE NOT m.retracted AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s"
+            " WHERE s.table_id = world_table_id('market') AND s.version_id = m.version_id)"
+        )
+    )
+    known = [*rows, *zip(*markets, strict=True)]
+    lake.register("carried_ids", _strings(("family", "name", "id"), known))
+    return "carried_ids"
+
+
+def _world_columns(lake: Any) -> dict[str, dict[str, str]]:
+    """The columns of each world table a backup carries, and their types."""
+    tables, columns, kinds = _columns(
+        lake.sql(
+            "SELECT table_name, column_name, data_type FROM duckdb_columns() WHERE"
+            " database_name = 'lake' AND schema_name = 'world' AND column_name <> 'admission_id'"
+            " ORDER BY table_name, column_index"
+        )
+    )
+    found: dict[str, dict[str, str]] = {table: {} for table in CARRIED}
+    for table, column, kind in zip(tables, columns, kinds, strict=True):
+        if table in found:
+            found[table][column] = kind
+    return found
+
+
+def _by_this_log(rows: str, ids: str, kinds: Mapping[str, str]) -> str:
+    """The carried `rows` of a table with this machine's ids in place of names."""
+    chosen = []
+    for column, kind in kinds.items():
+        value = f"r.{column}"
+        if family := _NAMES.get(column):
+            value = f"(SELECT id FROM {ids} n WHERE n.family = '{family}' AND n.name = {value})"
+        chosen.append(f"CAST({value} AS {kind}) AS {column}")
+    return f"SELECT {', '.join(chosen)} FROM {rows} r"

@@ -1,0 +1,71 @@
+"""The file of a taken table: hidden while it is written, named once whole, gone when it fails."""
+
+from pathlib import Path
+
+import pytest
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import taken
+
+TEST_SOURCE = "src/alphalattice/foundation/data_layer/taken.py"
+pytestmark = pytest.mark.proves("data_layer.a_taken_table_is_whole_or_not_there")
+
+
+LEFT = ".table-20261225T160102000001.csv.partial"
+"""What a stopped take leaves."""
+
+
+def _standing(folder: Path) -> list[str]:
+    return sorted(one.name for one in folder.iterdir())
+
+
+def test_a_table_takes_its_name_once_whole_and_what_a_stopped_take_left_goes(tmp_path) -> None:
+    folder = tmp_path / "output" / "taken"
+    folder.mkdir(parents=True)
+    kept = [".mine.partial", ".table-of-mine.csv.partial", "table-1.csv"]
+    for name in (LEFT, *kept):
+        (folder / name).write_text("half", encoding="utf-8")
+    with taken.staged(folder, parquet=False) as table:
+        assert _standing(folder) == kept, "a stopped take's own file is gone, and no other"
+        table.staged.write_text("whole", encoding="utf-8")
+        assert not table.file.exists() and table.staged.name.startswith(".")
+        table.name_it()
+    assert table.file.read_text(encoding="utf-8") == "whole"
+    assert _standing(folder) == [*kept, table.file.name]
+
+
+def test_a_take_that_fails_leaves_nothing_and_its_own_refusal(tmp_path) -> None:
+    refusal = DataError("it ran too long", code="experience.sql_too_long")
+
+    def stopped() -> None:
+        with taken.staged(tmp_path, parquet=True) as table:
+            table.staged.write_text("half", encoding="utf-8")
+            raise refusal
+
+    with pytest.raises(DataError) as refused:
+        stopped()
+    assert refused.value is refusal and _standing(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("fault", "code"),
+    [
+        pytest.param("another take", "experience.sql_busy", id="busy"),
+        pytest.param("a file where the folder goes", "data_take.not_written", id="no-folder"),
+    ],
+)
+def test_a_take_that_cannot_begin_is_told_why(tmp_path, monkeypatch, fault, code) -> None:
+    folder = tmp_path / "taken"
+    monkeypatch.setattr(taken, "WAIT_SECONDS", 0.01)
+    if fault == "another take":
+        with (
+            taken.staged(folder, parquet=False),
+            pytest.raises(DataError) as refused,
+            taken.staged(folder, parquet=False),
+        ):
+            pytest.fail("two takes at once")
+    else:
+        folder.write_text("in the way", encoding="utf-8")
+        with pytest.raises(DataError) as refused, taken.staged(folder, parquet=False):
+            pytest.fail("a take without a folder")
+    assert refused.value.failure.code == code

@@ -395,5 +395,9 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
   A.absorbPage({...page('CONTINUED','traced',[under(2,'RETURNED',{status:'GOAL_SHOWN'})]),calls:{[trace]:{...call,ended_at:'2026-09-14T12:00:02Z',exit_code:0}}});
   assert.ok(A.section().includes(callEnded)&&!A.section().includes(callRunning),'its end, read later, ends it');
   assert.equal(A.groups().length,1,'the started and ended rows are one operation');
+  // The example has one page of its activity: whatever that page says of more, nothing is asked after it.
+  {c.Data.example={day:'2026-12-23'};c.document.hidden=false;const before=reads.length,set=timers.length;
+  pages=[page('TAIL','e9',[item(1,'ProductOperationObserved',{operation:'PLAN',caller:'EXTERNAL_AUTOMATION',phase:'RETURNED',operation_ref:'op9',subject:{}})],{},true)];
+  await A.refresh();assert.equal(reads.length,before+1);assert.equal(timers.length,set);assert.equal(A.state().error,'');}
   finish();
 })().catch(e=>{console.error(e);process.exitCode=1;});

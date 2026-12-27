@@ -10,8 +10,11 @@ from alphalattice.foundation.data_layer.history_file_results import (
     BOOK_MEASURES,
     NOT_RUN,
     TOO_SHORT,
+    EarlierFile,
     FileResult,
+    ScoresResult,
     measures_of,
+    others_on_its_list,
     settled,
 )
 
@@ -28,6 +31,15 @@ RESULT = FileResult(
     months=["2024-12"],
     monthly_returns=[0.02],
     sessions=504,
+    tells=True,
+)
+MODEL_RESULT = ScoresResult(
+    scorecard="blake3:" + "c" * 64,
+    lead=0.03,
+    error=0.012,
+    days=2247,
+    together=84,
+    years=[(2024, 0.04), (2025, 0.02)],
     tells=True,
 )
 
@@ -75,6 +87,23 @@ def test_a_years_return_is_told_from_the_whole_spans() -> None:
 
 
 @pytest.mark.proves("data_layer.a_files_measures_say_whose_they_are")
+@pytest.mark.parametrize("error", [0.012, None], ids=["told", "too-short-for-an-error"])
+def test_a_model_has_its_ranking_and_no_book(error: float | None) -> None:
+    """A year's ranking is another measure than the span's, and an error it has none of is not
+    written as a number."""
+    measured = measures_of(MODEL_RESULT if error else replace(MODEL_RESULT, error=None))
+
+    assert measured == [
+        ("model_ranking", 1, {}, 0.03),
+        *([("model_ranking_error", 1, {}, 0.012)] if error else []),
+        ("model_ranked_days", 1, {}, 2247),
+        ("model_days_together", 1, {}, 84),
+        ("model_ranking_in_a_year", 1, {"year": 2024}, 0.04),
+        ("model_ranking_in_a_year", 1, {"year": 2025}, 0.02),
+    ]
+
+
+@pytest.mark.proves("data_layer.a_files_measures_say_whose_they_are")
 def test_a_book_that_lacks_a_measure_is_not_kept_in_part() -> None:
     """The missing one is named before anything is written."""
     short = {name: value for name, value in LIST.items() if name != "book_deepest_fall"}
@@ -105,3 +134,29 @@ def test_a_chance_is_scored_by_the_lead_alone_and_unscored_by_name(
 
     assert (chance.given, chance.came_true, chance.unscored) == (0.3, came[0], came[2])
     assert chance.score == (None if came[1] is None else pytest.approx(came[1]))
+
+
+@pytest.mark.proves("data_layer.a_file_knows_which_were_judged_before_it")
+def test_a_file_is_set_against_the_others_judged_on_its_list() -> None:
+    """In the order they ended, a renewed file by its newest verdict alone. Its own bytes judged
+    before, a file of another list and one still running are none of them, and of two judged at
+    once the one that ends second finds the first."""
+
+    def tried(trial: str, file: str, scorecard: str | None, universe: str = "u") -> EarlierFile:
+        return EarlierFile(trial, file, universe, file, scorecard)
+
+    ended = [
+        tried("1", "renewed", "a"),
+        tried("2", "elsewhere", "b", universe="other"),
+        tried("3", "own", "c"),
+        tried("4", "second", "d"),
+        tried("5", "renewed", "e"),
+    ]
+    running = [tried("6", "own", None), tried("7", "first", None)]
+
+    held = [*running, *ended]
+    assert [one.trial for one in others_on_its_list("6", held)] == ["4", "5"]
+    assert [one.trial for one in others_on_its_list("7", held)] == ["3", "4", "5"]
+    held = [running[0], *ended, tried("7", "first", "f")]
+    assert [one.trial for one in others_on_its_list("6", held)] == ["4", "5", "7"]
+    assert others_on_its_list("2", held) == []

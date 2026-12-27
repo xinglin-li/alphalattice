@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Final, NamedTuple, cast
 
 from alphalattice.capabilities.domain_contracts.page_frame import (
@@ -23,14 +23,19 @@ from alphalattice.interface.local_application.cli_contract import (
     error_projection,
 )
 from alphalattice.interface.local_application.factor_page import FactorCame
-from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
+from alphalattice.interface.local_application.message_catalog import (
+    catalog_words,
+    filled,
+    language_of,
+)
 from alphalattice.interface.local_application.person_report import STYLE, Language, whole_record
 
 SHORT: Final = 8
 """How many of an id's last characters a person sees, and may find the work by."""
-STAYS: Final = frozenset({"sentence", "opened_in_workbench_at"})
-"""What of an entry stays with the person: their own sentence, and when they first looked. No
-report, bundle, shared page, example or telemetry carries it."""
+STAYS: Final = frozenset({"sentence", "directions", "opened_in_workbench_at"})
+"""What of an entry stays with the person: their own sentence, what its conclusion says of the
+directions they gave, and when they first looked. No report, bundle, shared page, example or
+telemetry carries it."""
 _FORM: Final = """
 main>section{max-width:74ch}
 main>section h2{margin-bottom:4px}
@@ -49,13 +54,28 @@ _STOP: Final[Mapping[Language, str]] = {"en": ".", "zh": "\u3002"}
 
 def entry_word(key: str, language: Language, **slots: object) -> str:
     """The report's own words, before they are markup."""
-    words = catalog_words()[f"report.entry.{key}"]["zh-CN" if language == "zh" else "en"]
-    return str(words.format(**slots))
+    return filled(
+        catalog_words()[f"report.entry.{key}"]["zh-CN" if language == "zh" else "en"], slots
+    )
+
+
+def untold_in(line: str, language: Language) -> str:
+    """A scorecard's sentence, whose own words are English, with why nobody can tell and what could
+    as the report's language says them."""
+    for key in ("report.strategy.untold", "report.strategy.untold_way", "report.strategy.repeats"):
+        words = catalog_words()[key]
+        line = line.replace(words["en"], words["zh-CN" if language == "zh" else "en"])
+    return line
 
 
 def short(entry_id: str) -> str:
     """The end of an entry's id, which a person sees and may say: its start is only its time."""
     return entry_id[-SHORT:]
+
+
+def step_names(entry_id: str, count: int) -> list[str]:
+    """What a later goal takes up each of an entry's next steps by: its short id and a letter."""
+    return [f"{short(entry_id)}-{chr(ord('a') + at)}" for at in range(count)]
 
 
 def spoken() -> Language:
@@ -67,19 +87,27 @@ def work_name(
     files: Iterable[tuple[str | None, str | None]],
     studies: Iterable[tuple[str, int | None]],
     language: Language,
+    factors: Mapping[str, Collection[int]] | None = None,
 ) -> str | None:
     """What a work that nobody asked by a question is called: a file it tried by its name, several
-    by the idea of the first, its studies by what each did and how many days ahead they looked,
-    every one once; None where it did neither.
+    by the idea of the first, its studies by what each did, of which factors and how many days
+    ahead they looked, every one once; None where it did neither.
 
     Args:
         files: The name and the idea of each file it tried, in their order.
         studies: What each study it finished did, and how many sessions ahead it looked.
         language: The reader's.
+        factors: The factors its tests were asked about and how far ahead each was looked at, as
+            `factors_asked` says them.
     """
     ran: dict[str, set[int]] = {}
     for study, horizon in studies:
-        ran.setdefault(step_word(study, language), set()).update(filter(None, (horizon,)))
+        name = step_word(study, language)
+        if factors and study.startswith("factor."):
+            for factor, days in factors.items():
+                ran[entry_word("test.of", language, name=name, factors=factor)] = {*days}
+        else:
+            ran.setdefault(name, set()).update(filter(None, (horizon,)))
     names = [*_files_name(list(files), language)]
     names += [_ahead_of(one, days, language) for one, days in ran.items()]
     return " \u00b7 ".join(names) or None
@@ -99,31 +127,41 @@ def _files_name(files: Sequence[tuple[str | None, str | None]], language: Langua
 
 
 class FileCame(NamedTuple):
-    """What a strategy file's test came to, for a line that says it."""
+    """What a file's test came to, for a line that says it."""
 
     name: str
     state: str
-    """`passed`, `failed`, `short` for too few days, or `none` for one that came to nothing."""
+    """`passed`, `untold` for one that led on a list that cannot tell, `repeats` for one that led
+    by what earlier files had shown, `failed`, `short` for too
+    few days, or `none` for one that came to nothing."""
     lead: float | None
-    """What it earned a year above holding its list."""
+    """What a strategy earned a year above holding its list, or a model's mean IC."""
     error: float | None
     needed: float | None
     """The lead it would have needed; None where no lead over its days could tell."""
+    ranks: bool = False
+    """Whether it is a model, whose scores rank what follows."""
 
 
 def files_said(files: Sequence[FileCame], language: Language) -> str | None:
-    """What strategy files came to in one sentence: how many of them passed, and of the one that led
-    most for its error how far, and how far it had to; None for one that did not run."""
+    """What files came to in one sentence: how many of them passed, how many led and
+    cannot be told, and of the one that led most for its error how far, and how far it had to; None
+    for one that did not run."""
     ran = [one for one in files if one.lead is not None and one.error]
     best = max(ran, key=lambda one: (one.lead or 0.0) / (one.error or 1.0), default=None)
     passed = sum(one.state == "passed" for one in files)
     said = entry_word("files.passed", language, passed=passed, n=len(files))
+    if untold := sum(one.state in {"untold", "repeats"} for one in files):
+        said = entry_word("files.untold", language, passed=said, untold=untold)
     if best is None or best.lead is None:
         return said + _STOP[language] if len(files) > 1 else None
-    led = f"{abs(100 * best.lead):.1f}"
-    came = entry_word("files.ahead" if best.lead >= 0 else "files.behind", language, points=led)
+    if best.ranks:
+        came = entry_word("ranking", language, ic=f"{best.lead:.3f}")
+    else:
+        led = f"{abs(100 * best.lead):.1f}"
+        came = entry_word("files.ahead" if best.lead >= 0 else "files.behind", language, points=led)
     if best.needed is not None:
-        needed = f"{100 * best.needed:.1f}"
+        needed = f"{best.needed:.3f}" if best.ranks else f"{100 * best.needed:.1f}"
         came = entry_word("files.needed", language, came=came, needed=needed)
     if len(files) == 1:
         ended = _page_word(f"judged_{best.state}", language)
@@ -154,8 +192,9 @@ def step_word(step: str, language: Language) -> str:
 
 def _page_word(key: str, language: Language, **slots: object) -> str:
     """The words the factor page has for the same thing."""
-    words = catalog_words()[f"workbench.page.{key}"]["zh-CN" if language == "zh" else "en"]
-    return str(words.format(**slots))
+    return filled(
+        catalog_words()[f"workbench.page.{key}"]["zh-CN" if language == "zh" else "en"], slots
+    )
 
 
 def _factor_name(factor: str, language: Language) -> str:
@@ -177,6 +216,26 @@ def asked_said(one: FactorCame, language: Language) -> str:
     else:
         named = entry_word("test.factors", language, n=one.asked)
     return entry_word("test.asked", language, factors=named, ahead=_ahead(one, language))
+
+
+def factors_asked(
+    tests: Iterable[FactorCame | None], language: Language
+) -> dict[str, frozenset[int]]:
+    """The one or two factors a work's tests were asked about, by name, and how far ahead each was
+    looked at: two together where that is the same of both. Empty for more, which a name has no
+    room for and the line under it counts, and where a test does not say its factor."""
+    ahead: dict[str, set[int]] = {}
+    for one in tests:
+        if one is None or one.asked != 1 or one.factor is None:
+            return {}
+        ahead.setdefault(one.factor, set()).add(one.horizon)
+    if len(ahead) > 2:
+        return {}
+    together: dict[frozenset[int], list[str]] = {}
+    for factor, days in ahead.items():
+        together.setdefault(frozenset(days), []).append(_factor_name(factor, language))
+    joined = "\u3001" if language == "zh" else " and "
+    return {joined.join(names): days for days, names in together.items()}
 
 
 def came_said(tests: Iterable[FactorCame], language: Language) -> str:
@@ -390,4 +449,4 @@ def _basis(one: Mapping[str, Any], language: Language) -> str:
 
 
 __all__ = ["SHORT", "asked_said", "came_said", "entry_language", "entry_page", "entry_word"]
-__all__ += ["short", "spoken", "step_word", "why_said", "work_name"]
+__all__ += ["factors_asked", "short", "spoken", "step_word", "why_said", "work_name"]

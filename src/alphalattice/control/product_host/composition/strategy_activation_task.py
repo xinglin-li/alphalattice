@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -50,6 +51,7 @@ from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     owner_failure_code,
 )
+from alphalattice.interface.local_application.questions import runs_as
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     verified_lifecycle_admissions,
 )
@@ -57,6 +59,8 @@ from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged
 from alphalattice.kernel.resources import ResourceLeftOpen
 
 if TYPE_CHECKING:
+    from alphalattice.control.task_control.registry import TaskControlRegistry
+
     from .strategy_activation import StrategyActivation
 
 
@@ -70,11 +74,49 @@ _CONTRACT_ID = tagged_blake3(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class StartedFile:
+    """A strategy file that went to work."""
+
+    runs_as: str
+    """The strategy its days are kept under."""
+    trial: str
+    """The try its bytes were judged under."""
+    name: str
+    """What it calls itself."""
+    at: datetime
+
+
+def started_files(
+    registry: TaskControlRegistry, records: Sequence[TaskRecord]
+) -> dict[str, StartedFile]:
+    """Each strategy file whose start was sealed, by the strategy it runs as: the newest start among
+    `records` that opened a book, since one that goes on keeps the book it had. A start under way,
+    refused or cut before its seal is none."""
+    found: dict[str, StartedFile] = {}
+    for task in sorted(records, key=lambda task: task.admitted_at):
+        if task.task_kind != STRATEGY_ACTIVATION_TASK_KIND:
+            continue
+        deployment = cast("dict[str, Any]", task.input.payload.get("deployment") or {})
+        terms = deployment.get("terms") or {}
+        if (file := terms.get("file")) is None or terms["record"] == "GOES_ON":
+            continue
+        if any(
+            one.stage_id == _STAGES[0] and one.status == "VERIFIED"
+            for one in registry.stage_receipts(task.task_id)
+        ):
+            runs_as = file["runs_as"]
+            found[runs_as] = StartedFile(runs_as, file["trial"], file["title"], task.admitted_at)
+    return found
+
+
 class _ActivationHost(_Host, Protocol):
     """The activation and dated-update owners composed by the Host."""
 
     @property
     def activations(self) -> StrategyActivation | None: ...
+
+    def seal_promise(self, package_id: str) -> None: ...
 
 
 class StrategyActivationCommand:
@@ -102,25 +144,26 @@ class StrategyActivationCommand:
 
     def for_book(
         self,
-        book_task_id: UUID,
+        book_task_id: UUID | None,
         bundle_directory: str | None,
         provenance: RequestProvenance | None,
         deployment: dict[str, object] | None = None,
     ) -> StrategyActivationCommand:
-        """Bind the admitted book, the checked request that names it and what it takes over."""
+        """Bind the admitted book, the checked request that names it and what it takes over; a
+        file's deployment names its judged try and no book."""
         return StrategyActivationCommand(
             self.host, book_task_id, bundle_directory, provenance, deployment
         )
 
     def admit(self) -> CommandAdmission:
         """Keep only the authorized request's identity and inputs on the serving path."""
-        assert self.book_task_id is not None
+        assert self.book_task_id is not None or self.deployment is not None
         now = self.clock()
         envelope = TaskInputEnvelope.create(
             task_kind=STRATEGY_ACTIVATION_TASK_KIND,
             input_schema_id=_CATEGORY,
             payload={
-                "book_task_id": str(self.book_task_id),
+                "book_task_id": None if self.book_task_id is None else str(self.book_task_id),
                 "bundle_directory": self.bundle_directory,
                 "provenance": None if self.provenance is None else asdict(self.provenance),
                 **({} if self.deployment is None else {"deployment": self.deployment}),
@@ -130,7 +173,9 @@ class StrategyActivationCommand:
             goal_kind="ACTIVATE_RESEARCH_STRATEGY",
             input_hash=envelope.input_hash,
             deliverable_kind="StrategyActivationResult",
-            summary="Activate the reviewed strategy book and admit its first dated update.",
+            summary="Activate the reviewed strategy book and admit its first dated update."
+            if self.deployment is None
+            else "Start the strategy file and admit its first dated update.",
         )
         plan = ResearchPlan.create(
             goal_hash=goal.goal_hash,
@@ -179,10 +224,13 @@ class StrategyActivationCommand:
         try:
             with gate_subject("STRATEGY_ACTIVATE", task.task_id):
                 if stage == "activate":
+                    book = payload["book_task_id"]
                     answer = self._activate(
-                        UUID(str(payload["book_task_id"])),
+                        None if book is None else UUID(str(book)),
                         cast("dict[str, Any] | None", payload.get("deployment")),
                     )
+                    if answer.get("status") == "ACTIVATED":
+                        self.host.seal_promise(str(answer["strategy_package_id"]))
                 else:
                     assert stage == "first_update"
                     answer = self.readback(task.task_id, "activate")
@@ -231,7 +279,9 @@ class StrategyActivationCommand:
         finally:
             REQUEST_PROVENANCE.reset(scope)
 
-    def _activate(self, book_task_id: UUID, deployment: dict[str, Any] | None) -> dict[str, object]:
+    def _activate(
+        self, book_task_id: UUID | None, deployment: dict[str, Any] | None
+    ) -> dict[str, object]:
         activations = self.host.activations
         if activations is None:
             raise ValueError("strategy_activation.research_strategy_required")
@@ -241,8 +291,9 @@ class StrategyActivationCommand:
             verified_lifecycle_admissions(),
             verified_study_evidence(),
         ):
-            back = activations.continues(book_task_id)
             if deployment is None:
+                assert book_task_id is not None
+                back = activations.continues(book_task_id)
                 return (
                     activations.activate(book_task_id)
                     if back is None
@@ -250,13 +301,33 @@ class StrategyActivationCommand:
                 )
             from .strategy_deploy import takeover  # lazy: only a swap checks its terms
 
+            terms = deployment["terms"]
             done = activations.started(
-                str(deployment["terms"]["strategy"]),
+                runs_as(terms),
                 datetime.fromisoformat(deployment["approved_at"]),
             )
             if done is not None:
-                return done
+                if (terms.get("file") or {}).get("year") is None:
+                    return done
+                from .strategy_file_start import told_again  # lazy: a file's own
+
+                return done | told_again(cast(Any, self.host), str(done["strategy_package_id"]))
             agreed = partial(takeover, cast(Any, self.host), deployment)
+            if book_task_id is None:
+                from .strategy_file_start import (  # lazy: a file's own
+                    named_file,
+                    start_example,
+                    start_file,
+                )
+
+                revision = str(terms["file"]["list_revision"])
+                if deployment.get("delegation") is not None:
+                    return start_example(cast(Any, self.host), agreed, revision)
+                file = named_file(cast(Any, self.host), str(terms["strategy"]))
+                if file is None:  # it was taken away since
+                    raise ValueError("strategy_deploy.terms_changed")
+                return start_file(cast(Any, self.host), file, agreed, revision)
+            back = activations.continues(book_task_id)
             return (
                 activations.activate(book_task_id, agreed)
                 if back is None

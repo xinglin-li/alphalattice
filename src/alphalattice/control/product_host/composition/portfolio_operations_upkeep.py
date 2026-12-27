@@ -26,6 +26,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     DEFAULT_SOURCE_CONSENT,
     EvidenceSourceConsent,
 )
+from alphalattice.foundation.data_layer import history_runtime
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
 )
@@ -51,6 +52,7 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
         if self._automation is not None:
             self._automation.command_completed()
         self.work_notes.owe()
+        self.go_on_behind()
         self._resume_feature_trials()
         self.sweep_if_due()
         self._take_backup()
@@ -88,6 +90,14 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
         """Cancel the first use's pack fetch before the Host releases its workspace."""
         return self._first_use_packs is None or self._first_use_packs.close(timeout)
 
+    def bound_statements(self) -> None:
+        """End the process of an agent's statements once it stands idle."""
+        history_runtime.end_statements_when_idle(self.timers)
+
+    def stop_statements(self) -> None:
+        """End the statement in flight, whose request the Host's stop joins next."""
+        history_runtime.stop_statements()
+
     def _maintain_catalog(self) -> None:
         """Use the writer and backup holds after Tasks and automatic backup."""
         from alphalattice.foundation.data_layer.history import store  # lazy: on use
@@ -121,15 +131,12 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
     @contextmanager
     def recover_after_connection(self) -> Iterator[None]:
         """Publish the connection, then recover before trial and backup readers proceed."""
-        with self._backup_lock:
-            with self._trial_lock:
-                yield
-                self._resume_feature_trials()
-            self._take_backup()
+        with self._backup_lock, self._trial_lock:
+            yield
+            self._resume_feature_trials()
 
     def _take_backup(self) -> None:
-        """The automatic backup's one owner: a worker's idle, the Host's start, and the release of
-        the gate by a writer it yielded to."""
+        """The automatic backup's one owner: a worker's idle, and `hand_backup_on`."""
         # Held backup recovery and the worker's idle callback need the backup store.
         from ..storage.backup import (  # lazy: on use
             take_automatic_backup,
@@ -149,10 +156,17 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
             # The writer that held or awaited the gate moves it: its own release hands the take
             # on, whatever the dispatcher holds parked meanwhile, and only another writer's
             # release starts the next try, so a backup that yields again never spins.
-            gate.after_release(self._hand_backup_on)
+            gate.after_release(self.hand_backup_on)
 
-    def _hand_backup_on(self) -> None:
-        """On the releasing writer's thread: give the take to the backup pool, one per workspace."""
+    def hand_backup_on(self) -> None:
+        """Give a waiting backup to the backup pool, one per workspace: from the thread of a writer
+        that releases the gate it yielded to, and from a Host's start, which waits for no copy and
+        builds no pool where nothing waits to be copied."""
+        from ..storage.backup import last_automatic_attempt  # lazy: on use
+
+        waits = last_automatic_attempt(self.workspace_session.workspace) or {}
+        if waits.get("status") != "PENDING":
+            return
         execution_port().process_threads(BACKUP_THREADS, workers=1).submit_latest(
             self.workspace_session.workspace, self._take_backup_admitted
         )
@@ -162,13 +176,23 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
         self.dispatcher.admit_idle(self._take_backup)
 
     def _tasks_start_now(self) -> bool:
-        """Whether a Task runs or may start now. A deferred one, or one queued behind a held
-        place, writes nothing until its own command runs, and that command's end takes the
-        backup again; it no longer holds the backup off."""
+        """Whether a Task runs or may start now, one whose recovery the dispatcher holds
+        included. A deferred one, or one queued behind a held place, writes nothing until its own
+        command runs, and that command's end takes the backup again; it no longer holds the
+        backup off, nor does a stopped one that nothing takes up."""
         registry = self.workspace_session.task_control_registry
         return any(
             task.lifecycle is TaskLifecycle.RUNNING
-            or (task.lifecycle is TaskLifecycle.QUEUED and registry.may_start(task.task_id))
+            or (
+                (
+                    task.lifecycle is TaskLifecycle.QUEUED
+                    or (
+                        task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+                        and self.dispatcher.command_running(task.task_id)
+                    )
+                )
+                and registry.may_start(task.task_id)
+            )
             for task in registry.tasks()
         )
 

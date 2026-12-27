@@ -86,6 +86,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     CurrentUniverseCandidate,
     CurrentUniverseCandidateManifest,
     ResearchWhitelistStandard,
+    bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -317,6 +318,19 @@ def _bootstrap(
         ),
         standard=standard,
     )
+
+
+def _listed_as(
+    found: CurrentUniverseBootstrap, symbol: str, company: str, *indexes: str
+) -> CurrentUniverseBootstrap:
+    """The same list with one of its tickers under that company name, in those indexes."""
+    document = candidate_manifest_document(found.source_manifest)
+    del document["content_hash"]
+    for one in document["candidates"]:
+        if one["symbol"] == symbol:
+            one["source_memberships"] = [{"index": at, "company_name": company} for at in indexes]
+    document["content_hash"] = canonical_hash(document)
+    return bootstrap_from_candidate_manifest_document(json.loads(json.dumps(document)))
 
 
 def _require_current_manifest(store: MarketDataRepository) -> UniverseManifest:

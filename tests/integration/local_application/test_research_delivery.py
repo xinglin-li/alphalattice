@@ -1,5 +1,6 @@
 """Joined delivery boundaries over existing verified-readback ports; no numerical work."""
 
+import re
 from collections import Counter
 from copy import deepcopy
 from types import SimpleNamespace
@@ -42,6 +43,8 @@ from tests._support.workspace_reporting import assert_tryout_page, report_worksp
         ("WAB", "Wabtec", "WESTINGHOUSE AIR BRAKE TECHNOLOGIES CORP", None),
         ("BRK.B", "Berkshire Hathaway", "BERKSHIRE HATHAWAY INC", None),
         ("NONE", "Not Registered", None, None),
+        # A source that writes a share class against the name gives it its space.
+        ("GOOGL", "Alphabet(Class A)", "Alphabet Inc.", "Alphabet (Class A)"),
     ],
 )
 def test_a_company_has_the_name_it_uses_today(monkeypatch, tmp_path, symbol, label, filed, shown):
@@ -57,7 +60,7 @@ def test_a_company_has_the_name_it_uses_today(monkeypatch, tmp_path, symbol, lab
     entry = SimpleNamespace(ticker=symbol.replace(".", "-"), legal_name=filed)
     registry = SimpleNamespace(entries=() if filed is None else (entry,))
     assert company_names(tmp_path, registry) == {symbol: shown or label}
-    assert company_names(tmp_path, None) == {symbol: label}
+    assert company_names(tmp_path, None) == {symbol: re.sub(r"(?<=\w)\(", " (", label)}
 
 
 @pytest.mark.proves("product_host.a_company_and_a_score_have_one_name_on_every_page")
@@ -347,7 +350,7 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch, 
     ]
     portfolio["result"].update(sharpe=0.0000012345, sortino=0.123456789)
     factor_classes = {
-        "POSITIVE_OOS_EVIDENCE": "Positive out-of-sample evidence",
+        "POSITIVE_OOS_EVIDENCE": "Undetermined",  # its study names no members: today's
         "DIRECTIONAL_NOT_CONFIRMED": "Positive direction out of sample, not confirmed",
         "MIXED_OOS_EVIDENCE": "Mixed out-of-sample evidence",
         "NO_DETECTABLE_EFFECT": "No detectable effect",

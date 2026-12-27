@@ -1,5 +1,5 @@
 # Privacy and native usage reading
-Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
 The workspace Host accepts native agent OTLP on its existing authenticated loopback
 socket. Before storage it discards prompt and tool text, bodies, opt-in attributes and
@@ -14,11 +14,13 @@ The authenticated workspace binds event identity and scopes session and trial re
 
 At first use, your agent asks once, in the product's exact words:
 
-> May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.
+> May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall, and takes the changes an index makes to its own companies, naming them in that day's report and asking you only about an unusual one. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.
+
+An app that starts no helpers is asked in its own words: there the same agent reads the filings itself.
 
 Your relayed yes sets the default SEC acquisition consent, who reads the filings and the workspace network. It is your own continuing permission, separate from the first-use goal's 24-hour delegation. The delegation never overwrites your network setting, including a setting that keeps it off. A research run's offline hold and the operator's offline switch still take precedence.
 
-A five-minute trial asks no question: your own sentence, "Show me a five-minute trial.", lets your agent open the network of the trial's own workspace, for its prices, up to 3 SEC filings for each stock it reviews, and two small models that search them. That lasts until the trial ends, at most 24 hours, and closes by itself. Any other sentence opens nothing, and the agent asks you. A setting of yours that keeps that network off stands.
+A five-minute trial asks no question: your own request for it, such as "Show me a five-minute trial." or "Start the trial.", lets your agent open the network of the trial's own workspace, for its prices, up to 3 SEC filings for each stock it reviews, and two small models that search them. That lasts until the trial ends, at most 24 hours, and closes by itself. A question about the trial, or a sentence that asks for anything beside it, opens nothing, and the agent asks you. A setting of yours that keeps that network off stands.
 
 An admitted network step reports `network_use`, with `under` naming whose setting allowed it and `words` giving the one-line disclosure. Activity records the same permission source when available, including for automated updates; observation gaps are named.
 
@@ -54,7 +56,11 @@ Existing keyed product submissions retain their original recorded authority, but
 telemetry alone cannot attribute a Claude subagent to a committee member.
 
 The Codex binding authorizer still reads only the bounded first `session_meta` record
-to prove a thread's parent. It never reads turns or token records. This authorization
+to prove a thread's parent. It never reads turns or token records. Two other readings open
+the same file at its start, each for one setting: the list of tools the app gave the session,
+to find the one that starts helpers, and whether its first turn's sandbox may only read. Each
+stops at that record, at most the sixteenth, and nothing a person or an agent wrote is kept,
+returned or sent. This authorization
 source is separate from observational lineage in the catalog. Prior file-derived
 usage observations remain readable in the release that owns them. Since 0.2.10 the product opens
 its new storage format. It allocates no transcript-reading checkpoints.

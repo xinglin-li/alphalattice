@@ -1,0 +1,49 @@
+{
+ "title": {
+  "en": "Many hold the same trade",
+  "zh": "交易拥挤"
+ },
+ "names": {
+  "en": [
+   "crowding",
+   "deleveraging",
+   "quant crisis",
+   "unwind"
+  ],
+  "zh": [
+   "拥挤交易",
+   "集中平仓",
+   "去杠杆"
+  ]
+ },
+ "claim": {
+  "en": "Strategies that hold the same stocks can fall together for a reason outside all of them. In the week of 6 August 2007, many quantitative long-short funds lost as never before.",
+  "zh": "持有相同股票的策略，可能因外部原因同时下跌。2007 年 8 月 6 日当周，许多量化多空基金出现前所未有的亏损。",
+  "by": [
+   "khandani"
+  ]
+ },
+ "ignored": {
+  "en": "Risk measured on calm years misses the days on which everyone sells the same things.",
+  "zh": "以平静年份衡量风险，会漏掉各方同时卖出相同股票的日子。"
+ },
+ "instead": {
+  "en": "Look at the worst days and weeks by themselves, and at how much of the book the best-known signals would hold too.",
+  "zh": "单独查看最差的几天和几周，并查看组合与常见信号的重合程度。"
+ },
+ "fails": {
+  "en": "It is about the way out and not about the average return: a crowded signal may still earn over years.",
+  "zh": "影响的是退出过程，而非平均收益：拥挤的信号长期仍可能有收益。"
+ },
+ "against": {
+  "en": "The cause was inferred from simulated strategies and not observed, and part of the loss came back within the same week.",
+  "zh": "其原因由模拟策略推断得出，并非直接观察；部分亏损在当周即已收回。",
+  "by": [
+   "khandani"
+  ]
+ },
+ "use": [
+  "portfolio risk"
+ ],
+ "checked": "2026-12-25"
+}

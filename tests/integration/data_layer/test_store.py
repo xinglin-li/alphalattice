@@ -30,6 +30,7 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.workspace_runtime import content_store, reader_threads, verified_facts
 from alphalattice.foundation.data_layer import (
+    asking,
     create_data_root,
     governance,
     history,
@@ -328,7 +329,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
             child = reader._child
             assert child is not None and child.stdin is not None and child.stdout is not None
             reading._send(child.stdin, ("trials_and_notes", {}))
-            held = replies.submit(reading._receive, child.stdout)
+            held = replies.submit(reading.received, child.stdout)
             assert held.result(timeout=20) == "holding the catalog snapshot"
             if case == "failed-commit":
                 with pytest.raises(
@@ -342,7 +343,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
                     pytest.fail(f"the ahead reader blocked telemetry: {error}")
             child.stdin.write(b"r")
             child.stdin.flush()
-            answer = replies.submit(reading._receive, child.stdout)
+            answer = replies.submit(reading.received, child.stdout)
             assert answer.result(timeout=20) == (True, ([], []))
             rows = port.agent_telemetry("codex", "c", workspace_id="w1")
             assert len(rows) == (0 if case == "failed-commit" else 1)
@@ -1788,6 +1789,7 @@ def _a_write_goes_on_while_the_log_reader_answers(root):
     history.open_history("w1", "Workspace", root.parent, root)
     with pytest.MonkeyPatch.context() as slow:
         slow.setattr(reading.LogReader, "read", answer)
+        slow.setattr(asking.StatementReader, "read", answer)
         for ask in (
             history.read_experience,
             history.read_forward_record,

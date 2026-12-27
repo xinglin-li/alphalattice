@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
@@ -157,6 +158,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     safe_failure_code,
 )
+from alphalattice.interface.local_application.message_catalog import factor_named
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -216,6 +218,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     ResearchExperimentEnvelope,
     ResolvedResearchAuthority,
 )
+from alphalattice.protocols.research_authoring.selection import dump_declaration
 
 _LEDGER_ENTRIES = 8
 """Studies whose verification is kept; each keeps only what a read shows (an Alpha study's
@@ -439,6 +442,16 @@ def refuse_authored_identity(section: Mapping[str, object]) -> None:
         raise AuthoringError("research_authoring.resolved_identity_authored:envelope_hash")
     if section.get("schema_id") != ENVELOPE_SCHEMA_ID:
         raise AuthoringError("research_authoring.schema_id_not_installed")
+
+
+def _with_factor_names(declaration: str) -> str:
+    """A study's declaration as text, with what a factor is beside its id where one is listed."""
+
+    def beside(line: re.Match[str]) -> str:
+        said = factor_named(line[1])
+        return line[0] if said == line[1] else f"{line[0]}  # {said}"
+
+    return re.sub(r"(?m)^ *- (\w+)$", beside, declaration)
 
 
 def lifecycle_study_answer(
@@ -1184,8 +1197,9 @@ class ResearchExperimentApplication:
             "input_binding_hash": binding.binding_hash,
             "method": FACTOR_EXPERIMENT_KIND,
             "template": template,
-            "yaml": yaml.safe_dump(template, sort_keys=False),
+            "yaml": _with_factor_names(dump_declaration(template)),
             "controls": controls,
+            "factor_names": {v.factor_id: factor_named(v.factor_id) for v in inventory},
             "factor_options": [v.factor_id for v in inventory],
             "feature_input": {
                 **describe_feature_input(
@@ -4536,8 +4550,13 @@ class ResearchExperimentApplication:
                 json.dumps(body["result"])
             )
             if op == "EXPERIMENT_CURATION":
+                offered = curation_readback(root, receipt, checkpoint)
                 return {
-                    **curation_readback(root, receipt, checkpoint),
+                    **offered,
+                    "choices": [
+                        one | {"name": factor_named(one["factor_id"])}
+                        for one in cast(list[dict[str, Any]], offered["choices"])
+                    ],
                     "inputs": [v.input_id for v in self.manifest.experiment_inputs or ()],
                     "next_requests": {
                         "curate": {

@@ -20,6 +20,7 @@ import string
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,7 @@ from devtools.architecture.structural import (
     discover_table_writes,
     grown_bypasses,
     import_contract_violations,
+    kept_facts,
     load_storage_authority_registry,
     parent_bypass_counts,
     table_writer_violations,
@@ -745,7 +747,7 @@ def g1_matches(prefix: str, nouns: dict[str, Any]) -> list[dict[str, Any]]:
     return matches
 
 
-def _census_file_facts(path: str, text: str) -> dict[str, int]:
+def _census_file_facts(path: str, text: bytes) -> dict[str, int]:
     tree = ast.parse(text, filename=path)
     literal_groups = {
         assignment.targets[0].id: assignment.value
@@ -1498,8 +1500,14 @@ def census_check(
         " admission.",
     )
     out.extend(bound_errors)
-    for path in sorted(sources):
-        facts[path] = _census_file_facts(path, blobs[stage + path])
+    with kept_facts("registry-census", sys.modules[__name__]) as kept:  # read again as it changes
+        for path in sorted(sources):
+            facts[path] = kept.of(
+                path,
+                blobs[stage + path].encode(),
+                partial(_census_file_facts, path),
+                lambda held: isinstance(held, dict) and all(type(n) is int for n in held.values()),
+            )
     gaps = _census_gaps(facts, data, blobs[stage + "config/package-architecture.json"])
     out.extend(vacated_bypasses(data[architecture].get("owner_bypasses", {}), facts.keys()))
 

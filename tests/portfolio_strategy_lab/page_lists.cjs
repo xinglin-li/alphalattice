@@ -1,6 +1,6 @@
 // What each page holds, by the part that shows it: a page that loses one says which. The pages' own cases read a full one's
 // markup (workbench_today, _strategies, _verdict, _models and _prices); the walk reads the scenes' pages painted at 1280 and at
-// 540 (scripts/ui_qa/checks/page_lists.cjs). A line is what a person finds there, where it stands, how many of it at least,
+// 540, by its own check of the same name. A line is what a person finds there, where it stands, how many of it at least,
 // and whether a narrow page leaves it to the row it opens.
 const NARROW = true;
 const DAYS = [
@@ -87,6 +87,8 @@ const HOLDS = {
     ['each factor with its IC, its spread and its t value', '.is-sheet th:not(.is-least-1):not(.is-least-2)', 4],
   ],
   strategies: [
+    ['each strategy at work with its state', '[data-table="at_work"] .state-mark'],
+    ['how it has gone since it went to work', '[data-part="since"] :is(.card-led, .banner, p)'],
     ['how it was judged and over which days', '.page-standing .page-judged'],
     ['what it does, in words', '.page-said'],
     ['its figures', '.page-strip .page-stat', 4],

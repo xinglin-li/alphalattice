@@ -1,5 +1,7 @@
 """Required and permitted fields for each local research operation."""
 
+from .tool_table import REQUIREMENTS
+
 data_issue_fields = frozenset(
     {
         "data_issue_case_token",
@@ -9,6 +11,7 @@ data_issue_fields = frozenset(
     }
 )
 requirements = {
+    **{op: (frozenset(need), frozenset(take)) for op, (need, take) in REQUIREMENTS.items()},
     "GOAL_LIST": (
         frozenset(),
         frozenset(
@@ -147,9 +150,38 @@ requirements = {
         frozenset({"experience_statement"}),
         frozenset({"experience_statement"}),
     ),
+    "DATA_SHOW": (frozenset(), frozenset()),
+    "DATA_ASK": (frozenset({"experience_statement"}),) * 2,
+    "DATA_TAKE": (
+        frozenset(),
+        frozenset(
+            {
+                "experience_statement",
+                "table_names",
+                "table_list",
+                "table_fields",
+                "table_format",
+                "first_day",
+                "last_day",
+            }
+        ),
+    ),
     "EXPERIENCE_RECORD": (
         frozenset({"review_subject", "review_verdict", "review_note"}),
         frozenset({"review_subject", "review_verdict", "review_note"}),
+    ),
+    "EXPERIENCE_ABOUT": (
+        frozenset({"lesson_id", "lesson_about"}),
+        frozenset({"lesson_id", "lesson_about"}),
+    ),
+    "EXPERIENCE_WEIGH": (
+        frozenset({"lesson_id", "lesson_found", "lesson_by", "lesson_why"}),
+        frozenset({"lesson_id", "lesson_found", "lesson_by", "lesson_why"}),
+    ),
+    "DIRECTION_KEEP": (frozenset({"direction_said"}), frozenset({"direction_said"})),
+    "DIRECTION_TAKE_BACK": (
+        frozenset({"direction_id", "direction_said"}),
+        frozenset({"direction_id", "direction_said"}),
     ),
     "EXPERIMENT_COMPARE": (
         frozenset({"left_task_id", "right_task_id"}),
@@ -228,7 +260,7 @@ requirements = {
         frozenset({"task_id", "input_binding_hash", "research_input_id"}),
     ),
     "EXPERIMENT_PROMOTE": (frozenset({"task_id"}), frozenset({"task_id"})),
-    "EXPERIMENT_CONTINUE": (frozenset({"task_id"}), frozenset({"task_id"})),
+    "EXPERIMENT_CONTINUE": (frozenset({"task_id"}), frozenset({"task_id", "person_sentence"})),
     "ACTIVITY_REFUSALS": (frozenset(), frozenset({"view_last_days"})),
     "PENDING_DECISIONS": (frozenset(), frozenset({"decision_id", "wait_seconds"})),
     "DECISION_ANSWER": (
@@ -360,12 +392,13 @@ requirements = {
                 "origin_task_id",
                 "factor_task_id",
                 "curation_receipt_hash",
+                "person_sentence",
             }
         ),
     ),
     "EXPERIMENT_RUN": (
         frozenset({"experiment_plan_hash"}),
-        frozenset({"experiment_plan_hash", "experience_hypothesis"}),
+        frozenset({"experiment_plan_hash", "experience_hypothesis", "person_sentence"}),
     ),
     "EXPERIMENT_PREVIEW_READBACK": (
         frozenset({"experiment_plan_hash"}),
@@ -401,7 +434,7 @@ requirements = {
     ),
     "DATA_CHANGE_CONFIRM": (
         frozenset({"update_plan_hash"}),
-        frozenset({"update_plan_hash"}),
+        frozenset({"update_plan_hash", "later_index_changes"}),
     ),
     "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": (
         frozenset(),
@@ -498,16 +531,19 @@ requirements = {
         frozenset(
             {
                 "strategy_file",
+                "file_kind",
                 "strategy_idea",
                 "strategy_label",
                 "strategy_chance",
                 "changed_from",
                 "strategy_change",
                 "strategy_considered",
+                "person_sentence",
             }
         ),
     ),
     "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
+    "STRATEGY_WATCH": (frozenset(), frozenset({"strategy_package_id"})),
     "PORTFOLIO_UPDATE_PLAN": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id", "prepared_input_hash", "observed_through"}),

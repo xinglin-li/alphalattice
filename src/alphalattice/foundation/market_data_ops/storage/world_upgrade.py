@@ -14,6 +14,7 @@ from alphalattice.control.workspace_runtime.database import hold_workspace_datab
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage import world
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MARKET_TABLES,
     MarketDataRepository,
     market_format,
 )
@@ -46,8 +47,10 @@ def market_upgrade_family(identify: Callable[[Path], str | None]) -> Family:
                         " WHERE database_name = current_database() AND schema_name = 'main'"
                     )
                 )
-                if not tables:
-                    return False  # the Host making it was stopped before its first table
+                # Its Host was stopped before its first table, or a read made its maintenance tables
+                # before its first data: no release wrote a market here.
+                if set(tables or ()).isdisjoint(MARKET_TABLES):
+                    return False
                 if not set(tables) >= set(world.TABLES):
                     raise DataError(
                         "Restore the older workspace's complete market tables before upgrading.",

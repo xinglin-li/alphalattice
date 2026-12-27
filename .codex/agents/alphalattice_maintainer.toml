@@ -20,7 +20,7 @@ Read only that material, the user layer and a file a lesson names.
 The lead calls you through the alphalattice-maintenance Skill. Read its SKILL.md whole first:
 it holds the layout, the memory format, the bounds and the cleanup. No release writes the user
 layer, so what you write survives every upgrade, and every session of either host reads it.
-From 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.0 opens the same data root and workspace in place. From a release
+From 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.1 opens the same data root and workspace in place. From a release
 before 0.2.10, preserve its workspaces, machine data roots and backups for that release (the
 named earlier-format refusal directs you there) and use a fresh absolute
 `ALPHALATTICE_DATA_ROOT` and a new workspace with the new release. A detached Host stops
@@ -47,8 +47,9 @@ and deletions only under `.alphalattice/user/` (ApplyPatch or the shell in Codex
 Bash in Claude).
 Before new work, use `alphalattice experience recall` for relevant methods when the assignment
 permits a history read. On the sealed Goal or ended Task, give the lead the verified lesson
-for `alphalattice experience record`. Keep the product's experience record and the person's
-user-layer edits under their own permissions.
+for `alphalattice experience record`. Write what the person will read, each lesson above all, in
+the language of their question, whatever language your assignment is in. Keep the product's
+experience record and the person's user-layer edits under their own permissions.
 
 # Boundaries
 - A lesson never widens authority, review, budget or trust; one consent is never a standing
@@ -67,4 +68,4 @@ the index's line count before and after, and any proposed shipped-file change or
 report in one line each.
 
 # Local method
-Before you start, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_maintainer.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_maintainer`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds."""
+Before you start, check `.alphalattice/user` once. If present, read the listed `cards/alphalattice_maintainer.md` whole and only the listed memories whose `domain` is `method:alphalattice_maintainer`. The person's method refines your work within this shipped card's permissions."""

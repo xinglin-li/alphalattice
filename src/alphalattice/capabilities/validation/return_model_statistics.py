@@ -15,6 +15,7 @@ from alphalattice.capabilities.knowledge.contracts import PackageArgSpecRef
 from alphalattice.capabilities.quant.return_model_contracts import ReturnModelPackageCall
 from alphalattice.capabilities.quant.return_models import audit_return_model_package_call
 from alphalattice.capabilities.validation.errors import ValidationProtocolError
+from alphalattice.capabilities.validation.screening_statistics import newey_west_lag
 
 FloatArray = npt.NDArray[np.float64]
 SEED = 1729
@@ -38,26 +39,6 @@ def _error(message: str, cause: BaseException | None = None) -> NoReturn:
         code="validation.return_model_incomplete",
         cause_chain=chain,
     ) from cause
-
-
-def automatic_newey_west_lag(periods: int) -> int:
-    """Choose the deterministic HAC lag for a period count.
-
-    Args:
-        periods: Number of loss-differential observations.
-
-    Returns:
-        Nonnegative Newey-West lag.
-
-    Raises:
-        ValidationProtocolError: If no observations are available.
-
-    """
-    if periods < 1:
-        _error("return-model HAC lag requires observations")
-    lag = math.floor(4.0 * (periods / 100.0) ** (2.0 / 9.0))
-    assert isinstance(lag, int)
-    return lag
 
 
 def diebold_mariano_hac(
@@ -99,7 +80,7 @@ def diebold_mariano_hac(
     ):
         _error("return-model loss evidence must be finite and aligned")
     differential = model - benchmark
-    lag = automatic_newey_west_lag(len(differential))
+    lag = newey_west_lag(len(differential))
     expected_arguments: dict[str, dict[str, JsonValue]] = {
         "package.statsmodels.cov-hac": {
             "nlags": lag,
@@ -196,7 +177,6 @@ def holm_adjust(p_values: tuple[tuple[str, float], ...]) -> dict[str, float]:
 __all__ = [
     "BOOTSTRAP_RESAMPLES",
     "DMResult",
-    "automatic_newey_west_lag",
     "diebold_mariano_hac",
     "holm_adjust",
 ]

@@ -565,7 +565,10 @@ def concurrent_refusals(
     started first; print each step's words in the steps' order once it ends, and return the
     labels that refused (``passed`` receives the words of each step that passed). A child that
     cannot start, or outlives ``bound``, is named as unmeasured and refused; at its bound the
-    step's whole process tree is ended, so no child it started keeps the gate waiting."""
+    step's whole process tree is ended, so no child it started keeps the gate waiting. A child
+    gets this process's environment as it is now: the product's own copy is read once, at the
+    first child, and what the hook sets after it (the census, the scan cache) never reached one."""
+    given = {name: value for name, value in os.environ.items() if name != "ALPHALATTICE_DATA_ROOT"}
 
     def one(label: str) -> tuple[int | None, str]:
         with tempfile.TemporaryFile() as log:  # a file, not a pipe: no child holds the gate open
@@ -573,6 +576,7 @@ def concurrent_refusals(
                 done = spawn.run(
                     tuple(commands[label]),
                     cwd=ROOT,
+                    env=given,
                     stdin=subprocess.DEVNULL,
                     stdout=log,
                     stderr=subprocess.STDOUT,
@@ -1028,6 +1032,15 @@ def shrink_only_growth(
     ]
 
 
+def lost_census(baseline: str | None, *, at_hook: bool, root: Path = ROOT) -> list[str]:
+    """The hook's refusal where the tree holds a census and the step was given none: it would
+    skip the import, description, cache and noun checks and read as passed. A public checkout
+    holds no census."""
+    if not at_hook or baseline is not None or not (root / CENSUS_BASELINE).is_file():
+        return []
+    return [f"check_playpen.census_not_given: the hook did not pass {CENSUS_BASELINE} to its step"]
+
+
 def _check_registries(
     *, staged: bool, baseline: str | None = None, update: bool = False, at_hook: bool = False
 ) -> bool:
@@ -1060,7 +1073,8 @@ def _check_registries(
         return next(iter(carried([value], moves)), value) if isinstance(value, str) else value
 
     # A reference left at a moved name's old place, found before the rename lands.
-    found = problems(ROOT, changed) + moved_names(ROOT, staged=staged)
+    found = lost_census(baseline, at_hook=at_hook)
+    found += problems(ROOT, changed) + moved_names(ROOT, staged=staged)
     # The tests' ratchet against the registry this change started from: registering a new
     # private import by hand passes the scan above, never this (LAWS.md TE5, V16).
     ratchet = "config/registries/test-private.json"
@@ -1286,6 +1300,196 @@ def _check_boundaries(*, staged: bool, base_ref: str = "develop") -> bool:
     return not found
 
 
+def _added_public_lines(patch: str) -> dict[str, dict[int, str]]:
+    """Read only additions from Git's zero-context patch, with their index paths and lines."""
+    added: dict[str, dict[int, str]] = {}
+    path = None
+    header = False
+    number = 0
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            header, path, number = True, None, 0
+        elif header and line.startswith("+++ "):
+            name = line[4:].removesuffix("\t")
+            if name.startswith('"'):
+                name = ast.literal_eval("b" + name).decode("utf-8")
+            path = name.removeprefix("b/")
+            header = False
+        elif path and (hunk := re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)):
+            number = int(hunk[1])
+        elif path and number and line.startswith("+"):
+            added.setdefault(path, {})[number] = line[1:]
+            number += 1
+    return added
+
+
+def _public_line_parents() -> list[str]:
+    """Read merge parents from Git's checkout marker, without spawning Git for ordinary commits."""
+    directory = ROOT / os.environ.get("GIT_DIR", ".git")
+    if directory.is_file():
+        marker = directory.read_text(encoding="utf-8").strip().removeprefix("gitdir: ")
+        directory = directory.parent / marker
+    try:
+        return (directory / "MERGE_HEAD").read_text(encoding="ascii").split()
+    except FileNotFoundError:
+        return []
+
+
+def _public_patch(*args: str) -> str:
+    """Read Git's patch as bytes so the export can decide which staged blobs are text."""
+    result = _quiet_run(("git", *args), cwd=ROOT, check=True, capture_output=True)
+    return cast(bytes, result.stdout).decode("utf-8", "surrogateescape")
+
+
+def _keep_review_dispositions() -> frozenset[str]:
+    """Read the release owner's declaration without starting its export command."""
+    workshop = workshop_root(Path(__file__).resolve().parents[1])
+    if workshop is None:
+        raise ValueError("public-lines: the release review policy is unavailable")
+    policy = workshop / "tools" / "public_export.py"
+    for statement in ast.parse(policy.read_text(encoding="utf-8")).body:
+        match statement:
+            case ast.Assign(
+                targets=[ast.Name(id="KNOWN_KEEP_DISPOSITIONS")],
+                value=ast.Call(func=ast.Name(id="frozenset"), args=[values], keywords=[]),
+            ):
+                types = ast.literal_eval(values)
+                if isinstance(types, set) and types and all(isinstance(one, str) for one in types):
+                    return frozenset(types)
+    raise ValueError("public-lines: the release review policy has no keep-disposition declaration")
+
+
+def _check_public_lines() -> bool:
+    """Judge added staged lines by the export's prior path decisions and current text rules."""
+    from devtools.architecture.git_inputs import read_blobs
+    from release.public_manifest import (
+        REVIEW_RECORD,
+        _unique_review_object,
+        attach_reviews,
+        classify,
+        content_keys,
+        declared_private,
+        default_public_config,
+        project_added_lines,
+        public_line_candidates,
+        scan_public,
+    )
+
+    started = perf_counter()
+    ledger = f"{LEDGER}:{REVIEW_RECORD}"
+    staged_review = f":{REVIEW_RECORD}"
+    current_review = f"develop:{REVIEW_RECORD}"
+    diff = (
+        "-c",
+        "core.quotePath=true",
+        "diff",
+        "--cached",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--text",
+        "--no-color",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--find-renames",
+        "--diff-filter=AMRT",
+        "--unified=0",
+        "--inter-hunk-context=0",
+    )
+    layout = ":config/package-architecture.json"
+    with ThreadPoolExecutor(max_workers=3) as readers:
+        policies = readers.submit(read_blobs, [ledger, current_review, staged_review, layout], ROOT)
+        paths = readers.submit(_git_text, "ls-files", "-z")
+        added = _added_public_lines(_public_patch(*diff))
+        for parent in _public_line_parents():
+            other = _added_public_lines(_public_patch(*diff, parent, "--"))
+            added = {
+                path: {number: line for number, line in lines.items() if number in other[path]}
+                for path, lines in added.items()
+                if path in other
+            }
+            added = {path: lines for path, lines in added.items() if lines}
+
+        records = policies.result(timeout=STEP_SECONDS)
+        if ledger not in records:
+            present = _quiet_run(("git", "show-ref", "--exists", LEDGER), cwd=ROOT)
+            if staged_review in records or present.returncode != 2:
+                print(f"PUBLIC_LINES public scan ledger missing: {ledger}", file=sys.stderr)
+                return False
+            print("PUBLIC_LINES SKIP public checkout has no private export registry", flush=True)
+            return True
+        if not added:
+            print(f"PLAYPEN_GATE_TIMING public-lines {perf_counter() - started:.3f}s", flush=True)
+            return True
+
+        held = json.loads(records[ledger], object_pairs_hook=_unique_review_object)
+        decisions = {row["path"]: row["kind"] for row in held["files"]}
+        tracked = set(paths.result(timeout=STEP_SECONDS).split("\0")) - {""}
+        prior_private = {path for path, kind in decisions.items() if kind == "PRIVATE"} & tracked
+        possible = public_line_candidates(added, prior_private | added.keys(), tracked)
+        if not possible:
+            print(f"PLAYPEN_GATE_TIMING public-lines {perf_counter() - started:.3f}s", flush=True)
+            return True
+        # Changed JSON documents and tests can change private-by-content authority.
+        typed = {
+            path
+            for path in added
+            if path.endswith(".json") or (path.startswith("tests/") and path.endswith(".py"))
+        }
+        raw = read_blobs([f":{path}" for path in possible | typed], ROOT)
+    if layout in records:
+        raw[layout] = records[layout]
+    blobs = {spec[1:]: value.encode("utf-8", "surrogateescape") for spec, value in raw.items()}
+    declared = declared_private(blobs)
+    config = default_public_config(added)
+    static = {path: classify(path, set(), set(), config, declared=declared)[0] for path in added}
+    # Current intrinsic private declarations take precedence over the previous export.
+    public = {
+        path
+        for path in possible
+        if static[path] == "PUBLIC"
+        or (static[path] == "UNSETTLED" and decisions.get(path) == "PUBLIC")
+    }
+    private = prior_private - public
+    private.update(path for path, kind in static.items() if kind == "PRIVATE")
+    rows = [{"path": p, "kind": "PRIVATE"} for p in sorted(private)]
+    locations: dict[str, dict[int, dict[int, int]]] = {}
+    for path in sorted(public):
+        blobs[path], locations[path] = project_added_lines(
+            path, blobs[path], private, tracked, added[path]
+        )
+        rows.append({"path": path, "kind": "PUBLIC"})
+
+    findings, _ = scan_public(blobs, rows, added=locations, tracked=tracked)
+    if findings:
+        content_keys(findings, blobs)
+        audit = {"findings": findings, "source_sha": "the staged change"}
+        attach_reviews(audit, held, ROOT, blobs, policy_reviewer=True)
+        if any("review" not in row for row in findings):
+            for raw_review in dict.fromkeys(
+                records[key] for key in (current_review, staged_review) if key in records
+            ):
+                verification = json.loads(raw_review, object_pairs_hook=_unique_review_object)
+                attach_reviews(audit, verification, ROOT, blobs, policy_reviewer=True)
+    reviewed = any(
+        "review" in row and row["review"].get("reviewer") != "reserved-example-domain-policy"
+        for row in findings
+    )
+    keep = _keep_review_dispositions() if reviewed else frozenset()
+    refused = [
+        row
+        for row in findings
+        if row.get("review", {}).get("reviewer") != "reserved-example-domain-policy"
+        and row.get("review", {}).get("disposition") not in keep
+    ]
+    for row in refused:
+        source = locations[row["path"]][row["line"]]
+        column = row.get("column", 0)
+        original = source[max((one for one in source if one <= column), default=min(source))]
+        print(f"PUBLIC_LINES {row['path']}:{original}: {row['rule']}", flush=True)
+    print(f"PLAYPEN_GATE_TIMING public-lines {perf_counter() - started:.3f}s", flush=True)
+    return not refused
+
+
 def _check_import_contracts() -> bool:
     """The package import law (levels, peers and retired owners) by import-linter and Ruff, built
     from config/package-architecture.json. The built configs and logs go in a folder of this
@@ -1331,7 +1535,11 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     sys.path.insert(0, str(ROOT / "src"))
     try:
         from devtools.architecture.git_inputs import read_blobs
-        from devtools.pipeline.stage import undeclared_inputs, undeclared_tree_readers
+        from devtools.pipeline.stage import (
+            undeclared_inputs,
+            undeclared_tree_readers,
+            with_helpers,
+        )
     finally:
         sys.path.pop(0)
 
@@ -1360,14 +1568,18 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     if tests_to_read:
         list_files = ("ls-files",) if staged else ("ls-tree", "-r", "--name-only", "HEAD")
         tracked = _git_text("-c", "core.quotepath=off", *list_files).splitlines()
-    specs = {f"{revision}:{path}": path for path in tracked if path in tests_to_read}
-    readers = {
-        specs[spec]: text for spec, text in read_blobs(list(specs), ROOT, timeout=60).items()
-    }
-    if len(readers) != len(specs):
+
+    def read(paths: list[str]) -> dict[str, str]:
+        specs = {f"{revision}:{path}": path for path in paths}
+        found = read_blobs(list(specs), ROOT, timeout=60) if specs else {}
+        return {specs[spec]: text for spec, text in found.items()}
+
+    readers = read(wanted := [path for path in tracked if path in tests_to_read])
+    if len(readers) != len(wanted):
         print("STRUCTURAL cannot read the staged tree readers", flush=True)
         return False
-    if missing := undeclared_tree_readers(readers, policy):
+    seen = undeclared_tree_readers(with_helpers(readers, tracked, read), policy)
+    if missing := tuple(node for node in seen if node.partition("::")[0] in readers):
         for node in missing:
             print(
                 f"test_size.reach_undeclared: {node}: declare reach in test-sizes.json",
@@ -2198,6 +2410,15 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
 
     only = args.only is not None  # one step, as a child of the concurrent guard below
     hook = args.hook and args.staged and not only
+    if hook or (args.hook and args.staged and args.only == "public-lines"):
+        sys.path.insert(0, str(ROOT / "src"))
+        try:
+            if static_refusals([("public-lines", _check_public_lines)]):
+                return 1
+        finally:
+            sys.path.pop(0)
+        if only:
+            return 0
     if hook and args.registry_baseline is None and (ROOT / CENSUS_BASELINE).is_file():
         # its steps' children read it from the environment, as an explicit baseline is read
         args.registry_baseline = os.environ["ALPHALATTICE_REGISTRY_BASELINE"] = CENSUS_BASELINE

@@ -1,0 +1,59 @@
+{
+ "title": {
+  "en": "Overlapping returns",
+  "zh": "重叠收益"
+ },
+ "names": {
+  "en": [
+   "overlapping windows",
+   "Newey-West",
+   "holding period",
+   "standard error"
+  ],
+  "zh": [
+   "重叠窗口",
+   "标准误"
+  ]
+ },
+ "claim": {
+  "en": "Windows that share days are not separate observations. A plain t-test over them finds effects that are not there.",
+  "zh": "共用交易日的窗口不是独立观测，直接做 t 检验，会得出并不存在的效应。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "With nothing to find, 21-day returns taken every day looked significant in 68 of 100 tests, against 5 in 100 for single days.",
+  "zh": "在没有任何效应的数据上，每天取一次 21 日收益，100 次检验中有 68 次显示显著；单日收益仅为 5 次。",
+  "by": [
+   "measured"
+  ]
+ },
+ "instead": {
+  "en": "Take windows that share no day, or a standard error made for the overlap; the second still found 12 in 100, so ask it for a higher bar.",
+  "zh": "使用互不重叠的窗口，或采用针对重叠修正的标准误；后者仍有 12 次误报，应相应提高临界值。",
+  "by": [
+   "measured"
+  ]
+ },
+ "fails": {
+  "en": "One-day returns, and windows that start after the last has ended. The overlap leaves the average itself unbiased; only its certainty is overstated.",
+  "zh": "单日收益，以及前后不重叠的窗口，不受影响。重叠不改变均值本身，只是夸大了它的可信度。"
+ },
+ "against": {
+  "en": "Overlap can be handled as well as avoided: a transformed regression keeps every observation and was more reliable in simulation than the usual corrections.",
+  "zh": "重叠也可以处理，不必回避：对回归做变换后可保留全部观测，模拟中比常用修正更可靠。",
+  "by": [
+   "britten"
+  ]
+ },
+ "measured": {
+  "en": "20,000 simulated histories of 756 days with no effect, two-sided at 1.96: 21-day windows every day 67.5%, with Newey-West errors at 20 lags 12.3%, every 21st day 5.9%, single days 5.1%.",
+  "zh": "模拟 20,000 段各 756 天、不含任何效应的历史，双侧临界值 1.96：每日取 21 日窗口，误报率 67.5%；采用 20 阶 Newey-West 标准误，12.3%；每 21 天取一次，5.9%；单日收益，5.1%。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

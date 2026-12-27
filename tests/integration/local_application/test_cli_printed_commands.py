@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -328,6 +329,7 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     """Printed requests preserve their typed values when the client reads them back."""
     if spelling == "relay":
         _assert_the_same_relay_for_a_compact_id(tmp_path)
+        _assert_nested_readback(tmp_path, monkeypatch)
         return
     if spelling != "printed":
         _assert_the_typed_id_readback(tmp_path, spelling)
@@ -527,6 +529,61 @@ def _assert_the_typed_id_readback(tmp_path, spelling):
         for operation in operations
         for field in fields.intersection(table["fields"][operation]["allowed"])
     }
+
+
+def _assert_nested_readback(tmp_path, monkeypatch):
+    """Keep an authored id beside an issued id, even when their strings have the same shape."""
+    from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
+    from alphalattice.interface.local_application import operations
+
+    task = str(uuid4())
+    receipt = "blake3:" + "c" * 64
+    ledger = ReferenceLedger(tmp_path)
+    ledger.record({"task_id": task, "expected_receipt_hash": receipt})
+    case = {
+        "operation": "EXPERIMENT_CURATE",
+        "task_id": task,
+        "experiment_curation": {
+            "expected_receipt_hash": receipt,
+            "choices": [{"factor_id": task}],
+            "limitations_acknowledged": [],
+        },
+    }
+    shown = client.short_references(case)
+    assert shown["experiment_curation"] == {
+        "expected_receipt_hash": receipt[:19],
+        "choices": [{"factor_id": task}],
+        "limitations_acknowledged": [],
+    }
+    line = command(shown, prefix=("alphalattice",), quoting="posix")
+    assert line is not None
+    parsed = request_of(shlex.split(line)[1:])
+    client.whole_references(parsed, tmp_path)
+    assert parsed == case
+
+    # No current request uses a typed reference inside an array of objects. Exercise the
+    # generated path and both ends of readback with a schema shaped like that array.
+    schema = full_request_document().model_json_schema()
+    choice = schema["$defs"]["FactorCurationChoice"]["properties"]
+    choice["task_id"] = {"type": "string", "format": "uuid"}
+    with patch.object(operations, "full_request_document") as document:
+        document.return_value.model_json_schema.return_value = schema
+        table = operations.table()
+    assert "experiment_curation.choices[].task_id" in table["references"]
+    assert "experiment_curation.choices[].factor_id" not in table["references"]
+    monkeypatch.setattr(client, "command_table", lambda: table)
+    case["experiment_curation"]["choices"] = [{"task_id": task, "factor_id": task}]
+    shown = client.short_references(case)
+    assert shown["experiment_curation"]["choices"] == [{"task_id": task[:12], "factor_id": task}]
+    client.whole_references(shown, tmp_path)
+    assert shown == case
+    ledger.record({"task_id": task[:-1] + ("1" if task[-1] == "0" else "0")})
+    case.pop("task_id")
+    with pytest.raises(
+        client.LocalResearchClientError, match=r"short_reference_ambiguous$"
+    ) as error:
+        client.whole_references(client.short_references(case), tmp_path)
+    assert error.value.short_reference["field"] == "experiment_curation.choices.0.task_id"
 
 
 def _assert_the_same_relay_for_a_compact_id(tmp_path):

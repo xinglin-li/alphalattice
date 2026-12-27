@@ -43,6 +43,7 @@ from alphalattice.foundation.feature_engine.contracts import (
 )
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
@@ -1055,6 +1056,9 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
             )
             ruled = _json(live, "/api/workspace/data-issues")
             assert all(row["settled_by_rule"] for row in ruled["recorded_decisions"])
+            for row in ruled["recorded_decisions"]:
+                assert list(row["companies"]) == list(row["subjects"].values()), "named"
+                assert row["sessions"], "the days whose prices were asked of"
             assert ruled["left_out"] == [], "a kept move changed nobody's result"
             assert ruled["issues"] == [], ruled["issues"]
             disclosed = ruled["decided_by_rule"]
@@ -1175,7 +1179,7 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
         """The rule's rows: the listings whose whole history was read, and the others."""
         issues = _json(live, "/api/workspace/data-issues")
         assert issues["issues"] == []
-        rows = issues["decided_by_rule"]["decided"]
+        rows = (issues["decided_by_rule"] or {"decided": []})["decided"]  # None: it decided none
         audits = {row["symbol"] for row in rows if row["option_id"] == "full_history_audit"}
         return audits, [row for row in rows if row["option_id"] != "full_history_audit"]
 
@@ -1186,9 +1190,8 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
         _json(live, "/api/data-update/confirm", method="POST", payload=request)
         status = ended(live, _json(live, "/api/data-update/run", method="POST", payload=request))
         assert status["lifecycle"] == "SUCCEEDED", status
-        # This source's prices are not the seed's, so its first day restates every member.
-        restated, others = decided(live)
-        assert (restated, others) == (set(QUARANTINE_SYMBOLS), [])
+        # The list taken names each member by the ticker it had, so its audit stands: none is new.
+        assert decided(live) == (set(), [])
     assert members().listing_for_symbol("NEWA") is None
 
     for day, aside, fetched_twice in ((1, True, 1), (2, False, 0)):
@@ -1200,7 +1203,7 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
             status = ended(live, _run_by_schedule(live, monkeypatch, plan["plan_hash"]))
             assert status["lifecycle"] == "SUCCEEDED", status
             audits, (row,) = decided(live)
-            assert audits == restated, "a later day read a whole history again"
+            assert audits == set(), "a day read a whole history again"
             through = _json(live, "/api/data-update")["inputs"]["panel_through"]
         assert through == (NOW.date() + timedelta(days=day)).isoformat()
         assert (row["symbol"], row["option_id"]) == (bad, "recoverable_quarantine")
@@ -1221,6 +1224,60 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
         assert sum(count > 1 for count in asked.values()) == fetched_twice, asked
 
 
+@pytest.mark.private_data  # it updates its copy's market data
+@pytest.mark.proves("data_platform.a_decided_row_never_stops_the_next_day")
+@pytest.mark.parametrize("resumed", [True, False], ids=["resumed-that-day", "left-until-the-next"])
+def test_a_person_is_asked_once_about_one_refused_row(
+    quarantine_scale_seed, tmp_path, monkeypatch, resumed
+):
+    """Two companies pay 45% of their close on one day and the person sets one aside: the rerun, a
+    Host started since, asks about the other alone. On the next day its source has corrected the
+    other, and the first one's same row stops nothing. Once it is set aside no more, it is asked."""
+    workspace, boot = _quarantine_review_workspace(
+        quarantine_scale_seed, tmp_path, monkeypatch, anomaly="paid"
+    )
+    decided, other = QUARANTINE_SYMBOLS[:2]
+    boot.paid.update({decided: 0.45, other: 0.45})
+    market = MarketDataRepository(workspace)
+
+    def day(live):
+        """The day's update, run to its end or its stop, and the companies it asks about."""
+        plan = _json(live, "/api/data-update/plan", method="POST", payload={})
+        _, status = run_update_to_status(live, {"update_plan_hash": plan["plan_hash"]})
+        issues = _json(live, "/api/workspace/data-issues")
+        waiting = [i["case"] for i in issues["issues"] if i["status"] == "AWAITING_CHOICE"]
+        asked = [one for case in waiting for one in case["listing_ids"]]
+        return status["latest_failure_code"], sorted(symbols[one] for one in asked), issues
+
+    listed = market.current_quality_filtered_research_manifest(
+        market_profile_id="us-current-index-research"
+    )
+    symbols = {item.listing_id: item.symbol for item in listed.listings}
+    review = "data.truth_review_required"
+    with boot() as live:
+        assert day(live)[:2] == (review, sorted((decided, other)))
+        _confirm_quarantine(live, listed.listing_for_symbol(decided).listing_id)
+    if resumed:
+        with boot() as live:
+            assert day(live)[:2] == (review, [other])
+    del boot.paid[other]
+    with boot(NOW + timedelta(days=1)) as live:
+        code, asked, issues = day(live)
+        assert (code, asked) == (None, [])
+        assert [row["symbols"] for row in issues["left_out"]] == [[decided]]
+    panel = PanelStateRepository(market.database, market_data=market)
+    (standing,) = panel.active_listing_quarantines(
+        listed.revision_sha256, include_profile_history=True
+    )
+    panel.clear_listing_quarantine(
+        quarantine_hash=standing.quarantine_hash,
+        qualification_receipt_hash=fixture_digest("taken back"),
+        cleared_at=NOW + timedelta(days=1, hours=1),
+    )
+    with boot(NOW + timedelta(days=2)) as live:
+        assert day(live)[:2] == (review, [decided])
+
+
 def _run_by_schedule(live, monkeypatch, plan):
     """Run a planned update as the person's daily schedule runs its own day."""
     automation = live.operations.automation
@@ -1236,8 +1293,9 @@ def _run_by_schedule(live, monkeypatch, plan):
 def _quarantine_review_workspace(
     seed, tmp_path, monkeypatch, *, anomaly="single_session", ruled=False
 ):
-    """Double one day's prices or keep the jump as a standing level shift; unless `ruled`, the
-    workspace configures no rule, so each case asks for a choice."""
+    """Double one day's prices or keep the jump as a standing level shift, or have the listings
+    `boot.paid` names pay that share of their close on the first day; unless `ruled`, the workspace
+    configures no rule, so each case asks for a choice."""
 
     workspace = tmp_path / "quarantine-workspace"
     admitted(shutil.copytree(seed, workspace))
@@ -1255,7 +1313,7 @@ def _quarantine_review_workspace(
 
     def with_unexplained_move(symbol):
         rows = bars(symbol)
-        if symbol != QUARANTINE_SYMBOLS[0]:
+        if symbol != QUARANTINE_SYMBOLS[0] or anomaly == "paid":
             return rows
         cutoff = NOW.date()
         return [
@@ -1266,6 +1324,22 @@ def _quarantine_review_workspace(
         ]
 
     monkeypatch.setattr(provider, "bars_for", with_unexplained_move)
+    paid, actions = {}, provider.actions
+
+    def with_payment(item, listing_id):
+        events = actions(item, listing_id)
+        if item.symbol not in paid:
+            return events
+        close = next(row.close for row in bars(item.symbol) if row.session == NOW.date())
+        cash = round(close * paid[item.symbol], 2)
+        return (
+            *events,
+            CorporateActionEvent(
+                listing_id, provider.name, NOW.date(), "CASH_DIVIDEND", cash_amount=cash
+            ),
+        )
+
+    monkeypatch.setattr(provider, "actions", with_payment)
 
     def boot(clock=NOW):
         return LocalPortfolioWebSession(
@@ -1279,13 +1353,14 @@ def _quarantine_review_workspace(
             clock=lambda: clock,
         )
 
-    boot.provider = provider  # type: ignore[attr-defined]
+    boot.provider, boot.paid = provider, paid  # type: ignore[attr-defined]
     return workspace, boot
 
 
-def _confirm_quarantine(live):
-    """The person sets the first open case's stock aside on the page's own route."""
-    case = _json(live, "/api/workspace/data-issues")["issues"][0]["case"]
+def _confirm_quarantine(live, listing_id=None):
+    """The person sets the first open case's stock, or this one, aside on the page's own route."""
+    cases = [issue["case"] for issue in _json(live, "/api/workspace/data-issues")["issues"]]
+    case = next(c for c in cases if listing_id is None or c["listing_ids"] == [listing_id])
     option = next(v for v in case["options"] if v["option_id"] == "recoverable_quarantine")
     choice = {
         "data_issue_case_token": case["case_token"],
@@ -1351,8 +1426,6 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
     standing_quarantine_seed, tmp_path, monkeypatch, day_two
 ):
     """A standing quarantine is continued across an unchanged anomaly and not otherwise."""
-
-    from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 
     day_one, day_two_clock = NOW, NOW + timedelta(days=1)
     source, metadata = standing_quarantine_seed

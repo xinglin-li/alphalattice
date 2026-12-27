@@ -420,6 +420,8 @@ class FoldReadings:
         reading = self.readings[candidate_id]
         reading.rank_ics.extend(metric.session_rank_ics)
         reading.too_few_names += metric.too_few_names
+        fewest = [n for n in (reading.fewest_names, metric.fewest_names) if n is not None]
+        reading.fewest_names = min(fewest, default=None)
         if self.progress is not None:
             self.progress.record_candidate_fold(candidate_id=candidate_id, metric=metric, **facts)
 

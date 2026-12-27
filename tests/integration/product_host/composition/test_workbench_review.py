@@ -78,9 +78,10 @@ def _subject(day):
     return SimpleNamespace(update_task_id=TASKS[day], update_publication_hash=day)
 
 
-def _host(listed, opened, decided=None, floor=None):
+def _host(listed, opened, *, now=NOW, opens=NOW + timedelta(hours=1), published=NOW):
     """A Host whose review store answers any name with a review of Monday's book, over what
-    History lists; each book it opens says its own day."""
+    History lists; each book it opens says its own day. The review's Evidence ran out a minute
+    before `NOW`."""
 
     def read(name):
         opened.append(name)
@@ -89,16 +90,19 @@ def _host(listed, opened, decided=None, floor=None):
             model_dump=lambda mode: {},
             update_subject=_subject("mon"),
             experiment_subject=None,
+            published_at=published,
             **sealed,
         )
         expires = SimpleNamespace(
-            model_dump=lambda mode: {}, evidence_expires_at=NOW - timedelta(minutes=1)
+            model_dump=lambda mode: {},
+            evidence_as_of=NOW - timedelta(days=1),
+            evidence_expires_at=NOW - timedelta(minutes=1),
         )
         return SimpleNamespace(
             publication=document, dossier=document, recommendation=expires, receipt=document
         )
 
-    schedule = SimpleNamespace(entry_open_at=NOW + timedelta(hours=1))
+    schedule = SimpleNamespace(entry_open_at=opens)
     review = reviewer(
         review_publications=SimpleNamespace(read=read),
         _selector_for_dossier=lambda _dossier: _selector("mon"),
@@ -116,7 +120,7 @@ def _host(listed, opened, decided=None, floor=None):
         )
 
     return SimpleNamespace(
-        dispatcher=SimpleNamespace(serving_request=_nothing_held, clock=lambda: NOW),
+        dispatcher=SimpleNamespace(serving_request=_nothing_held, clock=lambda: now),
         goals=SimpleNamespace(store=None),
         workspace_session=SimpleNamespace(workspace=None),
         review=review,
@@ -225,6 +229,33 @@ def test_the_review_asked_for_is_the_one_opened(composed, listed, asked, shown):
     assert opened == [shown] and answer["publication"] == shown
     assert answer["selector"] == _selector("mon").request_fields()
     assert (answer["entry_passed"], answer["expired"]) == (False, True)
+
+
+@pytest.mark.proves("product_host.a_reviewed_day_is_never_asked_for_again_by_the_clock")
+@pytest.mark.parametrize(
+    ("published", "now", "passed", "says"),
+    [
+        pytest.param(-10, 0, False, "Passed, with reservations", id="the-day-between"),
+        pytest.param(-10, 47, False, "Passed, with reservations", id="before-the-open"),
+        pytest.param(-10, 49, True, "Passed, with reservations", id="after-the-open"),
+        pytest.param(-10, 24 * 9, True, "Passed, with reservations", id="nine-days-on"),
+        pytest.param(0, 1, False, "Review again", id="made-on-lapsed-evidence"),
+        pytest.param(0, 49, True, "Passed, with reservations", id="lapsed-after-the-open"),
+    ],
+)
+def test_a_review_stands_for_its_positions(composed, published, now, passed, says):
+    """Hours after its Evidence ran out a review still says what it came to, and to when it read."""
+    host = _host(
+        LISTED,
+        [],
+        now=NOW + timedelta(hours=now),
+        opens=NOW + timedelta(hours=48),
+        published=NOW + timedelta(hours=published),
+    )
+    answer = read_workbench_review(host, {"language": ["en"]})
+    assert (answer["says"], answer["entry_passed"]) == (says, passed)
+    assert answer["expired"] is (published == 0)
+    assert "2026-12-20 19:00" in answer["read_to"]
 
 
 @pytest.mark.proves("product_host.the_review_pages_open_the_review_asked_for")

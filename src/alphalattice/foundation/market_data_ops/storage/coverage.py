@@ -11,7 +11,25 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
+    from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
+
     from .duckdb import MarketDataRepository
+
+
+def every_listing(market: MarketDataRepository, profile: MarketProfile) -> dict[str, str]:
+    """Each listing this workspace has held of a market, by its provider's newest symbol for it,
+    one that has left the list included."""
+    with market.database.read_transaction() as connection:
+        rows = connection.execute(
+            """
+            SELECT provider_symbol, listing_id
+            FROM listing l JOIN provider_symbol_mapping p USING (listing_id)
+            WHERE l.market_profile_id = ? AND p.provider = ?
+            QUALIFY row_number() OVER (PARTITION BY listing_id ORDER BY effective_from DESC) = 1
+            """,
+            [profile.market_profile_id, profile.provider],
+        ).fetchnumpy()
+    return dict(zip(rows["provider_symbol"].tolist(), rows["listing_id"].tolist(), strict=True))
 
 
 def written(market: MarketDataRepository) -> tuple[object, ...]:
@@ -26,23 +44,30 @@ def written(market: MarketDataRepository) -> tuple[object, ...]:
 
 def unqualified(
     market: MarketDataRepository, market_profile_id: str
-) -> dict[str, tuple[str, int | None]]:
-    """Each listing whose prices did not qualify, by its symbol: the code of why, and how many
-    sessions its newest qualification saw a price on, None where none was counted."""
+) -> dict[str, tuple[str, int | None, date | None]]:
+    """Each listing whose prices did not qualify, by its symbol: the code of why, how many
+    sessions its newest qualification saw a price on and the last session it read, None where
+    none was counted."""
     with market.database.read_transaction(bind_relations=False) as connection:
         rows = connection.execute(
             """
             SELECT l.display_symbol, q.summary, (
                 SELECT arg_max(a.observed_sessions, a.evaluated_at)
                 FROM current_universe_quality_admission a WHERE a.listing_id = q.listing_id
-            ) AS observed
+            ) AS observed, (
+                SELECT arg_max(o.as_of_session, a.evaluated_at)
+                FROM current_universe_quality_admission a
+                JOIN current_universe_onboarding o USING (onboarding_id)
+                WHERE a.listing_id = q.listing_id
+            ) AS through
             FROM data_quality q JOIN listing l USING (listing_id)
             WHERE l.market_profile_id = ? AND q.quality_state <> 'READY'
             """,
             [market_profile_id],
         ).fetchnumpy()
+    through = rows.pop("through").astype("datetime64[D]").tolist()
     symbols, codes, observed = (column.tolist() for column in rows.values())
-    return dict(zip(symbols, zip(codes, observed, strict=True), strict=True))
+    return dict(zip(symbols, zip(codes, observed, through, strict=True), strict=True))
 
 
 def actions_read_through(

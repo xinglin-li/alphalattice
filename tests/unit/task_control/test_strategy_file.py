@@ -7,17 +7,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from alphalattice.control.task_control.authored_file import keep, kept, refusal_words
 from alphalattice.control.task_control.strategy_file import (
+    STRATEGY,
     StrategyFile,
     checked_shares,
-    keep,
-    kept,
     read_strategy,
-    refusal_words,
     require_past_days,
     within_limit,
 )
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.control.task_control.strategy_learning import Learns
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import (
     cap_and_renormalise,
 )
@@ -63,8 +63,8 @@ def test_a_file_is_read_as_it_says_without_running_it() -> None:
         pytest.param("positions(day)", "positions(day, book)", 8, "one argument", id="two-asked"),
         pytest.param("def positions", "def position", None, "def positions(day)", id="misnamed"),
         pytest.param("return {}", "return {", 9, "not Python", id="broken-line"),
-        pytest.param("0.06", '0.06\nfit_every = "quarter"', 6, "not learn yet", id="paced-fit"),
-        pytest.param("def pos", "def fit(day):\n    ...\ndef pos", 8, "not learn yet", id="a-fit"),
+        pytest.param("0.06", '0.06\nfit_every = "quarter"', None, "no `def fit", id="no-fit"),
+        pytest.param("def pos", "def fit(day):\n    ...\ndef pos", 8, "how often", id="no-pace"),
         pytest.param("name =", "\x00name =", None, "not Python", id="no-text"),
     ],
 )
@@ -86,13 +86,13 @@ def test_only_the_bytes_that_were_kept_are_given_back(tmp_path: Path) -> None:
     checked: StrategyFile = read_strategy(FILE.encode())
     path = keep(tmp_path / "checked", checked)
 
-    assert kept(path.parent, checked.hash) == checked
+    assert kept(path.parent, checked.hash, STRATEGY) == checked
     assert [file.name for file in path.parent.iterdir()] == [path.name]
     with pytest.raises(StrategyRefused, match=r"strategy_file\.not_checked"):
-        kept(path.parent, read_strategy(FILE.encode() + b"\n").hash)
+        kept(path.parent, read_strategy(FILE.encode() + b"\n").hash, STRATEGY)
     path.write_bytes(FILE.encode() + b"\n")
     with pytest.raises(StrategyRefused, match=r"strategy_file\.not_checked"):
-        kept(path.parent, checked.hash)
+        kept(path.parent, checked.hash, STRATEGY)
 
 
 @pytest.mark.proves("task_control.a_strategy_answers_a_share_for_each_listed_name")
@@ -235,7 +235,52 @@ def test_every_refusal_of_a_strategy_says_where_and_what_to_change() -> None:
     """A refusal names the file's line, the day it was asked for, what it met and the change."""
     refused = StrategyRefused("task_control.strategy_read_refused", "D:/prices/day.csv", 12)
 
-    words = refusal_words(refused, "strategies/mine.py")
+    words = refusal_words(refused, "strategies/mine.py", STRATEGY)
 
     assert words["what"] == "strategies/mine.py line 12: it opened D:/prices/day.csv"
     assert "take the value from `day`" in words["change"]
+
+
+LEARNS = FILE.replace("0.06", '0.06\nfit_every = "quarter"') + (
+    "\n\ndef fit(day):\n    x, y = day.learn(sessions=1260, ahead=21)\n    return y.mean()\n"
+)
+
+
+@pytest.mark.proves("task_control.a_strategy_file_says_how_it_learns_without_running")
+@pytest.mark.parametrize(
+    ("pace", "read"), [('"quarter"', "quarter"), ("63", 63)], ids=["quarter", "sessions"]
+)
+def test_a_file_says_how_it_learns_without_running(pace: str, read: str | int) -> None:
+    """Its pace, and how much its fit asks for, stand in its text; a file without fit has none."""
+    learns = read_strategy(LEARNS.replace('"quarter"', pace).encode()).learns
+
+    assert learns == Learns(read, 1260, 21) and learns.needed == 1281
+    assert read_strategy(FILE.encode()).learns is None
+
+
+@pytest.mark.proves("task_control.a_strategy_file_says_how_it_learns_without_running")
+@pytest.mark.parametrize(
+    ("said", "instead", "line", "words"),
+    [
+        pytest.param('"quarter"', '"month"', None, "from 21 to 252", id="another-word"),
+        pytest.param('"quarter"', "20", None, "from 21 to 252", id="more-often-than-monthly"),
+        pytest.param("sessions=1260", "sessions=5 * 252", 14, "write its value", id="worked-out"),
+        pytest.param("sessions=1260", "sessions=2521", 14, "from 60 to 2520", id="too-many"),
+        pytest.param(", ahead=21", "", 14, "learn takes", id="no-horizon"),
+        pytest.param("ahead=21", "ahead=0", 14, "from 1 to 252", id="the-same-open"),
+        pytest.param("sessions=1260, ahead=21", "1260, 21", 14, "learn takes", id="unnamed"),
+        pytest.param("day.learn(sessions=1260, ahead=21)", "1, 2", 13, "asks once", id="never"),
+        pytest.param(
+            "return y.mean()", "day.learn(sessions=60, ahead=5)", 13, "asks once", id="twice"
+        ),
+        pytest.param("fit(day)", "fit(day, x)", 13, "fit takes one argument", id="two-asked"),
+    ],
+)
+def test_a_file_that_does_not_say_how_it_learns_is_refused(
+    said: str, instead: str, line: int | None, words: str
+) -> None:
+    """What a fit needs must be known before it runs, so each number is written out."""
+    with pytest.raises(StrategyRefused, match=r"strategy_file\.invalid") as refused:
+        read_strategy(LEARNS.replace(said, instead).encode())
+
+    assert words in refused.value.detail and refused.value.line == line

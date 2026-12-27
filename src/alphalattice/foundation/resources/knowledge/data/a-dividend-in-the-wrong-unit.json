@@ -1,0 +1,53 @@
+{
+ "title": {
+  "en": "A dividend in the wrong unit",
+  "zh": "单位错误的分红"
+ },
+ "names": {
+  "en": [
+   "dividend",
+   "yield",
+   "unit error"
+  ],
+  "zh": [
+   "分红",
+   "股息率",
+   "单位错误"
+  ]
+ },
+ "claim": {
+  "en": "A dividend can arrive a hundred times too large, when cents are read as dollars or a repair guesses wrongly.",
+  "zh": "分红数据可能被放大一百倍：美分被当作美元，或自动修复判断有误。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "One company shows a yield no company pays, and total returns jump on that day.",
+  "zh": "某公司出现不可能的股息率，总回报在当日跳升。"
+ },
+ "instead": {
+  "en": "Set each dividend beside the same day's close, hold back one above a quarter of it, and compare it with what the source first sent.",
+  "zh": "将每笔分红与当日收盘价对比，超过收盘价四分之一的暂停使用，并与数据源最初提供的数值核对。",
+  "by": [
+   "measured"
+  ]
+ },
+ "fails": {
+  "en": "A large special dividend can be real. The company's own announcement settles it.",
+  "zh": "大额特别分红可能属实，应以公司公告为准。"
+ },
+ "against": {
+  "en": "A smaller error of unit slips under any such line, as one in the wrong currency.",
+  "zh": "较小的单位错误，例如币种错误，会低于这一界限而不被发现。"
+ },
+ "measured": {
+  "en": "In one kept case a repair turned a dividend of 0.175 dollars into 17.50.",
+  "zh": "一个留存的案例中，自动修复把 0.175 美元的分红改成了 17.50 美元。",
+  "when": "2026-12"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

@@ -1,0 +1,7 @@
+{
+  "host_id": "agent",
+  "title": "agent",
+  "session_variable": "ALPHALATTICE_AGENT_SESSION",
+  "configuration": ".agents/settings.json",
+  "follow": "run this command in the foreground with --max-wait 90 and act on its printed answer, which leads with its step; at its cap, or if your shell ended it first, run the continuation or the read it prints, by the same Task id: the work goes on without you. Never save, cut or parse the answer"
+}

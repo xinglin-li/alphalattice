@@ -1,0 +1,46 @@
+{
+ "title": {
+  "en": "A benchmark that does not match",
+  "zh": "基准不匹配"
+ },
+ "names": {
+  "en": [
+   "benchmark",
+   "index",
+   "relative return"
+  ],
+  "zh": [
+   "业绩基准",
+   "对比基准",
+   "相对收益"
+  ]
+ },
+ "claim": {
+  "en": "A lead says only as much as its benchmark. Almost a third of US stock funds named one that did not match the style they held.",
+  "zh": "超额的意义取决于基准。近三分之一的美国股票型基金，其披露的基准与实际风格不符。",
+  "by": [
+   "sensoy"
+  ]
+ },
+ "ignored": {
+  "en": "Small or cheap companies are set against an index of large ones, and their style is reported as skill.",
+  "zh": "以大盘指数对比偏小盘或偏价值的组合，风格差异被当作能力。"
+ },
+ "instead": {
+  "en": "Hold the strategy against its own universe at equal weights, over the same days and costs, and show a market index beside it.",
+  "zh": "以策略自身股票池的等权基准对比，日期与成本一致，并同时列出市场指数。"
+ },
+ "fails": {
+  "en": "Where the question is the whole return, as whether a book beat cash, a simple benchmark is the right one.",
+  "zh": "若关心的是总收益，例如是否跑赢现金，应使用简单基准。"
+ },
+ "against": {
+  "en": "An equal-weight benchmark has a tilt of its own, to the smaller companies of the universe, so beating it and beating the index are two answers.",
+  "zh": "等权基准自身也有偏向，即偏向股票池中较小的公司，因此跑赢等权与跑赢指数是两个结论。"
+ },
+ "use": [
+  "strategy judge",
+  "analyze look"
+ ],
+ "checked": "2026-12-25"
+}

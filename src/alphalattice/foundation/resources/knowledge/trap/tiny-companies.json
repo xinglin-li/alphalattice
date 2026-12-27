@@ -1,0 +1,49 @@
+{
+ "title": {
+  "en": "Tiny companies carry the result",
+  "zh": "结果由微型公司支撑"
+ },
+ "names": {
+  "en": [
+   "microcap",
+   "small caps",
+   "equal weighting",
+   "size"
+  ],
+  "zh": [
+   "微型公司",
+   "小盘股",
+   "等权"
+  ]
+ },
+ "claim": {
+  "en": "Many patterns live in tiny companies. With their weight reduced, 65% of 452 published patterns fell short of a t-value of 1.96.",
+  "zh": "许多规律只存在于微型公司。降低其影响后，452 个已发表的规律中有 65% 的 t 值不足 1.96。",
+  "by": [
+   "hou20"
+  ]
+ },
+ "ignored": {
+  "en": "Equal weights give the smallest companies most of the say, and a return is reported that a real amount of money could not have earned.",
+  "zh": "等权使规模最小的公司占据主要影响，所报告的收益是实际资金无法取得的。"
+ },
+ "instead": {
+  "en": "Show the result by size, and once more weighted by market value. Leave out companies too small to trade in the amount meant.",
+  "zh": "按规模分组列示，并以市值加权再算一次；剔除规模过小、无法承载预定金额的公司。"
+ },
+ "fails": {
+  "en": "A universe of large companies only, as the members of a large-company index, has none of them.",
+  "zh": "股票池仅含大公司时不存在这一问题，例如大盘指数成分股。"
+ },
+ "against": {
+  "en": "Not every pattern lives there: those of net share issues, accruals and momentum were found in small and in large companies alike.",
+  "zh": "并非所有规律都依赖小公司：净股票发行、应计项目和动量，在大小公司中均有发现。",
+  "by": [
+   "fama08"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

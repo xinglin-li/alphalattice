@@ -42,7 +42,6 @@ from alphalattice.control.product_host.composition.task_recovery import (
     cancellation_pending,
     finished_stop,
     replan_offer,
-    resolved_read,
     settled_by,
     stop_detail,
     way_on,
@@ -121,6 +120,10 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             upgrade_overview,
         )
 
+        owed = tuple(t for t in tasks if t.lifecycle is TaskLifecycle.RECOVERY_REQUIRED)
+        attention = self.supervisor.attention(owed) if owed else {}
+        over = {t for t, fact in attention.items() if fact.resolution == "SUCCESSOR_SUCCEEDED"}
+        tasks = tuple(task for task in tasks if task.task_id not in over)
         return upgrade_overview(
             workspace=self.workspace_session.workspace,
             registry=self.workspace_session.task_control_registry,
@@ -298,7 +301,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         body.update({key: value for key, value in context.items() if key != "next_requests"})
         subject = cast(dict[str, object], context.get("next_requests") or {})
         way_on(body, way, offered, subject, snapshot.projection.lifecycle in _RECOVERY_SOURCES)
-        resolved_read(body, attention)
+        self._led_on(body, snapshot.task, attention)
         return body
 
     def _task_replan(self, task: TaskRecord, *, inputs: bool = True) -> dict[str, object] | None:
@@ -683,6 +686,10 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         way = self.review.next_install(way, task_id, code) if self.review else way
         task = self.workspace_session.task_control_registry.task(task_id)
         way = {**way, **self.goals.held_file_way(task)}
+        if code == "research_update.parent_advanced" and self.research_updates is not None:
+            published = self.research_updates.overtaken_positions(task)
+            if published:
+                return {**way, **published}
         request = self._task_replan(task) if replan is None else replan
         if request:
             offered = cast(dict[str, Any], way.get("next_requests") or {})

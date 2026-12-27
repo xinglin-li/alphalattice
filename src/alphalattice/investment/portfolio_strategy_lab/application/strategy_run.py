@@ -1,19 +1,25 @@
-"""One strategy's file asked for every day of a span, and what it answered kept as it goes.
+"""A file asked for every day of a span, and what it answered kept as it goes.
 
 `KeptAnswers` is a run's answers on the disk: one line a day, written before the day is filled, so
 no answer can follow from what the day then earned. A stopped run goes on after its last whole
-line. `FileRun` asks the file (`strategy_authoring.answer`) one day at a time in its own guarded
-child and speaks for it to the book (`StrategyBook`): the engine knows a name by its listing, the
-file by its symbol.
+line. `DaysRun` asks a file one day at a time in its own guarded child, whatever its kind: the
+engine knows a name by its listing, the file by its symbol. `FileRun` is a strategy's
+(`strategy_authoring.answer`) and speaks for it to the book (`StrategyBook`); a model's is
+`model_trial.ModelRun`.
 
 A file must answer a day from that day alone, or what a past run shows is not what a live day
 does. So a sample of its days, drawn across the whole span, is asked again in another order in a
-fresh child, holding what the part held then. One different answer refuses the file.
+fresh child, a strategy holding what its part held then. One different answer refuses the file.
+
+A file that learns makes every fit of the run first (`strategy_fits`), each on its own day and in a
+child of its own, and is then asked its days with what its last fit by each had returned. The fits
+are kept as the answers are.
 """
 
 from __future__ import annotations
 
 import json
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -25,12 +31,21 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
-from alphalattice.control.task_control.strategy_authoring import Asked, answer
+from alphalattice.control.task_control.authored_file import REMEMBERS, AuthoredFile
+from alphalattice.control.task_control.file_exam import Asked
+from alphalattice.control.task_control.strategy_authoring import answer
 from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_day import DayTable
-from alphalattice.control.task_control.strategy_file import REMEMBERS, StrategyFile
+from alphalattice.control.task_control.strategy_file import StrategyFile
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.foundation.feature_engine.runtime.strategy_days import ListOver, StrategyDay
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import (
+    Fit,
+    Learning,
+    RunFits,
+)
+from alphalattice.kernel.identity import blake3_filename
 
 ASKED_AGAIN: Final = 64
 """How many days of a run are asked again: a file that answers one day in twenty differently is
@@ -51,6 +66,9 @@ class KeptAnswers:
             now_us: The moment a run begun now reads its days at.
         """
         self.days: list[dict[str, Any]] = []
+        self.fits: list[Fit] = []
+        """The run's fits, all of them before its first day."""
+        self._folder = path.parent
         self.known_us = now_us
         """The moment the run's days are read at: its first start's."""
         whole = 0
@@ -59,7 +77,9 @@ class KeptAnswers:
             if not line.endswith(b"\n"):
                 break
             held = json.loads(line)
-            if number:
+            if number and "fit" in held:
+                self.fits.append(Fit.read(held["fit"]))
+            elif number:
                 self.days.append(held)
             elif held["run"] == dict(run):
                 self.known_us = held["known_us"]
@@ -77,6 +97,26 @@ class KeptAnswers:
         self.days.append({"day": day.isoformat(), "asked": dict(asked), "symbols": dict(symbols)})
         self._write(self.days[-1])
 
+    def keep_fit(self, fit: Fit, model: bytes | None) -> None:
+        """Keep a fit, and before it what it returned."""
+        if fit.model is not None and model is not None:
+            self._model(fit.model).write_bytes(model)
+        self._write({"fit": fit.document()})
+
+    def model(self, digest: str) -> bytes:
+        """What a kept fit returned.
+
+        Raises:
+            ValueError: The bytes on the disk are no longer the ones it returned.
+        """
+        held: tuple[bytes, str] = verified_bytes(self._model(digest))
+        if held[1] != digest:
+            raise ValueError("strategy_judge.kept_fit_changed")
+        return held[0]
+
+    def _model(self, digest: str) -> Path:
+        return self._folder / f"{blake3_filename(digest)}.fit"
+
     def _write(self, line: Mapping[str, Any]) -> None:
         self._file.write(json.dumps(line).encode() + b"\n")
         self._file.flush()
@@ -87,12 +127,13 @@ class KeptAnswers:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class _Asked:
-    """One day as the file was asked it, and what it answered."""
+class AskedDay:
+    """One day as a file was asked it, and what it answered."""
 
     table: DayTable
-    held: Mapping[str, float]
-    shares: Mapping[str, float]
+    held: Mapping[str, float] | None
+    """What the due part held, for a strategy."""
+    answered: Mapping[str, float]
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -142,8 +183,121 @@ def called_on(day: StrategyDay, held: Mapping[str, str]) -> dict[str, str]:
     return called
 
 
-class FileRun:
-    """One strategy's file over the sessions of a span, in order."""
+class DaysRun[F: AuthoredFile](ABC):
+    """One file over the sessions of a span, in order."""
+
+    def __init__(
+        self,
+        file: F,
+        sessions: Sequence[date],
+        days: ListDays,
+        kept: KeptAnswers,
+        scratch: Path,
+        *,
+        child: Callable[[bytes, Path], Asked],
+        learning: Learning | None = None,
+    ) -> None:
+        """Bind the file to its days.
+
+        Args:
+            file: The checked file.
+            sessions: Every session it is asked for, in order.
+            days: The days of the list the file names.
+            kept: The run's answers, with those of an earlier start of the same run.
+            scratch: The folder the file's children keep their own in.
+            child: Runs the file, behind its guard.
+            learning: When its fits are due and what they learn from, for a file that learns.
+        """
+        if (file.learns is None) != (learning is None):
+            raise ValueError("a file that learns needs its past days, and no other does")
+        self.file, self.sessions, self._kept = file, tuple(sessions), kept
+        self.fits = (
+            None
+            if learning is None
+            else RunFits(file, learning, kept.fits, kept.model, kept.keep_fit)
+        )
+        self._days, self._child, self._scratch = days, child, scratch
+        self._begun = len(kept.days)
+        """How many days an earlier start had answered."""
+        count = len(self.sessions)
+        self._again = np.random.default_rng(count).permutation(count)[:ASKED_AGAIN].tolist()
+        """The days asked again, in the order they are."""
+        self._drawn = frozenset(self._again)
+        self._asked: dict[int, AskedDay] = {}
+        """The drawn days as they were asked."""
+        self.over = ListOver.of(days.universe, days.members, self.sessions)
+        """The list it is asked about, over its sessions."""
+        self._reading: Iterator[StrategyDay] = iter(())
+        self._asking: Asked | None = None
+        self._owned = ExitStack()
+
+    @abstractmethod
+    def _answer(
+        self, child: Asked, day: DayTable, held: Mapping[str, float] | None
+    ) -> Mapping[str, float]:
+        """What a child answers a day, checked by its kind's own rules."""
+
+    @abstractmethod
+    def _as_answered(self, index: int, day: StrategyDay) -> AskedDay:
+        """A day an earlier start had answered, as it was asked then."""
+
+    def __enter__(self) -> Self:
+        """Make the fits still due, then start the file's child, unless every day is answered
+        already."""
+        if self.fits is not None:
+            self.fits.make(self._scratch, self._child)
+        if self._begun < len(self.sessions):
+            self._asking = self._owned.enter_context(self._child(self.file.source, self._scratch))
+            self._reading = self._days(self.sessions[self._begun :])
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """End the file's child."""
+        self._owned.close()
+
+    def _next(self, index: int) -> tuple[Asked, StrategyDay]:
+        """The next day to ask, with the child to ask and what its last fit by then returned."""
+        if self._asking is None or index != len(self._kept.days):
+            raise RuntimeError("a file's days are asked one after another")
+        checkpoint()
+        day = next(self._reading)
+        self._learned(self._asking, day.table.day)
+        return self._asking, day
+
+    def _learned(self, child: Asked, day: date) -> None:
+        """Give a child what the last fit by a day returned."""
+        if self.fits is not None:
+            child.model = self.fits.on(day)
+
+    def ask_again(self) -> int:
+        """Ask the drawn days again, in another order, in a fresh child.
+
+        Returns:
+            How many days were asked again.
+
+        Raises:
+            StrategyRefused: `strategy_check.remembers`, with the first day answered differently.
+        """
+        before = sorted(index for index in self._drawn if index < self._begun)
+        for index, day in zip(before, self._days([self.sessions[i] for i in before]), strict=True):
+            self._asked[index] = self._as_answered(index, day)
+        self._owned.close()  # one child at a time: the first has answered every day
+        with self._child(self.file.source, self._scratch) as fresh:
+            differs = []
+            for asked in map(self._asked.__getitem__, self._again):
+                checkpoint()
+                self._learned(fresh, asked.table.day)
+                if self._answer(fresh, asked.table, asked.held) != asked.answered:
+                    differs.append(asked.table.day)
+        if differs:
+            refused = StrategyRefused(REMEMBERS, "it answers this day differently when asked again")
+            refused.day = min(differs)
+            raise refused
+        return len(self._again)
+
+
+class FileRun(DaysRun[StrategyFile]):
+    """One strategy's file over the sessions of a span, each day told what its due part holds."""
 
     def __init__(
         self,
@@ -154,50 +308,16 @@ class FileRun:
         scratch: Path,
         *,
         symbols: Mapping[str, str] | None = None,
+        learning: Learning | None = None,
         child: Callable[[bytes, Path], Asked] = StrategyChild,
     ) -> None:
-        """Bind the file to its days.
-
-        Args:
-            strategy: The checked file.
-            sessions: Every session it is asked for, in order.
-            days: The days of the list the file names.
-            kept: The run's answers, with those of an earlier start of the same run.
-            scratch: The folder the file's children keep their own in.
-            symbols: What the file calls each name its book holds before the first of them.
-            child: Runs the file; its own guarded child when omitted.
-        """
-        self.strategy, self.sessions, self._kept = strategy, tuple(sessions), kept
-        self._days, self._child, self._scratch = days, child, scratch
-        self._begun = len(kept.days)
-        """How many days an earlier start had answered."""
-        count = len(self.sessions)
-        self._again = np.random.default_rng(count).permutation(count)[:ASKED_AGAIN].tolist()
-        """The days asked again, in the order they are."""
-        self._drawn = frozenset(self._again)
+        """Bind the file to its days, as `DaysRun` says, with what it calls each name its book
+        holds before the first of them (`symbols`)."""
+        super().__init__(strategy, sessions, days, kept, scratch, child=child, learning=learning)
         self._held: dict[int, tuple[Mapping[str, float], Mapping[str, str]]] = {}
         """What the part held on a drawn day answered before, and what each name was last called."""
-        self._asked: dict[int, _Asked] = {}
-        self.over = ListOver.of(days.universe, days.members, self.sessions)
-        """The list it is asked about, over its sessions."""
         self.symbols: dict[str, str] = dict(symbols or {})
         """What the file last called each name it held or asked for, by its listing."""
-        self._reading: Iterator[StrategyDay] = iter(())
-        self._asking: Asked | None = None
-        self._owned = ExitStack()
-
-    def __enter__(self) -> Self:
-        """Start the file's child, unless every day is answered already."""
-        if self._begun < len(self.sessions):
-            self._asking = self._owned.enter_context(
-                self._child(self.strategy.source, self._scratch)
-            )
-            self._reading = self._days(self.sessions[self._begun :])
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        """End the file's child."""
-        self._owned.close()
 
     def ask(self, index: int, held: Mapping[str, float]) -> Mapping[str, float]:
         """What the part due on a day holds from the next open, each name by its listing.
@@ -214,16 +334,13 @@ class FileRun:
             self.symbols |= line["symbols"]
             answered: Mapping[str, float] = line["asked"]
             return answered
-        if self._asking is None or index != len(self._kept.days):
-            raise RuntimeError("a strategy's days are asked one after another")
-        checkpoint()
-        day = next(self._reading)
+        child, day = self._next(index)
         called = called_on(day, {one: self.symbols[one] for one in held})
         told = {called[one]: share for one, share in held.items()}
         listing = {symbol: one for one, symbol in called.items()}
-        shares = answer(self._asking, day.table, told)
+        shares = self._answer(child, day.table, told)
         if index in self._drawn:
-            self._asked[index] = _Asked(day.table, told, shares)
+            self._asked[index] = AskedDay(day.table, told, shares)
         asked = {listing[name]: share for name, share in shares.items()}
         used = {one: called[one] for one in (*held, *asked)}
         new = {one: name for one, name in used.items() if self.symbols.get(one) != name}
@@ -231,40 +348,19 @@ class FileRun:
         self._kept.keep(day.table.day, asked, new)
         return asked
 
-    def ask_again(self) -> int:
-        """Ask the drawn days again, in another order, in a fresh child.
+    def _answer(
+        self, child: Asked, day: DayTable, held: Mapping[str, float] | None
+    ) -> Mapping[str, float]:
+        shares: dict[str, float] = answer(self.file, child, day, held or {})
+        return shares
 
-        Returns:
-            How many days were asked again.
-
-        Raises:
-            StrategyRefused: `strategy_check.remembers`, with the first day answered differently.
-        """
-        self._read_what_was_answered_before()
-        self._owned.close()  # one child at a time: the first has answered every day
-        with self._child(self.strategy.source, self._scratch) as fresh:
-            differs = []
-            for asked in map(self._asked.__getitem__, self._again):
-                checkpoint()
-                if answer(fresh, asked.table, asked.held) != asked.shares:
-                    differs.append(asked.table.day)
-        if differs:
-            refused = StrategyRefused(REMEMBERS, "it answers this day differently when asked again")
-            refused.day = min(differs)
-            raise refused
-        return len(self._again)
-
-    def _read_what_was_answered_before(self) -> None:
-        """Read again the drawn days an earlier start had answered."""
-        before = sorted(self._held)
-        for index, day in zip(before, self._days([self.sessions[i] for i in before]), strict=True):
-            held, symbols = self._held[index]
-            called, asked = called_on(day, symbols), self._kept.days[index]["asked"]
-            told, shares = (
-                {called[listing]: share for listing, share in book.items()}
-                for book in (held, asked)
-            )
-            self._asked[index] = _Asked(day.table, told, shares)
+    def _as_answered(self, index: int, day: StrategyDay) -> AskedDay:
+        held, symbols = self._held[index]
+        called, asked = called_on(day, symbols), self._kept.days[index]["asked"]
+        told, shares = (
+            {called[listing]: share for listing, share in book.items()} for book in (held, asked)
+        )
+        return AskedDay(day.table, told, shares)
 
 
-__all__ = ["ASKED_AGAIN", "FileRun", "KeptAnswers", "ListDays", "called_on"]
+__all__ = ["ASKED_AGAIN", "AskedDay", "DaysRun", "FileRun", "KeptAnswers", "ListDays", "called_on"]

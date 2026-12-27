@@ -1,0 +1,53 @@
+{
+ "title": {
+  "en": "Stocks that are hard to trade",
+  "zh": "低流动性股票"
+ },
+ "names": {
+  "en": [
+   "amihud_21",
+   "amihud_252",
+   "dollar_volume_21",
+   "dollar_volume_252",
+   "corwin_schultz_spread_21",
+   "illiquidity",
+   "bid-ask spread",
+   "session_dollar_volume"
+  ],
+  "zh": [
+   "流动性",
+   "非流动性",
+   "买卖价差",
+   "成交额"
+  ]
+ },
+ "claim": {
+  "en": "The gap between buying and selling price can be estimated from daily highs and lows, and for many patterns it decides whether anything is left.",
+  "zh": "买卖价差可由每日最高价和最低价估计；对许多规律而言，价差决定了是否还有剩余收益。",
+  "by": [
+   "corwin",
+   "novy16"
+  ]
+ },
+ "ignored": {
+  "en": "Paper gains gather in stocks where a real order would have moved the price.",
+  "zh": "账面收益集中在实际下单就会推动价格的股票上。"
+ },
+ "instead": {
+  "en": "Give the money traded a day for every holding, and the share of it a trade would be.",
+  "zh": "列出每只持仓的日成交额，以及交易占成交额的比例。"
+ },
+ "fails": {
+  "en": "Among the largest US companies the gaps are small, and other differences matter more.",
+  "zh": "在美国最大的公司中价差很小，其他差异更为重要。"
+ },
+ "against": {
+  "en": "An estimate from daily prices is no quoted spread. It serves to compare stocks and not to price a trade.",
+  "zh": "由日线估计的价差并非实际报价，适合比较股票，不适合为单笔交易定价。"
+ },
+ "use": [
+  "data ask",
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

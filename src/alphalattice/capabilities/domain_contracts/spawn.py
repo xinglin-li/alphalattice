@@ -116,6 +116,14 @@ def tree_memory(kind: str, leased: int | None = None) -> child_process.TreeMemor
     return child_process.TreeMemory(kind, budget, mode)
 
 
+def tree_budget(kind: str) -> int:
+    """The bytes a kind's own tree is registered to hold."""
+    budget = tree_memory(kind).budget_bytes
+    if budget is None:
+        raise ValueError(f"spawn.tree_memory_budget_invalid: {kind}")
+    return budget
+
+
 def kept_worker_bytes() -> int:
     """One kept worker's bytes, as registered beside the Host tree's budget
     (config/registries/process-budgets.json)."""

@@ -1,0 +1,48 @@
+{
+ "title": {
+  "en": "Winners that rose little by little",
+  "zh": "平稳上涨的动量"
+ },
+ "names": {
+  "en": [
+   "information_discreteness_252",
+   "momentum_consistency_252",
+   "momentum quality",
+   "frog in the pan"
+  ],
+  "zh": [
+   "动量质量",
+   "平稳上涨"
+  ]
+ },
+ "claim": {
+  "en": "Past winners that rose in many small steps went on rising. Those that rose in a few jumps did not, at the same past return.",
+  "zh": "过去涨幅相同，小步上涨的股票继续上涨，靠少数几次跳涨的则没有。",
+  "by": [
+   "da"
+  ]
+ },
+ "ignored": {
+  "en": "Two very different groups share one rank, and the weaker half dilutes the signal.",
+  "zh": "两类截然不同的股票排名相同，较弱的一半稀释了信号。"
+ },
+ "instead": {
+  "en": "Within the winners, compare those with smooth and with sudden gains, and test the two apart.",
+  "zh": "在强势股内部，将平稳上涨与突然上涨分开检验。"
+ },
+ "fails": {
+  "en": "It is a finding about momentum: by itself, a smooth path says nothing of direction.",
+  "zh": "这是关于动量的结论；仅有平稳的走势，并不说明方向。"
+ },
+ "against": {
+  "en": "The sudden group had more news coverage, so it may be the news and not the shape of the path that matters.",
+  "zh": "突然上涨的一组媒体报道更多，起作用的可能是消息，而非走势形态。",
+  "by": [
+   "da"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

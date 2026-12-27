@@ -92,11 +92,12 @@ end, with what they came to, and three or more in one legend, where a name point
 points straight, for nothing was measured between two of them, and what is no sequence is bars, never a line. A dashed line
 has its name inside, at its right end or where the fewest marks cross it, and one that rises has it where it ends, as a line
 has. The scale at the left has the room its widest word takes, the same in two pictures over one another, and days of several
-years are said by the year. Nothing is drawn behind lines and bars; only where two scales are read together do the faintest lines stand at each step.
+years are said by the year; the words of one axis stand 8 px apart or more, so a narrow picture shows fewer. Nothing is drawn behind lines and bars; only where two scales are read together do the faintest lines stand at each step.
 A line is 2 px wide, one drawn over bars has the card's colour at its edges, a dot for one thing is 8 px with that colour round it, and no name
 covers a dot, another name or the edge: one without room is left to the pointer. What the pointer says stands on the sheet's own
 ground, so that nothing shows through it; where a mark leads somewhere, its last line is the way there in a blue word, a press on
-the mark goes there too, and it holds still while the pointer is on it.
+the mark goes there too, and it holds still while the pointer is on it. A chart answers one question: a press on a mark shows more
+of that mark, its name with its figures, and never another relation; every other mark and name stays as it stood.
 
 *Held by:* `Board.card`, `box_material_census`, `workbench_chart.cjs` (each form, where its names stand and what the pointer
 reads), `workbench_today.cjs` (each number of the day stands once).
@@ -104,11 +105,14 @@ reads), `workbench_today.cjs` (each number of the day stands once).
 **MA4. Containment depth.**
 
 *Source:* classic: Gestalt common region\
-*Adapted:* Two depths: the sheet, and what floats over it. A box that draws an edge keeps insets of at least 8 px horizontally and 4 px vertically.
+*Adapted:* Two depths: the sheet, and what floats over it.
 
-A box never contains another card, and its contents never spill or clip.
+A box never contains another card, and its contents never spill or clip. What stands in one that draws a line or a ground of its
+own, on a page, in a dialog, a pane or a menu, is 16 px off its left and right lines and 12 off the ones over and under. The
+shared rule gives that room, never the page that fills the box, and a box on the sheet that draws nothing has none. What the
+pointer says is a label, 8 and 4. A table's and a picture's edges are their own, and a row on its own ground is no box.
 
-*Held by:* `box_inset_census`, `control_spill_census`, `clip_census`,
+*Held by:* `box_inset_census` (its measure planted in `workbench_stack_census.cjs`), `control_spill_census`, `clip_census`,
 `test_workbench_readback.py::test_collection_box_census_reads_decision_ancestry_in_the_pinned_browser`
 (direct, wrapped, closed-fold and floating-reader ancestry).
 
@@ -174,11 +178,17 @@ before squeezing explanations, and short labels keep their natural measure.
 
 Headings attach to their content; no spacing classes exist. The shared stack and census
 measure visible neighbours through wrappers and grid columns; templates, scripts, styles and
-hidden children add no step.
+hidden children add no step. A part that opens with a heading takes the heading's step, as the
+heading alone would. The page's own heading keeps the heading's step below a line that stands
+under the top row, such as the strip in which the example says what it is; without one it stands close
+under the way back. A heading of the side is one of its rows and has a row's height for its room. No
+words stand over others.
 
 *Held by:* the stack (`04-surfaces`, its steps
-`stack-*` in `component.boxes`), `stack_census` (a control 12 after anything, a form's box 16 before
-or after, on every page at the split width 900 and desktop width 1470), `scale.space`, the gate's literal ratchet,
+`stack-*` in `component.boxes`), `stack_census` (a control 12 after anything, a box 16 before
+or after, a heading 20 after anything, no two words over one another as they are seen, and a page on which it
+measured nothing is a fault, on every page at the split width 900 and desktop width 1470 and on the example's
+by its own walk, `record_example.cjs prove`), `scale.space`, the gate's literal ratchet,
 `test_workbench_readback.py::test_stack_census_reads_page_boxes_through_every_wrapper`
 (planted zero gaps, unknown wrappers, plain panels, inert templates and grid columns;
 explicit neutral carriers restore the parameter's step without adding painted boxes).
@@ -449,12 +459,18 @@ retain problems, authored answers and remaining rounds as attention, while colle
 retain successful peers, workspace admission and independent readers beside their named
 refusal. A record a list cannot read is named under it (`Board.lost`), and one asked for that
 cannot be read leaves the list to choose another from. An unsuccessful reread keeps the last
-successful rows, with the refusal.
+successful rows, with the refusal. A page that has lost its Host keeps all it has read under one
+line, which says that the service has ended and what to ask of the agent; its reads wait, and each
+control that would send says the same words. A press made then is refused at once and never takes
+effect later. Nothing that carries its session leaves it until the same Host answers. A command
+whose answer never came is headed as unknown, never as refused or not done, and the page reads
+again what stands.
 
 *Held by:* review, `live-tasks.js` `runBody`,
 `workbench_handoffs.cjs` (the CORRECT round, a cold History refusal and failed Task resync),
 `workbench_workspace.cjs` (independent Backups), `clip_census`, `control_spill_census`,
-`test_workbench_readback.py::test_home_keeps_each_unreadable_tasks_recovery_ways_clickable`.
+`test_workbench_readback.py::test_home_keeps_each_unreadable_tasks_recovery_ways_clickable`,
+`workbench_lost_host.cjs`.
 
 **ST7. Unknown values.**
 
@@ -586,9 +602,10 @@ substance. The row action stays in its fixed rightmost column.
 
 Headers align with columns and reveal their sort glyph on hover or when sorted. Cells hold
 words and figures, the chip of a kind, and beside a figure its bar, from one line that stands for nothing.
-A row that can be ticked shows its box in the place of its dot, and in its colour once it is.
+A row that can be ticked shows its box in the place of its dot, and in its colour once it is. A figure is never cut: its column
+takes the figure's width, and the name beside it gives way first. What is said under the rows starts where the first column's words do.
 
-*Held by:* `component.rows`, `table_census`.
+*Held by:* `component.rows`, `table_census`, `stack_census` (a figure whole, the words under the rows, the words of an axis).
 
 **FT5. Horizontal overflow.**
 
@@ -803,14 +820,14 @@ standing; its Report owns the sealed deliverable.
 | Page | Its question | What leads |
 |---|---|---|
 | Overview | how is today, and what needs me | the strategy beside the index |
-| Strategies | how does it earn, and how steadily | its course beside the index, its highest day and the month it went ahead named, with its falls; then its last rebalances and what it holds |
+| Strategies | does each at work do as its history did, and how does it earn | those at work, each with its state, the one below its history first; then of the one in view its excess in the range its history gives and its fall beside the deepest of that history; then its course beside the index, its highest day and the month it went ahead named, with its falls; then its last rebalances and what it holds |
 | Holdings | where is the money, and the risk | how far each industry stands from the list, and the part of the risk each holding brings beside its weight |
 | Rebalance | what moved, and why | what each industry held before and holds now |
 | Risks | which holdings need care | how many companies stand at each level and what their risks are about, a press away each, then the companies to look at, the heaviest first, with the one that is read beside them |
 | Models | does its ranking hold, and what does it look at | its rank IC month by month under the mean of its last six, and what each tenth of its ranking earned, read beside the list of models |
 | Data | is it fresh and whole | how much of the list each kind of data covers |
 | Settings | what runs by itself | the switches |
-| Research log | what was done, and what it came to | how the works stand and how much was tested, then a row a work |
+| Research log | what was done, and what it came to | the person's directions, how the works stand and how much was tested, then a row a work |
 | Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them, joined to the one it came from; on the Overview the dots and the mark alone |
 | Compare | which of these, on the same days | their courses over the days they share |
 | Factor tests | which factors still tell what follows | every factor by its t value and how much it separates |
@@ -833,7 +850,8 @@ The research log lists everything done in the workspace, a row of one line a wor
 then the last moved: its name after the mark of its kind, what it came to, its steps and how many were wasted, how long it took
 and how long ago it was done. What it came to is a finding out of the record's own figures: how many of its tests passed and
 what the best earned above its benchmark, or what a day changed; one that is not finished says how it stands, and why; any
-other has the words its report closed with. Over the rows stand how many of them ended each way, how much was tested, and the steps wasted where every
+other has the words its report closed with. At the head stand the person's standing directions in their own words with the day,
+the newest first and five before the rest; the page writes none, and with none there is no such part. Over the rows stand how many of them ended each way, how much was tested, and the steps wasted where every
 goal is on screen. The page has the head of an opened thing, since the agent's other pages will stand beside it as its tabs.
 An address with a day lists that day's alone, by the reader's own zone, and a press lets the day go. A finished day opens that
 day's own report; any other work opens on a page of its own (LS5), in one order of parts named by nouns, and the parts nobody

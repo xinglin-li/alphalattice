@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set(['overview', 'settings', 'advanced', 'requests', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -107,7 +107,7 @@ const LiveViews = (() => {
     const rows = [[t('Kind'), t(row.kind)], [t('State'), codeWords(row.raw.status)], ...(row.raw.kind === 'INSTALLED_RESULT' && row.raw.strategy_package_id ? [[t('Strategy package'), coded(row.raw.strategy_package_id)]] : []), [t('Research input'), row.input ? html`${row.input} · ${cutoffText(row)}` : ''], [t('Recorded'), row.raw.recorded_at ? when(row.raw.recorded_at) : ''], [t('Holdings session'), row.holdingsSession || ''], [t('Declared interval'), row.interval || '']].filter(([, v]) => v);
     const note = row.raw.kind === 'INSTALLED_RESULT' ? t('An installed result is the replay of an installed strategy package through the Portfolio application, not an authored study: it has no declaration to continue and no candidate source. The original product reads it; the workbench keeps its reference.') : t('Metadata discovery is not artifact verification; the exact object is read through the Agent tool\'s readback.');
     const ways = html`<div class="flow">${row.raw.status === 'SUCCEEDED' && row.raw.kind.endsWith('-development') ? btn(t('Continue as a new draft'), 'research-continue', row.task_id, 'button primary') : ''}${btn(t('Copy reference'), 'history-copy', id, 'button compact')}</div>`;
-    Window.openInspector({mode: 'object', readHeader: () => { const current = Data.history().find(x => x.id === id) || row; return {title: savedName(current), kind: t('Saved object')}; }, title: name, kind: t('Saved object'), by: ['history-open', id], body: html`<section class="inspector-section">${kv(rows, 'side-props')}<p class="caption">${note}</p>${ways}${codeRef(t('Exact reference'), id, 'text')}</section>`});
+    Window.openInspector({mode: 'object', readHeader: () => { const current = Data.history().find(x => x.id === id) || row; return {title: savedName(current), kind: t('Saved object')}; }, title: name, kind: t('Saved object'), by: ['history-open', id], body: html`<section class="inspector-section">${kv(rows, 'side-props')}<p class="caption">${note}</p>${ways}</section>`});
   }
   /* Exact owner Committee context and retained collaboration references; never a recency guess. */
   function collaborationRows(...refs) {
@@ -116,16 +116,11 @@ const LiveViews = (() => {
     if (!named.length) return [{icon: 'team', label: t('Team session'), value: t('none names this object')}];
     return named.map((s) => ({icon: 'team', label: t(s.committee ? 'Committee' : 'Team session'), value: html`<span><span class="mono">${LiveTeam.sessionLabel(s.id)}</span>${(s.roles || []).length ? html` · ${s.roles.map(LiveTeam.roleName).join(', ')}` : ''}${s.committee ? html` · ${codeWords(s.committee.verdict?.outcome || s.committee.stage)}` : html` · ${countText(s.entries, '{n} exchange', '{n} exchanges')}`}</span>`, ...(s.committee ? {to: {page: 'team-committee', extra: {team: s.id, committee: s.committee.update_task_id}}} : {action: {name: 'team-open', value: s.id}}), note: s.name ? html`<span class="owner-text line-cut" data-tip="@overflow">${s.name}</span>` : ''}));
   }
-  /* The workspace chooser of the template: the workspace this service opened, and the two ways
-   * to another one -- an empty folder the product is started on (its first page prepares it),
-   * or an existing one, opened the same way. This service holds one workspace; nothing here
-   * copies, migrates or switches one behind the reader's back. Facts come from the session. */
+  /* Another workspace is the agent's to make or to open, on a service of its own: what comes of it, and the sentence that has it done. What
+   * is copied holds the command too, which a person has no use for. */
   function workspaceDialog(view = 'create') {
-    const prep = Data.preparation();
-    const unprepared = Boolean(prep) && !prep.inputs?.length;
-    const command = Data.workspaceFacts()?.workspace_serve_command;
-    const how = (kind) => formGroup(t('Start the service'), html`${command ? formRow({title: t('Command'), line: command, control: btn(t('Copy command'), 'copy-text', command, 'button compact'), cls: 'form-row-mono'}) : ''}${formRow({title: t('What happens'), line: t(kind === 'create' ? 'Choose an empty folder and start the product on it. The service writes the workspace manifest there, and its first page offers the preparation: sources are captured, a Panel is built and one input version is published, each step after your confirmation.' : 'Start the product on the folder that holds the workspace. The service verifies its manifest and opens it; nothing is migrated or rewritten.')})}${command ? formRow({title: t('Then'), line: t('host.workspace_launch.next')}) : ''}${unprepared && kind === 'create' ? formRow({title: t('This workspace itself is not prepared yet; its preparation is one page away.'), control: link(t('Prepare this workspace'), 'overview', 'button compact')}) : ''}`);
-    openDialog(t('Workspace · local'), t(view === 'create' ? 'Create a workspace' : 'Open an existing workspace'), how(view), '', false, () => workspaceDialog(view));
+    const way = view === 'create' ? 'new' : 'open', ask = t(`workbench.page.settings_${way}_ask`), command = Data.workspaceFacts()?.workspace_serve_command;
+    openDialog(t('Workspace · local'), t(view === 'create' ? 'Create a workspace' : 'Open an existing workspace'), html`<p>${t(`workbench.page.settings_${way}_does`)}</p>${toAsk(ask, [ask, command].filter(Boolean).join('\n'))}`, '', false, () => workspaceDialog(view));
   }
   /* The object language: the one name of a thing wherever it appears -- its kind and
    * its subject -- and its truth (the owners' disclaimer) beside the name, never inside it. A
@@ -244,7 +239,7 @@ const LiveViews = (() => {
       case 'WORKSPACE_PREPARATION': // nor is a new workspace's: its own page says what to ask the agent for
         return null;
       case 'PERSON_QUESTION': // an agent asked it; its choices stand in the open, never behind the row's menu
-        return {question: d, name: I18N.zh ? d.detail_zh : d.detail, to: {page: 'overview'}, key: d.decision_id};
+        return {question: d, name: I18N.zh ? d.detail_zh : d.detail, beside: (I18N.zh ? d.beside_zh : d.beside) || '', to: {page: 'overview'}, key: d.decision_id};
       case 'PLUGIN_ACTIVATION':
         return {lead: 'info', name: t('plugins.activation.title'), why: d.detail, key: d.decision_id,
           actions: [['approve', t('plugins.activation.approve')], ['decline', t('plugins.activation.decline')]]
@@ -304,7 +299,7 @@ const LiveViews = (() => {
    * one whose turn ended is told by the person, with the words the page gives them. */
   const CHOICE = {approve: 'person_answer.button.yes', decline: 'person_answer.button.no', SUBAGENTS: 'person_answer.button.subagents', IN_SESSION: 'person_answer.button.in_session'};
   let tell = false, answering = '';
-  const questionNotice = ({question: d, name}) => banner(name, '', 'review', html`${Object.keys(d.next_requests || {}).map((choice) => btn(choice.startsWith('replace_') ? t('person_answer.button.replace', {name: choice.slice(8)}) : t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}`);
+  const questionNotice = ({question: d, name, beside}) => banner(name, beside, 'review', html`<div class="flow next-step-actions">${Object.keys(d.next_requests || {}).map((choice) => btn(choice.startsWith('replace_') ? t('person_answer.button.replace', {name: choice.slice(8)}) : t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}</div>`);
   const tellNotice = () => tell ? banner(t('person_answer.recorded'), t('person_answer.tell_agent', {words: t('person_answer.go_on')}), 'neutral', btn(t('person_answer.copy_words'), 'question-told', '', 'button compact'), 'check') : '';
   async function answerQuestion(value) {
     const [id, choice] = value.split(':');
@@ -315,11 +310,12 @@ const LiveViews = (() => {
       const answered = await Data.post(Data.route(request.operation), request);
       tell = answered.agent_waiting !== true;
       if (!tell) notify(t('person_answer.agent_goes_on'));
-    } finally {
-      answering = '';
-      await Data.refreshDecisions();
-      render();
-    }
+    } catch (e) { // why it was not taken is said before the rows are read again
+      void Data.refreshDecisions().then(() => render());
+      throw e;
+    } finally { answering = ''; render(); }
+    await Data.refreshDecisions();
+    render();
   }
   function questionTold() { copyText(t('person_answer.go_on')); tell = false; render(); }
   /* An agent's questions, in the open with their choices; what else waits is one press. */
@@ -385,14 +381,12 @@ const LiveViews = (() => {
   function page() {
     if (!LiveTeam.pages.has(app.page) && !mapped.has(app.page) && !LiveWorkspace.pages.has(app.page)) return unwired();
     // the day needs nothing of the workspace's read, so the first page stands in its own form at once and draws the day when it comes
+    if (Data.workspaceStatus === 'loading' && Data.lost) return html`<section></section>`; // nothing was read: the line over the page says all there is
     if (Data.workspaceStatus === 'loading') {
       if (app.page === 'overview') return overview();
       if (app.page === 'portfolio' && !app.book) Data.today(); // the holdings draw it once the workspace is known
       return html`${skeleton('head')}${skeleton('rows')}`;
     }
-    // U1: without the Host's session (opened outside its launch link, or a Host restarted since) a retry
-    // cannot help; the way is the link the Host printed (ST6)
-    if (Data.workspaceStatus === 'error' && Data.workspaceReopen) return banner(t('Open from the launch link'), t('The Host gives this page a session only through the link it printed when it started. Open the Workbench again from that link; a Host started again printed a new one.'), TONE.attention);
     if (Data.workspaceStatus === 'error') return notRead(t('workbench.page.workspace_not_read'), Data.workspaceError, '', btn(t('Try again'), 'workspace-refresh'));
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveRanking.shows()) return LiveRanking.page();
@@ -526,7 +520,7 @@ const LiveViews = (() => {
       ...collaboration,
     ];
     const limits = (raw.limitations || []).length ? html`<div class="card-list">${(raw.limitations || []).map((v) => objectRow({lead: statusDot('metadata', t('Recorded limitation')), name: typeof v === 'string' ? coded(v) : html`<span class="mono">${JSON.stringify(v)}</span>`, cls: 'limit-row'}))}</div>` : '';
-    return [{title: t('Sources'), body: kv(sourceRows(rows))}, limits ? {title: t('Recorded limitations'), body: limits} : null, {title: t('This study'), body: facts}, {title: t('Sources and continuation'), body: sources}, {title: t('Documents'), body: codeRef(t('Read the exact declaration (JSON)'), doc)}].filter(Boolean); // the book's declaration as a document, as the studies' Facts carry theirs
+    return [{title: t('Sources'), body: kv(sourceRows(rows))}, limits ? {title: t('Recorded limitations'), body: limits} : null, {title: t('This study'), body: facts}, {title: t('Sources and continuation'), body: sources}].filter(Boolean);
   }
   /* Reports already attached to, and reviews already published for, this exact book. Nothing is
    * attached, refreshed or reviewed from here; absence is stated, never filled in. */
@@ -556,7 +550,7 @@ const LiveViews = (() => {
     const m = Data.metrics(), u = Data.universe(), s = Data.subject();
     Data.discoverRiskLinks(s.task_id); // the report area is the consumer: discovered when shown, once per opened book
     const has = (v) => v !== null && v !== undefined;
-    return html`<div class="grid-2 detail-section" data-stack-box="section">${panel(t('Research diagnostics'), t('The owner\'s whole-report values, net of the declared cost; not recomputed here.'), kv([[t('Information ratio'), html`${has(m.informationRatio) ? fmt(m.informationRatio) : absentMetric('informationRatio')}${infoMark(t('against the owner\'s benchmark series, whole report'))}`], [t('Return relative to benchmark'), html`${has(m.benchmarkRelative) ? num(m.benchmarkRelative, 'percent') : absentMetric('benchmarkRelative')}${infoMark(t('whole report, the owner\'s value'))}`], [t('Beta to benchmark'), has(m.beta) ? fmt(m.beta) : absentMetric('beta')], [t('Tracking error'), html`${has(m.trackingError) ? num(m.trackingError, 'percent') : absentMetric('trackingError')}${infoMark(t('annualized, whole report'))}`], [t('Jensen alpha (zero cash)'), has(m.jensenAlpha) ? num(m.jensenAlpha, 'percent') : absentMetric('jensenAlpha')], [t('One-way turnover at holdings date'), html`${num(m.turnover, 'percent')}${infoMark(t('of portfolio weight, at {date} only', {date: s.session}))}`], [t('Declared cost'), html`${num(s.cost_per_side, 'bps')}${infoMark(t('per side, the declared assumption'))}`], [t('Platform one-way cost'), html`${num(m.costBps, 'bps')}${infoMark(t('on platform one-way turnover, whole report'))}`], [t('Effective research universe'), `${u.eligible ?? ''} / ${u.total ?? ''}`], [t('Quarantined listings'), u.quarantine ?? '']]))}${panel(t('Scope'), u.definition || t('No data-quality notice recorded.'), html`${kv([[t('Support'), `${s.support?.start || ''} — ${s.support?.end || ''}`], [t('Research cutoff'), s.input_date], [t('Benchmark'), Data.series().some((r) => r.benchmark !== null) ? t('The owner\'s benchmark series published with this book; the relative return, beta and tracking error above are the owner\'s') : t('Not supplied')]])}<p class="caption">${t('A missing benchmark, sector or mapping is a stated absence, not zero. Whole-report values are not the selected session\'s; the holdings tab shows that session\'s own facts.')}</p>`)}</div>${reports()}`;
+    return html`<div class="grid-2 detail-section" data-stack-box="section">${panel(t('Research diagnostics'), t('The owner\'s whole-report values, net of the declared cost; not recomputed here.'), kv([[t('Information ratio'), html`${has(m.informationRatio) ? fmt(m.informationRatio) : absentMetric('informationRatio') || '—'}${infoMark(t('against the owner\'s benchmark series, whole report'))}`], [t('Return relative to benchmark'), html`${has(m.benchmarkRelative) ? num(m.benchmarkRelative, 'percent') : absentMetric('benchmarkRelative')}${infoMark(t('whole report, the owner\'s value'))}`], [t('Beta to benchmark'), has(m.beta) ? fmt(m.beta) : absentMetric('beta')], [t('Tracking error'), html`${has(m.trackingError) ? num(m.trackingError, 'percent') : absentMetric('trackingError')}${infoMark(t('annualized, whole report'))}`], [t('Jensen alpha (zero cash)'), has(m.jensenAlpha) ? num(m.jensenAlpha, 'percent') : absentMetric('jensenAlpha')], [t('One-way turnover at holdings date'), html`${num(m.turnover, 'percent')}${infoMark(t('of portfolio weight, at {date} only', {date: s.session}))}`], [t('Declared cost'), html`${num(s.cost_per_side, 'bps')}${infoMark(t('per side, the declared assumption'))}`], [t('Platform one-way cost'), html`${num(m.costBps, 'bps')}${infoMark(t('on platform one-way turnover, whole report'))}`], [t('Effective research universe'), `${u.eligible ?? ''} / ${u.total ?? ''}`], [t('Quarantined listings'), u.quarantine ?? '']]))}${panel(t('Scope'), u.definition || t('No data-quality notice recorded.'), html`${kv([[t('Support'), `${s.support?.start || ''} — ${s.support?.end || ''}`], [t('Research cutoff'), s.input_date], [t('Benchmark'), Data.series().some((r) => r.benchmark !== null) ? t('The owner\'s benchmark series published with this book; the relative return, beta and tracking error above are the owner\'s') : t('Not supplied')]])}<p class="caption">${t('A missing benchmark, sector or mapping is a stated absence, not zero. Whole-report values are not the selected session\'s; the holdings tab shows that session\'s own facts.')}</p>`)}</div>${reports()}`;
   }
   const cell = (v) => (typeof v === 'number' ? Number.isInteger(v) ? count(v) : fmt(v, 6) : v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v));
   /* The owner's comparison, read as returned: its own position date, common support, both

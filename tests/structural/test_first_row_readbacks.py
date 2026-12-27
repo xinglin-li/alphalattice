@@ -55,6 +55,7 @@ SQLITE_READERS = {
                 "pending_task_for_kind.select",
                 "submitted_by.read",
                 "turn_stamp.operation",
+                "verify_work_item",
                 "verify_work_item.operation",
             )
         },

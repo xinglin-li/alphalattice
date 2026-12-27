@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from datetime import timedelta
+from functools import partial
+from types import SimpleNamespace
+
+import pytest
 
 from alphalattice.control.data_platform.data_decision_rule import (
     FULL_HISTORY,
@@ -12,10 +17,17 @@ from alphalattice.control.data_platform.data_decision_rule import (
     audit,
     kept_listings,
 )
+from alphalattice.control.data_platform.maintenance.coordinator import (
+    WorkspaceMaintenanceCoordinator,
+)
+from alphalattice.control.data_platform.maintenance.waiting_candidates import still_set_aside
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
 )
+from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
+from alphalattice.foundation.feature_engine.inputs.gateway import QuarantineContinuationRefusal
 from alphalattice.foundation.market_data_ops.runtime.remediation import canonical_hash
+from tests.feature_input_gateway.gateway_support import NOW
 
 
 def test_a_rule_declared_before_the_precision_keeps_its_identity_decisions_and_stops() -> None:
@@ -124,3 +136,57 @@ def test_the_rule_keeps_stored_closes_only_while_its_goal_holds_and_records_each
     assert decide.panel_agreement() == (0.0, 0.0)  # type: ignore[attr-defined]
     decide.panel_kept("L1", 4)  # type: ignore[attr-defined]
     assert recorded[-1] == entry  # no keep is authorized after the Goal closes
+
+
+@pytest.mark.proves("data_platform.another_price_row_is_another_question")
+def test_another_refused_row_never_stands_under_the_decision_on_the_first() -> None:
+    """A row that comes back corrected and is refused again, on a retry of the same request, is
+    another evidence; and a company that waits has its refused row judged as a member's is: the
+    decision on it goes on over the same row alone."""
+    source = SimpleNamespace(provider=SimpleNamespace(name="provider"))
+    request = SimpleNamespace(target_market_session=NOW.date(), request_hash="r")
+    code, another = "data.price_action_sentinel_quarantine", canonical_hash("b")
+
+    def evidence(document, of=code):
+        return WorkspaceMaintenanceCoordinator.failed_listing_evidence(
+            source, "one", of, request, document=document
+        )
+
+    rows = [evidence({"refused_rows": canonical_hash(name)}).evidence_hash for name in "aab"]
+    assert rows[0] == rows[1] != rows[2]
+    assert evidence({}).evidence_hash == evidence(None).evidence_hash
+    assert evidence(None).evidence_hash == canonical_hash(["one", code, "r"])  # as it always was
+
+    held = ListingQuarantine.create(
+        listing_id="one",
+        reason_codes=("PRICE",),
+        evidence_hash=canonical_hash("evidence"),
+        execution_receipt_hash=canonical_hash("the person's decision"),
+        agent_proposal_hash=canonical_hash("proposal"),
+        recheck_after_at=NOW + timedelta(days=1),
+    )
+    judged: list = []
+
+    def judge(*, quarantine, current, **_):
+        judged.append(current.anomaly_signature_hash)
+        return QuarantineContinuationRefusal("one", quarantine.quarantine_hash, ("CHANGED",))
+
+    coordinator = SimpleNamespace(
+        market_data=SimpleNamespace(raw_bar_sessions_by_listing=lambda *_, **__: {"one": ()}),
+        panel_state=SimpleNamespace(active_listing_quarantines=lambda *_, **__: (held,)),
+        manifest=SimpleNamespace(revision_sha256="m"),
+        feature_input=SimpleNamespace(judge_standing_quarantine=judge),
+        failed_listing_evidence=partial(
+            WorkspaceMaintenanceCoordinator.failed_listing_evidence, source
+        ),
+    )
+
+    def stays(failure_code):
+        row = SimpleNamespace(failure_code=failure_code, change_document={"refused_rows": another})
+        (kept,) = still_set_aside(coordinator, {"one": row}, request, NOW)
+        return kept.execution_receipt_hash == held.execution_receipt_hash
+
+    assert not stays(code) and judged == [another]
+    assert stays("data.provider_schema_changed") and judged == [
+        another
+    ]  # it says nothing of a price

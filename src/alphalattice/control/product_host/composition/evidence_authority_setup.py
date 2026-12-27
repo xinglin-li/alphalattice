@@ -712,12 +712,12 @@ class _Setup:
             universe = {row.symbol: row.listing_id for row in ranking.holdings}
             acquirable = {row.symbol for row in ranking.reviewed}
         else:
-            if manifest.strategy_installation == "NOT_INSTALLED":
+            if manifest.strategy_installation == "NOT_INSTALLED" and not manifest.runs_files_alone:
                 raise OptionRefused(
                     "evidence_review.research_input_selection_required", "research_input_id"
                 )
 
-            # The installed-book setup reads its Portfolio universe.
+            # A running strategy's setup reads the universe of its book.
             from .portfolio_result_context import (  # lazy: on use
                 universe_listing_ids,
             )

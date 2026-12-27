@@ -1,0 +1,52 @@
+{
+ "title": {
+  "en": "What a published pattern earns afterwards",
+  "zh": "规律发表之后"
+ },
+ "names": {
+  "en": [
+   "decay",
+   "published factor",
+   "out of sample",
+   "anomaly"
+  ],
+  "zh": [
+   "因子衰减",
+   "发表后收益",
+   "样本外"
+  ]
+ },
+ "claim": {
+  "en": "Patterns earn less once they are published. Over 97 of them, returns were 26% lower outside the years first studied and 58% lower after publication.",
+  "zh": "规律发表后收益下降。97 个指标的平均结果：样本外收益低 26%，发表后低 58%。",
+  "by": [
+   "mclean"
+  ]
+ },
+ "ignored": {
+  "en": "A backtest over the years a paper studied repeats the paper and is taken for new evidence.",
+  "zh": "在论文所用的年份上回测，只是重复论文的结果，却被当作新证据。"
+ },
+ "instead": {
+  "en": "Show the years after publication by themselves, and judge the pattern on those.",
+  "zh": "把发表之后的年份单独列出，并据此评估。"
+ },
+ "fails": {
+  "en": "A measure of our own that nobody has published has no such date; what threatens it is the number of tries.",
+  "zh": "未曾发表的自有指标没有发表日期一说，其风险在于检验次数。",
+  "see": [
+   "trap/best-of-many"
+  ]
+ },
+ "against": {
+  "en": "The fall is an average and not a law. A later study finds that most published factors still replicate.",
+  "zh": "这是平均结果，并非定律。后续研究认为，多数已发表的因子仍可复现。",
+  "by": [
+   "jensen"
+  ]
+ },
+ "use": [
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

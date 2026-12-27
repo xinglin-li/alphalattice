@@ -167,7 +167,7 @@ const LiveTeam = (() => {
           const p = item.payload || {}, sub = p.subject || {};
           const attributed = item.schema_kind === 'ProductOperationObserved'
             && item.source_kind === 'PRODUCT_OPERATION' && item.authority === 'OPERATIONAL_ASSERTION'
-            && Boolean(s.id) && ['codex', 'claude-code'].includes(sub.agent_vendor) && sub.agent_session === s.id;
+            && Boolean(s.id) && Boolean(sub.agent_vendor) && sub.agent_session === s.id;
           product.push({item, group: g, refs: [...new Set(productReferences(item))], attributed});
         }
       }
@@ -382,6 +382,8 @@ const LiveTeam = (() => {
     const s = scene().sessions.find((s) => s.id === sel.session);
     return sameAnswer(detail, s, selectedAnswerRecord(s, sel.event));
   }
+  /* The sentences of an answer kept in fields, in its own order; an id, a code or a digest is none. */
+  const sentences = (value) => typeof value === 'string' ? /\s/.test(value) ? [value] : [] : value && typeof value === 'object' ? Object.values(value).flatMap(sentences) : [];
   function acceptedDetail(s, m) {
     if (!readableAnswer(s, m)) return '';
     if (!S.answerDetail || S.answerDetail.epoch !== answerEpoch() || !sameAnswer(S.answerDetail, s, m)) {
@@ -401,8 +403,8 @@ const LiveTeam = (() => {
     if (detail.error) return notRead(title, detail.error, t('The full accepted answer is unavailable.'));
     if (detail.answer.status !== 'AVAILABLE') return notRead(title, detail.answer.reason || t('Unavailable'), t('The full accepted answer is unavailable.'));
     const contribution = detail.answer.contribution;
-    const attribution = m.item || acceptedRelay(s, m) ? (detail.answer.recorded_agent?.basis === 'HOOK' ? codeRef(t('Stored native attribution'), detail.answer.recorded_agent) : noteLine(t('Native author not observed'))) : '';
-    return html`${attribution}${typeof contribution.text === 'string' ? html`${noteLine(title)}<p class="owner-text">${contribution.text}</p>${Array.isArray(contribution.references) && contribution.references.length ? codeRef(t('References'), contribution.references) : ''}` : codeRef(title, contribution)}`;
+    const attribution = m.item || acceptedRelay(s, m) ? (detail.answer.recorded_agent?.basis === 'HOOK' ? '' : noteLine(t('Native author not observed'))) : '';
+    return html`${attribution}${typeof contribution.text === 'string' ? html`${noteLine(title)}<p class="owner-text">${contribution.text}</p>${Array.isArray(contribution.references) && contribution.references.length ? noteLine(t('References'), count(contribution.references.length)) : ''}` : html`${noteLine(title, sentences(contribution).length ? '' : t('workbench.page.answer_in_fields'))}${sentences(contribution).map((one) => html`<p class="owner-text">${one}</p>`)}`}`;
   }
   function messageRecord(s, m) {
     const words = m.truncated ? html`${stateLine('partial', {word: t('the first 500 characters')})} <span class="muted">· ${t('the full original is not held by this feed')}${m.reference ? '' : ' · ' + t('no reference declared for it')}</span>` : t('complete as declared');

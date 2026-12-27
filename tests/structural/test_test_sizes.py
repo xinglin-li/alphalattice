@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from tests._support.hang_guard import suite_bound
 from tests.structural.pytest_support import child_environment, descriptor_provenance
 from tests.structural.size_fixture_support import (
     _CASES,
@@ -64,7 +65,7 @@ def _sample(case, header, body):
     return f"{header}def test_sample({fixtures}):\n{body}\n"
 
 
-def _layer_child(root, cwd, target, extra=(), timeout=20, **given):
+def _layer_child(root, cwd, target, extra=(), *, bound, **given):
     """One nested pytest of the layer cases: the collection plugin and the repository's pytest
     configuration, no conftest, the outer run's lane, stage, selection and events cleared."""
     environment = {
@@ -91,14 +92,14 @@ def _layer_child(root, cwd, target, extra=(), timeout=20, **given):
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=timeout,
+        timeout=bound,
         creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
         | getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
 
 @pytest.fixture(scope="session")
-def plain_layer_run(tmp_path_factory):
+def plain_layer_run(request, tmp_path_factory):
     """Run every plain layer case as one file of one nested pytest session.
 
     The cases differ only in their file, never in configuration, environment or child plugins,
@@ -119,7 +120,11 @@ def plain_layer_run(tmp_path_factory):
             )
         target.write_text(_sample(name, header, body), encoding="utf-8")
     result = _layer_child(
-        root, shared, shared / "tests", ["--continue-on-collection-errors"], timeout=120
+        root,
+        shared,
+        shared / "tests",
+        ["--continue-on-collection-errors"],
+        bound=suite_bound(request),
     )
     nodes: dict[str, list] = {}
     for element in ET.parse(shared / "child.xml").iter("testcase"):
@@ -159,9 +164,11 @@ def bystander_threads(tmp_path: Path) -> None:
     running when the contract was made (the process timer, a kept pool): that thread reads outside
     the test's root and lives on. A thread started in setup and read in call, or started in call and
     read in teardown, is refused by name; an integration contract refuses an older thread's
-    non-loopback socket."""
+    non-loopback socket. Its CPU seconds are its own and its threads', no bystander's."""
+    import gc
     import socket
     import threading
+    import time
     from types import SimpleNamespace
 
     from devtools.testing.contracts import LayerContract
@@ -199,6 +206,25 @@ def bystander_threads(tmp_path: Path) -> None:
         call_go.set()
         from_call.join(30)
     assert outcomes["bystander"] is True, outcomes
+
+    def burn() -> None:  # a quarter of a CPU second, whatever the machine's load
+        began = time.thread_time()
+        while time.thread_time() - began < 0.25:
+            pass
+
+    older_go.clear()
+    older = later("busy-bystander", older_go, burn)
+    guard = LayerContract("unit", tmp_path, ({"kind": "module", "name": "refused_backend"},))
+    with guard.active(), guard.own_cpu():  # an older thread's work, and a pass of the collector's
+        older_go.set()
+        older.join(30)
+        gc.collect()
+    assert guard.cpu_seconds < 0.15, guard.cpu_seconds
+    with guard.active(), guard.own_cpu():
+        own = threading.Thread(target=burn)
+        own.start()
+        own.join(30)
+    assert guard.cpu_seconds >= 0.25, guard.cpu_seconds
     refused = "testing.layer_contract: unit file outside temporary root"
     assert refused in str(outcomes["setup-in-call"]), outcomes
     assert refused in str(outcomes["call-in-teardown"]), outcomes
@@ -344,7 +370,7 @@ def unnamed_builtins(tmp_path: Path, case: str) -> None:
     ids=LAYER_IDS,
 )
 def test_explicit_layers_refuse_resources_and_keep_their_execution_bound(
-    tmp_path, monkeypatch, plain_layer_run, case, layer, header, body, refused
+    tmp_path, monkeypatch, request, plain_layer_run, case, layer, header, body, refused
 ):
     if case == "network-caught":
         import socket
@@ -509,7 +535,7 @@ def _memory_checks_read_no_host():
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=30,
+            timeout=suite_bound(request),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
         )
@@ -659,7 +685,7 @@ def _memory_checks_read_no_host():
         }.get(case, "0.4")
         # Wall over with CPU under (own-over) passes in line: the solo admission judges it. Here
         # the test's threads spend 1.1 CPU seconds, within 0.8 wall seconds for own-cpu-over.
-        cpu = "item.stash[collection.CPU] = {'setup': 0.2, 'call': 0.7, 'teardown': 0.2}\n"
+        cpu = "item.stash[collection.CONTRACT].cpu_seconds = 1.1\n"
         (tmp_path / "phase_probe.py").write_text(
             "import pytest\nfrom devtools.testing import collection\n"
             "@pytest.hookimpl(wrapper=True, tryfirst=True)\n"
@@ -689,6 +715,7 @@ def _memory_checks_read_no_host():
         tmp_path,
         target,
         phase_args,
+        bound=suite_bound(request),
         ALPHALATTICE_PIPELINE_NODE_SECONDS=str(recorded) if "-nodes-" in case else "",
         ALPHALATTICE_TEST_LANE="merge"
         if case in {"size-live-large-merge", "size-live-large-missing"}
@@ -990,7 +1017,7 @@ def _collect_here(monkeypatch, capsys, public, args, root, given):
 )
 @pytest.mark.proves("testing.layer_contract")
 def test_collection_resolves_owned_size_or_names_the_conflict(
-    tmp_path, monkeypatch, capsys, declared
+    tmp_path, monkeypatch, capsys, request, declared
 ):
     """Owned size declarations enforce their bounds and provenance, refusing invalid catalogs."""
     if declared == ("required-file",):
@@ -1797,11 +1824,13 @@ def test_collection_resolves_owned_size_or_names_the_conflict(
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=45,
+            timeout=suite_bound(request),
             creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
         )
     if sibling_race:
-        assert not sibling.exists() and sibling.with_name(sibling.name + "-moved").is_dir()
+        assert not sibling.exists(), result.stdout + result.stderr
+        # beside this test's folder, whose number the next case on this worker takes again
+        sibling.with_name(sibling.name + "-moved").rmdir()
     if post_stage == "commit":
         assert result.returncode == 5 and "SIZE_ITEMS=[]" in result.stdout
         return
@@ -2652,7 +2681,7 @@ COLLECT_NODES = (
 
 
 @pytest.mark.proves("testing.a_large_row_takes_its_nodes_defaults_owner")
-def test_a_large_row_takes_its_nodes_defaults_owner():
+def test_a_large_row_takes_its_nodes_defaults_owner(request):
     """A Large row whose owner is not its node's defaults owner is refused where it is written."""
     from fnmatch import fnmatchcase
 
@@ -2677,7 +2706,7 @@ def test_a_large_row_takes_its_nodes_defaults_owner():
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=600,
+        timeout=suite_bound(request),
     )
     line = [row for row in child.stdout.splitlines() if row.startswith("SIZE_NODES=")]
     assert line, child.stdout[-2000:] + child.stderr[-2000:]

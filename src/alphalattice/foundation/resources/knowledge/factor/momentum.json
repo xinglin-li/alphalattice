@@ -1,0 +1,63 @@
+{
+ "title": {
+  "en": "Momentum",
+  "zh": "动量"
+ },
+ "names": {
+  "en": [
+   "mom_252_21",
+   "mom_126_21",
+   "12-month momentum",
+   "past winners",
+   "return_run_length_21",
+   "market_drawdown_x_momentum"
+  ],
+  "zh": [
+   "动量",
+   "过去一年涨幅"
+  ]
+ },
+ "claim": {
+  "en": "The stocks that had risen most went on to earn more than those that had fallen most, for 3 to 12 months.",
+  "zh": "买入前期涨幅最大的股票、卖出跌幅最大的股票，在随后 3 至 12 个月取得正收益。",
+  "by": [
+   "jegadeesh93"
+  ]
+ },
+ "ignored": {
+  "en": "A new signal is credited with what ranking by the past year gives almost free.",
+  "zh": "按过去一年涨幅排序，几乎不增加成本就能得到的收益，被误记为新信号的贡献。"
+ },
+ "instead": {
+  "en": "Set 12-month momentum, its latest month left out, beside every new signal on the same stocks, days and costs. Keep the signal for what it adds.",
+  "zh": "每个新信号都与剔除最近一个月的 12 个月动量对照，股票、日期和成本保持一致，只看增量。"
+ },
+ "fails": {
+  "en": "In rebounds after a market fall, when volatility is high, momentum has lost for long. Part of the first year's gain was also given back over the next two.",
+  "zh": "市场下跌后、波动较高的反弹阶段，动量会连续亏损；第一年的部分收益在随后两年回吐。",
+  "by": [
+   "daniel",
+   "jegadeesh93"
+  ]
+ },
+ "against": {
+  "en": "Costs take much of it: at equal weights it was the best form of momentum before costs, and the worst after them.",
+  "zh": "交易成本会抵消大部分收益：等权的动量组合，扣除成本前表现最好，扣除后最差。",
+  "by": [
+   "korajczyk"
+  ],
+  "see": [
+   "trap/after-publication"
+  ]
+ },
+ "measured": {
+  "en": "On 466 large US companies, August 2019 to July 2026, a book ranked by 12-month momentum beat equal weights by 9.4 points a year after 5 basis points a side, t-value 1.5. Companies of the 2026 list alone.",
+  "zh": "466 只美国大型股，2019 年 8 月至 2026 年 7 月：按 12 个月动量选股的组合，单边扣除 5 个基点后，年化超额 9.4 个百分点，t 值 1.5。仅含 2026 年名单中的公司。",
+  "when": "2026-09"
+ },
+ "use": [
+  "study run",
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

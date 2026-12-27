@@ -44,6 +44,7 @@ from alphalattice.interface.local_application.goals import (
 from alphalattice.interface.local_application.message_catalog import language_of
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.thin_cli import workspace_connection_key
+from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.door import DECISIONS_DATABASE, AnsweredQuestion, Decisions
 from alphalattice.kernel.execution import EVENTS
 from alphalattice.kernel.identity import (
@@ -66,7 +67,7 @@ class GoalRefusal(ValueError):
 def session_work_declaration(operation: str, vendor: str) -> dict[str, object]:
     """The Host's automatic declaration, also identifying exact historical declarations."""
     command = GRAMMAR[operation]
-    name = "Claude Code" if vendor == "claude-code" else "Codex"
+    name = AGENT_HOSTS[vendor].title
     return {
         "title": f"{SESSION_WORK_TITLE}{command.noun} {command.verb}",
         "objective": (
@@ -109,7 +110,7 @@ def session_work_operation(declaration: GoalDeclaration) -> str | None:
     own words, never its command."""
     if (operation := session_work_named(declaration.title)) is None:
         return None
-    for vendor in ("codex", "claude-code"):
+    for vendor in AGENT_HOSTS:
         automatic = session_work_declaration(operation, vendor)
         if declaration == GoalDeclaration.model_validate(automatic):
             return operation
@@ -369,8 +370,14 @@ class GoalStore:
         except (KeyError, TypeError, ValueError, OSError) as error:
             raise ValueError("goal.head_invalid") from error
 
-    def publish(self, value: Goal, expected: str | None) -> Goal:
-        """Publish the next revision over the head it was written against."""
+    def publish(
+        self,
+        value: Goal,
+        expected: str | None,
+        *,
+        before_head: Callable[[], None] | None = None,
+    ) -> Goal:
+        """Publish the next revision over its expected head, preparing a winning revision first."""
         with self.lock:
             head = self.head(value.goal_id)
             if head is not None and head.goal_hash == value.goal_hash:
@@ -391,6 +398,8 @@ class GoalStore:
             self.content.publish_model(
                 category="revisions", value=value, identity_field="goal_hash", record_seal=True
             )
+            if before_head is not None:
+                before_head()
             self.content.atomic_write(
                 self.content.root / "heads" / f"{value.goal_id}.json",
                 json.dumps({"goal_hash": value.goal_hash}, sort_keys=True).encode(),
@@ -500,7 +509,7 @@ class GoalStore:
             raise ValueError("goal.declaration_index_invalid") from error
         found: list[object] = [first.submitted_by]
         for vendor, session_id in named:
-            if vendor in {"codex", "claude-code"} and isinstance(session_id, str):
+            if vendor in AGENT_HOSTS and isinstance(session_id, str):
                 session = {"vendor": vendor, "session_id": session_id}
                 found.append(GoalSession.model_validate(session).model_dump(mode="json"))
         return found
@@ -589,11 +598,11 @@ class GoalStore:
         folder = self.content.root / "committees"
         return tuple(sorted(path.stem for path in folder.glob("*.json")))
 
-    def attribute(self, goal_id: UUID, entry: Mapping[str, object]) -> None:
+    def attribute(self, goal_id: UUID, entry: Mapping[str, object]) -> int:
         """Keep one request or event a goal's work made: one immutable file each.
 
         Each file is named by its place in the record, so the record reads back in the order
-        it was kept.
+        it was kept. Returns that place, the count of those before it.
         """
         folder = self.content.root / "attribution" / str(goal_id)
         with self.lock:
@@ -602,6 +611,7 @@ class GoalStore:
                 folder / f"{place:08d}.json", json.dumps(dict(entry), sort_keys=True).encode()
             )
         EVENTS.publish(("goal", str(goal_id)))
+        return place
 
     def accepted_answer_context(
         self, key: str, decide: Callable[[], GoalAcceptedAnswerContext]
@@ -729,7 +739,7 @@ class GoalStore:
         if (
             isinstance(operation, str)
             and operation in GRAMMAR
-            and vendor in {"codex", "claude-code"}
+            and vendor in AGENT_HOSTS
             and goal.declaration
             == (
                 GoalDeclaration.model_validate(

@@ -13,7 +13,7 @@ from alphalattice.foundation.data_layer.history_work_facts import WorkFacts, wor
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/history_work_facts.py"
 
 SILENT: dict[str, Any] = dict.fromkeys(
-    ("began", "began_by", "ended", "asked_by", "entered", "opened_us", "steps", "tries")
+    ("sentence", "began", "began_by", "ended", "asked_by", "entered", "opened_us", "steps", "tries")
 )
 
 

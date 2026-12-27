@@ -1,0 +1,43 @@
+{
+ "title": {
+  "en": "Holding less when markets swing",
+  "zh": "波动大时降低仓位"
+ },
+ "names": {
+  "en": [
+   "volatility managed",
+   "volatility targeting",
+   "position sizing"
+  ],
+  "zh": [
+   "波动率管理",
+   "目标波动率",
+   "仓位"
+  ]
+ },
+ "claim": {
+  "en": "Taking less risk after volatile months raised the Sharpe ratio of the market and of several factors, since returns did not rise as much as the swings.",
+  "zh": "在高波动月份之后降低风险，提高了市场和多个因子的夏普，因为收益的上升不及波动的上升。",
+  "by": [
+   "moreira"
+  ]
+ },
+ "ignored": {
+  "en": "The same weights are held through calm and storm, and a few wild months decide the result.",
+  "zh": "平静与动荡时期权重不变，少数剧烈波动的月份决定了结果。"
+ },
+ "instead": {
+  "en": "Scale by the volatility known the day before, cap the scale, and count what the changes cost.",
+  "zh": "按前一日已知的波动率缩放，设定上限，并计入调整成本。"
+ },
+ "fails": {
+  "en": "A book that must stay fully invested cannot do it. It can only choose calmer stocks.",
+  "zh": "须始终满仓的组合无法采用，只能选择波动较低的股票。"
+ },
+ "against": {
+  "en": "It sells after falls and buys back after rises, so a quick rebound is missed.",
+  "zh": "该方法在下跌后减仓、上涨后加仓，会错过快速反弹。"
+ },
+ "use": [],
+ "checked": "2026-12-25"
+}

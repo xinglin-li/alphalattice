@@ -13,11 +13,12 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from alphalattice.capabilities.portfolio_backtesting.metrics import (
-    annualized_volatility,
-    maximum_drawdown,
+from alphalattice.capabilities.quant.level_paths import swing_and_fall
+from alphalattice.control.product_host.composition.day_facts import (
+    index_listing,
+    listing_prices,
+    worth_at_opens,
 )
-from alphalattice.control.product_host.composition.day_facts import index_listing, listing_prices
 
 YEAR: Final = 252
 """The sessions of a year."""
@@ -94,14 +95,7 @@ class ListPrices:
         """How far its daily returns spread a year, and its deepest fall over the year to its last
         price; None for one without a price at every session of it."""
         last = self.last(at)
-        year = self.close[: 0 if last is None else last + 1, at][-(YEAR + 1) :]
-        if len(year) <= YEAR or not np.isfinite(year).all():
-            return None, None
-        closes = year.astype(np.float64)
-        return (
-            annualized_volatility(closes[1:] / closes[:-1] - 1.0),
-            maximum_drawdown(np.diff(np.log(closes))),
-        )
+        return swing_and_fall(self.close[: 0 if last is None else last + 1, at], YEAR)
 
 
 def known(value: float | np.floating) -> float | None:
@@ -155,7 +149,7 @@ def list_prices(
             bought /= own.close_split_adjusted[place[0]]
             since[at] = own.total_return[-1] / bought - 1.0
         if held[at]:  # by its opens, as the book's risk page ties them
-            came: Floats = np.cumprod(np.r_[1.0, (opens[1:] + own.dividends[1:]) / opens[:-1]])
+            came: Floats = worth_at_opens(own)
             _, rows, places = np.intersect1d(year, sessions, return_indices=True)
             worth[rows, at] = came[places]
     index = close[:, -1]

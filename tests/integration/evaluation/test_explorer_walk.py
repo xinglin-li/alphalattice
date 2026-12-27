@@ -127,8 +127,9 @@ def test_the_walk_names_each_failure_an_agent_would_meet_with_its_part(
     "ending",
     [
         *("CANCEL", "WORKSPACE_PREPARE_CANCEL", "GOAL_ABANDON", "HOST_STOP"),
-        *("cancelled", "resend", "resolved"),
+        *("cancelled", "resend", "resolved", "judgments"),
     ],
+    ids=str,
 )
 def test_a_positive_walk_keeps_endings_and_cancelled_replans_optional(tmp_path, ending):
     """Ending offers remain visible, but are not continuations of the requested work."""
@@ -140,6 +141,12 @@ def test_a_positive_walk_keeps_endings_and_cancelled_replans_optional(tmp_path, 
     )
     if ending == "resolved":
         offers = {"successor": {"operation": "STATUS"}}
+    if ending == "judgments":  # an ending whose judgments are the agent's to write is a form
+        whole = {"outcome": "met", "summary": "", "criteria": [{"answer": None}]}
+        offers = {
+            "complete": {"operation": "GOAL_SUBMIT", "goal_submission": whole},
+            "task": offers["task"],
+        }
     start = {"outcome": "OK", "next_requests": offers}
     if cancelled:
         start.update(

@@ -1,0 +1,46 @@
+{
+ "title": {
+  "en": "Why the figures moved",
+  "zh": "业绩为何变动"
+ },
+ "names": {
+  "en": [
+   "MD&A",
+   "Item 7",
+   "management's discussion",
+   "outlook"
+  ],
+  "zh": [
+   "管理层讨论与分析",
+   "经营讨论"
+  ]
+ },
+ "claim": {
+  "en": "Management's Discussion and Analysis must name the events and uncertainties management knows of that could make past results a poor guide to the future.",
+  "zh": "管理层讨论与分析须说明管理层已知、可能使过往业绩不足以预示未来的事件和不确定性。",
+  "by": [
+   "cfr_mda"
+  ]
+ },
+ "ignored": {
+  "en": "Only the headline figures are read, and a gain that came once is carried forward as growth.",
+  "zh": "只看主要数字，把一次性收益当作增长延续下去。"
+ },
+ "instead": {
+  "en": "Look there for price against volume, for what came once, and for where cash comes from. Quote the sentence, with its report and date.",
+  "zh": "在其中查找价格与销量的贡献、一次性项目和现金来源；引用原句，并注明报告与日期。"
+ },
+ "fails": {
+  "en": "It holds no forecast that binds the company, and no word of what management leaves out.",
+  "zh": "其中没有具约束力的预测，也不会指出管理层省略了什么。"
+ },
+ "against": {
+  "en": "It is management's own view. The statements and their notes are the check on it.",
+  "zh": "这是管理层自身的观点，应以财务报表及附注核对。"
+ },
+ "use": [
+  "evidence search",
+  "evidence quote"
+ ],
+ "checked": "2026-12-25"
+}

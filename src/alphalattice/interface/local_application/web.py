@@ -106,12 +106,10 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.native_usage import (
-    HOST_CLAUDE_CODE,
-    HOST_CODEX,
     NativeHostProfileReader,
     native_host_scope,
 )
-from alphalattice.kernel.config import consume_secret
+from alphalattice.kernel.config import AGENT_HOSTS, consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
     OPERATIONS_PATH,
@@ -835,8 +833,9 @@ class LocalWebApplication:
                     {}
                     if self.native_hosts is None
                     else {
-                        host: self.native_hosts(host).telemetry
-                        for host in (HOST_CLAUDE_CODE, HOST_CODEX)
+                        host: sent
+                        for host in AGENT_HOSTS
+                        if (sent := self.native_hosts(host).telemetry)
                     }
                 )
                 payload = {

@@ -23,7 +23,7 @@ const LiveCompany = (() => {
   function price(x) {
     const index = x.index?.close, priced = x.days.map((_, i) => Number.isFinite(x.close[i]) && (!index || Number.isFinite(index[i]))), end = priced.lastIndexOf(true), from = Math.max(priced.indexOf(true), end - SPANS[S.span]);
     const shown = x.days.map((_, i) => i).filter((i) => i >= from && priced[i]), days = shown.map((i) => x.days[i]), rose = (values) => shown.map((i) => values[i] / values[shown[0]] - 1), ours = rose(x.close), other = index && rose(index), line = days.map((date, i) => ({date, ours: ours[i], index: other ? other[i] : 0}));
-    return html`${Board.led(toned(Chart.led(line)), index ? say('ahead', {index: x.index.name}) : say('came'))}${Chart.lines(`company:${x.id}:${S.span}`, {label: say('price'), ...(index ? {line, names: [x.ticker, x.index.name]} : {days, lines: [{name: x.ticker, kind: 'ours', values: ours}]})})}`;
+    return html`${Board.led(toned(Chart.led(line)), index ? say('ahead', {index: x.index.name}) : say('came'))}${Chart.lines(`company:${x.id}:${S.span}`, {label: say('price'), monthly: x.grain === 'month', ...(index ? {line, names: [x.ticker, x.index.name]} : {days, lines: [{name: x.ticker, kind: 'ours', values: ours}]})})}`;
   }
 
   /* ---- each time the book held it: a bar each by what it came to, and the same as rows, the newest first ---- */
@@ -66,12 +66,20 @@ const LiveCompany = (() => {
   const stances = (rows) => rows.length ? DataTable.render('company-review', {label: say('review'), rows, key: (one) => one.id, plain: true, columns: [
     {key: 'seat', word: say('seat'), say: (one) => review(SEAT[one.member]), width: 'date'}, {key: 'stance', word: say('stance'), say: (one) => Board.state(MARK[one.position] || 'none', review('did_' + String(one.position || 'stance').toLowerCase())), width: 'state'}, {key: 'point', word: say('point'), say: (one) => one.words}]}) : '';
 
+  /* How a row's price went over its last days: its line, and what it came to where that is `told`; the example has no day's price,
+   * and says what it came to over them all, where it is told over 5 days too (`changes`). */
+  function lately(x, told = false) {
+    if (x.changes?.length && !told) return toned(signedShare(x.changes.at(-1)[1]));
+    if (x.changes?.length) return html`${x.changes.map(([n, came], i) => html`${i ? ' \u00b7 ' : ''}<small>${t('workbench.page.strategies_days', {n: count(n)})}</small> ${toned(signedShare(came))}`)}`;
+    const close = (x.close || []).filter(Number.isFinite);
+    return close.length > 1 ? html`${Chart.spark(x.close)}${told ? toned(signedShare(close.at(-1) / close[0] - 1)) : ''}` : '';
+  }
+
   /* ---- the small card of a row, while the pointer rests on it ---- */
   /* What the table has no column for: why it is held or went (`said`), its part of the day's risk, and its last days of price. `x`
    * is the row of the day's companies, none while they are read (`waits`); the rest is as the row's own page has it. */
   function small(x, {name, sector, move = '', weight, days = 0, waits = false}) {
-    const close = (x?.close || []).filter(Number.isFinite), came = close.length > 1 ? signedShare(close.at(-1) / close[0] - 1) : '';
-    const facts = [[ofDay('weight'), weight], [t('workbench.page.holdings_risk_share'), waits ? Board.bar() : x?.risk == null ? '' : fmt(x.risk, 1) + '%'], [days ? t('workbench.page.strategies_days', {n: count(days)}) : say('price'), waits ? Board.bar() : came && html`${Chart.spark(x.close)}${toned(came)}`]].filter(([, said]) => said);
+    const facts = [[ofDay('weight'), weight], [t('workbench.page.holdings_risk_share'), waits ? Board.bar() : x?.risk == null ? '' : fmt(x.risk, 1) + '%'], [days ? t('workbench.page.strategies_days', {n: count(days)}) : say('price'), waits ? Board.bar() : x && lately(x, true)]].filter(([, said]) => said);
     return html`<p class="peek-head">${sector ? LiveToday.sectorKind(sector) : ''}<b>${name}</b>${move ? Board.kind('move', move) : ''}</p>${waits ? html`<p class="peek-said">${Board.bar()}</p>` : x?.said ? html`<p class="peek-said">${x.said}</p>` : ''}<dl class="peek-facts">${facts.map(([word, said]) => html`<div><dt>${word}</dt><dd>${said}</dd></div>`)}</dl>`;
   }
   /* A row of the day's own tables. */
@@ -95,5 +103,5 @@ const LiveCompany = (() => {
       body: html`${row?.unpriced ? html`<p>${row.unpriced}</p>` : ''}${error ? Board.unread(say('not_read'), 'researches-again') : refused ? html`<p>${value.said}</p>` : !x ? html`${waits('price', true)}${waits('why')}`
         : html`${x.close ? part('price', price(x), {tools: spans(x)}) : ''}${part(left ? 'why_left' : x.unheld ? 'why_not' : 'why', why(x), {tools: x.places?.rows.some(chosen) ? Chart.sides([say('then'), say('now')]) : ''})}${x.rounds ? part('rounds', rounds(x), {n: x.rounds.rows.length}) : ''}`}${isBlank(told(risk)) ? '' : Panel.section(review('risk'), told(risk))}${x ? part('peers', peers(x)) : ''}${h ? part('filings', filings(v, said, h), {n: files}) : ''}${part('review', stances(views), {n: views.length})}`};
   }
-  return {read, opened, small, rowCard, book: every, cards, span: (key) => { S.span = key; patchMain(); }, every: () => { S.every = true; patchMain(); }};
+  return {read, opened, small, lately, rowCard, book: every, cards, span: (key) => { S.span = key; patchMain(); }, every: () => { S.every = true; patchMain(); }};
 })();

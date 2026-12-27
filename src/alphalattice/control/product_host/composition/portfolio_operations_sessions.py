@@ -71,9 +71,13 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
     __slots__ = ()
 
     def _open_session_goal(
-        self, operation: str, provenance: RequestProvenance | None
+        self,
+        operation: str,
+        provenance: RequestProvenance | None,
+        sentence: str | None = None,
     ) -> Goal | None:
-        """Open a goal for an identified Session's first research request when it holds none.
+        """Open a goal for an identified Session's first research request when it holds none, with
+        the person's `sentence` where that request brings it.
 
         Under the person's hands-off rule the work is recorded from the first call: the goal
         names the request that began it, and the Session holds it as `goal open` would. The
@@ -86,6 +90,7 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
                 PortfolioResearchOperationRequest(
                     operation="GOAL_OPEN",
                     goal_declaration=session_work_declaration(operation, provenance.vendor),
+                    person_sentence=sentence,
                 ),
                 "EXTERNAL_AUTOMATION",
                 provenance,

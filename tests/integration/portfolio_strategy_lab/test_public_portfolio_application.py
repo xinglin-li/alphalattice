@@ -14,10 +14,7 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    ActiveMetricsError,
-    active_path_metrics,
-)
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import beta
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -49,6 +46,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioResearchResult,
     PortfolioResearchSpec,
     PortfolioSupportCoverage,
+    beta_disposition,
     export_command,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.controls import (
@@ -1074,8 +1072,7 @@ def test_the_beta_stripped_unit_uses_the_backtesting_beta_owner(tmp_path: Path) 
         anchor = np.asarray(ledger.anchor_simple_returns, dtype=np.float64)
 
         # 1. The stored beta is exactly the Backtesting owner's.
-        expected = active_path_metrics(portfolio_simple=net, benchmark_simple=anchor)
-        assert economics.benchmark_beta == expected.beta
+        assert economics.benchmark_beta == beta(net, anchor)
         assert (
             economics.benchmark_beta_disposition
             == "BACKTESTING_ACTIVE_PATH_BETA_NET_VS_ANCHOR_FULL_PATH"
@@ -1132,8 +1129,7 @@ def test_a_degenerate_anchor_refuses_only_the_unit_that_needs_beta() -> None:
     sessions = (date(2024, 1, 2), date(2024, 1, 3), date(2024, 2, 1))
     net = np.array([0.01, -0.02, 0.03], dtype=np.float64)
     flat = np.zeros(3, dtype=np.float64)
-    with pytest.raises(ActiveMetricsError, match="active_benchmark"):
-        active_path_metrics(portfolio_simple=net, benchmark_simple=flat)
+    assert beta_disposition(beta(net, flat)) == "ANCHOR_DEGENERATE_BETA_NOT_ESTIMABLE"
     with pytest.raises(ValueError, match="report_unit_requires_beta"):
         project_report_unit_rows(
             report_unit="MONTHLY_BETA_STRIPPED_LEDGER",

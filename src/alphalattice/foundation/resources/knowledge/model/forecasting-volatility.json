@@ -1,0 +1,51 @@
+{
+ "title": {
+  "en": "Forecasting tomorrow's swings",
+  "zh": "波动率预测"
+ },
+ "names": {
+  "en": [
+   "volatility forecast",
+   "GARCH",
+   "HAR",
+   "exponential weights"
+  ],
+  "zh": [
+   "波动率预测",
+   "条件波动率"
+  ]
+ },
+ "claim": {
+  "en": "Simple volatility models are hard to beat: among 330 variants, none was shown to be better than the basic GARCH on an exchange rate.",
+  "zh": "简单的波动率模型很难被超越：对某汇率的比较中，330 个变体无一显著优于基本的 GARCH。",
+  "by": [
+   "hansen05"
+  ]
+ },
+ "ignored": {
+  "en": "Time goes into the form of the model, where the days given to it matter more.",
+  "zh": "精力花在模型形式上，而所用数据更为重要。"
+ },
+ "instead": {
+  "en": "Begin with the average of the last day's, week's and month's volatility. Keep a richer model only if it forecasts better on days it has not seen.",
+  "zh": "从最近一日、一周和一月波动率的平均开始；仅当更复杂的模型在未见过的日期上预测更准时才采用。",
+  "by": [
+   "corsi"
+  ]
+ },
+ "fails": {
+  "en": "On the day of results or of a ruling, the coming swing is on the calendar and not in past prices.",
+  "zh": "业绩公布或裁决当日，波动来自日程安排，而非历史价格。"
+ },
+ "against": {
+  "en": "For a single stock in the same study, models that let falls count for more than rises were clearly better.",
+  "zh": "同一研究中，对某只个股而言，让下跌影响大于上涨的模型明显更优。",
+  "by": [
+   "hansen05"
+  ]
+ },
+ "use": [
+  "portfolio risk"
+ ],
+ "checked": "2026-12-25"
+}

@@ -12,6 +12,7 @@ from typing import Final
 from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.kernel.config import AGENT_HOSTS, longest_wait
 
 COMMAND: Final = join(list(tool_command()), shell())
 RULE_WORDS: Final = {
@@ -60,6 +61,11 @@ RULE_WORDS: Final = {
 }
 """Each floor rule's own words, as its refusal says them."""
 
+OTHER_CAUSE_WORDS: Final = {
+    rule: catalog_words()[f"committee.{name}.detail"]["en"]
+    for rule, name in (("AGENDA", "agenda_key"), ("LINES", "lines_alias"))
+}
+"""What a rule that refuses for two causes says of the second."""
 REPAIR_WORDS: Final = {
     name: catalog_words()[f"committee.repair.{name}"]["en"]
     for name in ("send", "choose", "none", "revise")
@@ -125,13 +131,25 @@ MEMBER_START: Final = (
     "spawn_agent or as subagent_type in Claude Code Agent. Start them together in their own "
     "sessions. If the named agent is unavailable, report its name and stop at the checkpoint."
 )
-START_THEN_STANCE: Final = (
-    MEMBER_START + " Right after starting them, before any "
+HOLD_EVERY_SEAT: Final = (
+    "Your app starts no helpers, so you hold every seat yourself, one after another. Prepare one "
+    "member's bundle, read it whole, judge from it alone and send that seat's STANCE by its own "
+    "key before you prepare the next. Wait only once all four stances are in, then take each "
+    "seat's one turn by its key."
+)
+"""The members' start for an app whose one agent does every part (`AgentHost.start_member`)."""
+STANCE_THEN_SEATS: Final = (
+    "Send your own STANCE first, with its reason (the offered stance): the round is blind, and no "
+    "seat's bundle shows another's answer. " + HOLD_EVERY_SEAT + " " + MESSAGE_TEMPLATE_RULES
+)
+"""The open's words to the PM of such an app."""
+_THEN_STANCE: Final = (
+    " Right after starting them, before any "
     "wait and before you answer the person, send your own STANCE with its reason (the offered "
     "stance): the round is blind and reveals only once all four stances are in, so the members "
     "wait on yours. " + MESSAGE_TEMPLATE_RULES
 )
-"""The open's words to the PM: who moves after the open, and why its stance cannot wait."""
+"""The open's words to the PM after the members' start: why its stance cannot wait."""
 WAIT_REVEAL: Final = (
     "The round reveals once {roles} send theirs; no stance of yours is owed, and your wait then "
     "answers with your next step."
@@ -269,3 +287,35 @@ ROUTE_END: Final = (
     "when the floor accepts your turn. The PM follows the floor to its verdict."
 )
 """A member route's last step: the route is its only final action."""
+
+
+def member_start(host: object) -> str:
+    """How the PM's app starts the members: Codex and Claude Code by the words that name them,
+    any other by the call its file declares, and one that declares none holds every seat."""
+    app = AGENT_HOSTS.get(str(host))
+    if app is None or f"in {app.title} " in MEMBER_START:
+        return MEMBER_START
+    if app.start_member is None:
+        return HOLD_EVERY_SEAT
+    call = app.start_member.replace("{role}", "<agent_type>")
+    call = call.replace("<pack assignment>", "<bundle path and answer file>")
+    return (
+        "Prepare the three members' bundles. Start them together, each in its own session by "
+        f"`{call}`, with its bundle answer's agent_type and paths. If the named agent is "
+        "unavailable, report its name and stop at the checkpoint."
+    )
+
+
+def opens_with(host: object) -> str:
+    """The open's words to the PM: who moves after the open, and its own stance."""
+    start = member_start(host)
+    return STANCE_THEN_SEATS if start == HOLD_EVERY_SEAT else start + _THEN_STANCE
+
+
+def floor_wait(host: object) -> tuple[str, str]:
+    """The seconds one wait on the floor may take in this app, and its own words for a wait
+    where the route's do not already serve it."""
+    app = AGENT_HOSTS.get(str(host))
+    if app is None or member_start(host) == MEMBER_START:
+        return "540", ""
+    return str(longest_wait(host, 540)), f" {app.follow[0].upper()}{app.follow[1:]}."

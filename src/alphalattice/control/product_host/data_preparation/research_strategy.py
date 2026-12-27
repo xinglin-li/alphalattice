@@ -1183,9 +1183,11 @@ class ResearchStrategyPreparation:
                 )
             if existing.lifecycle in {TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED}:
                 # This plan's Task only, never another of its kind.
-                dispatcher.resume(
+                resumed = dispatcher.resume(
                     {TASK_KIND: ResearchStrategyCommand(self)}, only_task_id=existing.task_id
                 )
+                if existing.task_id in resumed:
+                    return {"status": "REUSED_IN_FLIGHT", "task_id": str(existing.task_id)}
             return self.readback(existing.task_id)
         plan = self._plans.runnable(plan_hash)
         if plan is None:

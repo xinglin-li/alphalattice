@@ -197,9 +197,11 @@ class ResearchWorkspaceTakeover(_Contract):
     schedule: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """The daily schedule's setting the person's yes moved, by its hash; None where none was on."""
     approved_at: datetime
-    """When the person said yes."""
+    """When the person said yes, or their first use's agent sent the start under its goal."""
     relayed: dict[str, str] | None = None
     """The question and their words as an agent relayed them; None from their own click."""
+    delegation: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The first use's goal whose sentence was the yes; None where the person was asked."""
 
 
 class ResearchWorkspaceDecisionUpdate(_Contract):
@@ -211,6 +213,9 @@ class ResearchWorkspaceDecisionUpdate(_Contract):
     strategy_package_id: str = Field(min_length=1)
     strategy_package_hash: str = Field(pattern=BLAKE3_PATTERN)
     checkpoint_hash: str = Field(pattern=BLAKE3_PATTERN)
+    runs: Literal["STRATEGY_FILE"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    """A judged strategy file, whose bytes then stand where a package's hash does. It needs no
+    installed strategy; None is a package."""
     takeover: ResearchWorkspaceTakeover | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -429,7 +434,7 @@ class ResearchWorkspaceManifest(_Contract):
                 or self.research_strategies
                 or self.score_inputs
                 or self.calibration_inputs
-                or self.decision_updates
+                or any(v.runs is None for v in self.decision_updates or ())
             ):
                 raise ResearchWorkspaceError("research_workspace.uninstalled_strategy_conflict")
         elif self.strategy_installation == "NON_DEFAULT_RESEARCH":
@@ -550,6 +555,22 @@ class ResearchWorkspaceManifest(_Contract):
         """The last session a strategy decides, once another took its place; None while it runs."""
         rows = self.decision_updates or ()
         return next((v.closes_after for v in rows if v.strategy_package_id == package_id), None)
+
+    @property
+    def running_files(self) -> tuple[str, ...]:
+        """The strategy files that run, by the names they run under."""
+        rows = self.decision_updates or ()
+        return tuple(
+            row.strategy_package_id
+            for row in rows
+            if row.runs is not None and row.closes_after is None
+        )
+
+    @property
+    def runs_files_alone(self) -> bool:
+        """Whether strategies run or close here and each is a file, with none installed."""
+        rows = self.decision_updates
+        return self.strategy_installation == "NOT_INSTALLED" and bool(rows)
 
     def with_bindings(self, **changes: Any) -> Self:
         """Preserve typed configuration when one owner replaces its bindings."""

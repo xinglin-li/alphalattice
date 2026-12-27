@@ -22,16 +22,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.validation.screening_statistics import (
     average_ranks,
-    benjamini_yekutieli,
-    newey_west_mean_test,
-)
-from alphalattice.foundation.factor_research.evaluation.rank_correlation import (
     average_ranks_over_rows,
+    benjamini_yekutieli,
     centered_ranks,
     correlation_from_centered_ranks,
     decile_spread_from_ranks,
-    ordinal_percentile_columns,
+    newey_west_mean_test,
     stable_column_orders,
+)
+from alphalattice.foundation.factor_research.evaluation.rank_correlation import (
+    ordinal_percentile_columns,
 )
 from alphalattice.foundation.factor_research.inputs import FactorHorizon
 from alphalattice.foundation.factor_research.inputs.execution_target import FactorTargetSurface

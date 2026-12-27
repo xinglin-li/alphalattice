@@ -241,6 +241,8 @@ class PackageArchitecture(_Contract):
     artifact_writer: bool
     agent_free_import_roots: tuple[str, ...] = ()
     physical_namespace_target: str = Field(min_length=1)
+    reason: str = ""
+    """The rule behind the row's level and peers, where the names do not say it."""
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_peer_inventory(self) -> PackageArchitecture:
@@ -2347,7 +2349,12 @@ _LAWFUL_BYPASSES: Final[Mapping[str, Mapping[str, str]]] = {
         **{
             f"alphalattice.control.product_host.storage.backup::{unit}": "the backup's archive"
             " of a workspace table, a copy format that leaves the live data, and its restore"
-            for unit in ("_export_table", "_export_rows", "WorkspaceBackups._restore_task_control")
+            for unit in ("_export_table", "_export_rows", "_fill_market_store", "_insert_rows")
+        },
+        **{
+            f"alphalattice.foundation.market_data_ops.storage.world_backup::{unit}": "the"
+            " backup's copy of the prices world keeps, and its restore, which StorePort writes"
+            for unit in ("encode", "_rows")
         },
         **{
             f"alphalattice.control.task_control.{unit}": "the plugin child's file protocol: a"
@@ -2415,6 +2422,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             "alphalattice.foundation.data_layer.log",  # the Host log
             "alphalattice.foundation.data_layer.root",  # the data root's catalog
             "alphalattice.foundation.data_layer.backup",  # the data root's copies
+            "alphalattice.foundation.data_layer.passages",  # a search in memory, kept nowhere
             "alphalattice.kernel.door.decisions",  # the decisions door
         }
     ),
@@ -3963,6 +3971,9 @@ def _logical_module_name(module: str) -> str:
     if parts[:3] == ["alphalattice", "kernel", "resources"]:
         # The shipped product resources keep their existing logical package ID.
         parts = ["kernel_resources", *parts[3:]]
+    elif parts[:2] == ["alphalattice", "tools"]:
+        # One package that holds every tool's folder, not a group of packages.
+        parts = parts[1:]
     elif len(parts) >= 3 and parts[0] == "alphalattice" and parts[1] in _PHYSICAL_NAMESPACE_GROUPS:
         parts = parts[2:]
     elif len(parts) >= 2 and parts[0] == "devtools" and parts[1] in _DEVTOOLS_PACKAGES:

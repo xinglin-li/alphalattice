@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import threading
 from dataclasses import replace
 from importlib import metadata
+from pathlib import Path
 
 import pytest
 
-from alphalattice.capabilities.domain_contracts.adapter_families import declared
 from alphalattice.control.product_host.plugins import registry
 from alphalattice.control.product_host.plugins.registry import (
     PluginRefused,
@@ -18,12 +19,23 @@ from alphalattice.control.product_host.plugins.registry import (
     run_agent_host,
 )
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
+from alphalattice.interface.local_application import native_setup
+from alphalattice.interface.local_application.native_bridge import HOSTS
+from alphalattice.interface.local_application.native_usage import native_host_scope
+from alphalattice.interface.local_application.thin_cli import (
+    AGENT_SESSION_VARIABLES,
+    CLI_ENVIRONMENT,
+)
+from alphalattice.kernel.config import AGENT_HOSTS, Config, declared_agent_hosts
 from alphalattice.kernel.door import Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, integrity_blake3_path
 from alphalattice.protocols.plugin_contract.agent_host import (
+    CARD_FOLDER,
+    CARD_TOOLS,
     Configure,
     Describe,
     HookSettings,
+    HostProfile,
     HostReply,
     NativeOtlpName,
     Normalize,
@@ -34,18 +46,213 @@ from alphalattice.protocols.plugin_contract.agent_host import (
     Wake,
     WakeProcessResult,
     WorkspaceDirectories,
+    app_file_problems,
 )
 
 TEST_SOURCE = "src/alphalattice/protocols/plugin_contract/agent_host.py"
 SEAM = "alphalattice.agent_hosts"
-IMPLEMENTATIONS = tuple(sorted(declared(SEAM)))
+IMPLEMENTATIONS = tuple(AGENT_HOSTS)
 HOST = "claude-code"
-PROVIDERS = "alphalattice.control.product_host.plugins."
+ADAPTER = "alphalattice.control.product_host.plugins.agent_app"
+FOLDER = Path(registry.__file__).parent / "agent_apps"
+NAMED = {name: name.lower() for name in CARD_TOOLS}
+OWN_CARDS = [name for name in IMPLEMENTATIONS if agent_host_profile(name).role_tools]
+OWN = {"role_tools": NAMED, "roles": ".my-agent/agents"}
+PAGE = Path(__file__).resolve().parents[3] / "docs/public-source/agent-apps.md"
+
+
+@pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
+@pytest.mark.parametrize("host", IMPLEMENTATIONS, ids=IMPLEMENTATIONS)
+def test_an_app_is_known_everywhere_by_its_declaration(host: str) -> None:
+    """The console, the environment port and the Host's records read an app's names from the file
+    the registry verifies."""
+    profile = agent_host_profile(host)
+    light = AGENT_HOSTS[host]
+    assert light._asdict() == {name: getattr(profile, name) for name in light._fields}
+    assert host in HOSTS
+    assert dict(AGENT_SESSION_VARIABLES)[host] == profile.session_variable
+    variables = {profile.session_variable: "s-1"}
+    if profile.home_variable is not None:
+        variables[profile.home_variable] = "folder"
+    assert variables.keys() <= {*CLI_ENVIRONMENT}
+    settings = Config(variables).public
+    assert {name: settings.get(name) for name in variables} == variables
+
+
+@pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
+def test_an_app_is_added_by_the_one_file_its_page_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The least file on the page for app authors makes one more app and sets up a folder, whose
+    session reads the guide, the Skill and every role there and writes no settings file."""
+    page = PAGE.read_text(encoding="utf-8")
+    assert {name for name in HostProfile.model_fields if f"`{name}`" not in page} == {
+        "schema_version"
+    }
+    least = page.split("```json\n")[1].split("```")[0]
+    apps, project = tmp_path / "apps", tmp_path / "project"
+    shutil.copytree(FOLDER, apps)
+    (apps / "my-agent.json").write_text(least, encoding="utf-8")
+    found = declared_agent_hosts(apps)
+    assert found.keys() == {*AGENT_HOSTS, "my-agent"}
+    profile = HostProfile.model_validate_json(least)
+    assert found["my-agent"]._asdict() == {
+        name: getattr(profile, name) for name in found["my-agent"]._fields
+    }
+
+    monkeypatch.setattr(
+        native_setup.sys, "argv", ["native", "check-app", str(apps / "my-agent.json")]
+    )
+    assert native_setup.main() == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "APP_FILE_VALID"
+    monkeypatch.setattr(native_setup, "HOSTS", tuple(found))
+    monkeypatch.setattr(native_setup, "AGENT_APPS", apps)
+    monkeypatch.setattr(native_setup, "INSTALLED", True)
+    monkeypatch.setattr(native_setup, "ROOT", project)
+    monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "my-agent"])
+    with native_host_scope(
+        lambda name: profile if name == "my-agent" else agent_host_profile(name)
+    ):
+        assert native_setup.main() == 0
+        assert native_setup.session_project(project, "my-agent") == project
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["status"] == "LOCAL_DECLARATIONS_VALIDATED"
+    read_on = answer["continue_here"]
+    assert "open_session" not in read_on
+    assert all(Path(path).is_file() for path in read_on["read"])
+    cards = {path.name for path in Path(read_on["specialists"]).iterdir()}
+    assert "alphalattice_evidence_analyst.md" in cards
+    assert not (project / profile.configuration).exists()
+
+
+@pytest.mark.proves("plugin_contract.a_helpers_card_is_in_its_apps_own_form")
+@pytest.mark.parametrize("host", OWN_CARDS, ids=OWN_CARDS)
+def test_a_folder_set_up_for_an_app_holds_every_helper_in_its_form(
+    host: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each helper has its tools by the app's names on one plain line, which an app that splits it
+    at its commas reads too, the shell it submits with among them; it names no model and reads the
+    same words, and Claude Code's cards are not written."""
+    profile = agent_host_profile(host)
+    assert profile.role_tools is not None
+    monkeypatch.setattr(native_setup, "INSTALLED", True)
+    monkeypatch.setattr(native_setup, "ROOT", tmp_path)
+    monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", host])
+    with native_host_scope(agent_host_profile):
+        assert native_setup.main() == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert Path(answer["continue_here"]["specialists"]) == tmp_path / profile.roles
+    assert not (tmp_path / ".claude").exists()
+    for shipped in (native_setup.RESOURCE_ROOT / CARD_FOLDER).glob("*.md"):
+        card = (tmp_path / profile.roles / shipped.name).read_text(encoding="utf-8")
+        _, header, role = card.split("---\n", 2)
+        fields = dict(row.split(": ", 1) for row in header.splitlines())
+        assert fields.keys() == {"name", "description", "tools"}
+        ours = shipped.read_text(encoding="utf-8")
+        named = CARD_TOOLS if "Grep" in ours.split("---\n", 2)[1] else ("Read", "Write", "Bash")
+        tools = fields["tools"].split(", ")
+        assert sorted(tools) == sorted({profile.role_tools[name] for name in named})
+        assert role.splitlines()[-1] == ours.splitlines()[-1]
+
+
+@pytest.mark.proves("plugin_contract.a_helpers_card_is_in_its_apps_own_form")
+@pytest.mark.parametrize("installed", [True, False], ids=["installed", "source-checkout"])
+def test_a_card_the_person_has_is_never_written_over(
+    installed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """Setup names the person's own card and writes none; what it made itself it accepts again.
+    A bare folder has no environment of a checkout's, which setup asks for after the cards."""
+    monkeypatch.setattr(native_setup, "INSTALLED", installed)
+    monkeypatch.setattr(native_setup, "ROOT", tmp_path)
+    monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "vs-code"])
+    (tmp_path / ".github/agents").mkdir(parents=True)
+    theirs = tmp_path / ".github/agents/alphalattice_cro.md"
+    theirs.write_text("mine", encoding="utf-8")
+    with native_host_scope(agent_host_profile):
+        assert native_setup.main() == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["configuration_file"] == ".github/agents/alphalattice_cro.md"
+        assert [path.read_text("utf-8") for path in theirs.parent.iterdir()] == ["mine"]
+        theirs.unlink()
+        for _ in range(2):
+            native_setup.main()
+            answered = json.loads(capsys.readouterr().out)
+            missing = None if installed else "native_bridge.local_environment_missing"
+            assert answered.get("failure_code") == missing
+            assert theirs.is_file()
+
+
+@pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
+def test_an_app_on_the_shared_cards_may_leave_their_model_out() -> None:
+    """Its helpers then run on the session's model, and none is shown for them."""
+    least = json.loads(PAGE.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0])
+    body = json.dumps(least | {"role_model": None}).encode()
+    assert app_file_problems("my-agent", body, ()) == []
+    header = "---\nmodel: haiku\neffort: medium\n---"
+    assert HostProfile.model_validate_json(body).role_pins(header) == {"role_effort": "medium"}
+
+
+@pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
+@pytest.mark.parametrize(
+    ("changed", "problem"),
+    [
+        ({"shel": "posix"}, ("shel", "is no field of an app's file", "shell")),
+        ({"shell": "power-shell"}, ("shell", "'posix' or 'powershell'", "powershell")),
+        ({"telemetry": {"prefixes": "x"}}, ("telemetry.prefixes", "is no field", "prefix")),
+        ({"start_member": "start()"}, ("start_member", "no {role}", None)),
+        ({"follow": None}, ("follow", "valid string", None)),
+        ({"host_id": "another"}, ("host_id", "is not the file's name, my-agent", None)),
+        ({"configuration": "my-agent.json"}, ("configuration", "the app's own folder", None)),
+        ({"role_tools": {"Read": "read"}}, ("role_tools", "no name for Write, Edit, Grep", None)),
+        ({"role_tools": NAMED | {"Web": "web"}}, ("role_tools", "names Web, which no", None)),
+        (
+            {"role_tools": NAMED | {"Bash": "run,edit"}},
+            ("role_tools", "gives Bash no single", None),
+        ),
+        (
+            {"role_tools": NAMED | {"Edit": "edit\nmodel: x"}},
+            ("role_tools", "gives Edit no single", None),
+        ),
+        ({"role_tools": NAMED}, ("roles", "the cards of its own form", None)),
+        ({"roles": ".my-agent/agents"}, ("role_tools", "cards in another folder", None)),
+        (OWN | {"role_suffix": ".toml"}, ("role_suffix", "is .md where setup writes", None)),
+        (OWN | {"role_model": "llm"}, ("role_model", "is model as our cards say it", None)),
+        ({"role_effort": "depth"}, ("role_effort", "is effort as our cards say it", None)),
+        ({"session_variable": "A;B"}, ("session_variable", "no name of an environment", None)),
+        ({"configuration": ".codex/x.json"}, ("configuration", "that marks Codex", None)),
+        (
+            {"session_variable": AGENT_HOSTS[HOST].session_variable},
+            ("session_variable", "the sessions of Claude Code", None),
+        ),
+    ],
+    ids=lambda value: next(iter(value)) if isinstance(value, dict) else "",
+)
+def test_a_file_that_declares_no_app_is_refused_by_its_field(
+    changed: dict[str, object],
+    problem: tuple[str, str, str | None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check names each field at fault, with the nearest name or value that works."""
+    least = json.loads(PAGE.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0])
+    file = tmp_path / "my-agent.json"
+    file.write_text(json.dumps(least | changed), encoding="utf-8")
+    monkeypatch.setattr(native_setup.sys, "argv", ["native", "check-app", str(file)])
+    assert native_setup.main() == 2
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == "native_bridge.app_file_refused"
+    named = {row["field"]: row for row in answer["fields"]}
+    field, words, nearest = problem
+    assert words in named[field]["problem"]
+    assert named[field].get("nearest") == nearest
 
 
 @pytest.mark.proves("plugin_contract.agent_host_dispatch_keeps_the_admitted_native_scope")
 @pytest.mark.parametrize("host", IMPLEMENTATIONS, ids=IMPLEMENTATIONS)
-def test_bundled_host_answers_typed_calls_without_importing_its_entry(host: str) -> None:
+def test_bundled_host_answers_typed_calls_without_importing_its_entry(
+    host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     profile = agent_host_profile(host)
     session = Session(
         session_id="kept-session", role_header="---\nmodel: sonnet\neffort: medium\n---"
@@ -106,7 +313,9 @@ def test_bundled_host_answers_typed_calls_without_importing_its_entry(host: str)
         ),
         (Wake(session_id="kept-session"), {"supported": False}),
     )
-    if host == "codex":
+    if host not in {HOST, "codex"}:  # what every app answers, whatever else its file says
+        cases = (cases[0], cases[1], cases[3])
+    elif host == "codex":
         thread = "kept-thread"
         line = "Read the Task.\nThen verify it."
         observed = WakeProcessResult(
@@ -152,8 +361,7 @@ def test_bundled_host_answers_typed_calls_without_importing_its_entry(host: str)
                 },
             ),
         )
-    provider = PROVIDERS + host.replace("-", "_")
-    assert provider not in sys.modules
+    monkeypatch.delitem(sys.modules, ADAPTER, raising=False)
     for request, expected in cases:
         actual = run_agent_host(host, request)
         assert actual.model_dump(mode="json") == {
@@ -162,20 +370,12 @@ def test_bundled_host_answers_typed_calls_without_importing_its_entry(host: str)
             "operation": request.operation,
             "value": expected,
         }
-    assert provider not in sys.modules
-    if host == "codex":
-        from alphalattice.control.product_host.plugins.codex import project
-    else:
-        from alphalattice.control.product_host.plugins.claude_code import project
-    foreign = profile.model_copy(update={"host_id": "different-host"})
-    with pytest.raises(ValueError, match="invalid native host profile"):
-        project(
-            {
-                "request": Describe().model_dump(mode="json"),
-                "profile": foreign.model_dump(mode="json"),
-            },
-            None,
-        )
+    assert ADAPTER not in sys.modules
+    from alphalattice.control.product_host.plugins.agent_app import project
+
+    asked = {"request": cases[1][0], "profile": profile}
+    own = project({name: value.model_dump(mode="json") for name, value in asked.items()}, None)
+    assert own == run_agent_host(host, cases[1][0]).model_dump(mode="json")
 
 
 @pytest.mark.proves("plugin_contract.agent_host_dispatch_keeps_the_admitted_native_scope")
@@ -284,7 +484,7 @@ def test_a_thread_outside_any_scope_reads_the_registry_profile() -> None:
 
 @pytest.mark.proves("plugin_contract.agent_host_dispatch_keeps_the_admitted_native_scope")
 def test_installed_host_uses_the_same_discovery_and_approval(tmp_path, monkeypatch) -> None:
-    name, group, target = "example-host", "alphalattice.agent_hosts", "example_host.host:project"
+    name, group, target = "example-host", SEAM, "example_host.host:project"
     package = tmp_path / "example_host"
     package.mkdir()
     initializer = package / "__init__.py"

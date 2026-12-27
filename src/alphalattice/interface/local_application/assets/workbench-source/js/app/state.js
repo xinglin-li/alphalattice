@@ -73,6 +73,11 @@ const READING_ROLES = {
   evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', requests: 'analysis', history: 'analysis', handoff: 'analysis',
   tasks: 'operations', advanced: 'operations', settings: 'operations', upgrade: 'operations',
 };
+/* A tool's page stands in the section of the page it is listed under. */
+for (const {id, after, word} of TOOL_PAGES) {
+  ROUTES[id] = [ROUTES[after][0], word, ROUTES[after][2]];
+  READING_ROLES[id] = 'analysis';
+}
 const readingRole = () => READING_ROLES[app.page] || 'operations';
 
 /* Status vocabulary: key → [label, icon, tone, meaning]. Labels are translated when rendered. */

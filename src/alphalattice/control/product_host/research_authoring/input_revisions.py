@@ -36,6 +36,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     read_workspace_inputs,
 )
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
+    INPUT_NOT_IN_BACKUP,
     FactorInputBundle,
     confined,
     factor_input_paths,
@@ -52,6 +53,7 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     blake3_filename,
@@ -653,6 +655,13 @@ class ResearchInputRevisions:
                 else "REGISTERED"
             )
         except (OSError, ValueError, KeyError, DataError) as error:
+            if isinstance(error, DataError) and error.failure.code == INPUT_NOT_IN_BACKUP:
+                return {
+                    **head,
+                    "available": False,
+                    "unreadable": INPUT_NOT_IN_BACKUP,
+                    **refusal_words(INPUT_NOT_IN_BACKUP),
+                }
             gone = input_absent(error)
             return {
                 **head,

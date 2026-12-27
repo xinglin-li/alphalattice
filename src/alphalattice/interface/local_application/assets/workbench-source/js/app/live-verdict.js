@@ -90,10 +90,10 @@ const LiveVerdict = (() => {
   /* One line on a holding: its risk, what else was found, or why nothing could be. */
   const lineOf = (v, h) => watched(v, h)?.line || h.found.find((f) => !f.eases)?.words || h.found[0]?.words || (h.level === 'missed' ? unread(v, h).join(I18N.zh ? '；' : '; ') || say('no_record') : '');
 
-  /* How far the verdict goes: when it was given, how much of the book it read in full and in part, and that the entry it was made for has passed. */
+  /* How far the verdict goes: when it was given, how much of the book it read in full and in part, that the entry it was made for has passed, that it had lapsed when it was published, and to what hour filings were read. */
   function extent(v) {
     const part = ({count: n, share}) => ({n: count(n), share}), at = v.times?.published;
-    return html`<span>${at ? html`${aged(at, say('reviewed', {date: ago(at)}))} \u00b7 ` : ''}${say('in_full', part(v.whole))}</span>${v.partly.count ? link(say('in_part', part(v.partly)), 'evidence', '', {...context(), reach: 'partly'}) : ''}${v.entry_passed ? html`<span class="page-chip">${say('past')}</span>` : ''}`;
+    return html`<span>${at ? html`${aged(at, say('reviewed', {date: ago(at)}))} \u00b7 ` : ''}${say('in_full', part(v.whole))}</span>${v.partly.count ? link(say('in_part', part(v.partly)), 'evidence', '', {...context(), reach: 'partly'}) : ''}${v.entry_passed ? html`<span class="page-chip">${say('past')}</span>` : ''}${v.expired ? html`<span class="page-chip">${t('report.expired')}</span>` : ''}${v.read_to ? html`<span>${v.read_to}</span>` : ''}`;
   }
 
   /* ---- which companies stand on the page ---- */
@@ -120,7 +120,7 @@ const LiveVerdict = (() => {
   function list(v) {
     const rows = v && v.holdings.filter(SHOWS[shownOf(v)]).sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || b.heavy - a.heavy || against(v, b) - against(v, a));
     return Reader.draw('risk', {label: say('company'), part: 26, lead: v ? lead(v) : html`<span class="ph"></span><div class="risk-kinds"><span class="ph"></span></div>`, rows, key: (h) => h.ticker, empty: say(topicAsked() ? 'no_company' : 'nothing_watch'),
-      row: (h) => ({mark: withRisk(h) ? Board.heavy(h.heavy) : icon('checkcircle'), name: named(h), aside: aged(since(v, h)), under: html`${withRisk(h) ? about(h) : say('files_read', {n: count(readOf(v, h).length)})}${objected(v, h)}`, figure: html`<span data-tip="${say('of_book', {share: h.share})}">${h.share}</span>`}),
+      row: (h) => ({mark: withRisk(h) ? Board.heavy(h.heavy) : icon('checkcircle'), name: named(h), aside: aged(since(v, h)), under: html`${withRisk(h) ? about(h) : many(readOf(v, h).length, 'files_read')}${objected(v, h)}`, figure: html`<span data-tip="${say('of_book', {share: h.share})}">${h.share}</span>`}),
       read: (h) => ({name: known(h), note: known(h) === h.ticker ? '' : h.ticker, tools: btnAttrs(html`${say('company_open')}${icon('arrow')}`, 'panel-part', h.ticker, 'text-btn compact'), state: html`${Board.level(h.level, h.heavy)}${withRisk(h) ? about(h) : ''}${objected(v, h)}${aged(since(v, h))}`, body: reading(v, h)}),
       fresh: (h) => `${h.ticker} ${textHash(lineOf(v, h))}`});
   }
@@ -196,7 +196,7 @@ const LiveVerdict = (() => {
     if (!filing?.filed || error || x && !told) return '';
     if (!x) return part(say('price'), Board.held(true));
     const on = x.days.findIndex((one) => one >= filing.filed), from = Math.max(0, Math.min(on - BEFORE, x.days.length - AROUND));
-    return part(say('price'), html`${Board.led(html`<span class="${told.tone}">${told.value}</span>`, told.note)}${Chart.lines('risk:' + h.ticker, {label: say('price'), draws: 'level', scaled: Chart.near, tell: (value) => fmt(value, 2), days: x.days.slice(from), lines: [{name: t('workbench.page.company_price'), kind: 'ours', values: x.close.slice(from)}], since: {at: on - from, name: filing.form}})}`);
+    return part(say('price'), html`${Board.led(html`<span class="${told.tone}">${told.value}</span>`, told.note)}${Chart.lines('risk:' + h.ticker, {label: say('price'), draws: 'level', scaled: Chart.near, monthly: x.grain === 'month', tell: (value) => fmt(value, x.grain ? 0 : 2), days: x.days.slice(from), lines: [{name: t('workbench.page.company_' + (x.grain ? 'grown' : 'price')), kind: 'ours', values: x.close.slice(from)}], since: {at: on - from, name: filing.form}})}`);
   }
   /* The other companies whose risk is about the same, a bar each, pressed to be read. */
   function alike(v, h) {
@@ -227,7 +227,7 @@ const LiveVerdict = (() => {
     const shown = new Set([...cited, ...(risks.length ? [] : others.flatMap((f) => f.passages))]), files = readOf(v, h).filter((f) => !f.passages.some((p) => shown.has(p.id)));
     const missing = [...unread(v, h), h.missing ? t(h.missing === 1 ? 'evidence.review.passage_missing' : 'evidence.review.passages_missing', {n: count(h.missing)}) : ''].filter(Boolean);
     const words = quotes(v, cited, marks), turns = v.turns[h.ticker] || [], found = part(say(risks.length ? 'also' : 'findings'), others.length ? html`<ul class="risk-found">${others.map(other)}</ul>` : '', others.length);
-    const file = (f) => html`<li${f.passages.length ? html` data-tip="${say('passages', {n: count(f.passages.length)})}"` : ''}>${fileOf(f)}</li>`;
+    const file = (f) => html`<li${f.passages.length ? html` data-tip="${many(f.passages.length, 'passages')}"` : ''}>${fileOf(f)}</li>`;
     const parts = html`${h.level === 'calm' && !h.found.length ? html`<p>${say('read_nothing')}</p>` : ''}${part(say('risk'), those(told), told.length)}${part(t('workbench.board.next'), those(risks.filter((r) => r.next).map((r) => html`<p>${r.next}</p>`)))}${risks.length ? '' : found}${price(v, h, one)}${part(say('quotes'), those(words), words.length)}
       ${part(say('reviewers'), turns.length ? html`<ol class="risk-talk">${talks(turns).map(turn)}</ol>` : '', new Set(turns.map((x) => x.member)).size)}${alike(v, h)}${risks.length ? found : ''}${part(say(shown.size ? 'files_also' : 'files'), files.length ? html`<ul class="risk-files">${files.map(file)}</ul>` : '', files.length)}${part(say('left_out'), those(missing.map((x) => html`<p>${x}</p>`)))}`;
     return html`<div class="reader-parts risk-one">${Panel.beside(parts, factsOf(v, h, one.value, shown))}</div>`;
@@ -257,7 +257,7 @@ const LiveVerdict = (() => {
     return html`${objectHead(t(dockWord('evidence')), '', '', dayPicker(v), tools())}<div class="page-column${v || S.error ? '' : ' is-reading'}"${busy}>${body}</div>`;
   }
   const facts = () => S.value?.status === 'REVIEW' ? [{title: t('The review'), body: proof()}] : [];
-  const proof = () => kv([[t('Book'), html`<span class="mono">${S.value?.selector?.update_task_id || S.value?.selector?.experiment_task_id || ''}</span>`], [t('Holdings date'), S.value?.date || ''], [t('Review publication'), html`<span class="mono">${S.value?.publication || ''}</span>`], [t('Evidence as-of'), S.value?.times?.as_of || ''], [t('Evidence expiry'), S.value?.times?.expires || '']]);
+  const proof = () => kv([[t('Book'), html`<span class="mono">${S.value?.selector?.update_task_id || S.value?.selector?.experiment_task_id || ''}</span>`], [t('Holdings date'), S.value?.date || ''], [t('Review publication'), html`<span class="mono">${S.value?.publication || ''}</span>`], [t('Evidence as-of'), S.value?.times?.as_of || '']]);
   return {pages, shows, page, desk, facts, proof, routeContext: () => ({...context(), reach: '', topic: ''}),
     choose: (value) => navigate('evidence', {...JSON.parse(value), reach: '', topic: '', card: '', part: ''}),
     reach: (kind) => { replaceHash({reach: kind, topic: '', card: '', part: ''}); patchMain(); },

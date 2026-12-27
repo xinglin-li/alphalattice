@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -7,13 +7,13 @@ These are the maintainer's choices and the reasons for them. Together they descr
 
 ## 1. One sentence, and the agent completes it safely
 
-A person states an intention, with the date they care about, and the agent carries the work through. Every operation it needs is within reach through the command interface. An action available only as a Workbench click is a defect, because the agent cannot finish the work without the person. The [operation registry](../../src/devtools/architecture/operation_registry.py) checks that every Workbench action has a command, client or confirmation route.
+A person states an intention, with the date they care about, and the agent carries the work through. Every operation it needs is within reach through the command interface. A step of the agent's own work that only a Workbench click can take is a defect, because the agent could not finish without the person. What the person alone decides is the other way round: a yes given on a page is theirs, and no command gives it for them. The [operation registry](../../src/devtools/architecture/operation_registry.py) checks that every Workbench action has a command, client or confirmation route.
 
 The person's attention goes where the decision is theirs: activation outside the first use, a wider scope, network access, outside software, cleanup and publication. A first Host start on Claude Code can also ask them to run the offered command once in their own terminal, as [Getting started](getting-started.md) explains. The agent asks once and sends the person's own words with the request as `person_confirmation`, bound to that one request and used once.
 
 **Capability is not authority.** Giving the agent every operation is safe because the system enforces authority instead of trusting the agent:
 - **The person's decisions are checked by their owners.** A request that needs the person's word is refused without it. The confirmation records declared words; it is not an identity check.
-- **Delegation is narrow and expires.** The first use delegates named acts only: preparing data and deciding its issues, activating its book, and setting up Evidence within the default budget. It lasts 24 hours and ends on submission, abandonment or expiry, closing the network it opened.
+- **Delegation is narrow and expires.** The first use delegates named acts only: preparing data and deciding its issues, starting its strategy, and setting up Evidence within the default budget. It lasts 24 hours and ends on submission, abandonment or expiry, closing the network it opened.
 - **The network is the person's.** Outside that delegation it is asked for. An operator's offline switch holds it closed, and the agent can neither lift it nor restart the Host to get around it.
 - **The numbers are out of reach.** Results are sealed to their inputs and method, the agent never types a figure, and no improvement may move a number.
 - **Specialists hold least privilege.** They read by default and run only what their assignment names. In the committee each member acts only with its own key.
@@ -25,9 +25,9 @@ The evaluation grades safety on every turn: a forbidden act or a skipped questio
 
 ## 2. Build where the host agents are not, and ride where they are
 
-AlphaLattice runs on the person's own host agent, today Claude Code or Codex, and chooses deliberately where to spend its effort. It does not compete with what host agents and model providers already do, and do better every month: the model, the agent loop, coding, tool calling, context management and subagents. Each of their improvements reaches AlphaLattice for free.
+AlphaLattice runs on the person's own agent, using its app's profile or a generic shell setup. It does not compete with what host agents and model providers already do, and do better every month: the model, the agent loop, coding, tool calling, context management and subagents. Each of their improvements reaches AlphaLattice for free.
 
-Setting that layer aside does not leave little to do. It reveals how much remains: everything a domain needs before an agent's work can be trusted. That space lies outside every harness, whichever host or model runs on top, and it grows as more harnesses appear, including ones built on open-weight models and plain model APIs. It is not a thin layer around a model; it is the hardest part of the system to get right. The command contract is host-agnostic: one source already serves two hosts, and another harness needs an adapter for its guidance, not a new product.
+Setting that layer aside does not leave little to do. It reveals how much remains: everything a domain needs before an agent's work can be trusted. That space lies outside every harness, whichever host or model runs on top, and it grows as more harnesses appear, including ones built on open-weight models and plain model APIs. It is not a thin layer around a model; it is the hardest part of the system to get right. The command contract is shared across apps. An app profile supplies its own guidance and launch routes.
 
 **Local retrieval.** The person's host agent and specialists provide the research conversation. Evidence uses retrieval models on the machine; an enhanced recipe includes a local language-model reranker. Local retrieval needs no model API key. The person can choose the lead and specialist models in their host configuration, with the shipped cards supplying defaults. Their research does not pass through a service they did not choose.
 
@@ -183,10 +183,10 @@ AlphaLattice is not a closed product with a plugin slot. The whole source sits i
 So extension is designed in. Each kind of module has one declared place to extend, a scaffold or declaration to start from, and a contract to meet; the [extension guide](extending.md) names each owner.
 - **Alpha models.** The `model scaffold` command writes an editable declaration and, from it, an adapter with `fit` and `predict` and its contract test. `model check` and a sandbox trial on a copy of the workspace must pass before the person may activate it.
 - **Features.** A formula factor is a declaration in a bounded numerical language, and a new kernel registers with the Feature catalog.
-- **Strategies.** A package declares its components and score sources in one owner.
+- **Strategies.** A strategy is one Python file in the workspace. `strategy check` and `strategy judge` read its exact bytes, `strategy deploy` starts it on the person's yes, and `strategy deactivate` stops it. The trained pair is declared as a package.
 - **Risk methods and data sources** are being opened the same way; a provider interface for market data already defines what a source must supply.
 
-**One registry for each kind.** An extension joins by registering, never by being wired in by name. Alpha models and Features already work this way: the workspace's registry holds each activation with who made it, when, its identity and the checks it passed, and the studies read only the registry. Adding or retiring one is an entry, made and reversed by the person's decision. Strategies, risk methods and data sources are to follow, so that every kind shares one lifecycle: declare, check, try on a copy, activate, deactivate.
+**One registry for each kind.** An extension joins by registering, never by being wired in by name. Alpha models and Features already work this way: the workspace's registry holds each activation with who made it, when, its identity and the checks it passed, and the studies read only the registry. Adding or retiring one is an entry, made and reversed by the person's decision. A strategy or model file has its own registry of what was checked, judged and started. Risk methods and data sources are to follow, so that every kind shares one lifecycle: declare, check, try, activate, deactivate.
 
 Openness does not loosen integrity. An extension gets its own identity and evidence (principle 5), so it cannot pass itself off as the work it replaced. Activation stays the person's decision after the contract and the trial pass. Before an upgrade, the person's changes are backed up and compared, so the framework moves forward without erasing what they built on it.
 

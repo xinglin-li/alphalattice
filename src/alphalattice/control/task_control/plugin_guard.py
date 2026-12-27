@@ -56,7 +56,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
 
-from alphalattice.kernel.telemetry import lifetime_peak_bytes
+from alphalattice.kernel.telemetry import lifetime_peak_bytes, private_bytes
 from alphalattice.protocols.plugin_contract import ExecutionContext
 
 HOME = ".plugin-home"
@@ -92,6 +92,8 @@ WRITES: Mapping[str, tuple[tuple[int, int | None], ...]] = {
     "shutil.rmtree": ((0, 1),),
 }
 PROBE = "alphalattice.plugin_guard.probe"
+_LONG = "\\\\?\\"
+"""What Windows puts before a path it has followed to its end."""
 """The event the child raises once its hook is added, so a registration an earlier hook
 suppressed is caught before the plugin loads."""
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
@@ -104,6 +106,17 @@ class Refused(Exception):
         """Name the refusal, what met it and every refusal the hook recorded."""
         super().__init__(f"{code}: {detail}")
         self.code, self.detail, self.refusals = code, detail, tuple(refusals)
+
+
+def leads_to(path: str) -> str:
+    """Where a path leads through its links, in one form. On Windows realpath looks a second time
+    before it drops the `\\\\?\\` its first look added, and keeps it where that look fails, as one
+    can for a moment on a busy machine: the same place would then stand in no folder it is in."""
+    real = os.path.realpath(path)
+    if sys.platform == "win32" and real.startswith(_LONG) and not path.startswith(_LONG):
+        unc = real.startswith(_LONG + "UNC\\")
+        real = "\\\\" + real[len(_LONG) + 4 :] if unc else real[len(_LONG) :]
+    return os.path.normcase(real)
 
 
 class Guard:
@@ -119,9 +132,12 @@ class Guard:
     ) -> None:
         """Bind the real staging folder, whether the lease grants network and the environment's
         folders (`environment_folders`)."""
-        self.root = os.path.normcase(os.path.realpath(staging))
+        self.root = leads_to(staging)
         self._network = network
-        self._roots = frozenset(os.path.normcase(os.path.realpath(root)) for root in environment)
+        # Each folder by the name it was given and by the one it leads to: an installer's Python
+        # stands behind a link, which a busy machine may fail to follow for a moment.
+        given = {os.path.normcase(os.path.abspath(root)) for root in environment}
+        self._roots = frozenset(given | {leads_to(root) for root in environment})
         self._busy = threading.local()
         self.finder: object = None
         self.active = False
@@ -195,11 +211,11 @@ class Guard:
         if directory not in (None, -1) and not os.path.isabs(text):
             return False  # relative to a directory descriptor the guard cannot place
         absolute = os.path.normcase(os.path.abspath(text))
-        real = os.path.normcase(os.path.realpath(absolute))
+        real = leads_to(absolute)
         return real == absolute and (real == self.root or real.startswith(self.root + os.sep))
 
     def _held(self, place: str) -> bool:
-        real = os.path.normcase(os.path.realpath(place))
+        real = leads_to(place)
         return any(real.startswith(root + os.sep) for root in self._roots)
 
 
@@ -729,7 +745,7 @@ def read_slice(path: str) -> dict[str, Any]:
     }
 
 
-def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, int]:
+def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, int | None]:
     """Confine, guard, load and run the plugin; its answer is staged as `output.json`. A held
     run calls `started` before the plugin runs and, after it, holds until its parent closes
     the request stream: the parent's release, or the tree's end."""
@@ -772,11 +788,13 @@ def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, i
     if guard.refusals:
         first = guard.refusals[0]
         raise Refused(first["code"], first["detail"], guard.refusals)
-    # Its peak memory is its tree's, which its parent's spawn owner reads: the child samples
-    # none. It reads once, at its end, the high-water mark its system keeps for it (Windows,
-    # macOS; Linux keeps none), which proves its lease where no native limit holds it.
+    # Its peak memory is its tree's, which its parent's spawn owner reads. At its end it reads
+    # once the high-water mark its system keeps for it (Windows, macOS; Linux keeps none), which
+    # proves its lease where no native limit holds it, and what it holds now, for a run that ended
+    # before its owner's first reading.
     wall_ms = round((time.perf_counter() - started) * 1000)
-    return {"wall_ms": wall_ms, "lifetime_peak_bytes": lifetime_peak_bytes()}
+    held = {"lifetime_peak_bytes": lifetime_peak_bytes(), "private_bytes": private_bytes()}
+    return {"wall_ms": wall_ms, **held}
 
 
 def _notify(answer: Any) -> None:

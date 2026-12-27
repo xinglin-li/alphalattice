@@ -89,8 +89,10 @@ class RequestFields(RequestFieldModel):
     experience_limit: int | None = Field(default=None, ge=1, le=20, strict=True)
     """How many experiences a recall returns, 1 to 20; 5 when absent."""
     experience_statement: str | None = Field(default=None, min_length=1, max_length=8192)
-    """One read-only SELECT over the history's views and their macros, 1 to 8,192
-    characters."""
+    """One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector,
+    day, open, high, low, close, volume, dividend, total_return), `company` (symbol,
+    former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until),
+    `filing` (symbol, form, public_day, period_end, title) and the history's views."""
     review_subject: str | None = Field(
         default=None, pattern=r"^(trial|task|goal):[0-9A-Za-z-]{1,64}$"
     )
@@ -99,10 +101,32 @@ class RequestFields(RequestFieldModel):
     """The review's verdict on what it reviews."""
     review_note: dict[str, Any] | None = None
     """The note: its hypothesis, method and conclusion, each a sentence, its lessons, each a
-    sentence or `{"lesson": <sentence>, "facts": [<id>]}` citing the workspace's events by
-    `event_id` or artifacts by `artifact_id` it was learned from, and for a review task the
-    `trials` it reviewed. A lesson citing none is read marked uncited; an id that is no fact of
-    the workspace is refused."""
+    sentence or `{"lesson": <sentence>, "facts": [<id>], "about": [{"kind": <word>, "name":
+    <name>}]}`, and for a review task the `trials` it reviewed. `facts` cites the workspace's
+    events by `event_id` or artifacts by `artifact_id` the lesson was learned from: one citing
+    none is read marked uncited, an id that is no fact of the workspace is refused. `about` says
+    what it is about, as an `instrument`, `factor`, `theme`, `regime`, `source`, `filing` or
+    `request`, or a word of your own; later work about the same finds it."""
+    lesson_id: str | None = Field(default=None, min_length=1, max_length=64)
+    """The earlier lesson, by its id, as an opening or a recorded review gives it."""
+    lesson_about: list[dict[str, Any]] | None = None
+    """All that the lesson is about, each `{"kind": <word>, "name": <name>}` as in a review's note;
+    `[]` for nothing."""
+    lesson_found: Literal["same", "apart", "holds", "fails"] | None = None
+    """What was found of it: a later lesson says the `same`, or stands `apart` from it after all;
+    what it says `holds` there, or `fails`."""
+    lesson_by: str | None = Field(
+        default=None, pattern=r"^(lesson|goal|task|trial):[0-9A-Za-z-]{1,64}$"
+    )
+    """What found it: a later `lesson:<id>`, or the work `goal:<id>`, `task:<id>` or `trial:<id>`,
+    of a goal that began after the lesson was known. `same` and `apart` take a lesson."""
+    lesson_why: str | None = Field(default=None, min_length=1, max_length=700)
+    """Why, in a sentence."""
+    direction_id: str | None = Field(default=None, pattern=r"^([0-9a-f-]{36}|[0-9a-f]{8})$")
+    """The person's direction, by its id or the last eight characters of it."""
+    direction_said: str | None = Field(default=None, pattern=r"\S", max_length=160)
+    """The person's own words, as they typed them, never your wording: the one sentence that steers
+    later research, or the one that takes a direction back. No report, export or trace has it."""
     left_task_id: UUID | None = None
     """The first of two studies to compare, by its Task."""
     right_task_id: UUID | None = None

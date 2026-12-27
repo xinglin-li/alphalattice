@@ -842,6 +842,19 @@ class PortfolioExecutionLedger(_Contract):
         )
 
 
+type BetaDisposition = Literal[
+    "BACKTESTING_ACTIVE_PATH_BETA_NET_VS_ANCHOR_FULL_PATH",
+    "ANCHOR_DEGENERATE_BETA_NOT_ESTIMABLE",
+]
+
+
+def beta_disposition(benchmark_beta: float | None) -> BetaDisposition:
+    """How a ledger's beta came to be: an anchor that never moves gives none."""
+    if benchmark_beta is None:
+        return "ANCHOR_DEGENERATE_BETA_NOT_ESTIMABLE"
+    return "BACKTESTING_ACTIVE_PATH_BETA_NET_VS_ANCHOR_FULL_PATH"
+
+
 class PortfolioEconomicLedger(_Contract):
     """Cost-only descendant; changing cost never rotates holdings."""
 
@@ -855,17 +868,14 @@ class PortfolioEconomicLedger(_Contract):
     benchmark_beta: float | None
     """The book's beta to the primary anchor, from the Backtesting owner.
 
-    `active_path_metrics` computes it as `cov(net, anchor, ddof=1) /
-    var(anchor, ddof=1)`, the same expression `portfolio_economic_metrics` uses.
+    `active_metrics.beta` computes it as `cov(net, anchor, ddof=1) / var(anchor, ddof=1)`, for
+    the economic metric set too.
     It is estimated once over the **whole materialized path**, never inside a
     selected window: a descriptive window may slice what is displayed and may not
     move a coefficient.
     """
 
-    benchmark_beta_disposition: Literal[
-        "BACKTESTING_ACTIVE_PATH_BETA_NET_VS_ANCHOR_FULL_PATH",
-        "ANCHOR_DEGENERATE_BETA_NOT_ESTIMABLE",
-    ]
+    benchmark_beta_disposition: BetaDisposition
     """`None` only when the Backtesting owner refuses the anchor as degenerate.
 
     A beta over a benchmark that did not move is not a small number, it is not a
@@ -891,10 +901,7 @@ class PortfolioEconomicLedger(_Contract):
         if not all(np.isfinite(value) for value in self.net_simple_returns):
             raise PortfolioApplicationError("portfolio_application.economic_values_invalid")
         estimated = self.benchmark_beta is not None
-        if estimated != (
-            self.benchmark_beta_disposition
-            == "BACKTESTING_ACTIVE_PATH_BETA_NET_VS_ANCHOR_FULL_PATH"
-        ):
+        if self.benchmark_beta_disposition != beta_disposition(self.benchmark_beta):
             raise PortfolioApplicationError(
                 "portfolio_application.economic_beta_disposition_invalid"
             )

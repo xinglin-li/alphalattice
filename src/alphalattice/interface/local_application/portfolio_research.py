@@ -62,6 +62,7 @@ from .portfolio_request_fields.contracts import (
     PortfolioResearchOperation,
     RequestFieldModel,
 )
+from .tool_table import ToolInputs
 
 if TYPE_CHECKING:
     import numpy as np
@@ -189,7 +190,17 @@ person deactivates in one click. A deactivation, a model's
 or Feature's activation, a storage decision, an automation, a revocation and anything paid stay a
 person's."""
 
+NASDAQ_100_STEPS: Final[frozenset[str]] = FIRST_USE_STEPS - {
+    "STRATEGY_ACTIVATE",
+    "STRATEGY_ACTIVATE_RUN",
+} | {"STRATEGY_DEPLOY"}
+"""The steps a first use on the Nasdaq-100 delegates. It activates no book: it starts the example
+that ships with the platform, where nothing has run yet, and that start alone (`strategy_deploy`);
+putting any other strategy to work stays the one question to the person."""
+
 LEAD_STEP_OPERATIONS: Final[frozenset[str]] = FIRST_USE_STEPS | {
+    # The Nasdaq-100's own start.
+    "STRATEGY_DEPLOY",
     # What a step reads on its way.
     "CONTROLS",
     "DATA_ISSUES",
@@ -239,7 +250,7 @@ its terms starts. A paid action or a real order never joins it."""
 
 
 @dataclass(frozen=True, slots=True)
-class PortfolioResearchOperationRequest:
+class PortfolioResearchOperationRequest(ToolInputs):
     """Shared request."""
 
     operation: PortfolioResearchOperation
@@ -275,9 +286,20 @@ class PortfolioResearchOperationRequest:
     experience_query: str | None = None
     experience_limit: int | None = None
     experience_statement: str | None = None
+    table_names: str | None = None
+    table_list: str | None = None
+    table_fields: str | None = None
+    table_format: Literal["csv", "parquet"] | None = None
     review_subject: str | None = None
     review_verdict: str | None = None
     review_note: dict[str, Any] | None = None
+    lesson_id: str | None = None
+    lesson_about: list[dict[str, Any]] | None = None
+    lesson_found: str | None = None
+    lesson_by: str | None = None
+    lesson_why: str | None = None
+    direction_id: str | None = None
+    direction_said: str | None = None
     left_task_id: UUID | None = None
     right_task_id: UUID | None = None
     left_candidate_id: str | None = None
@@ -419,6 +441,7 @@ class PortfolioResearchOperationRequest:
     prior_review_publication_hash: str | None = None
     """An explicitly selected earlier review an export reports its changes against."""
     update_plan_hash: str | None = None
+    later_index_changes: bool | None = None
     score_plan_hash: str | None = None
     score_snapshot_hash: str | None = None
     calibration_plan_hash: str | None = None
@@ -430,6 +453,7 @@ class PortfolioResearchOperationRequest:
     first_day: str | None = None
     last_day: str | None = None
     strategy_file: str | None = None
+    file_kind: Literal["model"] | None = None
     strategy_idea: str | None = None
     strategy_label: str | None = None
     strategy_chance: float | None = None

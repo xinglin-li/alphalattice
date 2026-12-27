@@ -24,7 +24,7 @@
 | `command` | string | The CLI command name. |
 | `event_kind` | string | The type of activity reported by an agent client. |
 | `exit_code` | int | The CLI process exit code. |
-| `failure_code` | string | The product refusal code. |
+| `failure_code` | string | The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds the flag or argument by our name for it, or `unknown`, never what was typed. |
 | `goal_id` | string | The goal inherited by a recorded CLI or worker span. |
 | `links` | string[] | The preceding trace and span identifiers for linked CLI calls. |
 | `operation` | string | The product operation or request route. |

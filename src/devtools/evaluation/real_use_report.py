@@ -66,6 +66,8 @@ from devtools.evaluation.critical_path import path as lead_path
 from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.journey_calls import journey_calls
 from devtools.evaluation.journey_calls import lines as journey_call_lines
+from devtools.evaluation.storage_use import megabytes as _mb
+from devtools.evaluation.storage_use import use_lines
 from devtools.evaluation.stumbles import Step, claude_steps, codex_steps, judge, relayed, stumbles
 
 PRICES: dict[str, dict[str, float]] = {
@@ -1132,10 +1134,6 @@ def report(
     }
 
 
-def _mb(size: int) -> str:
-    return f"{size / 2**20:,.1f} MB"
-
-
 def _memory_lines(memory: Mapping[str, Any]) -> list[str]:
     def size(value: int | None) -> str:
         return "unmeasured" if value is None else f"{value / 2**20:,.1f} MiB"
@@ -1219,7 +1217,11 @@ def storage_lines(audit: dict[str, Any] | None) -> list[str]:
         f"- Unmeasured (unreadable): {row['path']} ({_mb(row['bytes'])}): {row['error']}"
         for row in audit["unmeasured"]["unreadable"]
     ]
-    return lines
+    lines += [
+        f"- Not compared: the market relations of {row['data_root']}: {row['error']}"
+        for row in audit["unmeasured"].get("relations", ())
+    ]
+    return lines + use_lines(audit["uses"]) if "uses" in audit else lines
 
 
 def readme(result: dict[str, Any]) -> str:

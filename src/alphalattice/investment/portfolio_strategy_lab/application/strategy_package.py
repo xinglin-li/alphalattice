@@ -1108,19 +1108,21 @@ class InstalledFrozenStrategyCatalog:
         bindings: Iterable[InstalledPackageBinding],
         *,
         default_strategy_id: str | None,
+        files_alone: bool = False,
     ) -> None:
         """Index a nonempty finite strategy catalog and seal sorted package declarations.
 
         Args:
             bindings: Explicit already-constructed installed package bindings.
             default_strategy_id: Optional admitted default strategy identity.
+            files_alone: The workspace runs strategy files, so its catalog may name none.
 
         Raises:
             StrategyPackageError: Catalog is empty, strategy IDs repeat or the declared default is
                 not installed.
         """
         ordered = tuple(bindings)
-        if not ordered:
+        if not ordered and not files_alone:
             raise StrategyPackageError("portfolio_application.strategy_catalog_empty")
         by_id: dict[str, InstalledPackageBinding] = {}
         for binding in ordered:

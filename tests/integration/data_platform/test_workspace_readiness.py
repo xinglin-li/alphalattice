@@ -6,10 +6,11 @@ import json
 from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -25,6 +26,7 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessGate,
     WorkspaceReadinessStatus,
     daily_source_ready_at,
+    source_check_due,
     source_verification_failed,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import (
@@ -1174,11 +1176,38 @@ def test_daily_source_finality_refuses_an_unaware_close_by_name(zone):
         daily_source_ready_at(datetime(2026, 10, 2, 16, tzinfo=zone))
 
 
-@pytest.mark.parametrize("zone", [UTC, timezone(timedelta(hours=-4))])
-def test_daily_source_finality_keeps_an_aware_close(zone):
-    """aware UTC and exchange-local instants retain the same two-hour finality rule."""
-    close = datetime(2026, 10, 2, 16, tzinfo=zone)
-    assert daily_source_ready_at(close) == close + timedelta(hours=2)
+@pytest.mark.parametrize(
+    "session",
+    [
+        pytest.param(date(2026, 1, 26), id="winter"),
+        pytest.param(date(2026, 7, 13), id="summer"),
+    ],
+)
+def test_daily_source_finality_keeps_an_aware_close(session: date):
+    """Source finality keeps the close and labels its later reading by the exchange session."""
+    zone = ZoneInfo("America/New_York")
+    close = datetime.combine(session, time(16), tzinfo=zone)
+    for at in (close, close.astimezone(UTC)):
+        assert daily_source_ready_at(at) == at + timedelta(hours=2)
+    read_at = datetime(session.year, session.month, session.day, 20, 30, tzinfo=zone)
+    next_session = session + timedelta(days=1)
+    next_read = (read_at + timedelta(days=1)).astimezone(UTC)
+    checked = read_at.astimezone(UTC)
+    assert checked.date() == next_session
+    assert not source_check_due(checked, checked, reference_session=session)
+    assert source_check_due(checked, next_read, reference_session=next_session)
+    assert not source_check_due(
+        checked,
+        next_read,
+        reference_session=next_session,
+        failed_at=next_read - timedelta(minutes=4),
+    )
+    assert source_check_due(
+        checked,
+        next_read,
+        reference_session=next_session,
+        failed_at=next_read - timedelta(minutes=5),
+    )
 
 
 @pytest.mark.proves("data_platform.session_authority_is_content_addressed")

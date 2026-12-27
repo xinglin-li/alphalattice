@@ -58,6 +58,7 @@ _PHYSICAL_NAMESPACE_GROUPS = frozenset(
         "kernel",
         "oversight",
         "protocols",
+        "tools",
     }
 )
 

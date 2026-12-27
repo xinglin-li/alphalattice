@@ -9,6 +9,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -21,7 +22,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli import main
-from alphalattice.interface.local_application.client import short_references
+from alphalattice.interface.local_application.cli_contract import REQUEST_LANGUAGE
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
@@ -80,9 +81,13 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     standing = {
         "status": "REVIEWED",
         "cro": {"review_state": "PARTIAL"},
+        "evidence_as_of": (expiry - timedelta(days=1)).isoformat(),
         "evidence_expires_at": expiry.isoformat(),
         "next_requests": {"review": later},
     }
+    made_late = status == "PROPOSAL_PUBLISHED"
+    if made_late:
+        standing["lapsed"] = "Review expired"
     failure = "product_host.evidence_review_export_subject_mismatch"
 
     def review_standing(selector):
@@ -91,17 +96,15 @@ def test_prior_positions_keep_the_updates_own_next_requests(
             raise book_evidence.PortfolioEvidenceReviewError(failure)
         return standing
 
-    answer = ops.position_rows(
-        {
-            "status": status,
-            "task_id": str(UUID(int=8)),
-            "publication": {},
-            "history": [],
-            "listing_labels": {"fixture-listing": "Fixture"},
-            "next_requests": kept,
-        },
-        review=review_standing,
-    )
+    readback = {
+        "status": status,
+        "task_id": str(UUID(int=8)),
+        "publication": {},
+        "history": [],
+        "listing_labels": {"fixture-listing": "Fixture"},
+        "next_requests": kept,
+    }
+    answer = ops.position_rows(dict(readback), review=review_standing)
     assert answer["status"] == status
     assert all(answer["next_requests"][key] == value for key, value in kept.items())
     assert answer["next_requests"]["evidence_preview"] == {
@@ -121,40 +124,54 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     else:
         assert answer["review_standing"] == standing
         assert answer["next_requests"]["published_review"] == later
-    if status == "PROPOSAL_PUBLISHED" and not broken:
-        assert "review_expiry_warning" in answer
-        warning = answer["review_expiry_warning"]
-        assert f"{expiry:%Y-%m-%d %H:%M:%S} UTC" in warning
-        assert f"{entry_open:%Y-%m-%d %H:%M:%S} UTC" in warning
-        assert "after" in warning and "next_requests.evidence_preview" in warning
+    # A review that runs out before the open is never asked for again: its answer says to when
+    # filings were read, by the market's clock.
+    assert "review_expiry_warning" not in answer
+    if broken:
+        assert "filings_read_to" not in answer
     else:
-        assert "review_expiry_warning" not in answer
+        read_to = (expiry - timedelta(days=1)).astimezone(ZoneInfo("America/New_York"))
+        assert f"{read_to:%Y-%m-%d %H:%M}" in answer["filings_read_to"]
+        assert answer["filings_read_to"].startswith("Review expired. ") is made_late
     assert selectors[0].request_fields() == answer["review_selector"]
     if status == "PROPOSAL_PUBLISHED" and not broken:
+        language = REQUEST_LANGUAGE.set("zh")
+        try:
+            chinese = ops.position_rows(
+                dict(readback),
+                review=lambda _: {**standing, "lapsed": "审阅已过期"},
+            )
+            assert (
+                chinese["filings_read_to"]
+                == f"审阅已过期. 公告查阅截至纽约时间 {read_to:%Y-%m-%d %H:%M}"
+            )
+        finally:
+            REQUEST_LANGUAGE.reset(language)
         fake_host.answer = {**answer, "html": "<p>held positions</p>"}
         subject = ["research-update", "show", "--task", answer["task_id"]]
         line = ["--workspace", str(tmp_path), *subject]
         assert main(line, serve=lambda _: 99) == 0
         shown = json.loads(capsys.readouterr().out)
-        assert shown["data"].get("_omitted_keys", 0) > 0
-        for part in ("publication", "history", "html", "listing_labels", "position_rows"):
+        for part in ("html", "listing_labels", "position_rows"):
             assert part in shown["omitted_sections"] and part not in shown["data"]
         assert shown["data"]["summary"]["positions_count"] == 1
         assert shown["data"]["summary"]["top_holdings"] == answer["position_rows"]
         assert shown["data"]["summary"]["position_basis"] == "CONDITIONAL_ESTIMATE"
-        assert shown["data"]["schedule"] == answer["schedule"]
-        assert shown["data"]["review_standing"] == short_references(standing)
-        assert shown["data"]["review_expiry_warning"] == answer["review_expiry_warning"]
-        assert shown["data"]["next_requests"]["evidence_preview"] == short_references(
-            answer["next_requests"]["evidence_preview"]
-        )
+        days = {day: answer["schedule"][day] for day in ("entry_session", "formation_session")}
+        assert shown["data"]["schedule"].items() >= days.items()
+        assert shown["data"]["review_standing"]["status"] == standing["status"]
+        assert shown["data"]["filings_read_to"] == answer["filings_read_to"]
+        assert {"review_standing", "next_requests.evidence_preview"} <= {*shown["omitted_sections"]}
         assert main(["--view", "full", *line], serve=lambda _: 99) == 0
         full = json.loads(capsys.readouterr().out)
         assert all(full["data"][key] == value for key, value in fake_host.answer.items())
         fake_host.answer.update(status="BLOCKED", failure_code="data.truth_review_required")
         assert main(line, serve=lambda _: 99) == 2
         stopped = json.loads(capsys.readouterr().out)
-        assert set(shown["omitted_sections"]) <= set(stopped["omitted_sections"])
+        read_again = {"read_request"}  # which a read that ended keeps, and a stopped one lacks
+        # A refusal prints the ways back its head holds, which the other read names.
+        read_again |= {f"next_requests.{way}" for way in stopped["next_commands"]}
+        assert {*shown["omitted_sections"]} - read_again <= {*stopped["omitted_sections"]}
         # regression (12-23): both hosts gave the person the JSON that holds the date's report,
         # never its page. Every form the hosts sent ends in the page, saved once.
         page, output = "<!doctype html><p>2026-10-09 持仓</p>", tmp_path / "output"

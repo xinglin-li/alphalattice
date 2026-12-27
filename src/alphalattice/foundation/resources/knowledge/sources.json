@@ -1,0 +1,921 @@
+{
+ "amaya": {
+  "authors": [
+   "Amaya",
+   "Christoffersen",
+   "Jacobs",
+   "Vasquez"
+  ],
+  "year": 2015,
+  "title": "Does realized skewness predict the cross-section of equity returns?",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2015.02.009",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "amihud": {
+  "authors": [
+   "Amihud"
+  ],
+  "year": 2002,
+  "title": "Illiquidity and stock returns: cross-section and time-series effects",
+  "journal": "Journal of Financial Markets",
+  "doi": "10.1016/S1386-4181(01)00024-6",
+  "read": "its record in the public register",
+  "on": "2026-12-25"
+ },
+ "ang": {
+  "authors": [
+   "Ang",
+   "Hodrick",
+   "Xing",
+   "Zhang"
+  ],
+  "year": 2006,
+  "title": "The Cross-Section of Volatility and Expected Returns",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.2006.00836.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "avramov": {
+  "authors": [
+   "Avramov",
+   "Chordia",
+   "Goyal"
+  ],
+  "year": 2006,
+  "title": "Liquidity and Autocorrelations in Individual Stock Returns",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.2006.01060.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "avramov23": {
+  "authors": [
+   "Avramov",
+   "Cheng",
+   "Metzker"
+  ],
+  "year": 2023,
+  "title": "Machine Learning vs. Economic Restrictions: Evidence from Stock Return Predictability",
+  "journal": "Management Science",
+  "doi": "10.1287/mnsc.2022.4449",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "bailey": {
+  "authors": [
+   "Bailey",
+   "Borwein",
+   "López de Prado",
+   "Zhu"
+  ],
+  "year": 2016,
+  "title": "The probability of backtest overfitting",
+  "journal": "The Journal of Computational Finance",
+  "doi": "10.21314/jcf.2016.322",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "bajgrowicz": {
+  "authors": [
+   "Bajgrowicz",
+   "Scaillet"
+  ],
+  "year": 2012,
+  "title": "Technical trading revisited: False discoveries, persistence tests, and transaction costs",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2012.06.001",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "bali_max": {
+  "authors": [
+   "Bali",
+   "Cakici",
+   "Whitelaw"
+  ],
+  "year": 2011,
+  "title": "Maxing out: Stocks as lotteries and the cross-section of expected returns",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2010.08.014",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "banz": {
+  "authors": [
+   "Banz",
+   "Breen"
+  ],
+  "year": 1986,
+  "title": "Sample-Dependent Results Using Accounting and Market Data: Some Evidence",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1986.tb04548.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "blitz11": {
+  "authors": [
+   "Blitz",
+   "Huij",
+   "Martens"
+  ],
+  "year": 2011,
+  "title": "Residual momentum",
+  "journal": "Journal of Empirical Finance",
+  "doi": "10.1016/j.jempfin.2011.01.003",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "blitz13": {
+  "authors": [
+   "Blitz",
+   "Huij",
+   "Lansdorp",
+   "Verbeek"
+  ],
+  "year": 2013,
+  "title": "Short-term residual reversal",
+  "journal": "Journal of Financial Markets",
+  "doi": "10.1016/j.finmar.2012.10.005",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "blume": {
+  "authors": [
+   "Blume",
+   "Easley",
+   "O'Hara"
+  ],
+  "year": 1994,
+  "title": "Market Statistics and Technical Analysis: The Role of Volume",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1994.tb04424.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "boyer": {
+  "authors": [
+   "Boyer",
+   "Mitton",
+   "Vorkink"
+  ],
+  "year": 2010,
+  "title": "Expected Idiosyncratic Skewness",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhp041",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "britten": {
+  "authors": [
+   "Britten-Jones",
+   "Neuberger",
+   "Nolte"
+  ],
+  "year": 2011,
+  "title": "Improved Inference in Regression with Overlapping Observations",
+  "journal": "Journal of Business Finance & Accounting",
+  "doi": "10.1111/j.1468-5957.2011.02244.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "brock": {
+  "authors": [
+   "Brock",
+   "Lakonishok",
+   "LeBaron"
+  ],
+  "year": 1992,
+  "title": "Simple Technical Trading Rules and the Stochastic Properties of Stock Returns",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1992.tb04681.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "cakici": {
+  "authors": [
+   "Bali",
+   "Cakici"
+  ],
+  "year": 2008,
+  "title": "Idiosyncratic Volatility and the Cross Section of Expected Returns",
+  "journal": "Journal of Financial and Quantitative Analysis",
+  "doi": "10.1017/S002210900000274X",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "cfr_13f": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 240.13f-1, Reporting by institutional investment managers",
+  "url": "https://www.ecfr.gov/current/title-17/section-240.13f-1",
+  "read": "paragraph (a)",
+  "on": "2026-12-25"
+ },
+ "cfr_8k": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 240.13a-11, Current reports on Form 8-K",
+  "url": "https://www.ecfr.gov/current/title-17/section-240.13a-11",
+  "read": "whole section",
+  "on": "2026-12-25"
+ },
+ "cfr_amend": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 240.12b-15, Amendments",
+  "url": "https://www.ecfr.gov/current/title-17/section-240.12b-15",
+  "read": "whole section",
+  "on": "2026-12-25"
+ },
+ "cfr_control": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 229.308, Internal control over financial reporting (Item 308)",
+  "url": "https://www.ecfr.gov/current/title-17/section-229.308",
+  "read": "paragraph (a)",
+  "on": "2026-12-25"
+ },
+ "cfr_late": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 240.12b-25, Notification of inability to timely file",
+  "url": "https://www.ecfr.gov/current/title-17/section-240.12b-25",
+  "read": "paragraphs (a) and (b)",
+  "on": "2026-12-25"
+ },
+ "cfr_legal": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 229.103, Legal proceedings (Item 103)",
+  "url": "https://www.ecfr.gov/current/title-17/section-229.103",
+  "read": "paragraphs (a) and (b)",
+  "on": "2026-12-25"
+ },
+ "cfr_mda": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 229.303, Management's discussion and analysis (Item 303)",
+  "url": "https://www.ecfr.gov/current/title-17/section-229.303",
+  "read": "paragraphs (a) and (b)",
+  "on": "2026-12-25"
+ },
+ "cfr_risk": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 229.105, Risk factors (Item 105)",
+  "url": "https://www.ecfr.gov/current/title-17/section-229.105",
+  "read": "whole section",
+  "on": "2026-12-25"
+ },
+ "chen21": {
+  "authors": [
+   "Chen"
+  ],
+  "year": 2021,
+  "title": "The Limits of p-Hacking: Some Thought Experiments",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/jofi.13036",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "corsi": {
+  "authors": [
+   "Corsi"
+  ],
+  "year": 2009,
+  "title": "A Simple Approximate Long-Memory Model of Realized Volatility",
+  "journal": "Journal of Financial Econometrics",
+  "doi": "10.1093/jjfinec/nbp001",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "corwin": {
+  "authors": [
+   "Corwin",
+   "Schultz"
+  ],
+  "year": 2012,
+  "title": "A Simple Way to Estimate Bid-Ask Spreads from Daily High and Low Prices",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.2012.01729.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "cremers": {
+  "authors": [
+   "Cremers",
+   "Petajisto",
+   "Zitzewitz"
+  ],
+  "year": 2012,
+  "title": "Should Benchmark Indices Have Alpha? Revisiting Performance Evaluation",
+  "journal": "NBER working paper 18050",
+  "doi": "10.3386/w18050",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "da": {
+  "authors": [
+   "Da",
+   "Gurun",
+   "Warachka"
+  ],
+  "year": 2014,
+  "title": "Frog in the Pan: Continuous Information and Momentum",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhu003",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "daniel": {
+  "authors": [
+   "Daniel",
+   "Moskowitz"
+  ],
+  "year": 2016,
+  "title": "Momentum crashes",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2015.12.002",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "demiguel": {
+  "authors": [
+   "DeMiguel",
+   "Garlappi",
+   "Uppal"
+  ],
+  "year": 2009,
+  "title": "Optimal Versus Naive Diversification: How Inefficient is the 1/N Portfolio Strategy?",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhm075",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "downside": {
+  "authors": [
+   "Ang",
+   "Chen",
+   "Xing"
+  ],
+  "year": 2006,
+  "title": "Downside Risk",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhj035",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "fama08": {
+  "authors": [
+   "Fama",
+   "French"
+  ],
+  "year": 2008,
+  "title": "Dissecting Anomalies",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.2008.01371.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "frazzini": {
+  "authors": [
+   "Frazzini",
+   "Pedersen"
+  ],
+  "year": 2014,
+  "title": "Betting against beta",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2013.10.005",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "gao25": {
+  "authors": [
+   "Gao",
+   "Jiang",
+   "Yan"
+  ],
+  "year": 2025,
+  "title": "Detecting Lookahead Bias in LLM Forecasts",
+  "journal": "arXiv, working paper",
+  "doi": "10.48550/arXiv.2512.23847",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "garman": {
+  "authors": [
+   "Garman",
+   "Klass"
+  ],
+  "year": 1980,
+  "title": "On the Estimation of Security Price Volatilities from Historical Data",
+  "journal": "The Journal of Business",
+  "doi": "10.1086/296072",
+  "read": "its record in the public register",
+  "on": "2026-12-25"
+ },
+ "george": {
+  "authors": [
+   "George",
+   "Hwang"
+  ],
+  "year": 2004,
+  "title": "The 52-Week High and Momentum Investing",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.2004.00695.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "glasserman": {
+  "authors": [
+   "Glasserman",
+   "Lin"
+  ],
+  "year": 2023,
+  "title": "Assessing Look-Ahead Bias in Stock Return Predictions Generated By GPT Sentiment Analysis",
+  "journal": "arXiv, working paper",
+  "doi": "10.48550/arXiv.2309.17322",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "grinblatt": {
+  "authors": [
+   "Grinblatt",
+   "Moskowitz"
+  ],
+  "year": 2004,
+  "title": "Predicting stock price movements from past returns: the role of consistency and tax-loss selling",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/S0304-405X(03)00176-4",
+  "read": "its record in the public register",
+  "on": "2026-12-25"
+ },
+ "gu20": {
+  "authors": [
+   "Gu",
+   "Kelly",
+   "Xiu"
+  ],
+  "year": 2020,
+  "title": "Empirical Asset Pricing via Machine Learning",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhaa009",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "hansen05": {
+  "authors": [
+   "Hansen",
+   "Lunde"
+  ],
+  "year": 2005,
+  "title": "A forecast comparison of volatility models: does anything beat a GARCH(1,1)?",
+  "journal": "Journal of Applied Econometrics",
+  "doi": "10.1002/jae.800",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "harvey00": {
+  "authors": [
+   "Harvey",
+   "Siddique"
+  ],
+  "year": 2000,
+  "title": "Conditional Skewness in Asset Pricing Tests",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/0022-1082.00247",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "harvey16": {
+  "authors": [
+   "Harvey",
+   "Liu",
+   "Zhu"
+  ],
+  "year": 2016,
+  "title": "… and the Cross-Section of Expected Returns",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhv059",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "heston": {
+  "authors": [
+   "Heston",
+   "Sadka"
+  ],
+  "year": 2008,
+  "title": "Seasonality in the cross-section of stock returns",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2007.02.003",
+  "read": "its record in the public register",
+  "on": "2026-12-25"
+ },
+ "heston10": {
+  "authors": [
+   "Heston",
+   "Sadka"
+  ],
+  "year": 2010,
+  "title": "Seasonality in the Cross Section of Stock Returns: The International Evidence",
+  "journal": "Journal of Financial and Quantitative Analysis",
+  "doi": "10.1017/S0022109010000451",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "hou16": {
+  "authors": [
+   "Hou",
+   "Loh"
+  ],
+  "year": 2016,
+  "title": "Have we solved the idiosyncratic volatility puzzle?",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2016.02.013",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "hou20": {
+  "authors": [
+   "Hou",
+   "Xue",
+   "Zhang"
+  ],
+  "year": 2020,
+  "title": "Replicating Anomalies",
+  "journal": "The Review of Financial Studies",
+  "doi": "10.1093/rfs/hhy131",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "jagannathan": {
+  "authors": [
+   "Jagannathan",
+   "Ma"
+  ],
+  "year": 2003,
+  "title": "Risk Reduction in Large Portfolios: Why Imposing the Wrong Constraints Helps",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/1540-6261.00580",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "jegadeesh90": {
+  "authors": [
+   "Jegadeesh"
+  ],
+  "year": 1990,
+  "title": "Evidence of Predictable Behavior of Security Returns",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1990.tb05110.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "jegadeesh93": {
+  "authors": [
+   "Jegadeesh",
+   "Titman"
+  ],
+  "year": 1993,
+  "title": "Returns to Buying Winners and Selling Losers: Implications for Stock Market Efficiency",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1993.tb04702.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "jensen": {
+  "authors": [
+   "Jensen",
+   "Kelly",
+   "Pedersen"
+  ],
+  "year": 2023,
+  "title": "Is There a Replication Crisis in Finance?",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/jofi.13249",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "karpoff": {
+  "authors": [
+   "Karpoff"
+  ],
+  "year": 1987,
+  "title": "The Relation Between Price Changes and Trading Volume: A Survey",
+  "journal": "Journal of Financial and Quantitative Analysis",
+  "doi": "10.2307/2330874",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "keloharju": {
+  "authors": [
+   "Keloharju",
+   "Linnainmaa",
+   "Nyberg"
+  ],
+  "year": 2016,
+  "title": "Return Seasonalities",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/jofi.12398",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "khandani": {
+  "authors": [
+   "Khandani",
+   "Lo"
+  ],
+  "year": 2007,
+  "title": "What Happened to the Quants in August 2007?",
+  "journal": "Journal of Investment Management",
+  "read": "abstract",
+  "on": "2026-12-25",
+  "url": "https://web.mit.edu/~alo/www/Papers/august07.html"
+ },
+ "kirby": {
+  "authors": [
+   "Kirby",
+   "Ostdiek"
+  ],
+  "year": 2012,
+  "title": "It's All in the Timing: Simple Active Portfolio Strategies that Outperform Naïve Diversification",
+  "journal": "Journal of Financial and Quantitative Analysis",
+  "doi": "10.1017/S0022109012000117",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "korajczyk": {
+  "authors": [
+   "Korajczyk",
+   "Sadka"
+  ],
+  "year": 2004,
+  "title": "Are Momentum Profits Robust to Trading Costs?",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.2004.00656.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "ledoit04": {
+  "authors": [
+   "Ledoit",
+   "Wolf"
+  ],
+  "year": 2004,
+  "title": "A well-conditioned estimator for large-dimensional covariance matrices",
+  "journal": "Journal of Multivariate Analysis",
+  "doi": "10.1016/S0047-259X(03)00096-4",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "livnat": {
+  "authors": [
+   "Livnat",
+   "Mendenhall"
+  ],
+  "year": 2006,
+  "title": "Comparing the Post-Earnings Announcement Drift for Surprises Calculated from Analyst and Time Series Forecasts",
+  "journal": "Journal of Accounting Research",
+  "doi": "10.1111/j.1475-679x.2006.00196.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "ljungqvist": {
+  "authors": [
+   "Ljungqvist",
+   "Malloy",
+   "Marston"
+  ],
+  "year": 2009,
+  "title": "Rewriting History",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.2009.01484.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "lo02": {
+  "authors": [
+   "Lo"
+  ],
+  "year": 2002,
+  "title": "The Statistics of Sharpe Ratios",
+  "journal": "Financial Analysts Journal",
+  "doi": "10.2469/faj.v58.n4.2453",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "lo90": {
+  "authors": [
+   "Lo",
+   "MacKinlay"
+  ],
+  "year": 1990,
+  "title": "When Are Contrarian Profits Due to Stock Market Overreaction?",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/3.2.175",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "lo_ta": {
+  "authors": [
+   "Lo",
+   "Mamaysky",
+   "Wang"
+  ],
+  "year": 2000,
+  "title": "Foundations of Technical Analysis: Computational Algorithms, Statistical Inference, and Empirical Implementation",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/0022-1082.00265",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "lou": {
+  "authors": [
+   "Lou",
+   "Polk",
+   "Skouras"
+  ],
+  "year": 2019,
+  "title": "A tug of war: Overnight versus intraday expected returns",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2019.03.011",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "mclean": {
+  "authors": [
+   "McLean",
+   "Pontiff"
+  ],
+  "year": 2016,
+  "title": "Does Academic Research Destroy Stock Return Predictability?",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/jofi.12365",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "moreira": {
+  "authors": [
+   "Moreira",
+   "Muir"
+  ],
+  "year": 2017,
+  "title": "Volatility-Managed Portfolios",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/jofi.12513",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "nagel": {
+  "authors": [
+   "Nagel"
+  ],
+  "year": 2012,
+  "title": "Evaporating Liquidity",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhs066",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "novy16": {
+  "authors": [
+   "Novy-Marx",
+   "Velikov"
+  ],
+  "year": 2016,
+  "title": "A Taxonomy of Anomalies and Their Trading Costs",
+  "journal": "Review of Financial Studies",
+  "doi": "10.1093/rfs/hhv063",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "nyse_hours": {
+  "publisher": "New York Stock Exchange",
+  "year": 2026,
+  "title": "Holidays and trading hours",
+  "url": "https://www.nyse.com/trade/hours-calendars",
+  "read": "whole page",
+  "on": "2026-12-25"
+ },
+ "parkinson": {
+  "authors": [
+   "Parkinson"
+  ],
+  "year": 1980,
+  "title": "The Extreme Value Method for Estimating the Variance of the Rate of Return",
+  "journal": "The Journal of Business",
+  "doi": "10.1086/296071",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "rogers": {
+  "authors": [
+   "Rogers",
+   "Satchell"
+  ],
+  "year": 1991,
+  "title": "Estimating Variance From High, Low and Closing Prices",
+  "journal": "The Annals of Applied Probability",
+  "doi": "10.1214/aoap/1177005835",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "sec_1a": {
+  "publisher": "U.S. Securities and Exchange Commission",
+  "year": 2005,
+  "title": "Securities Offering Reform, 70 FR 44722",
+  "url": "https://www.govinfo.gov/content/pkg/FR-2005-08-03/html/05-14560.htm",
+  "read": "Item 1A of Forms 10-K and 10-Q",
+  "on": "2026-12-25"
+ },
+ "sec_8k": {
+  "publisher": "U.S. Securities and Exchange Commission",
+  "year": 2004,
+  "title": "Additional Form 8-K Disclosure Requirements and Acceleration of Filing Date, 69 FR 15594",
+  "url": "https://www.govinfo.gov/content/pkg/FR-2004-03-25/html/04-6332.htm",
+  "read": "the form's list of items",
+  "on": "2026-12-25"
+ },
+ "sec_filing_date": {
+  "publisher": "U.S. Code of Federal Regulations",
+  "year": 2026,
+  "title": "17 CFR 232.13, Date of filing; adjustment of filing date",
+  "url": "https://www.ecfr.gov/current/title-17/section-232.13",
+  "read": "paragraph (a)",
+  "on": "2026-12-25"
+ },
+ "sensoy": {
+  "authors": [
+   "Sensoy"
+  ],
+  "year": 2009,
+  "title": "Performance evaluation and self-designated benchmark indexes in the mutual fund industry",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2008.02.011",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "sharpe": {
+  "authors": [
+   "Sharpe"
+  ],
+  "year": 1964,
+  "title": "Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1964.tb02865.x",
+  "read": "its record in the public register",
+  "on": "2026-12-25"
+ },
+ "shumway97": {
+  "authors": [
+   "Shumway"
+  ],
+  "year": 1997,
+  "title": "The Delisting Bias in CRSP Data",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1997.tb03818.x",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "shumway99": {
+  "authors": [
+   "Shumway",
+   "Warther"
+  ],
+  "year": 1999,
+  "title": "The Delisting Bias in CRSP's Nasdaq Data and Its Implications for the Size Effect",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/0022-1082.00192",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "sullivan": {
+  "authors": [
+   "Sullivan",
+   "Timmermann",
+   "White"
+  ],
+  "year": 1999,
+  "title": "Data-Snooping, Technical Trading Rule Performance, and the Bootstrap",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/0022-1082.00163",
+  "read": "abstract",
+  "on": "2026-12-25"
+ },
+ "yang": {
+  "authors": [
+   "Yang",
+   "Zhang"
+  ],
+  "year": 2000,
+  "title": "Drift-Independent Volatility Estimation Based on High, Low, Open, and Close Prices",
+  "journal": "The Journal of Business",
+  "doi": "10.1086/209650",
+  "read": "abstract",
+  "on": "2026-12-25"
+ }
+}

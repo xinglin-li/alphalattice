@@ -1,0 +1,95 @@
+{
+  "name": {
+    "en": "Relate",
+    "zh": "关联"
+  },
+  "question": {
+    "en": "What does it move with, and has that changed?",
+    "zh": "它随什么波动，近期是否变化？"
+  },
+  "says": {
+    "en": [
+      "Does Exxon follow the market or the energy industry?",
+      "How much does Nvidia fall on the market's worst days?",
+      "Does my strategy just follow the S&P 500?"
+    ],
+    "zh": [
+      "埃克森美孚跟着大盘走，还是跟着能源板块走？",
+      "大盘大跌的那几天，英伟达平均跌多少？",
+      "苹果和大盘的走势有多一致？"
+    ]
+  },
+  "takes": [
+    "SHARE",
+    "INDEX",
+    "SECTOR",
+    "STRATEGY",
+    "BOOK"
+  ],
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "names"
+    ],
+    "properties": {
+      "names": {},
+      "since": {}
+    }
+  },
+  "positional": "names",
+  "figures": {
+    "explained": {
+      "unit": "fraction",
+      "meaning": "The part of its daily moves that all the others explain together"
+    },
+    "correlation": {
+      "unit": "ratio",
+      "meaning": "How alike its days and this one's are, from -1 to 1"
+    },
+    "adds": {
+      "unit": "fraction",
+      "meaning": "How much more of its moves is explained with this one beside those before it"
+    },
+    "slope_alone": {
+      "unit": "ratio",
+      "meaning": "How far it moved for each 1% of this one, taken alone; on SPY, its beta"
+    },
+    "slope": {
+      "unit": "ratio",
+      "meaning": "The same with the others held still"
+    },
+    "slope_before": {
+      "unit": "ratio",
+      "meaning": "`slope_alone` over the 252 sessions before the last 63"
+    },
+    "slope_lately": {
+      "unit": "ratio",
+      "meaning": "`slope_alone` over the last 63 sessions"
+    },
+    "slope_change": {
+      "unit": "ratio",
+      "meaning": "How far the second is from the first"
+    },
+    "on_its_worst_days": {
+      "unit": "fraction",
+      "meaning": "Its mean return on SPY's worst twentieth of days, `count` being how many"
+    },
+    "its_worst_days": {
+      "unit": "fraction",
+      "meaning": "SPY's own mean return on those days"
+    }
+  },
+  "facts": {
+    "companies": {
+      "type": "integer",
+      "description": "How many companies a Sector is the mean of."
+    },
+    "without": {
+      "type": "string",
+      "description": "The company left out of its own Sector."
+    }
+  },
+  "readers": [
+    "courses"
+  ]
+}

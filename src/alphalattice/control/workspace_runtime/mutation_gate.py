@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from threading import RLock, Thread, current_thread
+from threading import Condition, RLock, Thread, current_thread
 from time import monotonic
 from typing import ParamSpec, TypeVar
 
@@ -128,6 +128,7 @@ class WorkspaceMutationGate:
         self._holder: tuple[str | None, str | None, str, float] | None = None
         self._observation = RLock()
         self._waiters: dict[Thread, tuple[str | None, str | None, str, float]] = {}
+        self._waited = Condition(self._observation)
         self._released: list[Callable[[], None]] = []
 
     def holder(self) -> dict[str, object] | None:
@@ -181,6 +182,21 @@ class WorkspaceMutationGate:
         with self._observation:
             return bool(self._waiters)
 
+    def let_in(self, timeout: float) -> bool:
+        """Wait until each who waits now has taken the gate or given up.
+
+        One that lets the gate go for them asks for it again only after this.
+
+        Args:
+            timeout: The most seconds to wait.
+
+        Returns:
+            True once none of them waits; False at the timeout.
+        """
+        with self._waited:
+            asked = set(self._waiters)
+            return self._waited.wait_for(lambda: asked.isdisjoint(self._waiters), timeout)
+
     def _wait_for_writer(self, deadline: float | None) -> bool:
         """Record a contended acquisition until it succeeds or its deadline expires."""
         thread = current_thread()
@@ -193,8 +209,9 @@ class WorkspaceMutationGate:
             remaining = deadline - monotonic()
             return remaining > 0 and self._lock.acquire(timeout=remaining)
         finally:
-            with self._observation:
+            with self._waited:
                 self._waiters.pop(thread, None)
+                self._waited.notify_all()
 
     def after_release(self, call: Callable[[], None]) -> None:
         """Run ``call`` once, when the gate is next let go, or at once when it is free now.

@@ -60,6 +60,7 @@ APP_FILES = [
     "js/app/html.js",
     "js/app/i18n.js",
     "js/app/icons.js",
+    "js/app/tools.js",
     "js/app/data.js",
     "js/app/status.js",
     "js/app/state.js",
@@ -87,6 +88,7 @@ APP_FILES = [
     "js/app/live-company.js",
     "js/app/live-overview.js",
     "js/app/live-strategies.js",
+    "js/app/live-watch.js",
     "js/app/live-holdings.js",
     "js/app/live-verdict.js",
     "js/app/live-ranking.js",
@@ -116,6 +118,20 @@ APP_FILES = [
     "js/app/actions.js",
     "js/app/boot.js",
 ]
+TOOLS = ROOT / "src/alphalattice/tools"
+
+
+def tool_files(name: str) -> list[str]:
+    """That file of every tool that has one, as this build names its sources."""
+    return [
+        path.relative_to(TOOLS.parent).as_posix()
+        for path in sorted(folder / name for folder in TOOLS.iterdir())
+        if path.is_file()
+    ]
+
+
+CSS_FILES += tool_files("page.css")
+APP_FILES[-2:-2] = tool_files("page.js")  # before the actions and the start
 ZH_FONT = "fonts/noto-sans-sc.woff2"
 FIRST_FONTS = ["fonts/inter-latin.woff2", "fonts/geist-mono-latin.woff2"]
 """The fonts every page draws with, fetched before the style sheet asks; the prelude fetches the
@@ -130,7 +146,8 @@ class AssetsUnwritable(OSError):
 
 
 def read(rel):
-    return (SRC / rel).read_text(encoding="utf-8")
+    source = TOOLS.parent if rel.startswith(f"{TOOLS.name}/") else SRC
+    return (source / rel).read_text(encoding="utf-8")
 
 
 def concat(files, banner):
@@ -268,6 +285,76 @@ def dictionary(source: str) -> str:
     return "if (!window.ALPHA_ZH_READY) {\n" + body + merge + freeze + "\n}\n"
 
 
+BY_THE_LIST = re.compile(r"choice-|picker-choose$")
+"""What a list answers itself before a press is handed on (`Choice.press`, `Picker.choose`)."""
+
+
+SIGN = re.compile(r"[\"'`/()\[\]{},]")
+
+
+def parts(source: str, start: int) -> list[str]:
+    """What stands between the bracket at `start` and the one that closes it, parted at the commas
+    of its own depth; a comma or a bracket inside a text or a remark parts nothing."""
+    found, depth, begun, at = [], 0, start + 1, start
+    texts: list[int] = []  # the depth at which each template's own expression began
+    while sign := SIGN.search(source, at):
+        at, one = sign.start(), sign[0]
+        if one in "'\"":
+            at = re.compile(rf"(?:[^{one}\\]|\\.)*{one}", re.DOTALL).match(source, at + 1).end() - 1
+        elif source.startswith("//", at):
+            at = source.index("\n", at)
+        elif source.startswith("/*", at):
+            at = source.index("*/", at) + 1
+        elif one == "`" or (one == "}" and texts and texts[-1] == depth):
+            if one == "}":
+                texts.pop()
+            ends = re.compile(r"(?:[^`\\$]|\\.|\$(?!\{))*(`|\$\{)", re.DOTALL).match(source, at + 1)
+            if ends[1] == "${":
+                texts.append(depth)
+            at = ends.end() - 1
+        elif one in "([{":
+            depth += 1
+        elif one in ")]}":
+            depth -= 1
+            if not depth:
+                return [*found, source[begun:at]]
+        elif one == "," and depth == 1:
+            found.append(source[begun:at])
+            begun = at + 1
+        at += 1
+    raise SystemExit(f"workbench.source_unclosed: {source[start : start + 60]!r}")
+
+
+def unanswered(app: str) -> list[str]:
+    """Each action a page draws by its name that no table of actions answers: its press would
+    find nobody. A builder is any function that takes an `action`; what it is given counts where it
+    is a name, or a choice between names."""
+    names = re.compile(r"'([a-z][a-z0-9-]*[a-z0-9])'")
+    given_a_name = re.compile(r"\s*(?:[^?`]*\? )?'[a-z0-9-]+'(?: : '[a-z0-9-]*')?\s*")
+    drawn = set(re.findall(r'data-action="([a-z][a-z0-9-]*)"', app))
+    builders: dict[str, set[int]] = {}
+    for made in re.finditer(r"\bfunction (\w+)\(|\bconst (\w+) = \((?=[^()]*\) =>)", app):
+        for place, taken in enumerate(parts(app, made.end() - 1)):
+            if re.fullmatch(r"\s*(?:action|\w+Action)(?: = '')?\s*", taken):
+                builders.setdefault(made[1] or made[2], set()).add(place)
+    for call in re.finditer(r"\w+(?=\()", app):
+        places = builders.get(call[0], ())
+        given = parts(app, call.end()) if places else []
+        for one in (given[place] for place in places if place < len(given)):
+            if given_a_name.fullmatch(one):
+                drawn.update(names.findall(one.rsplit("? ", 1)[-1]))
+    for told in re.finditer(r"\b(?:action|resetAction): ((?:[^,}\n?]+\? )?'[^,}\n]+)", app):
+        drawn.update(names.findall(told[1]))
+    answered = set(re.findall(r"\bACTIONS\['([\w-]+)'\] = ", app))
+    for table in re.finditer(
+        r"(?:const (?:PRODUCT_ACTIONS|OWN) = |Object\.assign\(ACTIONS, )\{", app
+    ):
+        for entry in parts(app, table.end() - 1):
+            bare = re.sub(r"/\*.*?\*/|//[^\n]*", "", entry, flags=re.DOTALL).strip()
+            answered.update(re.findall(r"^'?([\w-]+)'?(?=\s*[:(]|$)", bare))
+    return sorted(one for one in drawn - answered if not BY_THE_LIST.match(one))
+
+
 def render_outputs(
     *, product: bool = True, fonts: dict[str, bytes] | None = None
 ) -> dict[str, bytes]:
@@ -297,7 +384,10 @@ def render_outputs(
     outputs["workbench.zh.js"] = zh.encode("utf-8")
 
     engines = concat(ENGINE_FILES, "engine")
-    app = parameters_js(source_parameters) + labels_js() + messages_js() + concat(APP_FILES, "app")
+    pages = concat(APP_FILES, "app")
+    if nobody := unanswered(pages):
+        raise SystemExit(f"workbench.action_unanswered: {', '.join(nobody)}")
+    app = parameters_js(source_parameters) + labels_js() + messages_js() + pages
     scripts = (
         "window.ALPHA_PRODUCT=true;",
         engines,

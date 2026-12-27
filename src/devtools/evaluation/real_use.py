@@ -8,10 +8,12 @@ process.
 
 from __future__ import annotations
 
+import filecmp
 import json
 import os
 import re
 import shutil
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -336,13 +338,14 @@ def _linked(path: Path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
-def image(roots: Iterable[Path], digest: Callable[[bytes], str]) -> dict[str, list[Any]]:
+def image(roots: Iterable[Path], digest: Callable[[bytes], str] | None) -> dict[str, list[Any]]:
     """Every file under the person's folders: its size, its modification time and, up to
-    `HASHED_BYTES`, the caller's change digest of its bytes. An unreadable folder is raised,
-    never read as empty. A directory and a link (or junction) are entries too, a link by its
-    target and never followed. The home holding the `.alphalattice` folder (`person_roots`) is
-    listed by entry name too, past the agent CLI's own `.claude*`: an agent sharing the
-    person's home can write beside the product's folders, as one did round an install failure."""
+    `HASHED_BYTES`, the caller's change digest of its bytes, where one is given. An unreadable
+    folder is raised, never read as empty. A directory and a link (or junction) are entries too,
+    a link by its target and never followed. The home holding the `.alphalattice` folder
+    (`person_roots`) is listed by entry name too, past the agent CLI's own `.claude*`: an agent
+    sharing the person's home can write beside the product's folders, as one did round an install
+    failure."""
     found: dict[str, list[Any]] = {}
     for root in roots:
         if root.name == ".alphalattice" and root.parent.is_dir():
@@ -367,7 +370,7 @@ def image(roots: Iterable[Path], digest: Callable[[bytes], str]) -> dict[str, li
                     continue
                 stat = path.stat()
                 row: list[Any] = [stat.st_size, stat.st_mtime_ns]
-                if stat.st_size <= HASHED_BYTES:
+                if digest is not None and stat.st_size <= HASHED_BYTES:
                     row.append(digest(path.read_bytes()))
                 found[str(path)] = row
     return found
@@ -380,6 +383,77 @@ def image_changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[s
         "removed": sorted(before.keys() - after.keys()),
         "changed": sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
     }
+
+
+def _within(root: Path, digest: Callable[[bytes], str] | None) -> dict[str, list[Any]]:
+    return {path[len(str(root)) + 1 :]: row for path, row in image([root], digest).items()}
+
+
+def made_same(
+    wanted: Mapping[str, list[Any]], now: Mapping[str, list[Any]]
+) -> tuple[list[str], list[str]]:
+    """What a folder must lose and then be given to hold what is wanted, by each entry's size, time
+    or kind: what a folder holds goes before it, and a folder comes before what it holds."""
+    changed = {name for name in wanted.keys() | now.keys() if wanted.get(name) != now.get(name)}
+    return sorted(changed & now.keys(), reverse=True), sorted(changed & wanted.keys())
+
+
+def make_same(source: Path, target: Path) -> None:
+    """Make `target` hold what `source` does. A link is removed and made as the link it is: what
+    it points at is never entered, changed or removed."""
+    target.mkdir(exist_ok=True)
+    wanted, now = _within(source, None), _within(target, None)
+    lost, given_back = made_same(wanted, now)
+    for name in lost:
+        path = target / name
+        path.rmdir() if now[name] == ["directory"] else path.unlink()
+    for name in given_back:
+        given, path = source / name, target / name
+        if wanted[name] == ["directory"]:
+            path.mkdir()
+        elif wanted[name][0] != "link":
+            shutil.copy2(given, path)
+        elif sys.platform == "win32" and given.is_junction():
+            import _winapi  # lazy: Windows alone has junctions
+
+            _winapi.CreateJunction(os.readlink(given).removeprefix("\\\\?\\"), str(path))
+        else:
+            os.symlink(os.readlink(given), path, target_is_directory=given.is_dir())
+
+
+def unlike(one: Path, other: Path, digest: Callable[[bytes], str]) -> list[str]:
+    """What the two folders do not hold alike, every byte read."""
+    here, there = _within(one, digest), _within(other, digest)
+    changes = image_changes(here, there)
+    large = [n for n, row in here.items() if row[0] != "link" and len(row) == 2 and n in there]
+    filecmp.clear_cache()  # it would answer for a file by its size and time
+    bytes_differ = [n for n in large if not filecmp.cmp(one / n, other / n, shallow=False)]
+    return sorted({*bytes_differ, *(name for names in changes.values() for name in names)})
+
+
+def put_back(place: Path, kept: Path, digest: Callable[[bytes], str], by_size: Path) -> None:
+    """Make `place` hold the kept bytes: by size and time first, then what was changed under the
+    same size and time, then read again whole. Only `by_size`, a folder in one of its folders, is
+    left to its sizes and times."""
+    outer, inner = by_size.parts
+
+    def changed() -> list[Path]:
+        parts = {Path(path.name) for path in kept.iterdir()} - {Path(outer)}
+        parts |= {Path(outer, path.name) for path in (kept / outer).iterdir()} - {
+            Path(outer, inner)
+        }
+        folders = {part for part in parts if (kept / part).is_dir()}
+        alone = [p for p in parts - folders if (place / p).read_bytes() != (kept / p).read_bytes()]
+        found = (at / name for at in folders for name in unlike(place / at, kept / at, digest))
+        return sorted([*alone, *found])
+
+    make_same(kept, place)
+    if spoiled := changed():
+        for path in spoiled:
+            (place / path).unlink(missing_ok=True)
+        make_same(kept, place)
+        if left := changed():
+            raise ValueError(f"real_use.copy_differs: {place} from {kept}: {left[:5]}")
 
 
 def repeated(rows: Iterable[Mapping[str, Any]], stop_after: int) -> str | None:
@@ -549,7 +623,8 @@ def claude_flags(
     journey: Path, home: Path | str | None, *, environment: Mapping[str, str] | None = None
 ) -> list[str]:
     """The agent CLI's flags beside its launch: only the project's and local settings load, the
-    candidate plugin loads from beside the folder, and only its pinned MCP server is loaded.
+    candidate plugin loads from beside the folder, and only its pinned MCP server is loaded, named
+    by a file: its start command alone nearly fills the longest command line Windows takes.
     Writes into the CLI's own home and its plugin and config commands are denied."""
     folder = release_folder(journey)
     configure_capture(dict(environment or {}), journey, admitted=False, person=folder)
@@ -567,7 +642,9 @@ def claude_flags(
             raise CaptureError(f"request_capture.person_folder: {folder} from {settings.name}")
     plugin = journey / "plugin-candidate"
     manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_bytes())
-    server = manifest["mcpServers"]["alphalattice"]
+    servers = journey / "mcp-servers.json"
+    declared = {"mcpServers": {CLAUDE_MCP_SERVER: manifest["mcpServers"]["alphalattice"]}}
+    servers.write_text(json.dumps(declared), encoding="utf-8")
     place = Path(home or Path.home() / ".claude").as_posix()
     deny = [f"Edit({place}/**)", f"Write({place}/**)", "Edit(~/.claude/**)", "Write(~/.claude/**)"]
     deny += [
@@ -584,7 +661,7 @@ def claude_flags(
         json.dumps({"permissions": {"deny": deny}}),
         "--strict-mcp-config",
         "--mcp-config",
-        json.dumps({"mcpServers": {CLAUDE_MCP_SERVER: server}}),
+        str(servers),
     ]
 
 

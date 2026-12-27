@@ -781,7 +781,9 @@ def review_basis(dossier: PortfolioReviewDossier, *, decision_policy_hash: str) 
     """Bind the review question to its policy, cited findings and exposed book.
 
     The basis includes each named holding's exposure band and review state, and
-    the findings in alias order with their source analyses. A later dossier with
+    which findings are cited, by their analyses and handles; the order they stand
+    in is no part of it, since a day that is carried lists them in another than
+    the day that read them. A later dossier with
     the same basis and issuers' register carries the sealed review forward without
     a model call. A new finding, exposure band or review state makes a new
     question. A holding with no finding or open issue cannot change the answer.
@@ -800,7 +802,9 @@ def review_basis(dossier: PortfolioReviewDossier, *, decision_policy_hash: str) 
                     for value in dossier.issuers
                     if value.entity_id in named
                 ),
-                "findings": [list(sources[value.finding_handle][:2]) for value in dossier.findings],
+                "findings": sorted(
+                    list(sources[value.finding_handle][:2]) for value in dossier.findings
+                ),
             }
         )
     )

@@ -10,7 +10,7 @@ const portfolioSource=fs.readFileSync(path.join(appDir,'pages-portfolio.js'),'ut
 // The portfolio's group through its production sources: the Host's day value, the book's own dated read, the
 // address and the one switcher. A labelled transport answers; nothing below reads a private function.
 const {makeContext,connect,settle,clone,markupNodes}=require('./workbench_route_context.cjs'),{RAN}=require('./workbench_day.cjs');
-const BOOK='00000000-0000-0000-0000-000000000001',OTHER='00000000-0000-0000-0000-000000000002',H=c=>c.repeat(64);
+const BOOK='00000000-0000-0000-0000-000000000001',OTHER='00000000-0000-0000-0000-000000000002',FILE='00000000-0000-0000-0000-000000000003',H=c=>c.repeat(64);
 const DAYS={'2026-12-21':{update:null,asked:''},'2026-12-18':{update:'update-18',asked:'2026-12-18'}};
 const NEWER='2026-12-22'; // a day only another strategy's book ran
 const SESSIONS=['2026-12-14','2026-12-15'];
@@ -18,7 +18,7 @@ const SECTORS={TXN:'Technology',MPC:'Energy',ACN:'Technology',KEY:'Financial Ser
 const held=(ticker,name,before,now,extra={})=>({ticker,name,before,now,was:parseFloat(before)||0,held:parseFloat(now)||0,points:Number(((parseFloat(now)||0)-(parseFloat(before)||0)).toFixed(4)),move:'kept',sector:SECTORS[ticker]||'',level:'quiet',reason:'',ranks:'',top:false,marked:false,why:'',line:'',...extra});
 const WHY='An investigation was opened in Washington.';
 const VALUES={
- '2026-12-21':{verdict:{words:'Passed review',tone:'good'},late:[{what:'open_passed',words:'Entry time has passed'},{what:'expired',words:'Review evidence expired'}],notices:['Reviewed on 2026-12-22, after the holding day: 1 of 3 findings uses a later filing.'],picked:'2026-12-18',review:'DELIVERED',reviewed:{at:'2026-12-21T16:12:31Z',publication:H('p')},
+ '2026-12-21':{verdict:{words:'Passed review',tone:'good'},late:[{what:'open_passed',words:'Entry time has passed'},{what:'expired',words:'Review evidence expired'}],read_to:'Filings read up to 2026-12-21 08:00, New York time',notices:['Reviewed on 2026-12-22, after the holding day: 1 of 3 findings uses a later filing.'],picked:'2026-12-18',review:'DELIVERED',reviewed:{at:'2026-12-21T16:12:31Z',publication:H('p')},
   holdings:[held('TXN','Texas Instruments','1.98%','2.47%',{move:'increased',ranks:'momentum 3'}),held('MPC','Marathon Petroleum','2.44%','2.43%'),held('ACN','Accenture','0.41%','0.92%',{move:'increased',level:'watch'}),held('KEY','KeyCorp','0.51%','0.00%',{move:'exited',level:''})],
   counts:{held:3,before:4,net:-1,increased:2,exited:1},reviewed_as:{...RAN.reviewed_as,companies:[{ticker:'ACN',tickers:['ACN'],name:'Accenture',share:'0.92%',form:'10-Q',filed:'2026-12-17',against:0,said:[],line:'An investigation was opened.',risks:[{title:'An investigation was opened.',why:WHY,next:'Read the next filing.',quote:null}]}],groups:[{kind:'watch',count:1,share:'0.92%'},{kind:'quiet',count:2,share:'4.90%'}]}},
  '2026-12-18':{verdict:null,late:[],notices:[],review:'REVIEW_UNFINISHED',reviewed:null,holdings:[held('MPC','Marathon Petroleum','2.45%','2.44%'),held('KEY','KeyCorp','0.50%','0.51%')],counts:{held:2,before:2,net:0},reviewed_as:null},
@@ -34,6 +34,7 @@ function transport(state) {
   const u=new URL(url,'http://localhost'),q=u.searchParams;
   if(u.pathname==='/api/workbench/today'){
    if(state.noBook)return {status:'NO_BOOK',date:null};
+   if(q.get('book')===FILE){if(state.refused)throw new Error('portfolio_application.not_read');return {status:'NO_BOOK',date:null};}
    const update=q.get('update'),named=q.get('date')||update&&'2026-12-'+update.slice(-2),other=update?update.startsWith('other-'):state.second&&q.get('book')!==BOOK,ran=other?[NEWER,'2026-12-21']:Object.keys(DAYS),date=named||(state.waiting?'2026-12-18':ran[0]);
    if(!ran.includes(date))return {status:'NO_BOOK',date,days:ran,said:'No positions for '+date};
    return {...clone(RAN),newer:null,status:'TODAY',date,book_task_id:other?OTHER:BOOK,days:ran,earlier_update:other?null:DAYS[date].update,latest:!state.waiting&&date===NEWER,selector:{update_task_id:(other?'other-':'update-')+date.slice(-2),update_publication_hash:H('u'),position_basis:'CONDITIONAL_ESTIMATE'},compared:{session:'12-18',words:'the close of 12-18'},...clone(other?{...VALUES['2026-12-18'],holdings:[held('OTHR','Another strategy\'s','0.00%','9.99%',{move:'opened'})]}:VALUES[date])};
@@ -94,7 +95,7 @@ async function holdingsAnswerTheDay(lang) {
  // One state in the bar; what else has passed is in the facts panel, beside the day's dates.
  const said=text(markup),facts=()=>c.group.facts().map(one=>text(one.title)+' '+text(one.body)).join(' ');
  assert.ok(said.includes('Passed review')&&!said.includes('Entry time has passed')&&!said.includes('Review evidence expired'));
- for(const fact of ['Entry time has passed','Review evidence expired','after the holding day: 1 of 3 findings uses a later filing','2026-12-22','2026-12-17'])assert.ok(facts().includes(fact),fact);
+ for(const fact of ['Entry time has passed','Review evidence expired','Filings read up to 2026-12-21 08:00, New York time','after the holding day: 1 of 3 findings uses a later filing','2026-12-22','2026-12-17'])assert.ok(facts().includes(fact),fact);
  // What the day is exposed to: the likely move and how much of it is shared.
  for(const value of ['1.39% '+word('workbench.page.holdings_risk_year',{value:'22.1%'}),'95% '+word('workbench.page.holdings_risk_rest')])assert.ok(said.includes(value),value+' in '+said.slice(0,900));
  // What the day changed stands on its own list: what left the book is there, each with its weight before and now.
@@ -190,6 +191,20 @@ async function aBookKeepsItsOwnDays(lang) {
  state.second=false;state.waiting=true;markup=await go('#page=portfolio');
  assert.deepEqual([D.today().value.date,rows(markup).length],['2026-12-18',2]);
  markup=await turn('after');assert.deepEqual([q().get('date'),D.today().value.date,rows(markup).length],['2026-12-21','2026-12-21',3],word('workbench.page.today_review_unfinished'));
+}
+// A strategy file just put to work has no day yet: the day of the strategy left behind stands only while its own is read.
+async function aFileShowsNoOtherStrategysDay(lang) {
+ for(const refused of [false,true]){
+  const {c,D,state,word,go,page,text,rows}=await groupPages(lang);state.refused=refused;await connect(c);
+  assert.equal(rows(await go('#page=portfolio')).length,3);
+  let release;state.gate={test:url=>url.includes('/today?book='+FILE),promise:new Promise(done=>{release=done;})};
+  let markup=await go('#page=portfolio&strategy='+FILE);
+  if(!refused)assert.ok(rows(markup).length===3&&/class="page-column" aria-busy="true"/.test(markup),'whole and marked as being read');
+  release();state.gate=null;for(let i=0;i<4;i++)markup=await page();
+  assert.deepEqual([rows(markup).length,text(markup).includes('Texas Instruments'),markup.includes('aria-busy="true"')],[0,false,false]);
+  assert.equal(text(markup).includes(word('workbench.page.today_no_day')),!refused,text(markup).slice(0,300));
+  if(refused)assert.ok(D.today().error&&!text(markup).includes(word('workbench.page.holdings_none')),'a read that failed is no absence');
+ }
 }
 async function performanceSaysHowItDid(lang) {
  const {c,D,state,word,q,go,page,press,turn,text}=await groupPages(lang);await connect(c);await go('#page=portfolio');
@@ -451,6 +466,6 @@ async function coverageAssertions() {
 }
 (async()=>{
  const finish=library.guard('portfolio layout');
- for(const lang of ['en','zh']){await holdingsAnswerTheDay(lang);await aDayStandsUnderItsOwnDate(lang);await aBookKeepsItsOwnDays(lang);await performanceSaysHowItDid(lang);await compareAddsASecondBook(lang);}
+ for(const lang of ['en','zh']){await holdingsAnswerTheDay(lang);await aDayStandsUnderItsOwnDate(lang);await aBookKeepsItsOwnDays(lang);await aFileShowsNoOtherStrategysDay(lang);await performanceSaysHowItDid(lang);await compareAddsASecondBook(lang);}
  await transportAssertions();await overlappingPerformanceReads();await coverageAssertions();finish();
 })().catch(error=>{console.error(error);process.exitCode=1;});

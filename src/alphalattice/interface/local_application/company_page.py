@@ -276,6 +276,10 @@ def _word(key: str, language: Language, **slots: object) -> str:
     return said.format(**slots)
 
 
+def _sessions(n: int, language: Language) -> str:
+    return _word("held.day" if n == 1 else "held.days", language, n=n)
+
+
 def _day(iso: str, language: Language) -> str:
     at = date.fromisoformat(iso)
     return f"{at.month} 月 {at.day} 日" if language == "zh" else f"{at:%b} {at.day}"
@@ -310,8 +314,7 @@ def _figures(one: Company, market: Market, language: Language) -> list[dict[str,
         figures.append(_figure("year", _percent(year), language, note, year))
     if one.counted:
         note = _word("held.replayed", language, n=one.replayed) if one.replayed else ""
-        held = _word("held.days", language, n=one.counted)
-        figures.append(_figure("held", held, language, note))
+        figures.append(_figure("held", _sessions(one.counted, language), language, note))
     if one.since is not None:
         note = _word("since.note", language, day=_day(one.entered, language))
         figures.append(_figure("since", _percent(one.since), language, note, one.since))
@@ -323,7 +326,7 @@ def _filed(market: Market, language: Language) -> dict[str, str] | None:
     own, index, sessions = market.after or (None, None, 0)
     if own is None:
         return None
-    note = _word("held.days", language, n=sessions)
+    note = _sessions(sessions, language)
     if index is not None:
         note = _word("filed.note", language, held=note, index=_percent(index))
     return _figure("filed", _percent(own), language, note, own)
@@ -340,7 +343,7 @@ def _figure(
 def _peers(market: Market, language: Language) -> dict[str, Any] | None:
     """What it, its industry on the list and the index came to over the same days."""
     index: str = worded("report.today.line_index", language)
-    names = [market.name, _sector(market.sector, language), index]
+    names = [market.name, sector_word(market.sector, language), index]
     shown = [at for at, name in enumerate(names) if name]
     rows = [
         {
@@ -353,7 +356,7 @@ def _peers(market: Market, language: Language) -> dict[str, Any] | None:
     return {"names": [names[at] for at in shown], "rows": rows} if rows else None
 
 
-def _sector(sector: str, language: Language) -> str:
+def sector_word(sector: str, language: Language) -> str:
     """An industry's own word where the product has one, else as its classification spells it."""
     key = "workbench.sector." + re.sub(r"\W+", "_", sector.lower())
     word: str = worded(key, language) if key in catalog_words() else sector
@@ -562,7 +565,7 @@ def _facts(one: Company, market: Market, language: Language) -> list[dict[str, s
     traded = None if market.traded is None else market.traded / (1e8 if language == "zh" else 1e6)
     told = {
         "ticker": one.ticker,
-        "sector": _sector(market.sector, language),
+        "sector": sector_word(market.sector, language),
         "picked": one.picked,
         "entered": one.entered,
         "parts": _word("parts.in", language, parts=own, n=parts) if own and parts > 1 else "",

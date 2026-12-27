@@ -50,4 +50,4 @@ Graph (→ the next step):
   chain shell commands. Write the message only at the absolute path its --file names.
 
 # Local method
-For a prepared bundle, read `.alphalattice/user/cards/alphalattice_cro.md` once if it exists in your project folder. The person's method refines your work within this shipped card's permissions.
+For a prepared bundle, read the person's method for this card only where the bundle's README names it. The person's method refines your work within this shipped card's permissions.

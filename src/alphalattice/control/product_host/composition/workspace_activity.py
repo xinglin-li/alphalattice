@@ -155,6 +155,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import asked_questions, person_question
 from alphalattice.kernel.clock import clock_metadata, utc_now
+from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.execution import TIMERS, Loop, ThreadWork, execution_port, failing_loops
 from alphalattice.protocols.plugin_contract.agent_host import WakeStatus
 
@@ -779,7 +780,7 @@ class WorkspaceActivity:
                 and conversation.get("bundle_reference") == body.get("bundle_reference")
                 and isinstance(conversation.get("observation_id"), str)
                 and OBSERVATION_ID.fullmatch(conversation["observation_id"]) is not None
-                and conversation.get("original_session_host") in {"codex", "claude-code"}
+                and conversation.get("original_session_host") in AGENT_HOSTS
                 and isinstance(conversation.get("original_session_id"), str)
                 and _REFERENCE_VALUE.fullmatch(conversation["original_session_id"]) is not None
                 and "original_goal_id" in conversation
@@ -1392,7 +1393,7 @@ class WorkspaceActivity:
                 groups[key] = {
                     "agent": {"vendor": key[0], "session_id": key[1]} if key[1] else None,
                     "agent_attribution": "RECORDED"
-                    if key[0] in {"codex", "claude-code"} and key[1]
+                    if key[0] in AGENT_HOSTS and key[1]
                     else "UNKNOWN",
                     "goal_id": key[2] or None,
                     "latest_at": row["occurred_at"],

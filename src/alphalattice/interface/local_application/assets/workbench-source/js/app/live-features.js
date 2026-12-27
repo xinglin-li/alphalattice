@@ -145,7 +145,7 @@ const LiveFeatures = (() => {
       [t('Numerically changed columns'),w.base_compute_factor_ids.join(', ')||'0'],...(p.required_fields.length ? [[t('Required source fields'),p.required_fields.join(', ')]] : []),
       ...(p.trial_baseline ? [[t('A trial runs against'),html`<span class="owner-text">${p.trial_baseline}</span>`]] : [])]; // stated before any build
     return html`${head}${notice()}${panel(t('Properties'),t('Build reuses unchanged raw values and prepares only the local additions in one Task. The original input and global catalog stay unchanged; no Factor experiment or model training runs.'),
-      html`${kv(rows,'kv-columns')}${codeRef(t('Exact change and impact'),{declaration:p.document,delta:p.delta,work:p.work})}`)}`;
+      html`${kv(rows,'kv-columns')}`)}`;
   }
   /* ---- the values a build Task prepared: the Task's result, read as its page ---- */
   // the build's window against T0 beside its facts, every statement in the Facts
@@ -160,12 +160,12 @@ const LiveFeatures = (() => {
     const head=objectHead(columns.map(c=>c.factor_id).join(', ') || t('Research-local Formula values'),
       html`<p class="lede">${t('Verified raw Formula columns. Not a new admitted Panel or Factor/Alpha input; the global catalog is unchanged.')}</p>`,primary,stateLine(state),tools,{object:true,id:b.task_id});
     const prepared=b.preparation ? panel(t('Prepared research features'),t('Prepared research features can be used directly in a Factor declaration. PLAN checks the exact input before any experiment runs.'),
-      html`${kv([[t('Prepared local columns'),count(columns.length)],[t('Preprocessing calls in the recorded attempt'),count(b.preparation.preprocessing_calls_in_this_attempt)]])}${codeRef(t('Exact preparation receipt'),b.preparation)}`) : '';
+      html`${kv([[t('Prepared local columns'),count(columns.length)],[t('Preprocessing calls in the recorded attempt'),count(b.preparation.preprocessing_calls_in_this_attempt)]])}`) : '';
     const headers=[{label:t('Factor ID'),type:'id'},{label:t('Supported interval'),type:'date'},{label:t('Trading sessions'),type:'num'},{label:t('Listings'),type:'num'},{label:t('Available values / total cells'),type:'num'},{label:t('Physical bytes'),type:'num'}];
     const rows=columns.map(c=>tr([html`<span class="mono">${c.factor_id}</span>`,`${c.start} — ${c.end}`,count(c.sessions),count(c.listings),`${count(c.available)} / ${count(c.cells)}`,count(c.physical_bytes)]));
     const values=html`<section class="panel" data-box="table">${sectionHead(html`${t('Research-local Formula values')} <span class="num">${count(columns.length)}</span>`)}${table(headers,rows,'',{report:true,grid:true,countLine:false})}</section>`;
     const receipt=panel(t('Properties'),'',html`${kv([[t('Computed columns'),r.computed_factor_ids.join(', ') || '0'],[t('Reused columns'),r.reused_factor_ids.join(', ') || '0'],
-      [t('Inherited input columns'),count(r.inherited_input_factor_ids.length)],[t('Kernel calls in the recorded attempt'),count(r.kernel_calls_in_this_attempt)],...LiveViews.temporalRow(b.temporal_scope)],'kv-columns')}${factsRefIf(b.temporal_scope)}${codeRef(t('Exact materialization receipt'),r)}`);
+      [t('Inherited input columns'),count(r.inherited_input_factor_ids.length)],[t('Kernel calls in the recorded attempt'),count(r.kernel_calls_in_this_attempt)],...LiveViews.temporalRow(b.temporal_scope)],'kv-columns')}${factsRefIf(b.temporal_scope)}`);
     return html`${head}${notice()}${prepared}${values}${receipt}`;
   }
   function page() {

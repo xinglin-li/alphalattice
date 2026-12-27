@@ -6,7 +6,8 @@ the command runs, the process's own TRACEPARENT names the span and its BAGGAGE a
 start, parent and command under `alphalattice.call_`; every request sends both, so each Host step is
 the span's child. The Host reads the span from a request's headers (`request_call`), records it as
 started the first time it sees it, and ends it when the command ends (`end`, the `CALL_PATH`
-route), with its exit code. The SDK and the Host's history are imported by the Host alone.
+route), with its exit code and, for a refusal, its public code. The SDK and the Host's history are
+imported by the Host alone.
 """
 
 from __future__ import annotations
@@ -32,12 +33,10 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.thin_cli import loopback_connection
 from alphalattice.kernel.clock import wall_time_ns
-from alphalattice.kernel.config import Change, declare
+from alphalattice.kernel.config import AGENT_HOSTS, Change, declare
 
 CALL_PATH: Final = "/api/client/call"
 """Where a command ends its span at the Host its requests reached."""
-VENDOR_PROVIDERS: Final = {"claude-code": "anthropic", "codex": "openai"}
-"""Each agent vendor's provider, by its OpenTelemetry GenAI name (`gen_ai.provider.name`)."""
 _TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
 _KEYS: Final = (
     telemetry.ALPHALATTICE_CALL_STARTED_US,
@@ -108,21 +107,32 @@ def at(workspace: Path) -> None:
         CALL.set(replace(call, workspace=workspace))
 
 
-def end(environ: Mapping[str, str], code: int, *, reached: bool = True) -> None:
-    """End this invocation's span at its workspace's Host with its exit code, then restore what
-    `begin` replaced. A command with no workspace, one that found no Host (`reached` False), or
-    whose Host is gone, ends nothing: the span stays started, and the answer stands."""
+def unplaced() -> bool:
+    """Whether this invocation has begun and no workspace is named for its end yet."""
+    call = CALL.get()
+    return call is not None and call.workspace is None
+
+
+def end(
+    environ: Mapping[str, str], code: int, *, reached: bool = True, why: str | None = None
+) -> None:
+    """End this invocation's span at its workspace's Host with its exit code and, where it
+    refused, the public code its answer gave (`why`), then restore what `begin` replaced. A
+    command with no workspace, one that found no Host (`reached` False), or whose Host is gone,
+    ends nothing: the span stays started, and the answer stands."""
     call = CALL.get()
     if call is None:
         return
     try:
         if call.workspace is not None and reached:
-            _send_end(call, call.workspace, code, environ)
+            _send_end(call, call.workspace, code, why, environ)
     finally:
         _trace_environment(environ, _REPLACED.get(), kind="cli-trace-end")
 
 
-def _send_end(call: CallSpan, workspace: Path, code: int, environ: Mapping[str, str]) -> None:
+def _send_end(
+    call: CallSpan, workspace: Path, code: int, why: str | None, environ: Mapping[str, str]
+) -> None:
     """One request to the Host, authenticated as every request of this command is."""
     import http.client  # lazy: only a command with a workspace ends its span at a Host
 
@@ -140,7 +150,11 @@ def _send_end(call: CallSpan, workspace: Path, code: int, environ: Mapping[str, 
         INSTANCE_HEADER: connection.instance,
         **agent_provenance_headers(environ),
     }
-    ended = {"ended_us": max(wall_time_ns() // 1000, call.started_us), "exit_code": code}
+    ended = {
+        "ended_us": max(wall_time_ns() // 1000, call.started_us),
+        "exit_code": code,
+        **({telemetry.FAILURE_CODE: why} if why is not None else {}),
+    }
     timeout = 2.0
     exchange = loopback_connection(port, timeout, monotonic() + timeout)
     try:
@@ -174,21 +188,28 @@ def request_call(headers: Mapping[str, str]) -> CallSpan | None:
 
 
 def record(
-    call: CallSpan, provenance: RequestProvenance | None, ended: tuple[int, int] | None = None
+    call: CallSpan,
+    provenance: RequestProvenance | None,
+    ended: tuple[int, int] | None = None,
+    why: str | None = None,
 ) -> None:
     """Record an invocation's span in the Host's history: live at its first request, ended with
-    its end and exit code. Its caller's session and vendor carry their GenAI names."""
+    its end and exit code, and why it refused. Its caller's session and vendor carry their GenAI
+    names."""
     from alphalattice.foundation.data_layer.history import call as recorded  # lazy: the Host's
 
     who = provenance or RequestProvenance()
     ids: dict[str, Any] = {telemetry.COMMAND: call.command}
     if who.vendor is not None and who.session is not None:
         ids[telemetry.GEN_AI_CONVERSATION_ID] = who.session
-        ids[telemetry.GEN_AI_PROVIDER_NAME] = VENDOR_PROVIDERS.get(who.vendor, who.vendor)
+        if (provider := AGENT_HOSTS[who.vendor].provider) is not None:
+            ids[telemetry.GEN_AI_PROVIDER_NAME] = provider
         if who.vendor == "codex":  # its thread is one agent's; Claude Code names no subagent
             ids[telemetry.GEN_AI_AGENT_ID] = who.session
     if who.goal_id is not None:
         ids[telemetry.GOAL_ID] = who.goal_id
+    if why is not None:
+        ids[telemetry.FAILURE_CODE] = why
     recorded(
         (call.trace, call.span, call.parent),
         call.started_us,
@@ -200,13 +221,19 @@ def record(
 
 
 def ended(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
-    """The `CALL_PATH` route: end the invocation the request comes from, with its exit code."""
+    """The `CALL_PATH` route: end the invocation the request comes from, with its exit code and
+    the public code of its refusal; a client before that code sends none."""
+    from alphalattice.interface.local_application import failure_codes  # lazy: the Host's
+
+    why = payload.get(telemetry.FAILURE_CODE)
     call, at_us, code = REQUEST_CALL.get(), payload.get("ended_us"), payload.get("exit_code")
     if call is None:
         raise ValueError("local_web.call_context_missing")
     if type(at_us) is not int or type(code) is not int or at_us < call.started_us:
         raise ValueError("local_web.call_end_invalid")
-    record(call, REQUEST_PROVENANCE.get(), ended=(at_us, code))
+    if why is not None and failure_codes.safe_failure_code(why) is None:
+        raise ValueError("local_web.call_end_invalid")
+    record(call, REQUEST_PROVENANCE.get(), ended=(at_us, code), why=why)
     return {"status": "RECORDED"}
 
 
@@ -221,4 +248,5 @@ __all__ = [
     "ended",
     "record",
     "request_call",
+    "unplaced",
 ]

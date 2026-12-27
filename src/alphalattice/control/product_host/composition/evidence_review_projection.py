@@ -8,10 +8,10 @@ it carries. One owner, composed by the review application and read by the operat
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple, TypedDict, cast
 
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.evidence.alternative_evidence.analysis.packet import (
@@ -67,12 +67,16 @@ from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import 
     PortfolioReviewDossier,
     PortfolioReviewReceipt,
 )
+from alphalattice.oversight.chief_risk_officer.decision.review_standing import review_lapsed
 from alphalattice.oversight.chief_risk_officer.decision.views import CarriedIssueRead
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     PortfolioIssuerScope,
 )
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.coverage.selections import (
     recorded_selection,
+)
+from alphalattice.oversight.chief_risk_officer.publication.portfolio_review import (
+    PortfolioReviewView,
 )
 
 from .evidence_review_application import (
@@ -94,6 +98,15 @@ if TYPE_CHECKING:
     )
 
     from .evidence_review_application import EvidenceReviewApplication
+    from .published_day import PublishedDay, ReadAnalysis
+
+
+class _Asked(TypedDict):
+    """What of a published review's reading was asked for."""
+
+    entity_id: str | None
+    topic: str | None
+    last_days: int | None
 
 
 class _UnitPacket(NamedTuple):
@@ -156,7 +169,10 @@ class EvidenceCroProjector:
         }
 
     def __init__(
-        self, app: EvidenceReviewApplication, delivery: EvidenceReviewDelivery | None = None
+        self,
+        app: EvidenceReviewApplication,
+        delivery: EvidenceReviewDelivery | None = None,
+        day: PublishedDay | None = None,
     ) -> None:
         """Bind the evidence/CRO projection to one application and delivery owner.
 
@@ -164,8 +180,10 @@ class EvidenceCroProjector:
             app: Deterministic review application owner.
             delivery: Optional existing bounded delivery owner; otherwise construct it for this
                 application.
+            day: The book asked for as a page opened it, from its published records; None where
+                the read proves it.
         """
-        self.app = app
+        self.app, self.day = app, day
         # The published review a state names is read through the one delivery owner.
         self.delivery = delivery if delivery is not None else EvidenceReviewDelivery(app)
 
@@ -220,12 +238,20 @@ class EvidenceCroProjector:
             )
 
         if publication_hash is not None:
-            # Read the owner's verified export without rewriting it.
+            # Read the owner's verified export without rewriting it; a page, what it published.
             read_context: dict[str, object] = {}
-            snapshot, verified, analyses = self.delivery.verified_read_view(
-                chosen, publication_hash, read_context=read_context
-            )
-            assert verified is not None, "an export of a named review verifies it"
+            snapshot: dict[str, object]
+            verified: PortfolioReviewView | None
+            analyses: tuple[ReadAnalysis, ...]
+            if self.day is None:
+                snapshot, verified, analyses = self.delivery.verified_read_view(
+                    chosen, publication_hash, read_context=read_context
+                )
+            else:
+                snapshot, verified, analyses = self.delivery.published_read_view(
+                    self.day, publication_hash, read_context=read_context
+                )
+            assert verified is not None, "a read of a named review opens it"
             historical_subject = verified.publication.experiment_subject
             projected = project_published_review(
                 recommendation=verified.recommendation,
@@ -294,10 +320,16 @@ class EvidenceCroProjector:
         if not self.app.has_evidence_authority:
             return replace(
                 evidence_authority_not_admitted(),
-                book=self.app._book_projection(self.app._open_book(self.app.inputs(), chosen)),
+                book=self.app._book_projection(
+                    self.app._open_book(self.app.inputs(), chosen)
+                    if self.day is None
+                    else self.day.book
+                ),
             )
         try:
-            resolved = self.app.resolve_book(chosen)
+            resolved = self.app.resolve_book(
+                chosen, book=None if self.day is None else self.day.book
+            )
         except PortfolioReviewInputIncomplete as error:
             subject = error.book.update_subject
             experiment_subject = error.book.experiment_subject
@@ -382,6 +414,119 @@ class EvidenceCroProjector:
             if value["open_issue_handle"] not in closed
         )
 
+    def _standing_review(
+        self,
+        resolved: ResolvedBookScope,
+        selections: Mapping[tuple[str, ...], _CurrentEvidenceSelection],
+    ) -> PortfolioReviewView | None:
+        """A day's newest published review once analyses it read ran out, one unit's or all, when
+        only the hours passed since: it stands for the day's positions (`review_lapsed`).
+
+        A saved study's book is no day's and is read against its Evidence as it stands. A review
+        whose analyses or policy this build superseded is not the current answer either, nor is
+        one published before an analysis that is current now.
+        """
+        found = {value.disposition for value in selections.values()}
+        if (
+            resolved.book.update_subject is None
+            or "SUPERSEDED" in found
+            or ("CURRENT" in found and "EXPIRED" not in found)
+        ):
+            return None
+        review = self.app.published_review_for_book(resolved.book)
+        if review is None or not review.under_installed_policy:
+            return None
+        current = {
+            value.evidence.publication.publication_hash
+            for value in selections.values()
+            if value.disposition == "CURRENT" and value.evidence is not None
+        }
+        lapsed = review_lapsed(
+            published_at=review.publication.published_at,
+            evidence_expires_at=review.recommendation.evidence_expires_at,
+        )
+        read = current <= set(review.dossier.evidence_publication_hashes)
+        return review if read and not lapsed else None
+
+    def _selection_label(self, recorded: PortfolioReviewView) -> EvidenceSelectionLabel:
+        """How each unit's current analysis came to be the one; a carried child
+        is an earlier reading, never a selection, and its analysis may
+        have expired since. A review of carried readings alone
+        chose among no analyses."""
+        children = recorded.dossier.evidence_children
+        labels = {
+            self.app.evidence_selection_label(
+                obligation_hash=child.obligation_hash,
+                publication_hash=child.analysis_publication_hash,
+            )
+            for child in children
+            if child.read_as_of is None
+        } or (
+            {"UNIQUE_CURRENT"}
+            if children
+            else {
+                self.app.evidence_selection_label(
+                    obligation_hash=recorded.dossier.obligation_hash,
+                    publication_hash=recorded.dossier.analysis_publication_hash,
+                )
+            }
+        )
+        return (
+            "UNIQUE_CURRENT"
+            if labels == {"UNIQUE_CURRENT"}
+            else "EXPLICIT_OLDER_CURRENT_SELECTION"
+            if "EXPLICIT_OLDER_CURRENT_SELECTION" in labels
+            else "EXPLICIT_CURRENT_SELECTION"
+        )
+
+    def _published(
+        self,
+        recorded: PortfolioReviewView,
+        resolved: ResolvedBookScope,
+        *,
+        book: EvidenceCroBook,
+        selections: Mapping[tuple[str, ...], _CurrentEvidenceSelection],
+        progress: EvidenceCroCoverageProgress | None,
+        choices: tuple[EvidenceCroEvidenceVersion, ...],
+        reading: _Asked | None,
+        selection: EvidenceSelectionLabel | None,
+    ) -> EvidenceCroProjection:
+        """A published review as the book's state; `reading` is what of its reading was asked, and
+        `selection` names how its analyses were chosen while they are current."""
+        published_reading = (
+            self.delivery.published_reading(
+                recorded,
+                verified=tuple(
+                    value.evidence for value in selections.values() if value.evidence is not None
+                ),
+                **reading,
+            )
+            if reading is not None
+            else None
+        )
+        projected = project_published_review(
+            recommendation=recorded.recommendation,
+            dossier=recorded.dossier,
+            receipt=recorded.receipt,
+            lines=self.app.risk_lines(recorded),
+            percent=format_book_weight,
+            change=format_book_change,
+            book=book,
+            selection=selection,
+            scope=resolved.scope,
+            exposure=resolved.projection,
+        )
+        return replace(
+            projected,
+            review_publication_hash=recorded.publication.publication_hash,
+            carried_issues=self._carried_issues(
+                recorded.dossier, recorded.receipt, book=resolved.book, scope=resolved.scope
+            ),
+            published_reading=published_reading,
+            eligible_versions=choices,
+            coverage_progress=progress,
+        )
+
     def _coverage_projection(
         self,
         chosen: BookSelector,
@@ -399,8 +544,10 @@ class EvidenceCroProjector:
     ) -> EvidenceCroProjection:
         """The state of a book, read over its units.
 
-        A refresh in progress was answered before this; here, a review
-        already published against exactly these analyses, else the analyses
+        A refresh in progress was answered before this; here, a review that
+        still stands for a day's positions once analyses it read ran out
+        (`_standing_review`), else one already published against exactly these
+        analyses, else the analyses
         ready for the dossier (complete, or partial with the missing units
         named), else the packets prepared and waiting for their analyses,
         else what stands in the way. A book of one unit reads the same states
@@ -413,6 +560,37 @@ class EvidenceCroProjector:
             for key, value in selections.items()
             if value.disposition == "CURRENT" and value.evidence is not None
         }
+        read: _Asked | None = (
+            {"entity_id": entity_id, "topic": topic, "last_days": last_days} if reading else None
+        )
+
+        def export(review: PortfolioReviewView) -> NextRequests:
+            handle = review.publication.publication_hash
+            return {"export": bound("EVIDENCE_CRO_EXPORT", review_publication_hash=handle)}
+
+        ids = coverage_unit_ids(tuple(selections))
+        answered = frozenset(ids[key] for key in current)
+        stands = self._standing_review(resolved, selections)
+        # Read once: where one waits, the states below offer these same packets.
+        waiting = (
+            {}
+            if stands is None
+            else self._unit_packets(resolved, bound=bound, now=now, exclude=answered)
+        )
+        if stands is not None and not waiting:
+            projected = self._published(
+                stands,
+                resolved,
+                book=book,
+                selections=selections,
+                progress=progress,
+                choices=(),
+                reading=read,
+                selection=None,
+            )
+            # What was filed since is read only when asked for; nothing asks for the review again.
+            again = {"preview": bound("EVIDENCE_PREVIEW")}
+            return finish(projected, next_requests={**export(stands), **again})
         # Eligible earlier readings can support a dossier even when every unit
         # lacks a current analysis. The dossier owner decides their eligibility.
         try:
@@ -471,7 +649,6 @@ class EvidenceCroProjector:
             if recorded is None:
                 pending: dict[str, str] = {}
                 stops: set[str] = set()
-                unit_ids = coverage_unit_ids(tuple(selections))
                 for key, value in current.items():
                     assert value.evidence is not None
                     receipt = value.evidence.lineage.access_receipt
@@ -487,7 +664,7 @@ class EvidenceCroProjector:
                             # It permits a bounded review, not invented reading authority.
                             stops.add("No cumulative continuation allowance is declared.")
                         elif all(remaining[name] > 0 for name in ("sessions", "windows")):
-                            pending[receipt.receipt_hash] = unit_ids[key]
+                            pending[receipt.receipt_hash] = ids[key]
                         else:
                             stops.add("The declared continuation allowance is exhausted.")
                     elif scope["state"] == "NOTHING_RESUMABLE":
@@ -621,18 +798,10 @@ class EvidenceCroProjector:
                         review_publication_hash=handle,
                         explanation=" ".join((projection.explanation, historical_words)),
                     )
-                analysed = coverage_unit_ids(tuple(selections))
-                next_requests.update(
-                    {
-                        key: packet.request
-                        for key, packet in self._unit_packets(
-                            resolved,
-                            bound=bound,
-                            now=now,
-                            exclude=frozenset(analysed[key] for key in current),
-                        ).items()
-                    }
+                packets = waiting or self._unit_packets(
+                    resolved, bound=bound, now=now, exclude=answered
                 )
+                next_requests.update({key: packet.request for key, packet in packets.items()})
                 # A way on a stale row names in words is offered bound (S1): the preview, which
                 # prepares its unit again under the authority now held.
                 stale_way = refusal_words(STALE_PACKET)["next_action"]
@@ -641,86 +810,25 @@ class EvidenceCroProjector:
                 ):
                     next_requests["preview"] = bound("EVIDENCE_PREVIEW")
                 return finish(projection, next_requests=next_requests, review=True, refresh=True)
-            # How each unit's analysis came to be the one; a carried child
-            # is an earlier reading, never a selection, and its analysis may
-            # have expired since. A review of carried readings alone
-            # chose among no analyses.
-            children = recorded.dossier.evidence_children
-            labels = {
-                self.app.evidence_selection_label(
-                    obligation_hash=child.obligation_hash,
-                    publication_hash=child.analysis_publication_hash,
-                )
-                for child in children
-                if child.read_as_of is None
-            } or (
-                {"UNIQUE_CURRENT"}
-                if children
-                else {
-                    self.app.evidence_selection_label(
-                        obligation_hash=recorded.dossier.obligation_hash,
-                        publication_hash=recorded.dossier.analysis_publication_hash,
-                    )
-                }
-            )
-            label: EvidenceSelectionLabel = (
-                "UNIQUE_CURRENT"
-                if labels == {"UNIQUE_CURRENT"}
-                else "EXPLICIT_OLDER_CURRENT_SELECTION"
-                if "EXPLICIT_OLDER_CURRENT_SELECTION" in labels
-                else "EXPLICIT_CURRENT_SELECTION"
-            )
-            published_reading = (
-                self.delivery.published_reading(
-                    recorded,
-                    verified=tuple(
-                        value.evidence
-                        for value in selections.values()
-                        if value.evidence is not None
-                    ),
-                    entity_id=entity_id,
-                    topic=topic,
-                    last_days=last_days,
-                )
-                if reading
-                else None
-            )
-            projected = project_published_review(
-                recommendation=recorded.recommendation,
-                dossier=recorded.dossier,
-                receipt=recorded.receipt,
-                lines=self.app.risk_lines(recorded),
-                percent=format_book_weight,
-                change=format_book_change,
-                book=book,
-                selection=label,
-                scope=resolved.scope,
-                exposure=resolved.projection,
-            )
             return finish(
-                replace(
-                    projected,
-                    review_publication_hash=recorded.publication.publication_hash,
-                    carried_issues=self._carried_issues(
-                        recorded.dossier, recorded.receipt, book=resolved.book, scope=resolved.scope
-                    ),
-                    published_reading=published_reading,
-                    eligible_versions=choices,
-                    coverage_progress=progress,
+                self._published(
+                    recorded,
+                    resolved,
+                    book=book,
+                    selections=selections,
+                    progress=progress,
+                    choices=choices,
+                    reading=read,
+                    selection=self._selection_label(recorded),
                 ),
-                next_requests={
-                    "export": bound(
-                        "EVIDENCE_CRO_EXPORT",
-                        review_publication_hash=recorded.publication.publication_hash,
-                    )
-                },
+                next_requests=export(recorded),
             )
         adapter = self.app.evidence_task_adapter
         if adapter is None:
             # Published analyses would be readable; preparing one is not
             # possible until the source package and runtime are admitted.
             return source_authority_not_admitted(book=book)
-        packets = self._unit_packets(resolved, bound=bound, now=now, awaiting=awaiting)
+        packets = waiting or self._unit_packets(resolved, bound=bound, now=now, awaiting=awaiting)
         dispositions = {value.disposition for value in selections.values()}
         if packets:
             first = next(iter(packets.values()))

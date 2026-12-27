@@ -177,6 +177,14 @@
       "closure": "BY_RULE"
     },
     {
+      "role": "product_host.strategy_file_daily",
+      "owner": "product_host",
+      "installed": "alphalattice.control.product_host.composition.strategy_file_daily:file_daily_identity",
+      "arguments": {},
+      "comparison": "IS_CURRENT",
+      "closure": "BY_RULE"
+    },
+    {
       "role": "factor_research.review_decision_policy",
       "owner": "factor_research",
       "installed": "alphalattice.foundation.factor_research.research_loop.decisions:factor_research_decision_policy_hash",

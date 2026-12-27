@@ -1465,6 +1465,10 @@
      "base": "clamp(164px, calc(var(--vh) * .25), 260px)",
      "about": "the one picture a page is of"
     },
+    "page-several": {
+     "base": "280px",
+     "about": "the least a small picture among several is wide"
+    },
     "plot-under": {
      "base": "56px",
      "about": "the lower field, under the same days"
@@ -1544,6 +1548,15 @@
      "base": "14%",
      "about": "what lies under a line or between two"
     },
+    "plot-fallen": {
+     "base": "32%",
+     "about": "a drawdown, an area hung from its peak: what is seen is the area, and its edge is thin"
+    },
+    "plot-edge": {
+     "base": "1px",
+     "contrast": "2px",
+     "about": "the edge of a drawdown; increased contrast draws it as wide as the other lines"
+    },
     "lane-names": {
      "base": "112px",
      "about": "a name that is still read"
@@ -1579,7 +1592,7 @@
     "rest-ink": {
      "light": "#939393",
      "dark": "#969a99",
-     "about": "what the one series is read against, and a dot that comes near"
+     "about": "what the one series is read against"
     },
     "rest-bar": {
      "light": "#d0d0d0",
@@ -1864,6 +1877,9 @@
   }
  },
  "arguments": {
+  "box-side": "the room a box that draws its line has left and right of the rows in it; on the sheet, where it draws none, none (04-surfaces.css)",
+  "box-over": "the room a box that draws its line has over and under each row in it (04-surfaces.css)",
+  "table-edge": "how far from a table's left edge its first column's words start, where the words under its rows start too (14-table.css)",
   "move-from": "where a row's move starts on its scale (board.js)",
   "move-span": "how long a row's move is on its scale (board.js)",
   "move-was": "a weight before, on its row's scale (board.js)",

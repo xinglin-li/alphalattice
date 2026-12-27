@@ -12,6 +12,7 @@ from dataclasses import InitVar, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import partial
+from itertools import takewhile
 from pathlib import Path
 from uuid import UUID
 
@@ -21,6 +22,14 @@ from alphalattice.capabilities.data.calendar import (
 )
 from alphalattice.control.data_platform.candidate_requalification import (
     CandidateDataRequalification,
+)
+from alphalattice.control.data_platform.index_changes import (
+    IndexChangeTaken,
+    IndexRule,
+    IndexYes,
+    Judged,
+    Reading,
+    judge,
 )
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRecord
@@ -55,13 +64,18 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     market_provider,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CurrentUniverseBootstrap,
+    ResearchWhitelistStandard,
     bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
     discover_current_universe_candidates,
     membership_fingerprint,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    WaitingUniverseList,
+)
 from alphalattice.foundation.research_foundation.storage.repository import (
     ResearchFoundationStateRepository,
 )
@@ -96,12 +110,29 @@ class WorkspaceReadinessConsent:
         market_profile_id: Market profile within the consent scope.
         action: Initialization or membership-refresh consent.
         approved_at: Recorded approval clock.
+        taken_under: The rule and the standing yes this very change is taken under, where no
+            person approved it itself.
     """
 
     consent_id: UUID
     market_profile_id: str
     action: WorkspaceConsentAction
     approved_at: datetime
+    taken_under: IndexChangeTaken | None = None
+
+    def authority(self) -> dict[str, object]:
+        """Who approved the change, as its transition keeps it: the person, by their consent, or
+        the rule and the yes it stands on, by the setting that keeps that yes."""
+        under = self.taken_under
+        if under is None:
+            return {"by": "PERSON", "consent_id": str(self.consent_id)}
+        return {
+            "by": "RULE",
+            "rule": under.rule,
+            "read_on": [day.isoformat() for day in under.read_on],
+            "yes_at": None if under.yes_at is None else under.yes_at.isoformat(),
+            "settings_hash": under.settings_hash,
+        }
 
 
 @dataclass(frozen=True)
@@ -113,12 +144,36 @@ class ManifestRefreshProposal:
         additions: Proposed symbol additions.
         removals: Proposed symbol removals.
         membership_fingerprint: Observed candidate membership commitment.
+        renamed: Each company that only changed its ticker, by its old and its new one.
     """
 
     transition_id: str
     additions: tuple[str, ...]
     removals: tuple[str, ...]
     membership_fingerprint: str
+    renamed: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class IndexChange:
+    """An index's own change that no one is asked about: on the person's yes that covers it, or
+    one in which no company joins or leaves.
+
+    Attributes:
+        proposal: Who joins and who leaves the approved list.
+        document: The candidates the change was read as.
+        read_on: The trading days that read it the same, the first one first.
+        settled: Whether the next update takes it; it waits for another reading until then.
+        yes: The person's yes that covers it; None where no company joins or leaves.
+        names: The name of each company that joins or leaves, by its ticker.
+    """
+
+    proposal: ManifestRefreshProposal
+    document: dict[str, object]
+    read_on: tuple[date, ...]
+    settled: bool
+    yes: IndexYes | None
+    names: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -130,12 +185,16 @@ class WorkspaceReadinessDecision:
         manifest: Activated research manifest when available.
         proposal: Pending membership transition when required.
         failure_code: Optional stable source/readiness cause.
+        judged: Why the index-change rule left a pending transition to the person.
+        change: The index's own change this check read and asks no one about.
     """
 
     status: WorkspaceReadinessStatus
     manifest: UniverseManifest | None = None
     proposal: ManifestRefreshProposal | None = None
     failure_code: str | None = None
+    judged: Judged | None = None
+    change: IndexChange | None = None
 
 
 @dataclass(frozen=True)
@@ -157,13 +216,17 @@ SourceLoader = Callable[..., CurrentUniverseBootstrap]
 
 
 def guarded_membership_source(
-    *, observed_at: datetime, workspace: Path | None = None
+    *,
+    observed_at: datetime,
+    workspace: Path | None = None,
+    standard: ResearchWhitelistStandard = ORIGINAL_RESEARCH_WHITELIST_STANDARD,
 ) -> CurrentUniverseBootstrap:
     """Discover current membership only when the typed network control admits access.
 
     Args:
         observed_at: Operational observation clock; callers supply an aware instant.
         workspace: Workspace root owning the local records.
+        standard: The list's standard, which names its indexes.
 
     Returns:
         The official current-universe candidate bootstrap.
@@ -173,7 +236,7 @@ def guarded_membership_source(
     """
     if not network_access(workspace, now=observed_at).allowed:
         raise ValueError("workspace_readiness.source_access_not_admitted")
-    return discover_current_universe_candidates(observed_at=observed_at)
+    return discover_current_universe_candidates(observed_at=observed_at, standard=standard)
 
 
 def build_workspace_readiness(
@@ -182,6 +245,7 @@ def build_workspace_readiness(
     profile_path: Path,
     provider: MarketDataProvider | None = None,
     source_loader: SourceLoader | None = None,
+    index_rule: IndexRule | None = None,
 ) -> WorkspaceReadinessGate:
     """One composition for CLI, initial preparation and subsequent updates."""
     profile = read_market_profile(profile_path)
@@ -195,7 +259,31 @@ def build_workspace_readiness(
         source_loader=source_loader
         if source_loader is not None
         else partial(guarded_membership_source, workspace=market.workspace),
+        index_rule=index_rule,
     )
+
+
+def list_named(standard: ResearchWhitelistStandard) -> dict[str, ResearchWhitelistStandard]:
+    """What a membership source is asked with for a list of `standard`; nothing for the original,
+    which every source answers with."""
+    original = ORIGINAL_RESEARCH_WHITELIST_STANDARD.construction_rule
+    return {} if standard.construction_rule == original else {"standard": standard}
+
+
+def _own_list(record: WorkspaceReadinessRecord) -> dict[str, ResearchWhitelistStandard]:
+    """A prepared workspace's list is read again from the indexes it was approved from."""
+    approved = record.active_candidate_manifest_document
+    if approved is None:
+        return {}
+    return list_named(bootstrap_from_candidate_manifest_document(approved).standard)
+
+
+def _companies(bootstrap: CurrentUniverseBootstrap) -> dict[str, str]:
+    """The name of each company of a list, by its ticker."""
+    return {
+        one.symbol: one.source_memberships[0].company_name if one.source_memberships else ""
+        for one in bootstrap.source_manifest.candidates
+    }
 
 
 def _utc(value: datetime) -> datetime:
@@ -236,6 +324,7 @@ def source_check_due(
     was knowable. A fresh check during historical catch-up does not establish
     historical membership. Market Data records checks separately from member
     changes and resolves their effective sessions against the exchange clocks.
+    The reference is already an exchange session date.
     """
     # A failed check is never a successful observation. The operation may
     # finish with a disclosed last-known roster, then retry on a bounded clock.
@@ -245,7 +334,10 @@ def source_check_due(
             operation_started_at is not None and _utc(failed_at) >= _utc(operation_started_at)
         ):
             return False
-    return last_checked_at is None or _utc(last_checked_at).date() < reference_session
+    return (
+        last_checked_at is None
+        or us_exchange_session_day(_utc(last_checked_at)) < reference_session
+    )
 
 
 def _transition_id(
@@ -331,6 +423,8 @@ class WorkspaceReadinessGate:
     unreachable from callers that own the gate rather than the call, so a
     scheduled assessment always fell back to the live network fetch.
     """
+    index_rule: IndexRule | None = None
+    """What takes an index's own changes without asking; without it every change is asked."""
 
     _profile_id: InitVar[str | None] = None
 
@@ -371,6 +465,11 @@ class WorkspaceReadinessGate:
             )
         return self._ready_or_blocked(record)
 
+    def list_seen_at(self) -> datetime | None:
+        """When the list was last read from its index; a change it found stands since then."""
+        record = self.market_data.readiness.load(self.market_profile_id)
+        return None if record is None else record.last_checked_at
+
     def refresh_sources_if_due(
         self,
         *,
@@ -403,7 +502,7 @@ class WorkspaceReadinessGate:
         if before_fetch is not None:
             before_fetch()
         try:
-            bootstrap = loader(observed_at=now)
+            bootstrap = loader(observed_at=now, **_own_list(record))
         except Exception:
             retained = self._carry_forward_source(record, observed_at=now)
             if retained is not None:
@@ -436,6 +535,7 @@ class WorkspaceReadinessGate:
             )
         )
         if fingerprint == record.active_membership_fingerprint:
+            self.market_data.keep_waiting_list(self.market_profile_id, None)
             self._save(
                 record,
                 status=(
@@ -448,7 +548,116 @@ class WorkspaceReadinessGate:
                 observed_at=now,
             )
             return self._ready_or_blocked(self._require_record(), persist_transition=True)
-        return self._propose_manifest_refresh(record, bootstrap=bootstrap, observed_at=now)
+        return self._read_change(record, bootstrap, observed_at=now)
+
+    def _read_change(
+        self,
+        record: WorkspaceReadinessRecord,
+        bootstrap: CurrentUniverseBootstrap,
+        *,
+        observed_at: datetime,
+    ) -> WorkspaceReadinessDecision:
+        """A list that differs from the approved one: asked, unless no company joins or leaves, or
+        the person's yes covers it and the rule does not leave it to them. Until it is taken the
+        approved list stays in use."""
+        if (document := record.active_candidate_manifest_document) is None:
+            raise ValueError("active candidate manifest is missing")
+        days, rule = self._days_read(record.active_membership_fingerprint), self.index_rule
+        judged = judge(
+            _companies(bootstrap_from_candidate_manifest_document(document)),
+            _companies(bootstrap),
+            days,
+            (lambda: None) if rule is None else rule.listed,
+            covered=rule is not None and rule.yes() is not None,
+        )
+        if judged.verdict == "ASK":
+            self.market_data.keep_waiting_list(self.market_profile_id, None)
+            asked = self._propose_manifest_refresh(
+                record, bootstrap=bootstrap, observed_at=observed_at, renamed=judged.renamed
+            )
+            return replace(asked, judged=judged)
+        alike = tuple(
+            day.session
+            for day in takewhile(lambda one: one.fingerprint == days[-1].fingerprint, days[::-1])
+        )[::-1]
+        waiting = WaitingUniverseList(
+            document=candidate_manifest_document(bootstrap.source_manifest),
+            read_on=alike,
+            settled=judged.verdict == "TAKE",
+        )
+        self.market_data.keep_waiting_list(self.market_profile_id, waiting)
+        kept = self._save(
+            record,
+            status=(
+                WorkspaceReadinessStatus.FEATURE_BUILDING
+                if record.status == WorkspaceReadinessStatus.FEATURE_BUILDING.value
+                else WorkspaceReadinessStatus.RESEARCH_READY
+            ),
+            last_checked_at=observed_at,
+            failure_code=None,
+            observed_at=observed_at,
+        )
+        return replace(
+            self._ready_or_blocked(kept, persist_transition=True), change=self.index_change()
+        )
+
+    def _days_read(self, approved: str | None) -> tuple[Reading, ...]:
+        """What each trading day read since the approved list was last read, the newest last."""
+        newest: dict[date, Reading] = {}
+        for one in self.market_data.universe_source_observations(self.market_profile_id):
+            if one.candidate_membership_hash == approved:
+                break
+            session = us_exchange_session_day(one.observed_at)
+            newest.setdefault(session, Reading(session, one.candidate_membership_hash))
+        return tuple(newest[session] for session in sorted(newest))
+
+    def index_change(self) -> IndexChange | None:
+        """The index's own change that waits or that the next update takes, while the yes that
+        covers it stands, where it needs one; a local read."""
+        waiting = self.market_data.waiting_list(self.market_profile_id)
+        if waiting is None:
+            return None
+        record = self._require_record()
+        if record.status not in {
+            WorkspaceReadinessStatus.RESEARCH_READY.value,
+            WorkspaceReadinessStatus.FEATURE_BUILDING.value,
+        }:
+            return None
+        document = record.active_candidate_manifest_document
+        if document is None:
+            return None
+        bootstrap = bootstrap_from_candidate_manifest_document(waiting.document)
+        proposal = self._pending_proposal(record, bootstrap)
+        rule, moves = self.index_rule, bool(proposal.additions or proposal.removals)
+        yes = rule.yes() if rule is not None and moves else None
+        if moves and yes is None:
+            return None
+        approved = bootstrap_from_candidate_manifest_document(document)
+        named = _companies(approved) | _companies(bootstrap)
+        return IndexChange(
+            proposal=proposal,
+            document=waiting.document,
+            read_on=waiting.read_on,
+            settled=waiting.settled,
+            yes=yes,
+            names={one: named[one] for one in (*proposal.additions, *proposal.removals)},
+        )
+
+    def take_index_change(
+        self, transition_id: str, *, observed_at: datetime
+    ) -> WorkspaceReadinessDecision | None:
+        """Hand a settled change to the onboarding a person's yes hands it to, and None where it
+        is no longer the one that was planned."""
+        change = self.index_change()
+        if change is None or not change.settled or change.proposal.transition_id != transition_id:
+            return None
+        decision = self._propose_manifest_refresh(
+            self._require_record(),
+            bootstrap=bootstrap_from_candidate_manifest_document(change.document),
+            observed_at=observed_at,
+        )
+        self.market_data.keep_waiting_list(self.market_profile_id, None)
+        return decision
 
     def _carry_forward_source(
         self,
@@ -670,9 +879,12 @@ class WorkspaceReadinessGate:
                 lifecycle="ONBOARDING_IN_PROGRESS",
                 approved_at=now,
                 created_at=now,
+                approved_by=consent.authority(),
             )
         else:
-            self.market_data.approve_manifest_transition(proposal.transition_id, approved_at=now)
+            self.market_data.approve_manifest_transition(
+                proposal.transition_id, approved_at=now, approved_by=consent.authority()
+            )
         active_document = record.active_candidate_manifest_document if record else None
         active_fingerprint = record.active_membership_fingerprint if record else None
         active_manifest_id = record.active_manifest_id if record else None
@@ -776,7 +988,7 @@ class WorkspaceReadinessGate:
             active_ids = tuple(sorted(value.listing_id for value in active.listings))
             qualified_ids = tuple(sorted(value.listing_id for value in proposed.listings))
             if active_ids == qualified_ids:
-                self.market_data.record_source_change_without_active_set_change(
+                changed = self.market_data.record_source_change_without_active_set_change(
                     transition_id=onboarding.transition_id,
                     active_manifest=active,
                     membership_fingerprint=fingerprint,
@@ -786,6 +998,14 @@ class WorkspaceReadinessGate:
                     checked_at=now,
                     changed_at=now,
                 )
+                # The Panel of the same members still stands, and with it the research on it.
+                ready = replace(changed, status=WorkspaceReadinessStatus.RESEARCH_READY.value)
+                standing = self._ready_or_blocked(ready)
+                if standing.status is WorkspaceReadinessStatus.RESEARCH_READY:
+                    self._save(
+                        changed, status=WorkspaceReadinessStatus.RESEARCH_READY, observed_at=now
+                    )
+                    return standing
                 return WorkspaceReadinessDecision(
                     WorkspaceReadinessStatus.FEATURE_BUILDING,
                     manifest=active,
@@ -871,9 +1091,10 @@ class WorkspaceReadinessGate:
         bootstrap = bootstrap_from_candidate_manifest_document(
             record.pending_candidate_manifest_document
         )
+        proposal = self._pending_proposal(record, bootstrap)
         return WorkspaceReadinessDecision(
             WorkspaceReadinessStatus.MANIFEST_UPDATE_PENDING,
-            proposal=self._pending_proposal(record, bootstrap),
+            proposal=replace(proposal, renamed=self.market_data.renamed_in(proposal.transition_id)),
         )
 
     def _propose_manifest_refresh(
@@ -882,8 +1103,9 @@ class WorkspaceReadinessGate:
         *,
         bootstrap: CurrentUniverseBootstrap,
         observed_at: datetime,
+        renamed: tuple[tuple[str, str], ...] = (),
     ) -> WorkspaceReadinessDecision:
-        proposal = self._pending_proposal(record, bootstrap)
+        proposal = replace(self._pending_proposal(record, bootstrap), renamed=renamed)
         self.market_data.bootstrap(self._active_manifest(record))
         self.market_data.record_manifest_transition(
             transition_id=proposal.transition_id,
@@ -895,6 +1117,7 @@ class WorkspaceReadinessGate:
             lifecycle="PROPOSED",
             approved_at=None,
             created_at=observed_at,
+            renamed=renamed,
         )
         self._save(
             record,

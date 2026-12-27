@@ -16,7 +16,7 @@ import os
 import re
 import shlex
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -336,15 +336,52 @@ def evidence_reuse_findings(
     ]
 
 
+def done_since(
+    record: Any, tasks: Mapping[str, Any], published: Iterable[Mapping[str, Any]]
+) -> Any | None:
+    """The recorded Task that did a stopped one's work, by the product's own rule: for a dated
+    update, the one whose publication (`published`, their selectors) holds that very day, never a
+    successor's success alone; for any other, the newest later success of the same plan."""
+    ended = [t for t in tasks.values() if t.lifecycle.value == "SUCCEEDED"]
+    if day := _day_asked(record):
+        named = {selector["update_task_id"] for selector in published}
+        return next((t for t in ended if str(t.task_id) in named and _day_asked(t) == day), None)
+    asked = (record.task_kind, record.plan.plan_hash)
+    later = [t for t in ended if t.admitted_at > record.admitted_at]
+    same = [t for t in later if (t.task_kind, t.plan.plan_hash) == asked]
+    return max(same, key=lambda t: t.admitted_at, default=None)
+
+
+def _day_asked(task: Any) -> str | None:
+    """The session a dated update's sealed plan names; None for any other Task."""
+    plan = task.input.payload.get("plan")
+    return plan.get("target") if isinstance(plan, dict) else None
+
+
 def published_update(answer: dict[str, Any]) -> tuple[str, bool] | None:
-    """The Task whose positions an update's answer says are published, and if it reused them."""
+    """The Task whose positions an update's answer says are published, and if it reused them: its
+    own, or the one a stopped update names, where the workspace's own daily published them first."""
     update = answer.get("data") or {}
+    if update.get("next_action") == "READ_PUBLISHED_POSITIONS":
+        named = (update.get("next_requests") or {}).get("positions") or {}
+        return (named["update_task_id"], True) if named.get("update_task_id") else None
     if answer.get("operation") == "RESEARCH_UPDATE_RUN" and update.get("status") == "REUSED_EXACT":
         held = update.get("publication_task_id")
         return (update.get("task_id") or held, True) if held else None
     done = ("portfolio_public_watermark_advancement", "SUCCEEDED")
     ended = (update.get("task_kind"), update.get("lifecycle")) == done
     return (update["task_id"], False) if ended else None
+
+
+def report_page(report: Mapping[str, Any]) -> str:
+    """An exported report's page as a person opens it: its text, or the text of the file that the
+    answer names where the page stood."""
+    page = report.get("html") or ""
+    if not isinstance(page, Mapping):
+        return str(page)
+    if "file" not in page:
+        raise ValueError(f"report.page_unread: {page.get('failure_code')}; export the report again")
+    return Path(page["file"]).read_text(encoding="utf-8", newline="")
 
 
 def today_holds(value: dict[str, Any], owner: dict[str, Any]) -> bool:
@@ -1096,8 +1133,13 @@ class Explorer:
             self._follow(sent, (*path, name), {**seen, key: _way(sent)} if failed else after)
 
     def _form(self, request: dict[str, Any]) -> bool:
-        """Whether its owner wrote a required field as None, for the reader to fill."""
+        """Whether its owner left something for the reader to write: a required field that is None,
+        or a goal's ending with a judgment open (its outcome, its summary, a criterion's answer)."""
         required = self.request_fields.get(str(request["operation"]), {}).get("required", [])
+        if isinstance(ending := request.get("goal_submission"), dict):
+            answers = [one.get("answer", "") for one in ending.get("criteria") or ()]
+            if None in (ending.get("outcome", ""), ending.get("summary", ""), *answers):
+                return True
         return any(request.get(name, name) is None for name in required)
 
     def _confirm_probe(

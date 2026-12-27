@@ -107,6 +107,44 @@ def test_a_full_proof_keeps_what_it_built_within_the_request_bound(tmp_path, kep
     assert built == (["a", "b", "c", "b", "a"] if kept_here else ["a", "b", "c", "b"])
 
 
+@pytest.mark.proves("workspace_runtime.a_full_proof_keeps_its_values_within_the_request_bound")
+def test_a_proof_that_passed_is_made_once_until_its_source_changes(tmp_path, kept_here):
+    """What a full proof showed stays shown while arrays past its bound come and go. A replaced
+    source is proved again, and so is the oldest proof once more passed than a proof remembers."""
+    charge = content_store._VERIFIED_ARRAY_CACHE_LIMIT_BYTES // 2
+    built: list[str] = []
+    sealed = tmp_path / "source"
+    sealed.write_bytes(b"sealed")
+
+    def prove() -> None:
+        content_store.verified_source_value(
+            ("passed",), (sealed,), lambda: built.append("proof"), nbytes=0
+        )
+
+    def read(name: str, nbytes: int = charge) -> None:
+        content_store.verified_request_value(
+            ("array", name), lambda: built.append(name) or name, nbytes=nbytes
+        )
+
+    with content_store.full_content_proof():
+        prove()
+        for name in ("a", "b", "c", "a"):
+            read(name)
+        prove()
+        assert built == ["proof", "a", "b", "c", "a", *([] if kept_here else ["proof"])]
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(b"changed")
+        replacement.replace(sealed)
+        built.clear()
+        prove()
+        assert built == ["proof"]
+        for mark in range(content_store._PROOF_MARKS):
+            read(f"mark {mark}", nbytes=0)
+        built.clear()
+        prove()
+        assert built == ["proof"]
+
+
 @pytest.mark.proves("workspace_runtime.an_equal_held_file_is_named_once")
 @pytest.mark.parametrize("held", ["equal", "other bytes", "absent"])
 def test_an_equal_file_held_elsewhere_is_named_again_not_written(tmp_path: Path, held: str) -> None:

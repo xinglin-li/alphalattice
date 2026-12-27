@@ -1,5 +1,5 @@
 # alphalattice.kernel.resources
 
-The kernel port for resource budgets and leases.
+Admission and lifetime of the resources an execution holds, and the register of the caches
 
 ::: alphalattice.kernel.resources

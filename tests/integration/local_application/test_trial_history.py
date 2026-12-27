@@ -129,8 +129,18 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
         history.record("hypothesis.stated", ("hypothesis", "h1"), {"goal_id": "g1"}, text="A claim")
         first = workflow.execute_prepared(attributed)
         again, _ = workflow.run_sealed(document, **who)
-        read = {"horizon_sessions": 1, "names": "ranked"}
-        measured = (("ic_mean", read, 0.02), ("ic_t", read, None))
+        read = {"candidate": "a", "horizon_sessions": 1, "names": "ranked"}
+        other = read | {"candidate": "b"}  # long enough for a t, which is not the first one's
+        kept, counted = read | {"sessions_together": 21}, read | {"sessions": "counted"}
+        measured = (
+            ("ic_mean", read | {"names": "all"}, 0.9),  # its screen included, and never its own
+            ("ic_mean", read, 0.02),
+            ("ic_t", kept, None),
+            ("n_obs", counted, 20),
+            ("ic_mean", other, 0.05),
+            ("ic_t", other | {"sessions_together": 84}, 3.1),
+            ("n_obs", other | {"sessions": "counted"}, 600),
+        )
         last = trial_history.started(attributed)
         trial_history.ended(last, first, measures=measured)  # equal bytes, produced
         filters = ("goal_id", "experience_hypothesis", "experience_method", "experience_workspace")
@@ -141,10 +151,20 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
         }
         found = shown.pop(last.trial_id)
         assert found[0] == "MEASURED"
-        assert [(m["metric"], m["value"], json.loads(m["dims"])) for m in found[1]] == [
-            ("ic_mean", 0.02, read),
-            ("ic_t", None, read),
+        told = [(m["metric"], m["version"], m["value"], json.loads(m["dims"])) for m in found[1]]
+        told = [one for one in told if one[3]["candidate"] == "a"]
+        assert told[1:] == [
+            ("ic_mean", 1, 0.02, read),
+            ("ic_t", 2, None, kept),  # another error than the first version's
+            ("n_obs", 1, 20, counted),
         ]
+        (own,) = history.read_study_measures(("ic_mean", "ic_t", "n_obs")).values()
+        assert own == {
+            "ic_mean": 0.02,
+            "ic_t": None,
+            "n_obs.counted": 20,
+            "sessions_together": 21,
+        }
         assert list(shown.values()) == [("NOT_MEASURED", None)] * 2
     finally:
         history.close_history()

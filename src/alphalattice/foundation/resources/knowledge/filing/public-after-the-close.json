@@ -1,0 +1,63 @@
+{
+ "title": {
+  "en": "Most filings come out while the market is shut",
+  "zh": "多数公告在休市时段公布"
+ },
+ "names": {
+  "en": [
+   "10-K",
+   "10-Q",
+   "8-K",
+   "acceptance time",
+   "filing date"
+  ],
+  "zh": [
+   "受理时间",
+   "公告日期",
+   "盘后公告"
+  ]
+ },
+ "claim": {
+  "en": "Most company filings become public while the market is shut, so one dated today is mostly unknown at today's close.",
+  "zh": "多数公司公告在休市时段公开，标注当日日期的公告，多半在当日收盘时尚不可知。",
+  "by": [
+   "measured",
+   "sec_filing_date"
+  ]
+ },
+ "ignored": {
+  "en": "Joined by date alone, six filings in ten are used at a close that came before them.",
+  "zh": "仅按日期匹配，约六成公告会被用于其公布之前的收盘时点。",
+  "by": [
+   "measured"
+  ]
+ },
+ "instead": {
+  "en": "Join a filing by the time it was accepted, to the first session that opens after it. Where only its date is known, take the next session.",
+  "zh": "按受理时间匹配到其后首个开盘的交易日；仅有日期的，顺延至下一交易日。"
+ },
+ "fails": {
+  "en": "On a short day the market closes at 1 p.m., and the hour moves with it. A filing accepted before the open is known all that day.",
+  "zh": "提前收市日于下午 1 点收盘，界限随之前移。开盘前受理的公告，当日全天可用。",
+  "by": [
+   "nyse_hours"
+  ]
+ },
+ "against": {
+  "en": "The date is no safe stand-in either way: a filing sent after 5:30 p.m. is dated the next business day, while ownership reports count as the same day until 10 p.m. Our count covers five weeks and mostly current reports, so another season may differ.",
+  "zh": "日期并不可靠：下午 5:30 之后提交的公告，日期记为下一工作日；持股类报告则至晚 10 点仍计为当日。我们的统计仅覆盖五周，且以 8-K 为主，其他时期可能不同。",
+  "by": [
+   "sec_filing_date",
+   "measured"
+  ]
+ },
+ "measured": {
+  "en": "Of 289 filings by 162 companies accepted between 16 November and 23 December 2026, 192 came at or after 4 p.m. New York time, 83 before 9:30 a.m. and 14 between. 174 were dated that day and came after its close; 19 sent in the evening were dated the next day. 243 were 8-K reports.",
+  "zh": "2026 年 11 月 16 日至 12 月 23 日受理的 162 家公司、289 份公告中，192 份在纽约时间下午 4 点及以后，83 份在上午 9:30 之前，其间仅 14 份。174 份标注当日日期而晚于当日收盘；19 份傍晚提交的标注为次日。其中 243 份为 8-K。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

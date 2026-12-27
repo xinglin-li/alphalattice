@@ -25,20 +25,21 @@ NAMES = {
 }
 
 
-def _listed(*symbols):
+def _listed(*symbols, small=False):
     return SimpleNamespace(
+        has_small_sectors=small,
         listings=[SimpleNamespace(listing_id=one.lower(), symbol=one) for one in symbols],
         profile=SimpleNamespace(market_profile_id="us-current-index-research"),
     )
 
 
-def _operations(record, **more_aside):
+def _operations(record, *, small=False, **more_aside):
     """A workspace of six companies: two used, the others each missing something else."""
     market = SimpleNamespace(
         path="market-data.duckdb",
         database=None,
         readiness=SimpleNamespace(load=lambda _: record),
-        load_universe_manifest_revision=lambda _: _listed("AAA", "BBB"),
+        load_universe_manifest_revision=lambda _: _listed("AAA", "BBB", small=small),
         source_admission_manifest=lambda **_: _listed(*NAMES),
         manifest_raw_range=lambda _: (FIRST, THROUGH),
         listing_raw_ranges=lambda _: {"aaa": (FIRST, THROUGH), "bbb": (FIRST, SHORT)},
@@ -74,7 +75,10 @@ def held(monkeypatch):
     monkeypatch.setattr(workbench_data.coverage, "written", lambda _: (state.written,))
     acted = {"aaa": SHORT, "bbb": SHORT}
     monkeypatch.setattr(workbench_data.coverage, "actions_read_through", lambda *_: acted)
-    failed = {"NEW": ("insufficient_research_history", 1512), "ODD": ("unexplained_move", 2520)}
+    failed = {
+        "NEW": ("insufficient_research_history", 1512, THROUGH),
+        "ODD": ("unexplained_move", 2520, THROUGH),
+    }
     monkeypatch.setattr(workbench_data.coverage, "unqualified", lambda *_: failed)
     filed = {"BBB": (3, date(2026, 12, 18)), "SOLD": (9, date(2026, 12, 21))}
     monkeypatch.setattr(workbench_data.filings, "serving", lambda: "port")
@@ -119,6 +123,17 @@ def test_a_company_that_is_not_used_says_what_it_misses(held):
         "ODD": {"name": "Odd Prices", "why": "prices"},
         "SEC": {"name": "No Sector", "why": "sector"},
     }
+
+
+@pytest.mark.proves("product_host.the_data_page_says_how_far_and_how_much_each_kind_covers")
+def test_a_new_company_says_how_long_it_has_traded_and_when_it_can_be_ranked(held, monkeypatch):
+    """On a list that takes young companies: counted to the last close, and dated by the exchanges'
+    calendar, with Christmas among the days ahead."""
+    new = {"NEW": ("insufficient_research_history", 246, THROUGH)}
+    monkeypatch.setattr(workbench_data.coverage, "unqualified", lambda *_: new)
+    companies = read_workbench_data(_operations(PREPARED, small=True), {})["companies"]
+    [told] = [one for one in companies if one["ticker"] == "NEW"]
+    assert (told["why"], told["sessions"], told["ranked_from"]) == ("new", 249, date(2026, 12, 28))
 
 
 @pytest.mark.proves("product_host.the_data_page_says_how_far_and_how_much_each_kind_covers")

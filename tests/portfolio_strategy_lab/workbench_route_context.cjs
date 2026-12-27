@@ -21,11 +21,14 @@ const fixedScript = name => {
 };
 const build = fs.readFileSync(path.join(project, 'scripts/build_local_web_ui.py'), 'utf8');
 const files = [...build.slice(build.indexOf('APP_FILES = ['), build.indexOf('\n]', build.indexOf('APP_FILES = ['))).matchAll(/"js\/app\/([^"\n]+)"/g)].map(m => m[1]).filter(name => name!=='boot.js');
+// Each tool draws its own page from its own folder, as the build takes it.
+const tools = path.resolve(appDir, '../../../../../../tools');
+files.push(...fs.readdirSync(tools).map(name => path.join(tools, name, 'page.js')).filter(file => fs.existsSync(file)).map(file => path.relative(appDir, file)));
 const failures = [], counts = {routes:0, rendered_routes:0, registered_pages:0, object_addresses:0, opener_checks:0, offered_rows:0, object_tab_pairs:0, study_shapes:0, renderer_shapes:0, recovery_documents:0};
 const H = 'a'.repeat(64), ID = '11111111-2222-3333-4444-555555555555';
 const clone = value => JSON.parse(JSON.stringify(value));
 
-function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[],rawHistory=[],realData=false,inspectorDom=false} = {}) {
+function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[],rawHistory=[],realData=false,inspectorDom=false,example=null} = {}) {
   const storage = new Map(), records = {pushes:[], replaces:[], reloads:0, missingData:new Set(), requests:[], readVisits:[]};
   const main = {dataset:{},innerHTML:'', childElementCount:1, querySelector(){return null;}, querySelectorAll(){return [];}, insertAdjacentHTML(_where, value){this.innerHTML += value;}};
   const live = {textContent:''}, dialog = {dataset:{},open:false, close(){this.open=false;}, showModal(){this.open=true;}};
@@ -35,6 +38,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   const location = {hash, search:'', href:'http://127.0.0.1/workbench.html'+hash, reload(){records.reloads++;}};
   const setAddress = address => {if(typeof address==='string'){location.hash=address.includes('#') ? '#'+address.split('#')[1] : address; location.href='http://127.0.0.1/workbench.html'+location.hash;}};
   const dataMethods = {
+    lost:false, here:async()=>true, behind:run=>run(), hear(){},
     workspaceStatus:'ready', workspaceError:'', manifest:{}, status:'ready', ready:false, mode:'local',
     workspace:()=> 'Routing fixture', workspaceName:()=> 'Routing fixture', clocks:()=>({data:'2026-08-03',feature:'2026-08-03'}), inputs:()=>[], sessions:()=>[], experiments:()=>catalog, history:()=>historyRows,
     portfolioEntries:()=>historyRows.map(row=>row.raw).filter(entry=>entry && ['portfolio.policy-development','INSTALLED_RESULT'].includes(entry.kind) && entry.status==='SUCCEEDED'),
@@ -60,7 +64,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   const localStorage = {getItem:key=>storage.get(key)||null, setItem:(key,value)=>storage.set(key,value)};
   const c = {console:{...console,error(){}}, URL,URLSearchParams,TextEncoder,Intl,Date,Math,Set,Map,Promise,Data,document,location,localStorage,sessionStorage:localStorage,
     history:{state:{alpha:1},pushState(state,_title,address){this.state=state;records.pushes.push(address);setAddress(address);},replaceState(state,_title,address){this.state=state;records.replaces.push(address);setAddress(address);}},
-    window:{AlphaStaticMark:require(path.resolve(appDir,'../engines/static-mark.js')),innerWidth:1100,innerHeight:1000,addEventListener(){},removeEventListener(){},confirm:()=>true,matchMedia:()=>({matches:false,addEventListener(){}})},
+    window:{ALPHA_EXAMPLE:example,AlphaStaticMark:require(path.resolve(appDir,'../engines/static-mark.js')),innerWidth:1100,innerHeight:1000,addEventListener(){},removeEventListener(){},confirm:()=>true,matchMedia:()=>({matches:false,addEventListener(){}})},
     navigator:{platform:'Win32'},innerWidth:1100,innerHeight:1000,matchMedia:()=>({matches:false,addEventListener(){}}),
     addEventListener(){},removeEventListener(){},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},queueMicrotask(){},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
     MutationObserver:class{observe(){} disconnect(){}},ResizeObserver:class{observe(){} disconnect(){}},HTMLElement:class{},CSS:{escape:String},
@@ -78,7 +82,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   // Loading a replacement dictionary afterwards silently tested English in zh mode.
   fixedScript('../data/zh.js').runInContext(c);c.window.ALPHA_ZH_READY=true;
   for(const file of files) if(realData || file!=='data.js')fixedScript(file).runInContext(c);
-  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveVerdict,LiveRanking,LivePrices,LiveHistory,LiveStrategies,Board,Chart,DataTable,Panel,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
+  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LivePlugins,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveVerdict,LiveRanking,LivePrices,LiveHistory,LiveStrategies,Board,Chart,DataTable,Panel,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
   const realRender = c.probe.render;
   c.render = ()=>{}; // Navigation calls retain all production route mechanics; layout itself is read explicitly below.
   c.closeDialog = ()=>{}; c.hideToast = ()=>{}; c.notify = ()=>{}; // Primitive chrome only; never replace route or reader logic.

@@ -28,7 +28,7 @@ from alphalattice.interface.local_application.cli_contract import (
 def reference_checks(root: Path) -> list[dict[str, Any]]:
     """Check the compact display's round trip by the request contract.
 
-    An issued reference, a field the request contract types or a hash, is shown short and read
+    An issued reference, a field the request contract types as one, is shown short and read
     back whole under its own name. An answer's own id that the contract does not take is shown
     short and read back whole in the typed request field a reader sends it through: a UUID
     through `task_id`, a hash through `result_hash`, a prefixed entry through
@@ -66,8 +66,7 @@ def reference_checks(root: Path) -> list[dict[str, Any]]:
             "".join(f"{value}\n" for value in ledger), encoding="utf-8", newline="\n"
         )
         for field in sorted(fields):
-            issued = field in typed or field.endswith(("_hash", "_hashes"))
-            role = "issued" if issued else "authored" if field in requested else "answer"
+            role = "issued" if field in typed else "authored" if field in requested else "answer"
             listed = field.endswith(("_ids", "_hashes"))
             for prefix in ("", "experiment:"):
                 for value in values:

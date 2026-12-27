@@ -1,0 +1,216 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:77e428451c92659de87fb5b236ca0ef3a7209c3a660040277b0065de0cfbd994",
+   "successor": "blake3:6da77e37805828a9a0a1b181e0a658cdd120563ae1eda9b7d00efe48de332b32",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:e8dfb25ec7c87d86196bfabe7b2a7f44e38f4fa4ee10b41a33848e20da4e6e4e",
+   "successor": "blake3:f25d4722f342a1bc3d1dfc3b6e225ae826536a4a123f5b7b8560a778ab8239bf",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:b776b090dc9ba739d0192c934663ad3db3f4fb82ce81df0fda8513890843e313",
+   "successor": "blake3:eec3740e9d3282b5d2ad3d28d61d0c0f73034e169c8d2b777a7fa8f2df51efa7",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:92f5b7c33c675dbe95038593cc043e2951c20514ac27fd4f7ca554d5da802601",
+   "successor": "blake3:38dfd964e2433c024151d97ba40d043ead14c808f703303bca3e78e99f599d58",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:f55ecd676b48929f2c47b96d6bdda6e0ffdc59479d281c089a5046d8f55bbd17",
+   "successor": "blake3:cba1ca768d74e2993ca04f36fbd48b00075ead41d5be913c1f960d17700a69a8",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:95334b515038beb2e5f9f81ac67a3b1b7134f4c902cf79b7212113e32a622832",
+   "successor": "blake3:4d3aa7998ea44856f1b707ad747e6177e9cee0c60b58db90254448a12a78da66",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:1ba0ba945c4b0168cd16a1c488adb973c987e7942084f9fb38db0af41126ade0",
+   "successor": "blake3:d12ad1123e5f2b5bb2b4c8f76d2e7f0ba5d3ad7143cd30a17b891643ac47012a",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:72374ac8f771b87a8ba7ba99e65389eb1cf3fad378de85cfb0097747d17bfce5",
+   "successor": "blake3:f6d775ab67a95f7bfd858df7717d098f866607cbecc0657b816b187be3abd594",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:99674f7b4283b1bb6027f236eb00e66e6a1f6124093ebe9f51cf47c81a5cc988",
+   "successor": "blake3:8af62e281e3f44388e5d9ac439e2fd5466334b2146aa8d78f02b7cae3e1aaf0b",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:49438a488b0ca9ec39bbbebd9b8bde546eb389debc168408a33f6551ced4c9bb",
+   "successor": "blake3:694979e2d7287630a0bbf47d7d202ef24cb3b133ece6e16f4b11c953a22934b3",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:b320ac3f877c7fce3fdfc82283f41b05be9ce99a36485cacf146cfebe5e071c7",
+   "successor": "blake3:18f26a5c70ab0cec9ca834b25a49a9c4768eec4a44fbef586cc2f8061968fae4",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:e2d1d628abfe43a92af8f5062aef815ac6f2980273934c02db2c94e6a9c4bdfd",
+   "successor": "blake3:8e95e1583a1e587af4eb15d269dba956a76ba836f465efb6b3b9a0ffdec32c88",
+   "change": "A stop of a first use or a daily update names what happened and the way on, joined with the morning's repairs",
+   "reason": "Words, waits and a goal's closing record alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:62e0016059087ff1afadb52b3a7f990a16ec95d7f9e26e414e0ad2c5d8947d5d",
+   "successor": "blake3:3f3dea6fb8dc972f13c31af7c49c928409f8a174366b8cdb332643727a66098c",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:b0a4ef7f268a151a3fd29661f36d6c0d717bb78b72ec16b58d27a6ee5fd17b6c",
+   "successor": "blake3:e6e378c5ec99672f9d4db87ef47ba8d6d5aafeda68abddde7355776b5aa369b0",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:1be9ac99f9d00a60d786a2569e465ca41f5a75c9aa8c4d11ef4729f6838ba1c0",
+   "successor": "blake3:6c349a38c734f2c67fecf9a17e0a06a590abb62e377504d0645f3d32efb6628f",
+   "change": "Explain first-use and daily stops with a working next step",
+   "reason": "The development replay kept 47380 records and all 11 listing families equal after changes to stop, resume and publication readback."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:e62a22aabe5f7c9cf8da04ba5606d7e92535b77c294817df4f9be84d1f7e536d",
+   "successor": "blake3:0e91629045a5a1771fbf1c32da89fdd6d9c17fe8c802d3861d9451233bb59d47",
+   "change": "Explain first-use and daily stops with a working next step",
+   "reason": "The development replay kept 47380 records and all 11 listing families equal after changes to stop, resume and publication readback."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:6edee6b9e7370f3c5a53ce36e9a0ed46f96e0915b5986858a31c4f2efa0ae1c5",
+   "successor": "blake3:231677d4f9f04344485a1b697930940aebef1bf41bd3a7dc405767324d1a1f2b",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:f0f3d3dd2786f152e7b847b9d620cda38834c0269276bf19845d8a0bc60d61be",
+   "successor": "blake3:c17ccbdd2c5befb79fbc68b7bcd1544047b0667fb0d019e95c9803402bf36716",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:b1995c10e9e46feedc3952703207874d39c785a649c1b87245b92944ba799a16",
+   "successor": "blake3:6ab045a85b591f0ef109d73fd7ef9d1ae673feb02e1d0a9661b619b95c949899",
+   "change": "Explain first-use and daily stops with a working next step",
+   "reason": "The development replay kept 47380 records and all 11 listing families equal after changes to stop, resume and publication readback."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:28beaf7d91b7063dbfb26be355e49b1b1dec504316a959a52acfaa0b7cec2637",
+   "successor": "blake3:7f66a866aa7f6fe57d4709b33f0cb5079c33a7d708a36debe5b3221c06cf10b7",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:bd09887699d3f501d360d51254a89790a9f71d92f49de92af3248d24ca9cf93c",
+   "successor": "blake3:078fd253237ac42c784f109915b582452533b5572f89cedc953fdd1d9e376121",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:1bddfc77c0f50429540613f60fc09910c3e0f62f6a6cd7f3d1a3f23c08a5de48",
+   "successor": "blake3:9734968a43dbf0fc42c3376d1a1deffccac4535c6f4990a680604c56f964ad16",
+   "change": "A stop of a first use or a daily update names what happened and the way on, joined with the morning's repairs",
+   "reason": "Words, waits and a goal's closing record alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3e00c0d40edab2c99bebb89fa2aedb02c35a07aa23ceae4d3668cac97e3ce7ad",
+   "successor": "blake3:3d961e8354c20e419a87dcf07bf30b498f25a3f385531e6c757514fda9be952d",
+   "change": "Explain first-use and daily stops with a working next step",
+   "reason": "The development replay kept 47380 records and all 11 listing families equal after changes to stop, resume and publication readback."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:b17ae1baa6a585329df734ad4b776b4a48e0ff562c45c6364058c5515be27d65",
+   "successor": "blake3:bcdd17bfe5450b6f9ac38f22a71aa6214a8fa1d16b8014722497ccc36bbac2f9",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:b17ae1baa6a585329df734ad4b776b4a48e0ff562c45c6364058c5515be27d65",
+   "successor": "blake3:bcdd17bfe5450b6f9ac38f22a71aa6214a8fa1d16b8014722497ccc36bbac2f9",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:0c2adec87280a61bb9061c68c10045c60618b28a71c5405070e8959148a3f46d",
+   "successor": "blake3:5eca30115c2009e482e02195063f9134069545774ff621d1801f7ec3741f2d6d",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:bf0c894553ae4eb7e5fc0963aefa1ce2a008a60f6c9f1c608d48c5cf6983a6b7",
+   "successor": "blake3:1e92d3efe2cafbc03108ed99cafe787ee6931e0cdb225dde74a4762e0f9a4d1e",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:00c6875ba406bd091271bc6e74e27046732f477f12ba238eecccd2b540b3c05e",
+   "successor": "blake3:7c96f27cbb35ae92fd33f07e3f4726f1ad305b13ad28bf496189087acb7486e2",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:0f3c4bda29b60c964578677d57c948401274ee19d6e20bf5ab0ce4b692a7b1cc",
+   "successor": "blake3:ca1c98da9b71b2338be3cb70533d444572757ce82881dfb6130c5bf5631a46df",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:f5fccc2f3d6f410ab65b4efaf8af6015a4c9dde4b0252960c3c6d79f70c3a2f0",
+   "successor": "blake3:3737ff6c63b860e0b06ed1f3cb9d68a67a8ed452e5c4b2dbe35656e7cb54ee81",
+   "change": "A decision about a price holds for that price on later days, and a cancelled update takes back what it had changed on the stock list",
+   "reason": "The development replay of this change and its base reads ALL EQUAL over 47380 records: an update that is not cancelled and refuses no price writes what it wrote"
+  }
+ ]
+}

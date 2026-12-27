@@ -436,6 +436,8 @@ def test_feature_build_reuses_execution_but_not_changed_source_axes(tmp_path: Pa
 
         def readback(self, task_id):
             assert task_id == task.task_id
+            if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
+                return {"status": "RECOVERY_REQUIRED", "task_id": str(task_id)}
             return {"status": "BUILT", "columns": [{"available": 18}]}
 
     class Dispatcher:
@@ -467,6 +469,17 @@ def test_feature_build_reuses_execution_but_not_changed_source_axes(tmp_path: Pa
             result["kernel_calls_this_request"] == result["preprocessing_calls_this_request"] == 0
         )
     assert dispatcher.calls == 0
+    task.lifecycle = TaskLifecycle.RECOVERY_REQUIRED
+    for held in (False, True):
+
+        def resume(commands, *, only_task_id, held=held):
+            assert tuple(commands) == (TASK_KIND,) and only_task_id == task.task_id
+            return (task.task_id,) if held else ()
+
+        answer = owner._submit(payload, SimpleNamespace(resume=resume))
+        assert answer["task_id"] == str(task.task_id)
+        assert answer["status"] == ("REUSED_IN_FLIGHT" if held else "RECOVERY_REQUIRED")
+    task.lifecycle = TaskLifecycle.SUCCEEDED
     for name in ("input_binding_hash", "sessions_hash", "listing_ids_hash"):
         assert (
             owner._submit(payload | {name: "blake3:" + "9" * 64}, dispatcher)["status"]

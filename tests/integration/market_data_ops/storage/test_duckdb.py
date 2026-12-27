@@ -146,7 +146,8 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
     read_through = coverage.actions_read_through(market_data, (*known, "listing-none"))
     assert read_through == {"listing-aapl": sessions[-1]}
     unqualified = coverage.unqualified(market_data, manifest.profile.market_profile_id)
-    assert unqualified == dict.fromkeys(("AAPL", "MSFT"), ("QUALITY_FIXTURE", 4))
+    counted = {name: read[:2] for name, read in unqualified.items()}
+    assert counted == dict.fromkeys(("AAPL", "MSFT"), ("QUALITY_FIXTURE", 4))
     through = sessions[-2]
     inputs = market_data.quality_governance_inputs((*known, "listing-none"), through=through)
     assert inputs.admissions == {
@@ -254,8 +255,84 @@ def test_a_repeat_bootstrap_keeps_its_registration_and_restores_a_removed_row(
     }
 
 
-SESSIONS = (date(2026, 7, 27), date(2026, 7, 28), date(2026, 7, 29), date(2026, 7, 30))
 HELD = ("listing-aapl", "listing-msft")
+
+
+def _on(day: int) -> date:
+    return date(2026, 7, day)
+
+
+def _mapping(provider: str, ticker: str, day: int, to: int | None = None, state: str = "ACTIVE"):
+    """One listing's mapping row as the store holds it, from a day of July to another."""
+    return ("listing-aapl", provider, ticker, _on(day), to and _on(to), state)
+
+
+@pytest.mark.proves("market_data_ops.a_ticker_is_mapped_once")
+@pytest.mark.parametrize(
+    ("held", "lists", "written"),
+    [
+        pytest.param([("fixture", "A", 1)], [(20, "A")], [], id="the-same-ticker"),
+        pytest.param([("fixture", "A", 1)], [(20, "B")], [(20, "B")], id="another-ticker"),
+        pytest.param(
+            [("fixture", "A", 1), ("fixture", "B", 5)], [(20, "A")], [(20, "A")], id="back-to-one"
+        ),
+        pytest.param(
+            [("fixture", "A", 1), ("other", "A", 5)],
+            [(20, "A")],
+            [(20, "A")],
+            id="another-source",
+        ),
+        pytest.param([("fixture", "A", 1, 19)], [(20, "A")], [(20, "A")], id="it-has-ended"),
+        pytest.param([("fixture", "A", 1, 20)], [(20, "A")], [], id="it-ends-that-day"),
+        pytest.param(
+            [("fixture", "A", 1, None, "SUSPENDED")],
+            [(20, "A")],
+            [(20, "A")],
+            id="not-active",
+        ),
+        pytest.param([("fixture", "A", 25)], [(20, "A")], [(20, "A")], id="before-its-first"),
+        pytest.param([], [(1, "A"), (10, None), (20, "A")], [(1, "A")], id="it-left-and-came-back"),
+    ],
+)
+def test_a_list_maps_a_ticker_only_where_the_row_in_force_does_not(
+    tmp_path: Path,
+    held: list[tuple[Any, ...]],
+    lists: list[tuple[int, str | None]],
+    written: list[tuple[int, str]],
+) -> None:
+    """A list's company gets a mapping row unless the one in force that day, over every provider,
+    already gives this provider and ticker; the same list again is read as registered."""
+    manifest, market_data, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
+    before = [_mapping(*row) for row in held]
+    with market_data.database.transaction() as connection:
+        connection.execute("DELETE FROM provider_symbol_mapping WHERE listing_id = 'listing-aapl'")
+        for row in before:
+            connection.execute(
+                "INSERT INTO provider_symbol_mapping VALUES (?, ?, ?, ?, ?, ?)", list(row)
+            )
+    [apple, other] = manifest.listings
+    for day, ticker in lists:
+        listed = (replace(apple, provider_symbol=ticker),) if ticker else ()
+        read = replace(
+            manifest,
+            profile=replace(manifest.profile, manifest_as_of=_on(day)),
+            listings=(*listed, other),
+            revision_sha256=fixture_digest(f"{day}-{ticker}"),
+        )
+        market_data.bootstrap(read)
+    with _statements(market_data) as asked:
+        market_data.bootstrap(read)
+    assert not [one for one in asked if one.startswith("INSERT")]
+    with market_data.database.read_transaction() as connection:
+        rows = connection.execute(
+            "SELECT * FROM provider_symbol_mapping WHERE listing_id = 'listing-aapl'"
+        ).fetchall()
+    assert sorted(rows, key=repr) == sorted(
+        [*before, *(_mapping("fixture", ticker, day) for day, ticker in written)], key=repr
+    )
+
+
+SESSIONS = (date(2026, 7, 27), date(2026, 7, 28), date(2026, 7, 29), date(2026, 7, 30))
 ROWS = tuple(
     {"session_date": day.isoformat(), "open": 100.0, "high": 110.0, "low": 99.0, "close": 101.0}
     | {"volume": 1_000_000}

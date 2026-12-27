@@ -1,0 +1,48 @@
+{
+ "title": {
+  "en": "Reversal without the market's part",
+  "zh": "剔除市场影响的反转"
+ },
+ "names": {
+  "en": [
+   "residual_reversal_vol_scaled_5",
+   "residual reversal"
+  ],
+  "zh": [
+   "残差反转"
+  ]
+ },
+ "claim": {
+  "en": "Reversal measured on the part of the return that is the stock's own earned twice the risk-adjusted return of plain reversal, and kept a profit after costs.",
+  "zh": "以个股自身部分的收益衡量，反转的风险调整后收益为普通反转的两倍，扣除成本后仍有盈利。",
+  "by": [
+   "blitz13"
+  ]
+ },
+ "ignored": {
+  "en": "Plain reversal bets against the style that has just won, which is another bet altogether.",
+  "zh": "普通反转实际上在押注近期占优的风格回落，这是另一种敞口。",
+  "by": [
+   "blitz13"
+  ]
+ },
+ "instead": {
+  "en": "Take out market, size and value before ranking, and show turnover beside the result.",
+  "zh": "排序前先剔除市场、规模和价值影响，并列出换手率。"
+ },
+ "fails": {
+  "en": "News that is truly new does not come back: around results, a fall may go on.",
+  "zh": "真正的新信息不会回吐：业绩公布前后，下跌可能延续。"
+ },
+ "against": {
+  "en": "Whether costs leave anything is disputed, since a study of plain reversal finds that they do not.",
+  "zh": "扣除成本后是否仍有收益存在争议：另一项对普通反转的研究结论相反。",
+  "see": [
+   "factor/short-term-reversal"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

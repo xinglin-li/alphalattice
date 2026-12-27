@@ -1,0 +1,58 @@
+{
+ "title": {
+  "en": "A split left in the prices",
+  "zh": "价格中残留的拆股"
+ },
+ "names": {
+  "en": [
+   "split",
+   "price jump",
+   "bad price",
+   "price halved overnight"
+  ],
+  "zh": [
+   "拆股",
+   "价格跳变",
+   "异常价格",
+   "一夜腰斩"
+  ]
+ },
+ "claim": {
+  "en": "A price that at least halves or doubles from one day's open to the next is almost always a split or a large payout, not a move of the market.",
+  "zh": "开盘价较前一日至少腰斩或翻倍，几乎都是拆股或大额分红所致，而非真实涨跌。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "Left in, such a day is read as a gain or a loss that nobody had, and it leads every ranking by past return or volatility.",
+  "zh": "若不处理，这一天会被当作并不存在的盈亏，并主导按历史收益或波动率的排序。"
+ },
+ "instead": {
+  "en": "Hold back a history whose open jumps within 15% of a recorded split's ratio, or by five times or more with no reason on record.",
+  "zh": "开盘价跳变与已记录的拆股比例相差不足 15%，或无记录原因而达五倍以上的历史，应暂停使用。",
+  "by": [
+   "measured"
+  ]
+ },
+ "fails": {
+  "en": "Smaller jumps are often real: 97 opens stood a third lower or half as high again, or beyond; 15 of them were moves of the market, 7 in March 2020.",
+  "zh": "较小的跳变常为真实涨跌：开盘跌去三分之一以上或上涨一半以上共 97 次，其中 15 次为真实涨跌，7 次发生在 2020 年 3 月。",
+  "by": [
+   "measured"
+  ]
+ },
+ "against": {
+  "en": "A line drawn by a number holds back some true prices too, so what was held back should be named and not dropped.",
+  "zh": "以数值划线也会误伤部分真实价格，因此被暂停的数据应列明，而非直接删除。"
+ },
+ "measured": {
+  "en": "Prices as traded of 472 US-listed shares, 1.19 million days from December 2016 to December 2026: the open at least halved or doubled 60 times, on 59 recorded splits and one special dividend. On all 130 split days it stood within 10% of the split's ratio.",
+  "zh": "472 只美股 2016 年 12 月至 2026 年 12 月的未调整价格，共 119 万个交易日：开盘价腰斩或翻倍共 60 次，其中 59 次为已记录的拆股，1 次为特别分红。130 个拆股日的开盘价与拆股比例相差均在 10% 以内。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

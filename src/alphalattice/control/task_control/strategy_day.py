@@ -1,18 +1,22 @@
-"""One day of a strategy: the table its Host sends, and the `day` its file is given.
+"""One day of a file: the table its Host sends, and the `day` the file is given.
 
 A day is one line of JSON, which names its rows and columns, followed by one block of numbers:
 factor values, their ranks, the returns and the models' scores, each a little-endian float64
 matrix in row order. The Host writes it (`DayTable.message`); the strategy's guarded child reads
 it (`Day`) as tables over the same numbers. A missing value is NaN.
+
+What the file's last `fit` returned follows the numbers as bytes, on the first day that has it. A
+day that `fit` is asked for names a file of past days beside it (`FitDay.learn`).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -22,8 +26,8 @@ if TYPE_CHECKING:
 
 type FloatArray = npt.NDArray[np.float64]
 
-GIVES = "date, names, factors, ranks, sector, returns, scores and held"
-"""What a file finds on `day`, in the words a refusal uses."""
+FEWEST: Final = 5
+"""The fewest names a sector has for one to be measured against it, as for every factor."""
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -38,7 +42,8 @@ class DayTable:
     factors: FloatArray
     """Each name's factor values, one column for each of `factor_ids`."""
     ranks: FloatArray
-    """The same factors as ranks from 0 to 1 inside the name's sector, by size alone."""
+    """The same factors as ranks from 0 to 1 inside the name's sector, by size alone; none where
+    the sector has fewer than five names."""
     sessions: tuple[date, ...]
     returns: FloatArray
     """One row for each of `sessions`, oldest first, and one column for each name."""
@@ -59,9 +64,37 @@ class DayTable:
         if wrong or len(self.sectors) != names or len(set(self.names)) != names:
             raise ValueError(f"strategy_day.shape_invalid: {', '.join(wrong) or 'names'}")
 
-    def message(self, asked: int, held: Mapping[str, float]) -> bytes:
+    def traded_for(self, sessions: int | None) -> DayTable:
+        """The day of the names that had traded for so many sessions by its close; all of them
+        for None. A name's place in its sector stays the one it has beside the whole list."""
+        if sessions is None or sessions < 2:
+            return self
+        seen = np.isfinite(self.returns)
+        since = np.where(seen.any(axis=0), len(self.sessions) - seen.argmax(axis=0), 0)
+        own = np.flatnonzero(since >= sessions - 1)
+        if len(own) == len(self.names):
+            return self
+        return replace(
+            self,
+            names=tuple(self.names[place] for place in own),
+            sectors=tuple(self.sectors[place] for place in own),
+            factors=self.factors[own],
+            ranks=self.ranks[own],
+            returns=self.returns[:, own],
+            scores=self.scores[own],
+        )
+
+    def message(
+        self,
+        asked: int,
+        held: Mapping[str, float] | None,
+        *,
+        model: bytes | None = None,
+        past: Mapping[str, Any] | None = None,
+    ) -> bytes:
         """The day as its child reads it, bound to the question's number, with what the part
-        due that day holds."""
+        due that day holds, where the file holds any; the `model` it is the first to have; and
+        for a fit its `past`."""
         blocks = [
             np.ascontiguousarray(block, dtype="<f8")
             for block in (self.factors, self.ranks, self.returns, self.scores)
@@ -74,43 +107,35 @@ class DayTable:
             "factor_ids": self.factor_ids,
             "sessions": [session.isoformat() for session in self.sessions],
             "score_ids": self.score_ids,
-            "held": dict(held),
             "bytes": sum(block.nbytes for block in blocks),
         }
-        return b"".join((json.dumps(header).encode(), b"\n", *(b.data for b in blocks)))
+        if held is not None:
+            header["held"] = dict(held)
+        if model is not None:
+            header["model"] = len(model)
+        if past is not None:
+            header["past"] = dict(past)
+        numbers = (block.data for block in blocks)
+        return b"".join((json.dumps(header).encode(), b"\n", *numbers, model or b""))
 
 
-def sector_ranks(factors: FloatArray, sectors: Sequence[str | None]) -> FloatArray:
-    """Each value's place from 0, the smallest, to 1 among its sector's that day: equal values
-    share their middle place, and a sector's only value stands at 0.5. Missing where the value or
-    the name's sector is."""
-    ranks = np.full(factors.shape, np.nan)
-    for sector in dict.fromkeys(name for name in sectors if name is not None):
-        rows = np.flatnonzero([name == sector for name in sectors])
-        order = np.argsort(factors[rows], axis=0, kind="stable")  # a missing value sorts last
-        ordered = np.take_along_axis(factors[rows], order, axis=0)
-        place = np.broadcast_to(np.arange(len(rows))[:, None], ordered.shape)
-        begins = np.ones(ordered.shape, dtype=bool)
-        begins[1:] = ordered[1:] != ordered[:-1]
-        ends = np.ones(ordered.shape, dtype=bool)
-        ends[:-1] = begins[1:]
-        first = np.maximum.accumulate(np.where(begins, place, 0), axis=0)
-        last = np.minimum.accumulate(np.where(ends, place, len(rows))[::-1], axis=0)[::-1]
-        known = np.isfinite(ordered)
-        widest = known.sum(axis=0) - 1
-        shared = np.where(widest > 0, (first + last) / 2 / np.maximum(widest, 1), 0.5)
-        placed = np.empty(ordered.shape)
-        np.put_along_axis(placed, order, np.where(known, shared, np.nan), axis=0)
-        ranks[rows] = placed
-    return ranks
+def measured_sectors(sectors: Sequence[str | None]) -> list[str | None]:
+    """Each name's sector, none for a name whose sector has fewer than five that day."""
+    names = Counter(sectors)
+    return [sector if names[sector] >= FEWEST else None for sector in sectors]
 
 
 class Day:
-    """What a strategy's file may know at one day's close."""
+    """What a file may know at one day's close."""
 
-    def __init__(self, header: Mapping[str, Any], block: bytearray) -> None:
+    def __init__(
+        self,
+        header: Mapping[str, Any],
+        block: bytearray,
+        model: Callable[[], object] | None = None,
+    ) -> None:
         """Build a day's tables over its block of numbers, which this day owns: what a file
-        changes in one reaches no other day."""
+        changes in one reaches no other day. `model` reads what its last fit returned."""
         import pandas as pd  # lazy: the Host that writes a day needs none
 
         names, sessions = pd.Index(header["names"]), pd.DatetimeIndex(header["sessions"])
@@ -130,17 +155,93 @@ class Day:
         """The names on the list that day."""
         self.factors = table(names, factors)
         """Each name's factor values at the close: a row for a name, a column for a factor."""
-        self.ranks = table(names, factors)
-        """The same factors as ranks from 0 to 1 inside each sector, by size alone: which end is
-        better is the file's to say."""
+        ranks, sectors = table(names, factors), header["sectors"]
+        if any(sectors):  # a day no sector is known on has neither, and says so when asked
+            self.ranks = ranks
+            """The same factors as ranks from 0 to 1 inside each sector, by size alone: which end
+            is better is the file's to say."""
         self.returns = table(sessions, names)
         """The last sessions' returns: a row for a session, oldest first, a column for a name."""
-        self.scores = table(names, scores)
-        """The installed models' scores: a row for a name, a column for a model."""
-        self.sector = pd.Series(header["sectors"], index=names, dtype="str")
-        """Each name's sector, missing where none is known."""
-        self.held = pd.Series(header["held"], dtype="float64")
-        """What the part due today holds: each held name's share of that part."""
+        if len(scores):
+            self.scores = table(names, scores)
+            """The installed models' scores: a row for a name, a column for a model."""
+        if any(sectors):
+            self.sector = pd.Series(sectors, index=names, dtype="str")
+            """Each name's sector, missing where none is known."""
+        if "held" in header:
+            self.held = pd.Series(header["held"], dtype="float64")
+            """What the part due today holds: each held name's share of that part."""
+        self._read_model = model
+        self._model: object = None
+
+    def __getattr__(self, name: str) -> Any:
+        """Refuse what this day does not have, with the way on where it is a sector's."""
+        words = f"{type(self).__name__!r} object has no attribute {name!r}"
+        if name == "model":
+            words = "day has no model: this file has no fit"
+        elif name in ("ranks", "sector"):
+            words = (
+                f"the sectors of {self.date} are not known, so the day has no {name}; rank the"
+                " list itself instead: day.factors[factor].rank(pct=True)"
+            )
+        raise AttributeError(words, name=name, obj=self)
+
+    def gives(self) -> str:
+        """What a file finds on this day, in the words a refusal uses."""
+        found = [name for name in vars(self) if not name.startswith("_")]
+        return ", ".join([*found, *(["model"] if self._read_model else [])])
+
+    @property
+    def model(self) -> Any:
+        """What the file's last `fit` returned: this day's own copy of it."""
+        if self._read_model is None:
+            raise AttributeError  # `__getattr__` says it
+        if self._model is None:
+            self._model = self._read_model()
+        return self._model
 
 
-__all__ = ["GIVES", "Day", "DayTable", "sector_ranks"]
+class FitDay(Day):
+    """The day a file's `fit` is asked for, with the past it learns from."""
+
+    def __init__(self, header: Mapping[str, Any], block: bytearray) -> None:
+        """Build the day, and keep where its past days are."""
+        super().__init__(header, block)
+        self._past = header["past"]
+
+    def gives(self) -> str:
+        """What a file finds on the day of a fit."""
+        return f"{super().gives()}, learn"
+
+    def learn(self, *, sessions: int, ahead: int | None = None) -> tuple[pd.DataFrame, pd.Series]:
+        """The past days: their ranks, a row for each name on each day and a column for each
+        factor, and the return that followed each row, from the next open over `ahead` sessions,
+        which a file whose top says it leaves out here."""
+        import pandas as pd  # lazy: the Host that writes a day needs none
+
+        past = self._past
+        if (sessions, ahead or past["ahead"]) != (past["sessions_asked"], past["ahead"]):
+            raise ValueError("learn is asked for what the file's text says")
+        rows, factors = past["rows"], pd.Index(past["factor_ids"])
+        start = 0
+
+        def lane(kind: str, count: int) -> Any:
+            nonlocal start
+            found: npt.NDArray[Any] = np.fromfile(
+                past["path"], dtype=kind, count=count, offset=start
+            )
+            start += found.nbytes
+            return found
+
+        ranks = lane("<f8", rows * len(factors)).reshape(rows, len(factors))
+        followed, days, names = lane("<f8", rows), lane("<i4", rows), lane("<i4", rows)
+        index = pd.MultiIndex(
+            levels=[list(pd.DatetimeIndex(past["sessions"])), past["names"]],
+            codes=[days, names],
+            names=["date", "name"],
+        )
+        table = pd.DataFrame(ranks, index=index, columns=factors, copy=False)
+        return table, pd.Series(followed, index=index, name="followed")
+
+
+__all__ = ["FEWEST", "Day", "DayTable", "FitDay", "measured_sectors"]

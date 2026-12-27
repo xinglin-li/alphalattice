@@ -63,6 +63,7 @@ from alphalattice.interface.local_application.evidence_cro import (
     render_review_export,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.identity import blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -81,6 +82,7 @@ from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import 
     open_issue_aliases,
     review_dispositions,
 )
+from alphalattice.oversight.chief_risk_officer.decision.review_standing import review_lapsed
 from alphalattice.oversight.chief_risk_officer.decision.views import (
     REVIEW_STATE_WORDS,
     carried_issue_body,
@@ -980,13 +982,15 @@ class EvidenceReviewDelivery:
         selector: BookSelector | None,
         *,
         read_update: Callable[[UUID, str], dict[str, object]] | None = None,
+        day: PublishedDay | None = None,
     ) -> dict[str, object]:
         """Read the exact book's latest published review for an activation decision.
 
         Read sealed review and analysis facts only: no current eligibility, dossier compiler
         or review actor. Preparation covers only analysis-linked packets with an exact
         preparation receipt; the publication carries no whole-book prepared-only snapshot.
-        Missing review is explicit; a broken published lineage still refuses its read.
+        Missing review is explicit; a broken published lineage still refuses its read. A page
+        gives the `day` it opened, whose review's records are read as they were published.
         """
         empty = {
             "published_at": None,
@@ -1004,7 +1008,7 @@ class EvidenceReviewDelivery:
         inputs = self.app.inputs()
         if read_update is not None:
             inputs = replace(inputs, read_update=read_update)
-        book = self.app._open_book(inputs, selector)
+        book = self.app._open_book(inputs, selector) if day is None else day.book
         view = self.app.published_review_for_book(
             book, result_hash=book.result_hash, use_selected_analysis=False
         )
@@ -1020,16 +1024,24 @@ class EvidenceReviewDelivery:
                 "product_host.evidence_review_export_subject_mismatch"
             )
         dossier, recommendation = view.dossier, view.recommendation
-        for publication_hash in dossier.evidence_publication_hashes:
-            self.app._require_evidence_publications().verify(publication_hash)
+        if day is None:
+            for publication_hash in dossier.evidence_publication_hashes:
+                self.app._require_evidence_publications().verify(publication_hash)
+        else:
+            day.analyses(view)
         sources, checks = self._dossier_evidence_sources(dossier)
         states: dict[str, int] = {}
         for check in checks.values():
             state = str(check["state"])
             states[state] = states.get(state, 0) + 1
         coverage = dossier.coverage.model_dump(mode="json")
+        lapsed = review_lapsed(
+            published_at=view.publication.published_at,
+            evidence_expires_at=recommendation.evidence_expires_at,
+        )
         return {
             "status": "REVIEWED",
+            **({"lapsed": catalog_words()["report.expired"]["en"]} if lapsed else {}),
             "detail": "This book has a published Evidence and CRO review.",
             "book_selector": selector.request_fields(),
             "review_publication_hash": view.publication.publication_hash,
@@ -1357,7 +1369,7 @@ class EvidenceReviewDelivery:
         self,
         view: PortfolioReviewView,
         *,
-        verified: tuple[AlternativeEvidenceAnalysisPublicationView, ...] = (),
+        verified: tuple[ReadAnalysis, ...] = (),
         entity_id: str | None = None,
         topic: str | None = None,
         last_days: int | None = None,
@@ -1501,22 +1513,7 @@ class EvidenceReviewDelivery:
         if view is not None:
             require_review_of_book(view.publication, book)
         if read_context is not None:
-            read_context["committee_context"] = book.committee_context
-            read_context["book"] = book
-            if (
-                view is not None
-                and inputs.listing_authority is not None
-                and inputs.registry is not None
-                and inputs.registry.registry_hash == view.dossier.registry_hash
-            ):
-                _, position_scope = compile_portfolio_scope(inputs, book)
-                if position_scope.scope_hash == view.dossier.issuer_scope_hash:
-                    read_context["position_scope"] = position_scope
-            # the book this export was matched to, its holdings at their exact weights
-            authority = inputs.listing_authority
-            read_context["largest_holdings"] = largest_holdings(
-                holding_weights(book), None if authority is None else authority.ticker_by_listing
-            )
+            read_context |= self._read_context(book, view)
         if book.experiment_subject is not None:
             from alphalattice.interface.local_application.experiment_report import (
                 render_experiment_report,
@@ -1543,8 +1540,6 @@ class EvidenceReviewDelivery:
             assert book.report is not None
             portfolio = {"report": book.report.model_dump(mode="json")}
             base_html = None
-        evidence = None
-        review = None
         analyses: tuple[AlternativeEvidenceAnalysisPublicationView, ...] = ()
         if view is not None:
             # One publication for the ordinary dossier; one per unit for a book
@@ -1557,13 +1552,71 @@ class EvidenceReviewDelivery:
                 service.replay(publication_hash, now=now)
                 for publication_hash in view.dossier.evidence_publication_hashes
             )
-            review, evidence = self._review_sections(view, analyses)
         changes = (
             None
             if publication_hash is None or prior_publication_hash is None
             else self.app.review_changes(publication_hash, prior_publication_hash)
         )
-        snapshot: dict[str, object] = {
+        snapshot = self._review_facts(book, view, analyses, portfolio, changes)
+        rendered = render_review_export(snapshot, base_html, workspace=self.app.session.workspace)
+        exported = {
+            **snapshot,
+            "html": rendered,
+            "export_hash": str(canonical_hash({**snapshot, "html": rendered})),
+        }
+        self._seal(self._export_key(selector, publication_hash, prior_publication_hash), exported)
+        return exported, view, analyses
+
+    def published_read_view(
+        self,
+        day: PublishedDay,
+        publication_hash: str,
+        *,
+        read_context: dict[str, object] | None = None,
+    ) -> tuple[dict[str, object], PortfolioReviewView, tuple[PublishedAnalysis, ...]]:
+        """What a page shows of a day's review: what its export says of it, from the published
+        records. It is no export: it holds no portfolio, and nothing is rendered, hashed or kept as
+        proved."""
+        view = self.app.review_publications.read(publication_hash)
+        require_review_of_book(view.publication, day.book)
+        if read_context is not None:
+            read_context |= self._read_context(day.book, view)
+        analyses = day.analyses(view)
+        facts = self._review_facts(day.book, view, analyses, None, None)
+        del facts["portfolio"]
+        return facts, view, analyses
+
+    def _read_context(self, book: SealedBook, view: PortfolioReviewView | None) -> dict[str, Any]:
+        """What a read of a review says beside its export: the book it was matched to, the scope
+        its positions make, and its largest holdings at their exact weights."""
+        inputs = self.app.inputs()
+        authority = inputs.listing_authority
+        context: dict[str, Any] = {"committee_context": book.committee_context, "book": book}
+        if (
+            view is not None
+            and authority is not None
+            and inputs.registry is not None
+            and inputs.registry.registry_hash == view.dossier.registry_hash
+        ):
+            _, position_scope = compile_portfolio_scope(inputs, book)
+            if position_scope.scope_hash == view.dossier.issuer_scope_hash:
+                context["position_scope"] = position_scope
+        context["largest_holdings"] = largest_holdings(
+            holding_weights(book), None if authority is None else authority.ticker_by_listing
+        )
+        return context
+
+    def _review_facts(
+        self,
+        book: SealedBook,
+        view: PortfolioReviewView | None,
+        analyses: Sequence[ReadAnalysis],
+        portfolio: object,
+        changes: object,
+    ) -> dict[str, object]:
+        """What an export says of a book and its review, before it is rendered and bound."""
+        review, evidence = (None, None) if view is None else self._review_sections(view, analyses)
+        return {
             "kind": "PortfolioEvidenceReviewExport",
             "book_authority": str(
                 book.authority if view is None else view.publication.book_authority
@@ -1591,25 +1644,6 @@ class EvidenceReviewDelivery:
             "claim": "Readback grants no current evidence eligibility, forward advice, "
             "protected validation or trade authority.",
         }
-        rendered = render_review_export(snapshot, base_html, workspace=self.app.session.workspace)
-        exported = {
-            **snapshot,
-            "html": rendered,
-            "export_hash": str(canonical_hash({**snapshot, "html": rendered})),
-        }
-        self._seal(self._export_key(selector, publication_hash, prior_publication_hash), exported)
-        return exported, view, analyses
-
-    def published_read_view(
-        self, day: PublishedDay, publication_hash: str
-    ) -> tuple[dict[str, object], tuple[PublishedAnalysis, ...]]:
-        """What a page shows of a day's review: the export's own review and evidence sections, from
-        their published records. It is no export: nothing is rendered, hashed or kept as proved."""
-        view = self.app.review_publications.read(publication_hash)
-        require_review_of_book(view.publication, day.book)
-        analyses = day.analyses(view)
-        review, evidence = self._review_sections(view, analyses)
-        return {"review": review, "evidence": evidence}, analyses
 
     def _review_sections(
         self, view: PortfolioReviewView, analyses: Sequence[ReadAnalysis]

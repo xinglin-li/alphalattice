@@ -140,7 +140,11 @@ def ended(
     else:  # equal bytes from two runs are two artifacts: equality is never reuse
         new = history.record("artifact.produced", artifact, produced, actor=trial.actor)
         if measures:
-            result = {"measures": [(name, 1, dims, value) for name, dims, value in measures]}
+            told = [
+                (name, history.version("metric", name) or 1, dims, value)
+                for name, dims, value in measures
+            ]
+            result = {"measures": told}
             history.record("result.recorded", artifact, result, actor=trial.actor)
     headline = artifact[1] if new is not None else None
     completed: dict[str, Any] = {"disposition": evidence.disposition}

@@ -1,0 +1,56 @@
+{
+ "title": {
+  "en": "The best of many tests",
+  "zh": "多次检验取最优"
+ },
+ "names": {
+  "en": [
+   "multiple testing",
+   "data snooping",
+   "t-value",
+   "many tries"
+  ],
+  "zh": [
+   "多重检验",
+   "反复尝试",
+   "数据挖掘"
+  ]
+ },
+ "claim": {
+  "en": "The best of many tests looks good by luck alone. A new factor should clear a t-value of 3, not 2.",
+  "zh": "多次检验中表现最好的一个，仅凭运气也会显得出色。新因子的 t 值应超过 3，而不是 2。",
+  "by": [
+   "harvey16"
+  ]
+ },
+ "ignored": {
+  "en": "The luckiest test is reported as a finding, and the number of tests behind it is lost.",
+  "zh": "把运气最好的一次当作发现上报，背后检验过多少次则无从得知。"
+ },
+ "instead": {
+  "en": "Count every test, the dropped ones too. Hold the best against the best that luck gives over as many tests, and keep some days that no test has seen.",
+  "zh": "计入每一次检验，包括弃用的。把最优结果与相同次数下运气所能达到的最优值相比，并保留一段从未用过的日期。"
+ },
+ "fails": {
+  "en": "A single test of an idea written down before its data were seen needs no such correction.",
+  "zh": "事先写明假设、且只检验一次的，不需要这项修正。"
+ },
+ "against": {
+  "en": "A later study finds that most published factors can be replicated and hold in 93 countries, and another that luck alone cannot produce so many t-values above 4.",
+  "zh": "后续研究认为，多数已发表的因子可以复现，并在 93 个国家成立；另一项研究指出，仅凭运气不可能产生如此多超过 4 的 t 值。",
+  "by": [
+   "jensen",
+   "chen21"
+  ]
+ },
+ "measured": {
+  "en": "The best of twelve scores had a t-value of 2.07 over 1,751 trading days. Read alone its p-value is 0.02; read as the best of twelve it is 0.12. The same test would miss a true effect of that size three times in five.",
+  "zh": "十二个打分中最好的一个，在 1,751 个交易日上 t 值为 2.07：单独看 p 值为 0.02，按十二选一计为 0.12。同一检验对这一幅度的真实效应，五次中会漏掉三次。",
+  "when": "2026-09"
+ },
+ "use": [
+  "strategy judge",
+  "experience research"
+ ],
+ "checked": "2026-12-25"
+}

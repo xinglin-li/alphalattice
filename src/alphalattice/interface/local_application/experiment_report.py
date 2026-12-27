@@ -15,6 +15,12 @@ from alphalattice.capabilities.domain_contracts.page_frame import (
 )
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.interface.local_application.evidence_cro import render_review_export
+from alphalattice.interface.local_application.factor_page import (
+    UNTOLD,
+    on_todays_members,
+    state_of,
+)
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import Reading, person_page
 from alphalattice.interface.local_application.record_report import entry_page
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
@@ -737,7 +743,8 @@ def _factor_report(body: dict[str, Any]) -> str:
 
 
 def factor_report_section(body: dict[str, Any]) -> str:
-    """Render the selected immutable facts; JSON remains the exact machine view."""
+    """Render the selected immutable facts; JSON remains the exact machine view. A factor that
+    would pass on today's members reads as the Workbench says it, and why."""
     program = body.get("program", {})
     document = body.get("document", {})
     selected = document.get("factor", {}).get("factor_ids", [])
@@ -759,10 +766,15 @@ def factor_report_section(body: dict[str, Any]) -> str:
         "target owner's counts, not a new source-quality clearance.</p></section>"
     )
     sessions = body.get("evidence", {}).get("formation_sessions", [])
+    todays, words = on_todays_members(body), catalog_words()
+    shown = [item for item in report.get("items", []) if item.get("factor_id") in selected]
+    untold = [state_of(item.get("classification"), todays=todays) == UNTOLD for item in shown]
+    unnamed = {"classification": words["workbench.page.judged_untold"]["en"]}
     rows = "".join(
         "<tr>"
         + "".join(
-            f"<td>{_text(item.get(key), key, unit_in_cell=False)}</td>"
+            f"<td>{_text((item | unnamed if hidden else item).get(key), key, unit_in_cell=False)}"
+            "</td>"
             for key in (
                 "factor_id",
                 "classification",
@@ -775,9 +787,9 @@ def factor_report_section(body: dict[str, Any]) -> str:
         + "<td>"
         + _text("; ".join(_display(item.get("reason_codes", []), "reason_codes")))
         + "</td></tr>"
-        for item in report.get("items", [])
-        if item.get("factor_id") in selected
+        for item, hidden in zip(shown, untold, strict=True)
     )
+    why = f"<p>{_text(words['report.strategy.untold']['en'])}</p>" if any(untold) else ""
     return (
         "<h1>Factor research evidence</h1>"
         "<p>Development evidence only. No Foundation admission, strategy activation"
@@ -797,6 +809,7 @@ def factor_report_section(body: dict[str, Any]) -> str:
         "<th>BY q value</th><th>Pair coverage (%)</th><th>Rank turnover (%)</th>"
         "<th>Reasons</th></tr></thead>"
         f"<tbody>{rows}</tbody></table></div>"
+        + why
         + quality_content
         + "<p>Download the companion JSON for exact receipts,"
         " inputs, policies and full diagnostics.</p>" + _next_steps(body)

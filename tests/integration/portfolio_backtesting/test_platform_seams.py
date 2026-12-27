@@ -18,10 +18,6 @@ import yaml
 from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    ActiveMetricsError,
-    active_path_metrics,
-)
 from alphalattice.capabilities.portfolio_backtesting.clocks import (
     EveryFormationClock,
     EveryNFormationsClock,
@@ -204,32 +200,6 @@ def test_a_second_cost_lane_is_a_declaration_not_a_module_literal() -> None:
         PortfolioCostPolicy(reporting_bps=(5, 10), selection_bps=40)
     with pytest.raises(PortfolioWalkForwardError):
         PortfolioCostPolicy(reporting_bps=(), selection_bps=0)
-
-
-# --------------------------------------------------------------- active metrics
-def test_active_metrics_have_one_owner_and_a_typed_degenerate_refusal() -> None:
-    rng = np.random.default_rng(11)
-    benchmark = rng.normal(0.0004, 0.01, size=200)
-    portfolio = 1.1 * benchmark + rng.normal(0.0, 0.002, size=200)
-    metrics = active_path_metrics(portfolio_simple=portfolio, benchmark_simple=benchmark)
-    assert 0.9 < metrics.beta < 1.3
-    assert metrics.tracking_error > 0.0
-    assert np.isfinite(metrics.sharpe)
-
-    flat = np.full(200, 0.0005)
-    with pytest.raises(ActiveMetricsError):
-        active_path_metrics(portfolio_simple=portfolio, benchmark_simple=flat)
-
-
-def test_a_portfolio_that_reproduces_its_benchmark_has_infinite_information_ratio() -> None:
-    """The convention all three previous copies used, kept by the one that replaced them."""
-
-    rng = np.random.default_rng(3)
-    benchmark = rng.normal(0.0004, 0.01, size=120)
-    metrics = active_path_metrics(portfolio_simple=benchmark, benchmark_simple=benchmark)
-    assert metrics.tracking_error == 0.0
-    assert metrics.information_ratio == float("inf")
-    assert metrics.beta == pytest.approx(1.0)
 
 
 # ----------------------------------------------------------- execution budget

@@ -1,0 +1,49 @@
+{
+ "title": {
+  "en": "Count sessions, not days",
+  "zh": "按交易日计数"
+ },
+ "names": {
+  "en": [
+   "trading calendar",
+   "holiday",
+   "half day",
+   "early close"
+  ],
+  "zh": [
+   "交易日历",
+   "节假日",
+   "提前收市"
+  ]
+ },
+ "claim": {
+  "en": "A rule about time counts trading sessions. Some sessions end early: 27 November and 24 December 2026 closed at 1 p.m. New York time.",
+  "zh": "时间规则应按交易日计数。部分交易日提前收市：2026 年 11 月 27 日和 12 月 24 日于纽约时间下午 1 点收盘。",
+  "by": [
+   "nyse_hours"
+  ]
+ },
+ "ignored": {
+  "en": "Two days after becomes a holiday, and a decision for the close is made three hours after it.",
+  "zh": "“两天后”落在休市日，按收盘时点作出的决定晚了三小时。"
+ },
+ "instead": {
+  "en": "Take each day's open and close from the exchange's calendar, and count forward along it.",
+  "zh": "从交易所日历读取每日开收盘时间，并沿日历计数。"
+ },
+ "fails": {
+  "en": "Things that happen on ordinary days, as a filing's deadline, are counted in calendar or business days.",
+  "zh": "在普通日期发生的事项，例如公告截止日，按自然日或工作日计算。",
+  "see": [
+   "trap/looking-ahead"
+  ]
+ },
+ "against": {
+  "en": "Windows of the same number of sessions differ in calendar time, which matters for whatever grows by the day, as interest.",
+  "zh": "交易日数相同的窗口，自然时间并不相同；对利息等按日累积的项目有影响。"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

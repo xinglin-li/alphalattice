@@ -84,15 +84,18 @@ by SIGKILL: an ended Host never exits 0."""
 class TreeRun[T](subprocess.CompletedProcess[T]):
     """A finished child with its owned tree's peak as its TreeMemory read it, which reading
     that is (`TreeMemory.source`), both None for a child run with no tree memory, and whether a
-    native limit held the tree to its budget (`TreeMemory.capped`)."""
+    native limit held the tree to its budget (`TreeMemory.capped`). A child that ended before a
+    reading saw it is unmeasured: its peak is None, never 0, and its source is ``unmeasured``."""
 
     def __init__(
         self, args: Any, returncode: int, stdout: T, stderr: T, memory: TreeMemory | None
     ) -> None:
         """Keep the child's result and, where its tree had memory, that memory's peak."""
         super().__init__(args, returncode, stdout, stderr)
-        self.peak_bytes = None if memory is None else memory.peak_bytes
-        self.peak_source = None if memory is None else memory.source
+        self.peak_bytes = None if memory is None else memory.peak_bytes or None
+        self.peak_source = None
+        if memory is not None:
+            self.peak_source = memory.source if memory.peak_bytes else "unmeasured"
         self.capped = memory is not None and memory.capped
 
 

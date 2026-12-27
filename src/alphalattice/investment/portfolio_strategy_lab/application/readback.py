@@ -37,10 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_model_from_dump
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    ActiveMetricsError,
-    active_path_metrics,
-)
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import beta
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioCostPolicy,
     PortfolioWalkForwardState,
@@ -66,6 +63,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioResearchSpec,
     PortfolioSupportCoverage,
     SealedPortfolioBoundaryState,
+    beta_disposition,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
     FinalPortfolioEvaluationPackage,
@@ -1416,22 +1414,19 @@ def strong_replay(
     )
 
     anchor: npt.NDArray[np.float64] = np.asarray(ledger.anchor_simple_returns, dtype=np.float64)
-    try:
-        beta: float | None = active_path_metrics(portfolio_simple=net, benchmark_simple=anchor).beta
-    except ActiveMetricsError:
-        beta = None
-    beta_matches = beta == sealed.benchmark_beta
+    benchmark_beta = beta(net, anchor)
+    beta_matches = benchmark_beta == sealed.benchmark_beta
     layers.append(
         _layer(
             "benchmark_alignment",
             "VERIFIED" if beta_matches else "FAILED",
             (
                 f"anchor beta rederived through the Backtesting owner from the rerun net "
-                f"series: {beta}"
+                f"series: {benchmark_beta}"
                 if beta_matches
                 else "anchor beta rederived from the rerun net series differs from the ledger"
             ),
-            str(canonical_hash({"beta": beta, "anchor": tuple(float(v) for v in anchor)}))
+            str(canonical_hash({"beta": benchmark_beta, "anchor": tuple(float(v) for v in anchor)}))
             if beta_matches
             else None,
         )
@@ -1446,12 +1441,8 @@ def strong_replay(
         "platform_one_way_cost_bps": f"{spec.cost.platform_one_way_cost_bps}",
         "net_simple_returns": tuple(float(value) for value in net),
         "cumulative_net_wealth": wealth,
-        "benchmark_beta": None if beta is None else float(beta),
-        "benchmark_beta_disposition": (
-            "ANCHOR_DEGENERATE_BETA_NOT_ESTIMABLE"
-            if beta is None
-            else "BACKTESTING_ACTIVE_PATH_BETA_NET_VS_ANCHOR_FULL_PATH"
-        ),
+        "benchmark_beta": benchmark_beta,
+        "benchmark_beta_disposition": beta_disposition(benchmark_beta),
     }
     rederived_economic_hash = str(canonical_hash(rederived_identity))
     economic_matches = rederived_economic_hash == sealed.economic_ledger_hash

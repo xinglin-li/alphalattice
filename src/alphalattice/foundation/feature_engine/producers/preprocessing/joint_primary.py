@@ -19,6 +19,7 @@ from alphalattice.capabilities.quant.cross_section import (
     equal_sector_demean,
     median_mad_winsor,
 )
+from alphalattice.capabilities.validation.screening_statistics import average_ranks
 from alphalattice.foundation.feature_engine.contracts import (
     FeaturePanelBinding,
     PanelAdmissionSummary,
@@ -81,14 +82,7 @@ def _rank_gauss_rows(
         count = int(source.size)
         if count < 2:
             continue
-        order = np.argsort(source, kind="mergesort")
-        sorted_values = source[order]
-        starts = np.r_[0, np.flatnonzero(sorted_values[1:] != sorted_values[:-1]) + 1]
-        stops = np.r_[starts[1:], count]
-        average = (starts + stops - 1) / 2.0 + 1.0
-        ranks: npt.NDArray[np.float64] = np.empty(count, dtype=np.float64)
-        ranks[order] = np.repeat(average, stops - starts)
-        result[row_index, finite] = ndtri((ranks - 0.5) / count)
+        result[row_index, finite] = ndtri((average_ranks(source) - 0.5) / count)
     return result
 
 

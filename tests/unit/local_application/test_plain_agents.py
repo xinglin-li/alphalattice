@@ -1,11 +1,30 @@
 """A session that lists none of our roles is handed the call that starts a plain agent."""
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from alphalattice.interface.local_application import client, goals, plain_agents
+from alphalattice.interface.local_application import (
+    client,
+    goals,
+    plain_agents,
+    review_evidence,
+    thin_cli,
+)
+from alphalattice.interface.local_application.cli_contract import agent_session
 from alphalattice.interface.local_application.native_usage import SpawnTool
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    PROJECT_DECLARATION_NAME,
+    PROJECT_DECLARATION_SCHEMA,
+    UNNAMED,
+    Change,
+    current,
+    one_agent,
+    process_override,
+)
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/plain_agents.py"
 ARGUMENTS = ("task_name", "fork_turns", "model", "reasoning_effort", "message", "agent_type")
@@ -126,3 +145,91 @@ def test_a_first_use_stops_before_a_role_only_where_no_plain_agent_takes_it(
     checkpoint = asks["road"][0]["role_checkpoint"]
     assert checkpoint["required_roles"] == ["alphalattice_cro"]
     assert checkpoint["on_unavailable"] == unavailable and said in checkpoint["detail"]
+
+
+@pytest.mark.proves("local_application.a_lone_agent_does_every_members_part")
+@pytest.mark.parametrize(
+    ("body", "says"),
+    [
+        ({"next_action": "DISPATCH_ANALYSTS"}, "take the folders of `analyst_packs` in order"),
+        (
+            {"next_action": "DISPATCH_CRO", "checkpoint": {"detail": "Start one."}},
+            "review continue",
+        ),
+        ({"status": "AGENT_BUNDLE_READY"}, "before you open another member's bundle"),
+        ({"status": "COMMITTEE_OPEN"}, None),
+    ],
+    ids=["analysts", "cro", "bundle", "committee"],
+)
+def test_a_part_handed_to_a_lone_agent_is_its_own_to_do(body: dict, says: str | None) -> None:
+    """Each answer that hands a part out tells the one agent to do it; the committee's own words
+    already do."""
+    held = {"detail": "Start one fresh agent.", **body}
+    told = plain_agents.own_part(held)
+    if says is None:
+        assert told == held
+        return
+    assert "yourself" in told["detail"] and says in told["detail"]
+    assert told.get("checkpoint", {}).get("detail", told["detail"]) == told["detail"]
+
+
+@pytest.mark.proves("local_application.a_lone_agent_does_every_members_part")
+def test_an_apps_reader_is_started_by_the_call_its_file_declares() -> None:
+    """An app with helpers starts one by its own call; an app without has none to offer."""
+    for host, app in AGENT_HOSTS.items():
+        call = review_evidence.analyst_dispatch_invocation(host)
+        assert (call is None) is one_agent(host) is (app.start_member is None)
+        assert call is None or "alphalattice_evidence_analyst" in call
+
+
+@pytest.mark.proves("local_application.a_lone_agent_does_every_members_part")
+def test_an_app_the_launch_words_do_not_name_is_told_its_own_way() -> None:
+    """Claude Code and Codex read the words they always had; any other app reads its file's, beside
+    the first question too, which names no other app's wait."""
+    asked = (goals.FIRST_USE_ASK_FIRST, goals.FIRST_USE_ON_HOME_NOW)
+    for host, app in AGENT_HOSTS.items():
+        told = goals.first_use_launch(host)
+        beside = [goals.first_use_ask(words, host) for words in asked]
+        if host in {"claude-code", "codex"}:
+            assert told == goals.FIRST_USE_LAUNCH
+            assert beside == [*asked]
+        else:
+            assert told.lower() == f"{app.follow}.".lower()
+            assert all(words.endswith(told) and "Bash" not in words for words in beside)
+    assert goals.first_use_launch(None) == goals.FIRST_USE_LAUNCH
+
+
+@pytest.mark.proves("local_application.an_unnamed_agents_session_is_its_folders")
+def test_an_agent_whose_app_names_no_session_is_known_by_the_folder_it_set_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every command from one set-up folder is one session's and another folder's is another's; a
+    folder whose mark is not setup's own for this agent has none, and a session an app names stays
+    that app's."""
+    mark = Path(AGENT_HOSTS[UNNAMED].configuration).with_name(PROJECT_DECLARATION_NAME)
+    own = {"schema": PROJECT_DECLARATION_SCHEMA, "host": UNNAMED}
+    marks = {
+        "one": json.dumps(own),
+        "two": json.dumps(own),
+        "another-app": json.dumps(own | {"host": "codex"}),
+        "stale": json.dumps(own | {"schema": "alphalattice.native-project.v0"}),
+        "malformed": "{",
+    }
+    for name, said in marks.items():
+        (tmp_path / name / mark).parent.mkdir(parents=True)
+        (tmp_path / name / mark).write_text(said, encoding="utf-8")
+    (tmp_path / "one/inside").mkdir()
+    named: dict[str, str | None] = {host.session_variable: None for host in AGENT_HOSTS.values()}
+
+    def session(folder: str, **given: str) -> tuple[str, str] | None:
+        monkeypatch.chdir(tmp_path / folder)
+        with process_override(Change("a-shell", {**named, **given})):
+            thin_cli.name_the_folders_session()
+            return agent_session(current().public)
+
+    one, two = session("one"), session("two")
+    assert one is not None and two is not None
+    assert one[0] == two[0] == UNNAMED and one != two
+    assert session("one/inside") == one
+    assert [session(name) for name in ("another-app", "stale", "malformed")] == [None] * 3
+    assert session("one", CODEX_THREAD_ID="a-thread") == ("codex", "a-thread")

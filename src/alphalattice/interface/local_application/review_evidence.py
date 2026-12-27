@@ -12,6 +12,7 @@ from alphalattice.interface.local_application.cli_contract import (
     refusal_words,
 )
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
+from alphalattice.kernel.config import AGENT_HOSTS
 
 
 def select_preparation(
@@ -108,7 +109,7 @@ def review_evidence_view(
     }
 
 
-_CONTINUE = (
+CONTINUE_THE_REVIEW: Final = (
     "With every receipt back, `review continue --dir` reads them, prepares the CRO's bundle."
 )
 ANALYSTS_AT_ONCE: Final = 3
@@ -118,9 +119,11 @@ ANALYSTS_AT_ONCE: Final = 3
 REVIEW_DETAIL = {
     "ASK_THE_PERSON_ONCE": "Ask the person `ask_now`'s question if they have yet to answer. "
     "Run its relay command with their exact words before starting Analysts or continuing. "
-    "Then read the bundles as they chose and submit each answer by its route. " + _CONTINUE,
+    "Then read the bundles as they chose and submit each answer by its route. "
+    + CONTINUE_THE_REVIEW,
     "READ_EACH_BUNDLE_HERE": "Read each bundle yourself in this session, one after another, as "
-    "the person chose: follow its README and submit its answer by its route. " + _CONTINUE,
+    "the person chose: follow its README and submit its answer by its route. "
+    + CONTINUE_THE_REVIEW,
     "DISPATCH_ANALYSTS": "Start one fresh Analyst per pack in `analyst_packs`, in order: a "
     "pack lists the bundle folders one Analyst reads one after another, each whole, "
     "submitting each bundle's answer by its route before the next. "
@@ -128,22 +131,18 @@ REVIEW_DETAIL = {
     "Code each Agent call runs in the background, and its end wakes you. With more packs than "
     "run at once, say your progress line in the message that starts the next Analyst, and "
     "close that turn with nothing more; when all are in, tell the person one line. Never end a "
-    "turn only to say the review still runs. " + _CONTINUE,
+    "turn only to say the review still runs. " + CONTINUE_THE_REVIEW,
     "READ_EVIDENCE": "Evidence is prepared with no Analyst bundle to answer; read its review "
     "state.",
 }
 """The review answer's instruction for each next action, so the two never disagree."""
 
 
-def analyst_dispatch_invocation(vendor: str | None) -> str:
-    """The native tool call to make for each pack, within the review's existing limit."""
-    role = "alphalattice_evidence_analyst"
-    if vendor == "codex":
-        return f'spawn_agent(agent_type="{role}", fork_turns="none", message=<pack assignment>)'
-    return (
-        f'Agent(subagent_type="{role}", description="Read Analyst bundle", '
-        "prompt=<pack assignment>, run_in_background=true)"
-    )
+def analyst_dispatch_invocation(vendor: str | None) -> str | None:
+    """The app's own call to make for each pack, within the review's existing limit; none where it
+    declares no such call, and its one agent reads each pack itself."""
+    call = AGENT_HOSTS[vendor or "claude-code"].start_member
+    return call and call.replace("{role}", "alphalattice_evidence_analyst")
 
 
 def analyst_bundle_requests(evidence: dict[str, Any]) -> dict[str, dict[str, Any]]:

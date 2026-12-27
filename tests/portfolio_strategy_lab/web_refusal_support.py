@@ -51,6 +51,7 @@ HASH = fixture_digest("web refusal probe")
 TASK = "00000000-0000-4000-8000-000000000001"
 UUID_FIELDS = frozenset(
     {
+        "direction_id",
         "task_id",
         "origin_task_id",
         "factor_task_id",
@@ -80,6 +81,8 @@ LITERAL_SEEDS = {
     "review_subject": "trial:probe",
     "review_verdict": "success",
     "decision_answer": "approve",
+    "lesson_found": "holds",
+    "lesson_by": f"goal:{TASK}",
     "finding_handle": "FIND-PROBE",
     "remedy": "CANCEL",
     "experiment_yaml": "{}",
@@ -139,6 +142,8 @@ REQUIRED_SEED_FIELDS = frozenset(
         "data_issue_option_hash",
         "data_issue_option_id",
         "decision_answer",
+        "direction_id",
+        "direction_said",
         "decision_id",
         "evidence_documents_per_issuer",
         "evidence_index_id",
@@ -146,6 +151,11 @@ REQUIRED_SEED_FIELDS = frozenset(
         "experience_query",
         "experience_statement",
         "experience_trial",
+        "lesson_id",
+        "lesson_about",
+        "lesson_found",
+        "lesson_by",
+        "lesson_why",
         "experiment_curation",
         "experiment_document",
         "experiment_plan_hash",
@@ -218,6 +228,7 @@ PUBLIC_SEAMS = frozenset(
     {
         "execute",
         "session_projection",
+        "admit_reader",
         "today",
         "day_report",
         "listing",
@@ -235,6 +246,7 @@ PUBLIC_SEAMS = frozenset(
         "read_workbench_process",
         "named_days",
         "workbench_review",
+        "read_published_review",
         "open_html",
         "page_frame",
         "load_authoring_document",
@@ -393,7 +405,13 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 None,
             ),
             ("GET", "/api/workbench/review"): ({}, "workbench_review", None),
+            ("GET", "/api/workbench/published-review"): (
+                {"review_publication_hash": HASH},
+                "read_published_review",
+                None,
+            ),
             ("GET", "/api/session"): ({}, "session_projection", None),
+            ("POST", "/api/session/reading"): ({}, "admit_reader", None),
             ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
             ("GET", "/"): ({}, "page_frame", None),
             ("GET", "/workbench.html"): ({}, "page_frame", None),
@@ -515,7 +533,7 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import record_operations
 
         return record_operations, seam, None
-    if seam == "workbench_review":
+    if seam in {"workbench_review", "read_published_review"}:
         from alphalattice.control.product_host.composition import workbench_review
 
         return workbench_review, seam, None
@@ -525,6 +543,8 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         owner = live.service
     elif seam in {"read", "read_external"}:
         owner = live.activity
+    elif seam == "admit_reader":
+        owner = live.dispatcher
     elif seam == "receive":
         owner = live.native_usage_reader
     elif seam in {"activate", "deactivate"}:

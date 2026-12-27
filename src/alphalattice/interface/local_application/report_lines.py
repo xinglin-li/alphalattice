@@ -135,6 +135,11 @@ def kept_lines(value: object) -> dict[str, str]:
     return {str(k): line for k, line in value.items() if isinstance(line, str) and line.strip()}
 
 
+def aliases_in(written: str, aliases: Container[str]) -> list[str]:
+    """Which of the reader's own `aliases` a line names, each once."""
+    return list(dict.fromkeys(named for named in _ALIAS.findall(written) if named in aliases))
+
+
 def short_line(written: str, aliases: Container[str]) -> dict[str, Any]:
     """A kept line as the person reads it: cut to its bound (`CUT`), which is 12 words, or 20
     characters in all once it holds Chinese, and `ALIAS` when it names one of the reader's own
@@ -145,6 +150,6 @@ def short_line(written: str, aliases: Container[str]) -> dict[str, Any]:
     elif len(text) > LINE_CHARACTERS:
         cut = text[: LINE_CHARACTERS - 1].rstrip()
     flags = [] if cut == text else ["CUT"]
-    if any(named in aliases for named in _ALIAS.findall(text)):
+    if aliases_in(text, aliases):
         flags.append("ALIAS")
     return {"text": cut if cut == text else f"{cut}…", "flags": flags}

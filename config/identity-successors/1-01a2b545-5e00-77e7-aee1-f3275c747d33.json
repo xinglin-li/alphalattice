@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8e95e1583a1e587af4eb15d269dba956a76ba836f465efb6b3b9a0ffdec32c88",
+   "successor": "blake3:11c989519b7be1e6c4689ee062da4ef2511dafe9b39b4e951e349b7d9fc7c786",
+   "change": "a day stopped between two writes is held by whichever linked update can still go on, and is over only when its own date is published",
+   "reason": "the reading of which update stands in a stopped day's place: stored records and published books keep their values"
+  }
+ ]
+}

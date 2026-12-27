@@ -1,0 +1,86 @@
+"""The files an agent's whole tables are taken to: one a take, in the workspace's output/taken.
+
+The statements' reading process writes the file, so no row passes through the Host. It stands
+hidden while it is written and takes its name once it is whole, so a table under a name is a whole
+one. A take that fails removes its own hidden file, and the next take what a stopped one left:
+hidden files of this name alone. A folder that a link leads elsewhere is never written to.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
+from threading import Lock
+from typing import Final
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer.asking import WAIT_SECONDS
+from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.files import replace_with_retry
+
+_ONE_TAKE: Final = Lock()
+"""A take removes what a stopped one left, so two never write at once."""
+
+
+_STAGED: Final = re.compile(r"\.table-\d{8}T\d{12}\.(csv|parquet)\.partial")
+"""A take's own hidden file, as `staged` names it."""
+
+
+@dataclass(frozen=True, slots=True)
+class Table:
+    """One table being taken: the hidden file it is written to and the name it gets whole."""
+
+    staged: Path
+    file: Path
+
+    def name_it(self) -> None:
+        """Give the whole file its name."""
+        replace_with_retry(self.staged, self.file)
+
+
+@contextmanager
+def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
+    """The next file in `folder`, one take at a time, with what a stopped one left removed.
+    Nothing stays of one that is not named by the end.
+
+    Raises:
+        DataError: `experience.sql_busy` when the take before it does not end in time;
+            `data_take.folder_is_a_link` when a link leads the folder elsewhere, before anything
+            is made or removed; `data_take.not_written` when the folder or the file's name cannot
+            be made.
+    """
+    if not _ONE_TAKE.acquire(timeout=WAIT_SECONDS):
+        raise DataError(
+            f"another table is being taken and did not end within {WAIT_SECONDS:.0f} s; take it"
+            " again",
+            code="experience.sql_busy",
+        )
+    name = f"table-{utc_now():%Y%m%dT%H%M%S%f}.{'parquet' if parquet else 'csv'}"
+    table = Table(folder / f".{name}.partial", folder / name)
+    try:
+        if folder.resolve() != folder:
+            raise DataError(
+                "the workspace's output/taken is a link, or stands in one, so nothing was written;"
+                " make it a plain folder",
+                code="data_take.folder_is_a_link",
+            )
+        folder.mkdir(parents=True, exist_ok=True)
+        for left in list(folder.iterdir()):
+            if _STAGED.fullmatch(left.name):
+                left.unlink(missing_ok=True)
+        yield table
+    except OSError as error:
+        raise DataError(
+            f"the file could not be made in the workspace's output folder ({error.strerror})",
+            code="data_take.not_written",
+        ) from error
+    finally:
+        with suppress(OSError):  # held by a process that is ending: the next take removes it
+            table.staged.unlink(missing_ok=True)
+        _ONE_TAKE.release()
+
+
+__all__ = ["Table", "staged"]

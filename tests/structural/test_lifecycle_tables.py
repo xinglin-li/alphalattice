@@ -66,6 +66,17 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED",
     ): "the preparation lifecycles a plan may resume, subject to source and stage authority",
     (
+        "control/product_host/composition/years_behind_task.py",
+        "YearsBehind._go_on",
+        "BLOCKED,CANCELLED",
+    ): "the stops of the years behind that nothing takes up again, once a pause was told apart",
+    (
+        "control/product_host/composition/years_behind_task.py",
+        "YearsBehind._judged",
+        "BLOCKED,CANCELLED",
+    ): "the stops of the example's judge that are the person's to take up, once a judge that waits "
+    "for the years was told apart",
+    (
         "control/product_host/composition/model_sandbox.py",
         "_TERMINAL",
         "BLOCKED,CANCELLED,RECOVERY_REQUIRED,SUCCEEDED",
@@ -91,10 +102,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "deferred one too, whose run resumes it once due; a cancelling one is not pending",
     (
         "control/product_host/composition/decision_advancement.py",
-        "DecisionAdvancementApplication.unfinished",
-        "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
-    ): "a start waits for every update bound to the strategies' rows, one put off or owed its "
-    "recovery too, since each goes on with those rows; an ended or cancelling one holds none",
+        "DecisionAdvancementApplication.running",
+        "CANCEL_REQUESTED,QUEUED,RUNNING",
+    ): "a change of the strategies waits for the update that runs on their rows, one cancelling "
+    "until its worker lets go; one put off or stopped holds nobody, since the next plan of its "
+    "strategy ends it and plans its day anew",
     (
         "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication._stopped.stops",
@@ -107,6 +119,33 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "QUEUED,RUNNING",
     ): "the same day asked twice joins the update under way; one owed its recovery, deferred, "
     "cancelling or ended does not do the day now, so a second asker is never answered by it",
+    (
+        "control/product_host/composition/decision_advancement.py",
+        "DecisionAdvancementApplication.admit",
+        "BLOCKED,RECOVERY_REQUIRED",
+    ): "a stopped update holds work, so the one in its place names itself in it and never ends it",
+    (
+        "control/product_host/composition/task_recovery.py",
+        "task_facts",
+        "BLOCKED,CANCELLED",
+    ): "these, and a day owed its recovery, may have been continued: their links and the later "
+    "updates are read for the one that did the work",
+    (
+        "control/product_host/composition/task_recovery.py",
+        "GOES_ON",
+        "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
+    ): "a stopped day is not started beside an update that can still do it; one blocked or "
+    "cancelled cannot, and hides no other",
+    (
+        "control/product_host/composition/task_supervision.py",
+        "TaskSupervisor.attention.doer.stopped",
+        "BLOCKED,RECOVERY_REQUIRED",
+    ): "only a day that stopped short is looked for in the publications",
+    (
+        "control/task_control/registry.py",
+        "_WAITING_TASKS",
+        "BLOCKED,DEFERRED,QUEUED,RECOVERY_REQUIRED",
+    ): "no writer holds these, so their owner may end one in the write that admits its successor",
     (
         "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication.admit",
@@ -182,6 +221,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "DEFERRED,QUEUED,RUNNING",
     ): "a busy queue puts the verification sweep and the held-state backup off, a deferral "
     "holding the running place too, which they would only queue behind",
+    (
+        "control/product_host/composition/portfolio_operations_plans.py",
+        "PortfolioOperationsPlans._research_update_readback",
+        "QUEUED,RUNNING",
+    ): "a resumed dated update offers a bounded wait while it is queued or running; other "
+    "states keep their own readback",
     (
         "control/product_host/composition/task_operations.py",
         "_recover",
@@ -368,7 +413,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): ENDED,
     (
         "control/product_host/maintenance/data_update.py",
-        "WorkspaceDataUpdateApplication.confirm.approve",
+        "WorkspaceDataUpdateApplication._admit_change.approve",
         "BLOCKED,CANCELLED,SUCCEEDED",
     ): ENDED,
     (

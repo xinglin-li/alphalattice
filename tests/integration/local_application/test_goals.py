@@ -166,7 +166,7 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app, 
     from alphalattice.control.product_host.composition.roads import RoadLedger
     from alphalattice.foundation.data_layer import create_data_root
     from alphalattice.foundation.data_layer.log import HostLog
-    from alphalattice.interface.local_application.goals import GoalSubmission
+    from alphalattice.interface.local_application.goals import GoalEnding
 
     app = goal_app[0]
     declaration = {
@@ -241,7 +241,7 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app, 
         )
         assert app.first_use_ready_to_complete() == app.store.head(goal.goal_id)
     assert 'deliverable_id: "result"' in completion_template(goal)
-    bare = GoalSubmission.model_validate(
+    bare = GoalEnding.model_validate(
         _submission(
             outcome="PARTLY_ACHIEVED",
             deliverables=[],
@@ -433,6 +433,7 @@ def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
         schema_request = {"operation": "GOAL_SCHEMA"}
         assert (refusal.get("next_requests") or {}).get("schema") == schema_request
         schema = app.operate(Request(**schema_request), "HUMAN")
+        assert "in the language of the person's own sentence" in str(schema["detail"])
         assert request["operation"] in schema["grammar"]["stage_reads"]["DATA_FEATURES"]
         head = app.operate(
             Request(

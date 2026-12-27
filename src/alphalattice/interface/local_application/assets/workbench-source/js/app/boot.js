@@ -13,6 +13,8 @@
   Geometry.bind();
   Events.bind();
   LiveViews.bind(); LiveTasks.bind(); LiveWorkspace.bind();
+  Data.hear(document);
+  document.addEventListener('visibilitychange', () => Data.seen(!document.hidden));
 
   if (!initial.has('page')) app.page = Data.entryPage(initial) || Window.leftAt(); // no address: the row last left, and what the workspace waits for still decides
   readRoute();
@@ -46,7 +48,7 @@
     i18nKeys: I18N.keys,
     goalWords, // a goal's title and objective as every page words it, for tooling that judges them
     action: (name, value) => dispatchAction(name, value),
-    hasAction: (name) => Object.hasOwn(PRODUCT_ACTIONS, name) || READ_ACTIONS.has(name),
-    actions: () => [...new Set([...Object.keys(PRODUCT_ACTIONS), ...READ_ACTIONS])],
+    hasAction: (name) => Object.hasOwn(PRODUCT_ACTIONS, name) || Object.hasOwn(ACTIONS, name),
+    actions: () => [...new Set([...Object.keys(PRODUCT_ACTIONS), ...Object.keys(ACTIONS)])],
   });
 })();

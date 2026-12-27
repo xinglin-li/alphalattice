@@ -581,6 +581,13 @@
       ],
       "note": "The attached retrieval launch observes the serving Host's tree against the Host budget. The serving Host owns enforcement and writes the breach receipt before exit. Detached launch bypasses this boundary. On Windows, creation precedes Job assignment. The child stays suspended until assignment."
     },
+    "statement_reader": {
+      "owner": "src/alphalattice/foundation/data_layer/asking.py",
+      "owner_package": "alphalattice.foundation.data_layer",
+      "defined_by": "src/alphalattice/foundation/data_layer/asking.py::StatementReader",
+      "tree_memory_bytes": 2000000000,
+      "description": "The one process an agent's own statements are read in, started at the first and ended after five minutes without one: 2 GB, reserved in the Host's own budget while a statement runs, of which its DuckDB session holds at most 1 GB."
+    },
     "log_reader": {
       "owner": "src/alphalattice/foundation/data_layer/reading.py",
       "owner_package": "alphalattice.foundation.data_layer",

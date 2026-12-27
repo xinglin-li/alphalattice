@@ -24,7 +24,7 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.task_recovery import (
     build_task_recovery_view,
 )
-from alphalattice.control.task_control import child, queue
+from alphalattice.control.task_control import child, contracts, queue
 from alphalattice.control.task_control.contracts import (
     FAILURE_CODE_MAX_LENGTH,
     ResearchGoal,
@@ -863,6 +863,23 @@ def test_registry_enforces_one_active_one_queued_and_safe_cancel(tmp_path: Path)
     reads = [sql for sql in statements if "FROM workspace_task_execution e" in sql]
     assert len(reads) == 1  # Only the terminal Task's projection needs its execution.
     assert registry.safe_projection(terminal.task_id).task_record_hash == terminal.record_hash
+    # A Task a plan names as the one it replaces ends only at the version that plan read, and never
+    # under a writer: a start between the two wins, and nothing is admitted beside it.
+    named, begun = admitted.record, now + timedelta(seconds=15)
+    registry.start_next(
+        compatibility=compatibility(again[2]), worker_instance_id=uuid4(), observed_at=begun
+    )
+    running, count = registry.task(named.task_id), len(registry.tasks())
+    for read, refused in ((named, TaskVersionStale), (running, TaskTransitionRejected)):
+        with pytest.raises(refused):
+            registry.admit(
+                input_envelope=third[0],
+                goal=third[1],
+                plan=task_contract(salt="in-its-place")[2],
+                observed_at=begun,
+                replaces=(read,),
+            )
+    assert (registry.task(named.task_id), len(registry.tasks())) == (running, count)
 
 
 def test_status_and_cancel_stay_responsive_without_unfencing_admission(tmp_path):
@@ -1556,13 +1573,14 @@ def test_execution_refuses_a_heartbeat_that_outlives_its_scope(
 
 
 def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = datetime(2026, 8, 5, 17, tzinfo=UTC)
     registry = DuckDbTaskControlRegistry(
         resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
     )
-    envelope, goal, plan = task_contract()
+    # a record past the process's own memo of small contracts, as a real research's is
+    envelope, goal, plan = task_contract(study={"rows": ["x" * 64] * 600})
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
     adapter = _FixtureTaskAdapter()
     heartbeats = []
@@ -1585,10 +1603,17 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
         heartbeat_seconds=0.01,
         heartbeat_sink=heartbeats.append,
     )
+    hashed = []
+    monkeypatch.setattr(
+        contracts, "canonical_hash", lambda value: hashed.append(value) or canonical_hash(value)
+    )
     try:
         completed = runner.run_next()
     finally:
         runner.close()
+    large = [value for value in hashed if len(json.dumps(value)) > 32_768]
+    assert large
+    assert not [value for i, value in enumerate(large) if value in large[:i]], "hashed twice"
     assert completed is not None and completed.lifecycle is TaskLifecycle.SUCCEEDED
     assert adapter.executed == ["resolve_inputs", "publish_result"]
     # The work board is the one record of progress: no graph checkpoint store is written (W10).

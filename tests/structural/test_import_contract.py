@@ -66,8 +66,11 @@ IMPORTS = {
 
 def import_fixture(tmp_path, statement):
     raw = json.loads((Path(__file__).parents[2] / "config/package-architecture.json").read_text())
+    peers, named = "allowed_peer_dependencies", {"alpha_modeling", "domain_contracts"}
     packages = [
-        p for p in raw["packages"] if p["package_id"] in {"alpha_modeling", "domain_contracts"}
+        p | {peers: [peer for peer in p[peers] if peer in named]}
+        for p in raw["packages"]
+        if p["package_id"] in named
     ]
     registry = PackageArchitectureRegistry.model_validate(
         {"schema": raw["schema"], "packages": packages}

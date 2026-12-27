@@ -1,0 +1,83 @@
+{
+  "host_id": "claude-code",
+  "title": "Claude Code",
+  "provider": "anthropic",
+  "producer_id": "claude-code-native",
+  "usage_channel": "CLAUDE_CODE_OTLP",
+  "follow": "on Claude Code, run this command in the foreground with --max-wait 540 and the Bash call's timeout at 600000, and act on its printed answer, which leads with its step; at its cap, run the continuation it prints. Never save, cut or parse the answer",
+  "start_member": "Agent(subagent_type=\"{role}\", description=\"Read Analyst bundle\", prompt=<pack assignment>, run_in_background=true)",
+  "session_variable": "CLAUDE_CODE_SESSION_ID",
+  "home_variable": "CLAUDE_CONFIG_DIR",
+  "default_home": ".claude",
+  "session_directory": "projects",
+  "configuration": ".claude/settings.json",
+  "local_settings": ".claude/settings.local.json",
+  "skill": ".claude/skills/alphalattice-research/SKILL.md",
+  "guide": "CLAUDE.md",
+  "continuation": [
+    "claude", "--print", "--output-format", "json", "--",
+    "Report which shipped AlphaLattice specialist roles this session can start, then return without starting work."
+  ],
+  "setup": {
+    "hooks_key": "hooks",
+    "hook_matcher_key": "matcher",
+    "retired_hook_events": ["SubagentStart", "SubagentStop"],
+    "retired_hook_matcher": "^alphalattice_.*$",
+    "role_tool_field": "tools",
+    "role_tool_prefix": "Bash(",
+    "role_tool_suffix": ":*",
+    "role_tool_actions": ["bundle submit", "committee submit", "committee wait"],
+    "permissions_key": "permissions",
+    "workspace_directories_key": "additionalDirectories",
+    "exporter_environment_key": "env"
+  },
+  "exporter_fields": [
+    [
+      "CLAUDE_CODE_ENABLE_TELEMETRY",
+      "1"
+    ],
+    [
+      "OTEL_LOGS_EXPORTER",
+      "otlp"
+    ],
+    [
+      "OTEL_METRICS_EXPORTER",
+      "otlp"
+    ],
+    [
+      "OTEL_EXPORTER_OTLP_PROTOCOL",
+      "http/protobuf"
+    ],
+    [
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "{endpoint}"
+    ],
+    [
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "{headers}"
+    ],
+    [
+      "OTEL_LOG_USER_PROMPTS",
+      "0"
+    ],
+    [
+      "OTEL_LOG_TOOL_DETAILS",
+      "0"
+    ]
+  ],
+  "telemetry": {
+    "services": [
+      "claude-code",
+      "claude_code"
+    ],
+    "prefix": "claude_code.",
+    "events": [
+      "claude_code.api_request",
+      "claude_code.tool_result",
+      "claude_code.subagent_completed"
+    ],
+    "metrics": [
+      "claude_code.token.usage"
+    ]
+  }
+}

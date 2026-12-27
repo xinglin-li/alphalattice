@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from math import ceil, sqrt
+from math import ceil
 from types import MappingProxyType
 from typing import Literal, Self, cast
 
@@ -17,10 +17,16 @@ from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel im
     session_grouped_rank_ic,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    information_ratio,
+    sample_deviation,
+)
+from alphalattice.capabilities.portfolio_backtesting.contracts import PortfolioWalkForwardError
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     annualized_volatility,
     break_even_cost_bps,
-    maximum_drawdown,
+    evaluate_net_simple_return_path,
+    sharpe_ratio,
     sortino_ratio,
 )
 from alphalattice.capabilities.validation.screening_statistics import gross_decile_spread
@@ -863,34 +869,27 @@ class AlphaEconomicCandidateInput:
 
 
 def _economic_path_metrics(values: FloatArray) -> AlphaEconomicPathMetrics:
-    path = np.asarray(values, dtype=np.float64)
-    if path.ndim != 1 or path.size < 2 or not np.isfinite(path).all() or bool(np.any(path <= -1.0)):
-        raise PanelStatisticError("alpha_research.economic_path_invalid")
-    deviation = float(np.std(path, ddof=1))
-    if deviation <= 0.0 or not np.isfinite(deviation):
+    try:
+        metrics = evaluate_net_simple_return_path(net_simple_returns=values)
+    except PortfolioWalkForwardError as error:
+        raise PanelStatisticError("alpha_research.economic_path_invalid") from error
+    if not metrics.annualized_volatility:
         raise PanelStatisticError("alpha_research.economic_path_variance_zero")
-    downside = sortino_ratio(path)
-    if not np.isfinite(downside):
+    if not np.isfinite(metrics.sortino):
         raise PanelStatisticError("alpha_research.economic_path_downside_variance_zero")
-    log_path = np.log1p(path)
-    return AlphaEconomicPathMetrics(
-        mean_return=float(np.mean(path)),
-        cumulative_return=float(np.expm1(np.sum(log_path))),
-        annualized_return=float(np.expm1(np.sum(log_path) * 252.0 / path.size)),
-        annualized_volatility=annualized_volatility(path),
-        sharpe=float(np.mean(path) / deviation * sqrt(252.0)),
-        sortino=downside,
-        maximum_drawdown=maximum_drawdown(log_path),
-    )
+    return AlphaEconomicPathMetrics(mean_return=float(np.mean(values)), **dict(metrics))
 
 
-def _active_path_metrics(values: FloatArray) -> AlphaActivePathMetrics:
-    active = np.asarray(values, dtype=np.float64)
+def _active_path_metrics(
+    active: FloatArray, returns: FloatArray, benchmark: FloatArray
+) -> AlphaActivePathMetrics:
+    """What `active`, the difference of the other two, comes to beside its own deviation."""
     if active.ndim != 1 or active.size < 2 or not np.isfinite(active).all():
         raise PanelStatisticError("alpha_research.active_path_invalid")
-    deviation = float(np.std(active, ddof=1))
-    tracking = annualized_volatility(active)
-    if deviation <= 0.0 or tracking <= 0.0:
+    deviation = sample_deviation(active, returns, benchmark)
+    tracking = annualized_volatility(active, deviation)
+    ratio, sharpe = information_ratio(active, tracking), sharpe_ratio(active, deviation)
+    if ratio is None or sharpe is None:
         raise PanelStatisticError("alpha_research.active_path_variance_zero")
     sortino = sortino_ratio(active)
     if not np.isfinite(sortino):
@@ -898,8 +897,8 @@ def _active_path_metrics(values: FloatArray) -> AlphaActivePathMetrics:
     return AlphaActivePathMetrics(
         mean_active_return=float(np.mean(active)),
         tracking_error=tracking,
-        information_ratio=float(np.mean(active) * 252.0 / tracking),
-        active_sharpe=float(np.mean(active) / deviation * sqrt(252.0)),
+        information_ratio=ratio,
+        active_sharpe=sharpe,
         active_sortino=sortino,
     )
 
@@ -927,10 +926,10 @@ def _paired_circular_interval(
         if statistic == "MEAN":
             return float(np.mean(values))
         if statistic == "SHARPE":
-            deviation = float(np.std(values, ddof=1))
-            if deviation <= 0.0:
+            sharpe = sharpe_ratio(values)
+            if sharpe is None:
                 raise PanelStatisticError("alpha_research.economic_bootstrap_variance_zero")
-            return float(np.mean(values) / deviation * sqrt(252.0))
+            return sharpe
         result = sortino_ratio(values)
         if not np.isfinite(result):
             raise PanelStatisticError("alpha_research.economic_bootstrap_downside_variance_zero")
@@ -1097,7 +1096,7 @@ def _candidate_economic_evidence(
         for lag in persistence_lags
     )
     rank_array = np.asarray(rank_ics, dtype=np.float64)
-    rank_std = float(np.std(rank_array, ddof=1))
+    rank_std = sample_deviation(rank_array)
     if rank_std <= 0.0:
         raise PanelStatisticError("alpha_research.economic_rank_ic_variance_zero")
     mean_long = float(np.mean(top_values))
@@ -1117,7 +1116,7 @@ def _candidate_economic_evidence(
         short_contributions=tuple(float(item) for item in short_values),
         session_rank_ics=tuple(rank_ics),
         long_only_metrics=_economic_path_metrics(top_values),
-        active_metrics=_active_path_metrics(active_values),
+        active_metrics=_active_path_metrics(active_values, top_values, benchmark_values),
         long_short_metrics=_economic_path_metrics(long_short_values),
         mean_top_decile_return=mean_long,
         mean_top_decile_active_contribution=float(np.mean(active_values)),
@@ -1272,7 +1271,7 @@ def _mean_std_ir(values: list[float]) -> tuple[float | None, float | None, float
     mean = float(np.mean(values))
     if len(values) < 2:
         return mean, None, None
-    sample_std = float(np.std(values, ddof=1))
+    sample_std = sample_deviation(np.asarray(values, dtype=np.float64))
     information_ratio = mean / sample_std if sample_std > 0.0 else None
     return mean, sample_std, information_ratio
 

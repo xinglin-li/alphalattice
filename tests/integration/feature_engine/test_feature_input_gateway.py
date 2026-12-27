@@ -238,7 +238,11 @@ def test_pending_quality_case_reopens_exactly_and_changed_evidence_supersedes_it
     ).agent_cases[0]
     assert second == first
     assert len(panel.feature_input_case_documents(manifest.revision_sha256)) == 1
-    changed = replace(evidence[0], evidence_hash=fixture_digest("superseding-evidence"))
+    changed = replace(
+        evidence[0],
+        evidence_hash=fixture_digest("superseding-evidence"),
+        anomaly_signature_hash=fixture_digest("its move"),
+    )
     successor = reopened.assess_and_record(
         **{**facts, "evidence": (changed, *evidence[1:])},
         observed_at=NOW + timedelta(minutes=20),
@@ -246,6 +250,18 @@ def test_pending_quality_case_reopens_exactly_and_changed_evidence_supersedes_it
     assert successor.issue_hash != first.issue_hash
     assert successor.case_token != first.case_token
     assert len(panel.feature_input_case_documents(manifest.revision_sha256)) == 1
+    # A person's choice with no effect yet waits beside the next day's case on its prices, which
+    # is the one open question.
+    aside = {"proposal": {"option_id": "recoverable_quarantine"}}
+    human = {"submission": aside, "actor_submission": {"actor_kind": "HUMAN"}}
+    panel.record_feature_input_resolution(successor.case_token, human)
+    next_day = replace(changed, evidence_hash=fixture_digest("the next day's evidence"))
+    reopened.assess_and_record(
+        **{**facts, "evidence": (next_day, *evidence[1:])}, observed_at=NOW + timedelta(days=1)
+    )
+    assert len(panel.feature_input_case_documents(manifest.revision_sha256)) == 1
+    [waiting] = panel.feature_input_case_documents(manifest.revision_sha256, lifecycle="WAITING")
+    assert json.loads(waiting)["case_token"] == successor.case_token
     with pytest.raises(ValueError, match="stale Data Engineer"):
         service.gateway.validate_agent_selection(
             first,
@@ -262,7 +278,7 @@ def test_pending_quality_case_reopens_exactly_and_changed_evidence_supersedes_it
             [successor.case_token],
         )
     with pytest.raises(ValueError, match="case_record_tampered"):
-        panel.feature_input_case_documents(manifest.revision_sha256)
+        panel.feature_input_case_documents(manifest.revision_sha256, lifecycle="WAITING")
 
 
 def test_data_issue_readback_refuses_one_missing_case_manifest_without_hiding_healthy_case(

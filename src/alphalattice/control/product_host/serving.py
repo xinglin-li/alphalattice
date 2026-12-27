@@ -102,6 +102,7 @@ from alphalattice.kernel.resources import (
     safe_intra_op_threads,
     workspace_cpu_ceiling,
 )
+from alphalattice.kernel.storage import host_lease_held
 
 from .composition.process_job import ChildJob
 from .composition.workspace_folder import holds_foreign_files
@@ -430,7 +431,9 @@ def _detach(
     except PermissionError as error:
         os.close(reader)
         raced = connect_current_host(arguments.workspace, READY_SECONDS)
-        if raced.status != "ABSENT" or raced.record is not None:
+        # A record nobody answers for is another start's Host only while its root is held; a Host
+        # that ended with its app leaves the same record.
+        if raced.status != "ABSENT" or (raced.record and host_lease_held(data_root().resolve())):
             return _report_reuse(raced, log_path)
         log_path.unlink(missing_ok=True)
         panel_host = process_config().get("ALPHALATTICE_TERMINAL_PANEL_HOST", "")
@@ -440,10 +443,6 @@ def _detach(
         panel = os.name == "nt" and capability.get("availability") == "probed"
         message_id = "host.start.breakaway_denied" + (".panel" if panel else "")
         win32_error = error.winerror if sys.platform == "win32" else None
-        terminal_environment = None
-        with suppress(WorkspaceDataRootRefusal):  # an unreadable manifest must decide on retry
-            if recorded_data_root(arguments.workspace) is None:
-                terminal_environment = {DATA_ROOT_ENV: str(data_root().resolve())}
         routes = runtime_json("config/registries/refusals.json")["entries"][
             DETACHED_BREAKAWAY_DENIED
         ]
@@ -462,7 +461,7 @@ def _detach(
             terminal_command=terminal_serve_command(
                 arguments.workspace, port=arguments.port, new_research=new_research
             ),
-            terminal_environment=terminal_environment,
+            terminal_environment=_terminal_environment(arguments.workspace),
         )
     except BaseException:
         os.close(reader)
@@ -470,6 +469,14 @@ def _detach(
     finally:
         os.close(writer)  # the Host holds the one write end left, so its end closes the pipe
     return _heard_from(arguments, host, reader, log_path, key, held=held)
+
+
+def _terminal_environment(workspace: Path) -> dict[str, str] | None:
+    """What a start in another terminal has to be told: the data root, where none is recorded."""
+    with suppress(WorkspaceDataRootRefusal):  # an unreadable manifest must decide on retry
+        if recorded_data_root(workspace) is None:
+            return {DATA_ROOT_ENV: str(data_root().resolve())}
+    return None
 
 
 def _held_launch(module: str) -> list[str]:
@@ -486,7 +493,12 @@ def _held_launch(module: str) -> list[str]:
 
 
 def _sandboxed_start(
-    arguments: argparse.Namespace, held: bool, serving: bool, *, reply_to_parent: bool
+    arguments: argparse.Namespace,
+    held: bool,
+    serving: bool,
+    *,
+    new_research: bool,
+    reply_to_parent: bool,
 ) -> HostStartOutcome | None:
     """Refuse a Windows Host start that would run under an agent sandbox's token, before any
     launch: every start whose own process token reads as a sandbox's (`spawn.sandboxed_token`),
@@ -497,7 +509,8 @@ def _sandboxed_start(
     whatever Job they leave, and that token is denied the data root's writes. The Host starts
     from the alphalattice MCP server instead, which Codex runs with the person's own token
     (`serve_held`); the answer names that tool and its arguments, with the launch's own port and
-    residency. The server chooses the data root itself, as the data-root owner does.
+    residency. The server chooses the data root itself, as the data-root owner does. Any other
+    app has no such tool, so its answer gives the start itself, to run outside the sandbox.
     """
     if os.name != "nt":
         return None
@@ -508,6 +521,21 @@ def _sandboxed_start(
     if not spawn.sandboxed_token() and (not codex or held or serving):
         return None
     workspace, root = str(arguments.workspace.resolve()), str(data_root().resolve())
+    if not codex and not held:  # only Codex's own server starts a held Host
+        return _refusal(
+            HOST_IN_AGENT_SANDBOX,
+            str(worded("host.start.agent_sandbox")),
+            "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
+            message_id="host.start.agent_sandbox",
+            launch_binding={"workspace": workspace, "data_root": root},
+            reply_to_parent=reply_to_parent,
+            terminal_command=terminal_serve_command(
+                arguments.workspace,
+                port=arguments.port,
+                new_research=new_research,
+            ),
+            terminal_environment=_terminal_environment(arguments.workspace),
+        )
     tool_arguments: dict[str, object] = {"workspace": workspace}
     if arguments.port:
         tool_arguments["port"] = arguments.port
@@ -954,7 +982,7 @@ def serve_profile(
             code = "local_client.research_workspace_unrecorded"
             words = refusal_words(code)
             session = agent_session(process_config().public)
-            begins = first_use_begins(opened, codex=session is not None and session[0] == "codex")
+            begins = first_use_begins(opened, host=None if session is None else session[0])
             return _refusal(
                 code,
                 f"{begins.pop('detail')} {words['detail'].format(project=opened)}",
@@ -1151,7 +1179,9 @@ def main(
     reply_to_parent = consume_secret(HOST_START_REPLY_VARIABLE) is not None
     serving = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
     if (
-        sandboxed := _sandboxed_start(arguments, held, serving, reply_to_parent=reply_to_parent)
+        sandboxed := _sandboxed_start(
+            arguments, held, serving, new_research=new_research, reply_to_parent=reply_to_parent
+        )
     ) is not None:
         return sandboxed if reply_to_parent else _public_start_exit(sandboxed)
     if not native_threads_prepared:
@@ -1292,9 +1322,12 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
 
         def needed() -> bool:  # read each time: a Host owing its upgrade composes later
             operations = session.operations
-            if operations is None or operations.automation is None:
+            if operations is None:
                 return False
-            return operations.automation.keeps_host(operations.goals)
+            if operations._years_behind is not None and operations._years_behind.keeps_host():
+                return True
+            automation = operations.automation
+            return automation is not None and automation.keeps_host(operations.goals)
 
         # A detached launch holds the key it handed over and prints it itself (never on disk).
         shown = re.sub(r"key=[^&#]+", HANDED_KEY, url) if handed else url

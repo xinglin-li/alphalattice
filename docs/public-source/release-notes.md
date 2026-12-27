@@ -1,13 +1,91 @@
 # AlphaLattice release notes
-Last checked: 2026-12-25 against 0.3.0
+Last checked: 2026-12-26 against 0.3.1
 
-Latest released version: [0.3.0](#030). Earlier measurements describe their own versions.
+Latest released version: [0.3.1](#031). Earlier measurements describe their own versions.
+
+## 0.3.1
+
+**AlphaLattice 0.3.1 puts a strategy of your own to work, and gives your agent a tool for each small question.**
+
+The known problems of 0.3.0 are repaired: a strategy is no longer called better on a list that hides the companies that left, a backup now holds your prices, and a workspace restored on another computer opens there.
+
+**Your own strategy at work.**
+- Your agent writes a strategy as one Python file and judges it over the past. One yes from you puts it to work. With the daily update switched on, it decides on the days it names, beside the strategies you already run.
+- **Strategies** opens on the ones at work: how many days each has run, the last month's lead beside the range its own past leads you to expect, and its fall beside its deepest. When one falls short of its past, it says since which day.
+- A strategy file can learn: it fits its own model each quarter, or every 21 to 252 trading days, with only what was known then. A model can also be a file of its own, judged by how its scores ranked what came after.
+- "Better" now needs the companies as they stood on each day. On today's large list read back over the past, one simple rule seemed to lead by 14 points a year; counted only on the companies already in the index, it led by 3. Such a result now reads "Undetermined" and says why. The Nasdaq-100's members are known for each day, so a strategy file that does not learn is judged there; a file that learns, a model and a study still read today's members on every list.
+- A strategy joined from the best of your earlier ones is no longer called better for the luck they were picked by. Its scorecard says how much of its lead is its own, and which earlier files had shown the rest.
+
+**A tool for each small question.**
+- "How has Nvidia done since June?" "Did JPMorgan really do better than Bank of America?" "What moves with Exxon?" "How far may Apple move next week?" Your agent has a tool for each. The answer says which days it rests on and what they cannot tell, and it gives no verdict where the days are too few.
+- Prices, companies, lists and filings on your computer can be asked with one line of SQL, which only reads. The day each filing and each correction became known stands in its own column. An answer of up to five million rows is written to one CSV file.
+- Your agent finds the right command by a sentence, in English or Chinese.
+- 58 notes come with it, in English and Chinese: on factors, data, filings, models and the common traps of a backtest. Each names its source and what speaks against it.
+
+**What was learned is kept and handed on.**
+- A research ends with up to three lessons and the tries they rest on, or says why it learned nothing new. The next one is shown up to three nearby earlier works, those that failed first.
+- Your agent can weigh an earlier lesson against what a later work found: one that was borne out is relied on, one shown wrong is left out.
+- Tell your agent once how you like research to go, such as "stay away from the very volatile ones". Your words are kept, and every later research begins with them, whichever agent does it. They stay on your computer.
+- A research shows the question you asked, in your own words, where the app passed them on.
+
+**Easier to begin.**
+- A new first use starts on the Nasdaq-100 with one short strategy file you can open, ask about and change. It trains no model, so it is ready sooner and leaves 0.43 GB on your disk, where the large list of 0.3.0 left 12. A first use already begun keeps its list.
+- While you read your first portfolio, the earlier years come in by themselves and the file is judged on the companies the index held on each day.
+- Ask for the S&P 500 and you get the large list with its two trained models, as before.
+- `alphalattice demo` opens an example workspace in your browser, with real companies, two reviewed days and one finished research. It needs no network, reads none of your folders and ends by itself.
+
+**Your day, and your risk.**
+- **Risk analysis** is a page of its own: which companies and Sectors carry your holdings' risk, which move together, what each past fall would have cost today's holdings, and on which days the risk model was wrong.
+- A review stands for its day's positions until the next day's take their place. A Friday review is no longer called out of date over the weekend. A day on which nothing new was filed is reviewed too.
+- On a day of 114 holdings, the review's list opens in 2 seconds instead of 29, and the day's report in 6 instead of 11, measured on one computer just after a start.
+- With index changes included in your approval of the daily update, a change is taken on its day and named in the day's report. Before, the scheduled day stopped and waited. A case outside the rule still asks you.
+- When one of your strategies is started or stopped, a day another one was waiting for is planned again and no longer lost.
+- What you decide about a price in question holds for that price on the days after.
+- When a first use or a daily update stops, its answer names what happened and gives a next step that works. A daily update that stopped is closed by the one that did its day.
+- A new workspace that was asked for an update before its first data could refuse to open again, in 0.3.0 and before. It opens now, also one that was already locked out.
+- A page you left open keeps its service running while you read. When the service has ended, the page keeps what it showed and says in one line how to open it again.
+
+**Your data, and your own files.**
+- A new backup holds your prices, each with the day it became known and what it was before a correction. Restored to an empty folder on another computer, your workspace has them back; prepare it once before you go on. In one full-scale measurement the prices added 97 MB.
+- A backup also holds the strategies and models you wrote, with the results they were judged with, and a restore puts them back where they stood.
+- A backup made by 0.3.0 does not hold the review package or an installed strategy's files, so a workspace that has either does not open when it is restored on another computer. A backup of 0.3.1 holds them. Restore an older one with 0.3.1: it names what to copy from the old workspace. On a new computer the retrieval models are downloaded once, some 130 MB.
+- A filing counts from the first close at which it was public (`known_day`). A report accepted after the close belongs to the next session, and a study that starts from the evening before would count a jump nobody could have had.
+- A study, and a trained model, is now called better than luck about as rarely as it says. Before, about one meaningless score in ten passed where one in twenty was meant. Studies recorded before keep their numbers and their words.
+
+**In the app you already use.**
+- An agent app that can run a command joins by one small file, and a page says how to write it.
+- In Orca, Claude Code with Haiku went from the first sentence to the reviewed report in 9.8 minutes, for some $0.63 at list prices (one run on Windows, December 26); a page says how to begin there. DeepSeek Harness was walked from end to end with a script in the model's place. VS Code and Cursor are set up with one command; we have not yet run a whole first use there with a real model.
+
+**How long it takes and what it costs.** One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type. Codex's first use on 0.3.1 was run to its end twice, in 27.6 minutes and then in 22.4; the row is the later one. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next. Both runs of 0.3.1 stood beside other heavy work on the same machine; 0.3.0's first uses ran with most of it paused. Costs are at each provider's published prices.
+
+| | 0.3.1 | 0.3.0 |
+| --- | --- | --- |
+| First use to the reviewed report, Claude Code with Haiku | 10.6 min, $0.44 | 32.0 min, $1.41 |
+| The next day, Claude Code with Haiku | 4.3 min, $0.27 | 12.1 min, $0.46 |
+| First use to the reviewed report, Codex with GPT-6 Luna | 22.4 min, $0.12 | 39.0 min, $0.31 |
+| The next day, Codex with GPT-6 Luna | 11.0 min, $0.05 | 16.9 min, $0.08 |
+| Disk after both days, Claude Code | 0.43 GB | 12 GB |
+
+A first use now starts on the Nasdaq-100 with one short strategy file: a list a fifth as long as 0.3.0's, and no model to train. That is where most of the difference comes from. Eight versions of one idea took 11.4 minutes and $0.32 with Haiku on 0.3.0, and were not measured again.
+
+**Known limits.**
+- No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&P 500 list.
+- A workspace backup does not hold the research record yet: questions, tries, lessons and the days a strategy has run. They stand in the data root, and in the backup an upgrade makes of it.
+- A filing larger than 20 MB is not read. The report names the company.
+
+Before you upgrade, make a backup and follow the [upgrade guide](upgrading.md). 0.3.1 opens a 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.
+
+For those who build on it: `strategy new --like`, `model new|check|judge`, `strategy watch`, `analyze look|compare|relate|foretell`, `data ask`, `data take`, `lookup`, `experience weigh`, `portfolio risk`, `agent_apps/<app>.json` with `check-app` and `app_walk`; `where-a-change-goes.md`. A refused call keeps the reason's public code in the local log, never a typed word.
+
+### Corrected
+
+- `answer:COMMITTEE_OPEN.pm_route` is a list and not an object: no release ever sent an object there: the Host has sent the PM's route as a list of its steps since the field was added. We read this in the project's history; no automatic check proves it.
 
 ## 0.3.0
 
-> **Known problems in 0.3.0.** `strategy judge` measures past years on today's companies, so please do not rely on the "better" it gives yet. A workspace backup does not include price history: restoring on another computer means downloading prices again. Both will be fixed in 0.3.1.
+> **Known problems in 0.3.0.** `strategy judge` measures past years on today's companies, so please do not rely on the "better" it gives yet. A workspace backup does not include price history: restoring on another computer means downloading prices again. Both are fixed in 0.3.1.
 >
-> **0.3.0 已知问题：** `strategy judge` 用今天的成分股去算过去，它给出的“更好”请先不要当真。工作区备份不含行情，换电脑恢复时需要重新下载。两处都会在 0.3.1 修复。
+> **0.3.0 已知问题：** `strategy judge` 用今天的成分股去算过去，它给出的“更好”请先不要当真。工作区备份不含行情，换电脑恢复时需要重新下载。两处都已在 0.3.1 修复。
 
 **AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.**
 

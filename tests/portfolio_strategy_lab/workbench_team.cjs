@@ -915,7 +915,7 @@ const op=(operation,phase,subject,extra={},itemExtra={})=>item('ProductOperation
       const contribution=role==='alphalattice_cro'?{recommendation:'HOLD',findings:[{text:fullText,reference:TASK}]}:{text:fullText,references:[TASK,P1]};
       detailReads.at(-1).resolve(detailResponse(answer,contribution));await settleDetail();
       const rendered=selectDetail(answer),inline=rendered.match(/<div class="team-record-inline">[^]*?<\/div>/)?.[0]||'';
-      assert.ok(inline.includes(detailWords.t('Accepted answer'))&&inline.includes(JSON.stringify(contribution.text?contribution.references:contribution)),'every role uses the same owner disclosure');
+      assert.ok(inline.includes(detailWords.t('Accepted answer'))&&!/<(?:pre|template)\b|findings&quot;|"findings"/.test(inline),'every role\'s answer is in its own words, and no code');
       assert.ok(inline.includes('END OF SEALED ANSWER'),'the selected detail reaches beyond the feed bound');
       if(contribution.text) {
         assert.ok(inline.includes('<p class="owner-text">'+fullText+'</p>'),'generic sealed text stays owner content in both languages');

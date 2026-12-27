@@ -2,15 +2,17 @@
 
 The facts were written once, when the file was judged. What they mean follows the number of files
 tried, which only grows, so the word is worked out at each read: the one the file had when it was
-judged and, beside it, the one its lead would get now.
+judged and, beside it, the one its lead would get now. What every kind of file's scorecard says
+the same way is here too (`common`, `counted_as`, `learned_words`, `read_words`); a model's own
+is `model_scorecard`.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 import numpy as np
 
@@ -21,17 +23,24 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
+from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import (
+    Since,
+    at_costs,
+    lead_since,
+    since_words,
+)
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    SPOKEN_FROM,
+    REPEATS_SAID,
+    UNTOLD_SAID,
+    UNTOLD_WAY,
     Lead,
     Word,
-    bar,
+    added_needs,
     word,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    lead as lead_over,
-)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead as lead_over
 
 ONE_LIST: Final = "on one list only"
 """What stands beside "better" until another list agrees."""
@@ -39,6 +48,10 @@ OPENED_OUTSIDE: Final = (
     "this span was also opened outside the ledger; tries made there are not counted"
 )
 """What a scorecard says of a span that was exported for research."""
+NOT_ASKED: Final = "It was judged before files were set against the ones judged before them."
+"""What a scorecard says that keeps nothing of what its file adds to the earlier ones."""
+YEAR_OPEN: Final = "its prices are open to anyone; its factors were not given"
+"""What a scorecard says of the last year, which it did not judge on."""
 _RETURNS: Final = ("yearly_return", "yearly_volatility", "sharpe", "deepest_fall")
 """What a path of returns says of itself, on any days."""
 _HELD: Final = ("traded_a_year", "costs_a_year", "names_held", "largest_name", "cash")
@@ -49,42 +62,43 @@ _PRINTED: Final = 3
 """The places of a part that a page prints in tenths of a percent."""
 
 
+class KeptShut(NamedTuple):
+    """How the prices kept from a judged file stand today."""
+
+    through: date
+    """The last session the workspace holds now."""
+    exported: bool
+    """Whether a day of the file's own span was exported for research."""
+    opened: date | None
+    """The day they were opened to put it to work; None while they are shut."""
+
+
 def read_scorecard(
-    scorecard: Mapping[str, Any],
-    standing: StandingResult,
-    *,
-    held_through: date,
-    exported: bool,
+    scorecard: Mapping[str, Any], standing: StandingResult, shut: KeptShut, since: Since
 ) -> dict[str, Any]:
     """What a person or an agent is shown of a judged file.
 
     Args:
         scorecard: The document kept when it was judged.
         standing: Its lead and the files tried, as the log holds them.
-        held_through: The last session the workspace holds now.
-        exported: Whether a day of its span was exported for research.
+        shut: How the prices kept from it stand today.
+        since: The days since its bytes are first known to have stood as they are.
     """
     lead = None if standing.lead is None else Lead(standing.lead, standing.error)
     sessions = scorecard["span"].get("sessions", 0)
-    then, now = (word(lead, files, sessions) for files in (standing.files_then, standing.files_now))
-    tried = {
-        "when_judged": standing.files_then,
-        "now": standing.files_now,
-        "counted_since": datetime.fromtimestamp(standing.counted_since_us / 1e6, UTC)
-        .date()
-        .isoformat(),
-    }
-    chance = standing.chance
+    todays, adds = on_todays_members(scorecard), adds_of(scorecard)
+    then, now = (
+        word(lead, files, sessions, adds=adds, todays_members=todays)
+        for files in (standing.files_then, standing.files_now)
+    )
     said: dict[str, Any] = {
         "word": then.value,
         "in_words": _in_words(scorecard, lead, then, now, standing),
-        "chance": {"given": chance.given}
-        | (
-            {"not_scored": chance.unscored}
-            if chance.score is None
-            else {"came_true": chance.came_true, "score": chance.score}
-        ),
     }
+    if lead is not None:
+        beside = stands_beside(scorecard, since)
+        said |= beside
+        said["in_words"][-1:-1] = _beside_words(beside)  # its last says what was not used
     if then is Word.BETTER:
         said["only"] = ONE_LIST
     if lead is not None:
@@ -94,15 +108,113 @@ def read_scorecard(
             said["sessions_missing"] = SPOKEN_FROM - sessions
         else:
             said["lead"]["needed_today"] = bar(standing.files_now, sessions) * lead.error
+    return said | common(scorecard, standing, shut, apart=("lead",))
+
+
+def on_todays_members(scorecard: Mapping[str, Any]) -> bool:
+    """Whether past days were read on the list as it is today: a judge that takes each day's own
+    members writes so, and every earlier one took today's."""
+    return bool(scorecard["span"].get("todays_members", True))
+
+
+def adds_of(scorecard: Mapping[str, Any]) -> Lead | None:
+    """What a file added to those judged before it, a year, with its error; None where its
+    scorecard was kept before that was asked, and for one that did not run."""
+    kept = scorecard.get("before_it")
+    return None if kept is None else Lead(kept["yearly"], kept["error"])
+
+
+def stands_beside(scorecard: Mapping[str, Any], since: Since) -> dict[str, Any]:
+    """What stands beside a strategy's word and never moves it: its lead `at_costs` two and three
+    times as high, where its scorecard says, and the days `since_written`."""
+    dearer = at_costs(scorecard)
+    kept = {"at_costs": dearer} if dearer else {}
+    return kept | {"since_written": lead_since(scorecard, since)}
+
+
+def _beside_words(beside: Mapping[str, Any]) -> list[str]:
+    said, own = [], beside["since_written"].get("lead")
+    if dearer := beside.get("at_costs"):
+        first, second = (
+            f"{one['basis_points_a_side']} basis points a side {_points(one['lead']['yearly'])}"
+            f" a year, give or take {_points(one['lead']['error'])}"
+            for one in dearer
+        )
+        said.append(f"Its lead had been, with trading at {first}, and at {second}.")
+    came = None
+    if own is not None:
+        came = (
+            f"it led its list by {_points(own['over_the_span'])} in all, give or take"
+            f" {_points(own['error'])}"
+        )
+    return [*said, since_words(beside["since_written"], came)]
+
+
+def common(
+    scorecard: Mapping[str, Any],
+    standing: StandingResult,
+    shut: KeptShut,
+    *,
+    apart: Collection[str],
+) -> dict[str, Any]:
+    """What a scorecard of any kind of file shows beside its word and what the word is of
+    (`apart`): the chance it was given, how many files were tried, the year kept shut, how it
+    learned and its other facts as they were written."""
+    chance, since = standing.chance, datetime.fromtimestamp(standing.counted_since_us / 1e6, UTC)
+    said: dict[str, Any] = {
+        "chance": {"given": chance.given}
+        | (
+            {"not_scored": chance.unscored}
+            if chance.score is None
+            else {"came_true": chance.came_true, "score": chance.score}
+        ),
+        "files_tried": {
+            "when_judged": standing.files_then,
+            "now": standing.files_now,
+            "counted_since": since.date().isoformat(),
+        },
+    }
+    if standing.lead is not None:
         said["kept_shut"] = {
             "after": scorecard["span"]["prices_through"],
-            "through": held_through.isoformat(),
+            "through": shut.through.isoformat(),
             "writer": "model not known",
+            "year": YEAR_OPEN,
+            **({} if shut.opened is None else {"opened": shut.opened.isoformat()}),
         }
-    unshown = ("lead", "daily", "last_book")
-    facts = {name: kept for name, kept in scorecard.items() if name not in unshown}
-    outside = {"opened_outside": OPENED_OUTSIDE} if exported else {}
-    return said | {"files_tried": tried} | outside | facts
+    if (learned := scorecard.get("learned")) is not None:
+        said["learned"] = _learned(learned)
+    if shut.exported:
+        said["opened_outside"] = OPENED_OUTSIDE
+    unshown = {"daily", "last_book", "learned", *apart}
+    return said | {name: kept for name, kept in scorecard.items() if name not in unshown}
+
+
+def _learned(learned: Mapping[str, Any]) -> dict[str, Any]:
+    """How often a file learned and from what, and each fit that failed, with the day of the one
+    that stayed in use and how many days old it was."""
+    made, failed = [], []
+    for fit in learned["fits"]:
+        if fit["failed"] is None:
+            made.append(fit["due"])
+        else:
+            age = date.fromisoformat(fit["due"]) - date.fromisoformat(made[-1])
+            kept = {"kept": made[-1], "days_old": age.days}
+            failed.append({"due": fit["due"], **kept, **fit["failed"]})
+    pace = {name: learned[name] for name in ("every", "sessions", "ahead")}
+    return pace | {
+        "times": len(made),
+        "last": made[-1],
+        "returns_not_known": sum(fit["left_out"] for fit in learned["fits"]),
+        "failed": failed,
+    }
+
+
+def line_of(scorecard: Mapping[str, Any]) -> dict[str, Any]:
+    """What `read_try` reads of a scorecard, without the returns of its days."""
+    fall = scorecard["strategy"]["deepest_fall"]
+    adds = {"before_it": scorecard["before_it"]} if "before_it" in scorecard else {}
+    return {"span": scorecard["span"], "strategy": {"deepest_fall": fall}, **adds}
 
 
 def read_try(
@@ -116,14 +228,14 @@ def read_try(
     lead = None if result.lead is None else Lead(result.lead, result.error)
     span = scorecard["span"]
     sessions = 0 if lead is None else span["sessions"]  # a file that did not run has none
-    then = word(lead, files_then, sessions)
+    todays, adds = on_todays_members(scorecard), adds_of(scorecard)
+    then = word(lead, files_then, sessions, adds=adds, todays_members=todays)
     said = {
         "from": span["first"],
         "to": span["last"],
-        # a judge that takes each day's own members writes so; every earlier one took today's
-        "todays_members": span.get("todays_members", True),
+        "todays_members": todays,
         "word": then.value,
-        "word_today": word(lead, files_now, sessions).value,
+        "word_today": word(lead, files_now, sessions, adds=adds, todays_members=todays).value,
     }
     if lead is None:
         return said | {"failed": scorecard["failed"]}
@@ -282,15 +394,17 @@ def _in_words(
         failed = scorecard["failed"]
         return [f"It did not run: {failed['what']}. {failed['change']}."]
     ran, listed = scorecard["strategy"], scorecard["held_list"]
-    tried = standing.files_then
-    counted = "the first file tried here" if tried == 1 else f"file number {tried:,} tried here"
     needed = (
         ""  # on a span too short to have an error, no sentence says it
         if lead.error is None
-        else f"as {counted} it needed {_points(bar(tried, span['sessions']) * lead.error)}"
+        else f"as {counted_as(standing.files_then)} it needed"
+        f" {_points(bar(standing.files_then, span['sessions']) * lead.error)}"
     )
     meant = {
         Word.BETTER: f"{needed}, so it is better than its list by more than luck gives, {ONE_LIST}",
+        Word.UNTOLD: f"{needed}, and it has that. {UNTOLD_SAID} {UNTOLD_WAY}"[:-1],
+        Word.REPEATS: f"{needed}, and it has that, but it cannot be told from the files judged"
+        " before it",
         Word.WORSE: "it fell behind by more than luck gives",
         Word.LUCK: f"{needed}, so it cannot be told from luck",
         Word.TOO_SHORT: f"the span is {SPOKEN_FROM - span['sessions']} sessions too short to tell"
@@ -304,10 +418,14 @@ def _in_words(
         f"From {span['first']} to {span['last']} it earned {ran['yearly_return']:.1%} a year after"
         f" costs, and holding its list {listed['yearly_return']:.1%}.",
         f"Its lead is {_points(lead.yearly)} a year: {meant}.",
+        *_before_words(scorecard, lead, then, standing),
         *([] if standing.chance.score is None else [foretold]),
         f"At its deepest it fell {-ran['deepest_fall']:.0%}, its list"
         f" {-listed['deepest_fall']:.0%}. It traded {ran['traded_a_year']:.1f} times its size a"
         f" year, which cost {_points(ran['costs_a_year'])}.",
+        *learned_words(scorecard),
+        *read_words(scorecard),
+        *priced_words(scorecard),
         f"The prices after {span['prices_through']} were not used.",
     ]
     if now is not then:
@@ -318,8 +436,107 @@ def _in_words(
     return sentences
 
 
+def _before_words(
+    scorecard: Mapping[str, Any], lead: Lead, then: Word, standing: StandingResult
+) -> list[str]:
+    """What a lead that passed its bar adds to the files judged before it: the sentence of the
+    figures, and where they had shown it already, what nobody can tell of such a file, what can
+    and which of them was better itself."""
+    if then not in {Word.BETTER, Word.UNTOLD, Word.REPEATS}:
+        return []
+    adds = adds_of(scorecard)
+    if adds is None:
+        return [NOT_ASKED]
+    kept = scorecard["before_it"]
+    if not kept["against"]:
+        return []
+    needed = added_needs(lead, adds, standing.files_then, scorecard["span"]["sessions"])
+    count = kept["against"]
+    said = (
+        f"Set against {'the file' if count == 1 else f'the {count:,} files'} judged before it on"
+        f" this list, {_points(max(0.0, adds.yearly))} of that lead are its own, give or take"
+        f" {_points(adds.error or 0.0)}, where it needed {_points(needed)}"
+    )
+    names = [f"{one['name']} ({_points(one['yearly'])})" for one in kept["shown_by"]]
+    if adds.yearly > needed or not names:
+        return [f"{said}."]
+    words = [f"{said}; most of the rest was shown by {_listed(names)}.", REPEATS_SAID]
+    if better := [str(one["name"]) for one in kept["shown_by"] if one.get("better")]:
+        words.append(
+            f"{_listed(better)} {'was' if len(better) == 1 else 'were'} better when judged: this"
+            f" one is no better than {'it' if len(better) == 1 else 'they are'}."
+        )
+    return words
+
+
+def _listed(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def priced_words(scorecard: Mapping[str, Any]) -> list[str]:
+    """The sentence of a list read on each day's own members: how many of their days have a price,
+    and whose have not, since a company that left the market is the one a judge must not forget."""
+    if (priced := scorecard.get("priced")) is None:
+        return []
+    said = f"Each day was read on its own members, and {priced['share']:.1%} of their days"
+    without = ", ".join(dict.fromkeys(one["ticker"] for one in priced["without"]))
+    return [f"{said} have a price" + (f"; days are missing of {without}." if without else ".")]
+
+
+def counted_as(tried: int) -> str:
+    """Which of the files tried on this computer it was."""
+    return "the first file tried here" if tried == 1 else f"file number {tried:,} tried here"
+
+
+def learned_words(scorecard: Mapping[str, Any]) -> list[str]:
+    """The sentence that says how a file learned; none for one that does not."""
+    if (learned := scorecard.get("learned")) is None:
+        return []
+    said = _learned(learned)
+    times, failed = said["times"], len(said["failed"])
+    words = f"It learned {times} time{'' if times == 1 else 's'}, the last on {said['last']}"
+    if failed:
+        words += f"; {failed} more failed, and what it had learned before stayed in use"
+    return [f"{words}."]
+
+
+def read_words(scorecard: Mapping[str, Any]) -> list[str]:
+    """The sentence that says which kind of evidence it is: what stood at the time, or what was
+    fetched since; none where a judge did not count them yet."""
+    if (days := scorecard.get("days_read")) is None:
+        return []
+    fits = scorecard.get("fits_read")
+    words = (
+        f"Of its {sum(days.values()):,} days, {days['as_they_stood']:,} were read as they stood at"
+        f" the time and {days['from_history']:,} from history fetched later"
+    )
+    if fits is not None:
+        words += (
+            f"; of its {sum(fits.values())} fits, {fits['as_they_stood']} and"
+            f" {fits['from_history']}"
+        )
+    return [f"{words}."]
+
+
 def _points(share: float) -> str:
     return f"{100 * share:.1f} points"
 
 
-__all__ = ["ONE_LIST", "OPENED_OUTSIDE", "read_beside", "read_books", "read_scorecard", "read_try"]
+__all__ = [
+    "NOT_ASKED",
+    "ONE_LIST",
+    "OPENED_OUTSIDE",
+    "adds_of",
+    "common",
+    "counted_as",
+    "learned_words",
+    "line_of",
+    "on_todays_members",
+    "priced_words",
+    "read_beside",
+    "read_books",
+    "read_scorecard",
+    "read_try",
+    "read_words",
+    "stands_beside",
+]

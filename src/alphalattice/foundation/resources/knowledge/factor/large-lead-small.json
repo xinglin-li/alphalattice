@@ -1,0 +1,46 @@
+{
+ "title": {
+  "en": "Large companies move first",
+  "zh": "大公司领先小公司"
+ },
+ "names": {
+  "en": [
+   "sector_leader_lag_5",
+   "lead-lag",
+   "leaders and laggards",
+   "large stocks move first"
+  ],
+  "zh": [
+   "领先滞后",
+   "龙头带动",
+   "大盘股先动"
+  ]
+ },
+ "claim": {
+  "en": "Weekly returns of large stocks led those of smaller ones, so part of the profit from buying losers came from slow neighbours and not from overreaction.",
+  "zh": "大型股的周收益领先于小型股，因此买入弱势股的部分利润来自反应较慢的同类公司，而非过度反应。",
+  "by": [
+   "lo90"
+  ]
+ },
+ "ignored": {
+  "en": "A profit is explained by one story, and the strategy is built on the wrong one.",
+  "zh": "以单一原因解释利润，策略因此建立在错误的原因上。"
+ },
+ "instead": {
+  "en": "Test the leader's return apart from the stock's own past return, within one industry.",
+  "zh": "在同一行业内，将龙头收益与个股自身过去收益分开检验。"
+ },
+ "fails": {
+  "en": "Prices that are simply old, in stocks that seldom trade, look like a lag.",
+  "zh": "成交稀疏的股票价格陈旧，看上去也像滞后。"
+ },
+ "against": {
+  "en": "The study is of 1990 and of weekly returns. Among large companies today a delay of a week would be a surprise.",
+  "zh": "该研究发表于 1990 年，采用周收益；如今在大公司之间，一周的滞后并不常见。"
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

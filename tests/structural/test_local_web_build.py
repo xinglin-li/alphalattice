@@ -158,6 +158,16 @@ def _test_checkout(tmp_path: Path, *, state: str, failing: str = "") -> tuple[Pa
     return checkout, env
 
 
+@pytest.mark.proves("local_application.a_control_nobody_answers_is_refused_at_the_build")
+def test_an_action_a_page_draws_and_nobody_answers_is_refused_by_its_name():
+    """The day's arrow on Holdings stood on a page and no table of actions held it."""
+    pages = build_local_web_ui.concat(build_local_web_ui.APP_FILES, "app")
+    assert build_local_web_ui.unanswered(pages) == []
+    left_out = pages.replace("'holdings-day': (value)", "'another-day': (value)")
+    new = "const one = () => btn(t('x'), on ? 'one-new' : 'close') + menuRow({action: 'two-new'});"
+    assert build_local_web_ui.unanswered(left_out + new) == ["holdings-day", "one-new", "two-new"]
+
+
 @pytest.mark.parametrize("state", ("missing", "stale", "current"))
 def test_session_controller_builds_once_before_all_workers(
     tmp_path: Path, monkeypatch, state: str

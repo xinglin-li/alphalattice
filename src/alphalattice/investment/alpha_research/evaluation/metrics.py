@@ -11,10 +11,11 @@ from typing import Final, Literal
 import numpy as np
 import numpy.typing as npt
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import sample_deviation
+from alphalattice.capabilities.validation.chance import kept_together, mean_in_errors
 from alphalattice.capabilities.validation.screening_statistics import (
     average_ranks,
     gross_decile_spread,
-    newey_west_mean_test,
     spearman_rank_correlation,
 )
 from alphalattice.protocols.research_authoring.contracts import ResearchMeasure
@@ -110,6 +111,8 @@ class AlphaFoldMetricEvidence:
     session_spreads: tuple[float, ...]
     too_few_names: int
     """How many validation sessions had fewer comparable scored names than the policy reads."""
+    fewest_names: int | None
+    """The fewest names a session that gave a rank IC was read on."""
 
     def __post_init__(self) -> None:
         """Require equal compact score/target/session axes and non-writeable arrays.
@@ -277,6 +280,8 @@ class RankReading:
     rank_ics: list[float] = field(default_factory=list)
     held: list[float] = field(default_factory=list)
     too_few_names: int = 0
+    fewest_names: int | None = None
+    """The fewest names a session that gave a rank IC was read on; None before the first."""
     constant: bool = False
 
     def count(self, scores: FloatArray, returns: FloatArray) -> bool:
@@ -298,6 +303,7 @@ class RankReading:
         rank_ic = spearman_rank_correlation(scores, returns)
         if rank_ic is not None:
             self.rank_ics.append(rank_ic)
+            self.fewest_names = min(self.fewest_names or scores.size, scores.size)
         return True
 
     def hold(self, scores: FloatArray, returns: FloatArray) -> None:
@@ -327,30 +333,37 @@ class RankReading:
             no session gives one; what the held names earned above the rest and its t, only from
             a study that kept them; then the session counts: `counted` gave a rank IC, `held` a
             held excess, `too_few_names` was left out, and a session in none of these had no order
-            to compare. Each t allows for returns that share sessions with their neighbours.
+            to compare. `counted` says on how many names at least it was read. Each t is the mean
+            in the errors a judged model is given, and says how many sessions its error kept
+            together (`sessions_together`); None where the series holds no more than those.
         """
-        test, held = (
-            newey_west_mean_test(
-                np.asarray(series, dtype=np.float64),
-                minimum_lag=int(dims["horizon_sessions"]) - 1,
-            )
-            if series
-            else None
-            for series in (self.rank_ics, self.held)
-        )
+        together = kept_together(int(dims["horizon_sessions"]))
+        ics: FloatArray = np.asarray(self.rank_ics, dtype=np.float64)
+        mean, t = mean_in_errors(ics, together=together) if ics.size else (None, None)
+        spread = float(np.std(ics, ddof=1)) if ics.size > 1 else 0.0
         values = {
-            "ic_mean": None if test is None else test.mean,
-            "ic_ir": None if test is None else test.icir,
-            "ic_t": None if test is None else test.t_stat,
+            "ic_mean": mean,
+            "ic_ir": None if mean is None or spread == 0.0 else mean / spread,
+            "ic_t": t,
             "coverage": coverage,
         }
         counts = {"counted": len(self.rank_ics), "too_few_names": self.too_few_names, **sessions}
-        if held is not None:
-            values |= {"held_excess": held.mean, "held_excess_t": held.t_stat}
+        if self.held:
+            held: FloatArray = np.asarray(self.held, dtype=np.float64)
+            excess, excess_t = mean_in_errors(held, together=together)
+            values |= {"held_excess": excess, "held_excess_t": excess_t}
             counts["held"] = len(self.held)
+        own: dict[str, dict[str, int | str]] = {
+            name: {"sessions_together": together} for name in ("ic_t", "held_excess_t")
+        }
+        if self.fewest_names is not None:
+            own["counted"] = {"names_at_least": self.fewest_names}
         return (
-            *((name, dict(dims), value) for name, value in values.items()),
-            *(("n_obs", dims | {"sessions": name}, value) for name, value in counts.items()),
+            *((name, dims | own.get(name, {}), value) for name, value in values.items()),
+            *(
+                ("n_obs", dims | {"sessions": name} | own.get(name, {}), value)
+                for name, value in counts.items()
+            ),
         )
 
 
@@ -444,6 +457,7 @@ def compute_fold_metric_evidence(
         session_rank_ics=tuple(reading.rank_ics),
         session_spreads=spreads,
         too_few_names=reading.too_few_names,
+        fewest_names=reading.fewest_names,
     )
 
 
@@ -488,7 +502,7 @@ def aggregate_candidate_metrics(
     )
     rank_mean = _metric_or_unavailable(rank_ics, reason=rank_reason)
     if len(rank_ics) >= 2:
-        dispersion = float(np.std(np.asarray(rank_ics, dtype=np.float64), ddof=1))
+        dispersion = sample_deviation(np.asarray(rank_ics, dtype=np.float64))
         icir = (
             _available(float(np.mean(rank_ics)) / dispersion)
             if dispersion > 0.0 and math.isfinite(dispersion)

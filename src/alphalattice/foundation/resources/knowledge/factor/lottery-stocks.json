@@ -1,0 +1,53 @@
+{
+ "title": {
+  "en": "Stocks with one great day",
+  "zh": "彩票型股票"
+ },
+ "names": {
+  "en": [
+   "max_21",
+   "min_21",
+   "top5_return_mean_21",
+   "lottery",
+   "maximum daily return"
+  ],
+  "zh": [
+   "彩票型股票",
+   "最大单日涨幅"
+  ]
+ },
+ "claim": {
+  "en": "Stocks with the largest single-day gain in the past month earned less in the next: more than 1% a month between the lowest and the highest tenth.",
+  "zh": "过去一个月单日涨幅最大的股票，下月收益更低：最低与最高十分位之间，月收益差超过 1%。",
+  "by": [
+   "bali_max"
+  ]
+ },
+ "ignored": {
+  "en": "A screen for strong stocks fills up with those that jumped once.",
+  "zh": "筛选强势股时，混入大量仅跳涨过一次的股票。"
+ },
+ "instead": {
+  "en": "Look at the largest day beside the whole month's gain, and leave out days of a takeover or of results to see what is left.",
+  "zh": "将最大单日涨幅与全月涨幅一并查看，并剔除收购和业绩公布日，看剩余效果。"
+ },
+ "fails": {
+  "en": "The gap is between stocks bought and stocks sold short. A book that only buys can use it only by leaving such stocks out.",
+  "zh": "该差距来自买入一组、卖空另一组；只做多的组合，只能通过回避这类股票加以利用。"
+ },
+ "against": {
+  "en": "It overlaps with a stock's own volatility: one study says the largest day explains that puzzle, another that all known reasons leave part of it open.",
+  "zh": "它与特质波动率高度重合：一项研究认为最大单日涨幅可以解释该谜题，另一项则认为现有解释仍留有空白。",
+  "by": [
+   "bali_max",
+   "hou16"
+  ],
+  "see": [
+   "factor/idiosyncratic-volatility"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

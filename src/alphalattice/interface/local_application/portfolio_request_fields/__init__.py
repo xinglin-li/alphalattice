@@ -7,8 +7,10 @@ from typing import Any, Literal, cast
 
 from pydantic.fields import FieldInfo
 
+from ..tool_table import FIELDS
+
 type RequestFamily = Literal[
-    "workspace", "goals", "research", "data", "feature", "review", "portfolio", "task"
+    "workspace", "goals", "research", "data", "feature", "review", "portfolio", "task", "tool"
 ]
 
 # This order is part of the public schema and validation error output.
@@ -47,9 +49,20 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "experience_query": "research",
     "experience_limit": "research",
     "experience_statement": "research",
+    "table_names": "data",
+    "table_list": "data",
+    "table_fields": "data",
+    "table_format": "data",
     "review_subject": "research",
     "review_verdict": "research",
     "review_note": "research",
+    "lesson_id": "research",
+    "lesson_about": "research",
+    "lesson_found": "research",
+    "lesson_by": "research",
+    "lesson_why": "research",
+    "direction_id": "research",
+    "direction_said": "research",
     "left_task_id": "research",
     "right_task_id": "research",
     "left_candidate_id": "research",
@@ -150,6 +163,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "finding_handle": "review",
     "prior_review_publication_hash": "review",
     "update_plan_hash": "data",
+    "later_index_changes": "data",
     "score_plan_hash": "portfolio",
     "score_snapshot_hash": "portfolio",
     "calibration_plan_hash": "portfolio",
@@ -160,6 +174,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "first_day": "portfolio",
     "last_day": "portfolio",
     "strategy_file": "portfolio",
+    "file_kind": "portfolio",
     "strategy_idea": "portfolio",
     "strategy_label": "portfolio",
     "strategy_chance": "portfolio",
@@ -214,6 +229,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "road_id": "workspace",
     "road_decision": "workspace",
     "road_checkpoint": "workspace",
+    **dict.fromkeys(FIELDS, "tool"),
 }
 
 
@@ -258,4 +274,8 @@ def request_fields(family: RequestFamily) -> dict[str, FieldInfo]:
             from . import task  # lazy: task request
 
             model = task.RequestFields
+        case "tool":
+            from . import tool  # lazy: a tool's request
+
+            model = tool.RequestFields
     return cast(dict[str, FieldInfo], model.model_fields)

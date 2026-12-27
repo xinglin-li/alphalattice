@@ -6,6 +6,7 @@ import json
 import shlex
 import shutil
 import sys
+import tempfile
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -29,7 +30,23 @@ from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import history
-from alphalattice.interface.local_application import cli, mcp_stdio, thin_cli
+from alphalattice.interface.local_application import (
+    call_span,
+    cli,
+    example_host,
+    mcp_stdio,
+    thin_cli,
+)
+from alphalattice.interface.local_application.cli_contract import agent_session
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    PROJECT_DECLARATION_NAME,
+    PROJECT_DECLARATION_SCHEMA,
+    UNNAMED,
+    Change,
+    current,
+    process_override,
+)
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/entry.py"
 COPY = "research_workspace.copy_of_an_open_workspace"
@@ -360,7 +377,8 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
     assert not list(bare.iterdir())
     assert (written, passed, checked["data"]["status"]) == (0, 0, "PASSED"), checked
     assert (
-        "63 daily total returns" in new["data"]["factors"]["vol_63"]
+        new["data"]["factors"]["vol_63"].startswith("Volatility (3 months): ")
+        and "63 daily total returns" in new["data"]["factors"]["vol_63"]
         and "strategy check mine" in new["data"]["next"]
     )
     assert (failed, told["failure_code"]) == (2, "task_control.strategy_failed")
@@ -370,3 +388,39 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
     assert told["detail"].startswith(f"strategies/mine.py line {line}, asked for ")
     assert "'mom_252'; the nearest names are mom_252_21" in told["detail"]
     assert "\n" not in told["detail"]
+
+
+@pytest.mark.proves("product_host.the_example_opens_before_any_folder_is_read")
+@pytest.mark.parametrize(
+    "before",
+    [(), ("--lang", "zh"), ("--workspace", "one", "--view=full")],
+    ids=["alone", "a language", "a folder and a view"],
+)
+@pytest.mark.parametrize(
+    ("asked", "answered"),
+    [(("show",), 0), (("--no-browser",), 0), (("--prot", "1"), 1)],
+    ids=["its research", "its pages", "a mistyped option"],
+)
+def test_the_example_reads_and_counts_nothing_of_the_folder_it_is_asked_in(
+    tmp_path, monkeypatch, before, asked, answered
+):
+    """Asked in a folder an agent was set up in, with a data root nothing else would start on: no
+    session is named for it, no launch is counted, and no Host hears of it."""
+    mark = tmp_path / "one" / Path(AGENT_HOSTS[UNNAMED].configuration).parent
+    mark.mkdir(parents=True)
+    said = {"schema": PROJECT_DECLARATION_SCHEMA, "host": UNNAMED}
+    (mark / PROJECT_DECLARATION_NAME).write_text(json.dumps(said), encoding="utf-8")
+    monkeypatch.chdir(tmp_path / "one")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
+    monkeypatch.setattr(example_host, "open_example", lambda *_, **__: 0)
+    hosts: list[Path] = []
+    monkeypatch.setattr(call_span, "at", hosts.append)
+    kept = sorted(tmp_path.rglob("*"))
+    unnamed: dict[str, str | None] = {one.session_variable: None for one in AGENT_HOSTS.values()}
+    with process_override(Change("a-shell", {**unnamed, "ALPHALATTICE_DATA_ROOT": "no/folder"})):
+        try:
+            code = _run(monkeypatch, [*before, "demo", *asked], thin=True)
+        except SystemExit as stopped:
+            code = stopped.code
+        assert agent_session(current().public) is None
+    assert (code, sorted(tmp_path.rglob("*")), hosts) == (answered, kept, [])

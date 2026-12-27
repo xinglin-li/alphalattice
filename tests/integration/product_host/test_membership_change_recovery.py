@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, timedelta
+from collections.abc import Sequence
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -26,17 +27,30 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
 )
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildRequest,
     FeatureBuildStatus,
 )
+from alphalattice.foundation.feature_engine.inputs.contracts import (
+    ListingQuarantine,
+    QualificationDomain,
+)
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
+from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.sources.membership import (
+    MembershipEvent,
+    journal_members,
+    membership_effective_session,
+    membership_events_for_transition,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as Request,
 )
 from devtools.evaluation.golden_workspaces import refuse_writers
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
@@ -87,6 +101,10 @@ def _host(workspace: Path, binding, provider, source) -> LocalPortfolioWebSessio
 
 def _agent(live: LocalPortfolioWebSession, document: dict) -> dict:  # type: ignore[type-arg]
     return json.loads(InstalledAgent(live.operations).invoke(Request(**document)))
+
+
+def _killed(*_args: object, **_named: object) -> None:
+    raise KeyboardInterrupt
 
 
 def _registry(live: LocalPortfolioWebSession) -> DuckDbWorkspaceMaintenanceRegistry:
@@ -316,11 +334,11 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
 @pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")
 @pytest.mark.parametrize("owner", ["CANCELLED", "BLOCKED", "DEFERRED", "UNPROVED", "AMBIGUOUS"])
 def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
-    stopped_change, tmp_path, owner
+    stopped_change, tmp_path, monkeypatch, owner
 ):
-    """A candidate list a cancelled Task's cycle left active returns to its Panel's own, once;
-    a live owner's stays, so does a journaled change, and a plan refuses an owner nothing proves
-    while a cancel skips it. Its 40 s are the module's stopped change, shared with the file."""
+    """A candidate list a cancelled Task's cycle left active returns to its Panel's own, once, with
+    the exit and the entry recorded for it, as 0.3.0 left them, also after a try stopped halfway; a
+    live owner's stays, and a plan refuses an owner nothing proves while a cancel skips it."""
     workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
     task = SimpleNamespace(lifecycle=SimpleNamespace(value=owner))
     tasks, later = SimpleNamespace(task=lambda _task_id: task), CHANGED_AT + timedelta(hours=1)
@@ -360,6 +378,18 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
             active_manifest_revision=candidate,
             observed_at=later,
         )
+        entrant, others = _an_entrant(market, (panel, candidate, stopped_change.active))
+        # A published update had let the entrant in under the very same list, and another took it
+        # out again: a cancel leaves both as they are.
+        for step, (following, revision) in enumerate(
+            (((*others, entrant), candidate), (others, panel)), start=2
+        ):
+            _journal(market, following, revision, CHANGED_AT - timedelta(minutes=step))
+        bootstrap, earlier = market.universe_bootstrap(PROFILE), market.membership_events(PROFILE)
+        members, qualified = journal_members(bootstrap, earlier), fixture_digest("qualification")
+        own, foreign = _set_aside(market, panel, entrant, later)
+        _let_in(market, own, foreign, qualified, later)
+        _journal(market, (*members[1:], entrant), candidate, later, reference=qualified)
         if owner in {"UNPROVED", "AMBIGUOUS"}:  # the data door's plan proves no owner
             with pytest.raises(ValueError, match=f"membership_owner_unproved:{cycle}"):
                 live.operations.data_update.plan()
@@ -370,16 +400,194 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
         stored = live.session.task_control_registry.task(UUID(stopped_change.task_id))
         stopped = stored.model_copy(update={"failure_code": "data.truth_review_required"})
         assert holds(stopped) is (owner not in {"UNPROVED", "AMBIGUOUS"}) and not holds(stored)
+        if owner == "CANCELLED":
+            with monkeypatch.context() as dying:
+                dying.setattr(WorkspaceReadinessRepository, "save", _killed)
+                with pytest.raises(KeyboardInterrupt):
+                    restore_orphaned_membership(registry, tasks, later)
+            assert market.readiness.load(PROFILE).active_manifest_revision == candidate
         restored = restore_orphaned_membership(registry, tasks, later)
         assert holds(stopped) is (owner in {"BLOCKED", "DEFERRED"})
         again = restore_orphaned_membership(registry, tasks, later)
         active = market.readiness.load(PROFILE)
+        events = market.membership_events(PROFILE)[len(earlier) :]
+        standing = {item.quarantine_hash for item in _standing(market, panel, entrant)}
+    # Only what the entry itself had ended is set aside again, by its identity.
+    assert standing == ({own} if owner == "CANCELLED" else set()) and foreign != own
+    kinds = ["EXIT", "ENTRY"] + ["EXIT", "ENTRY"] * (owner == "CANCELLED")
+    assert [event.kind for event in events] == kinds
+    listed = members if owner == "CANCELLED" else tuple(sorted((*members[1:], entrant)))
+    assert journal_members(bootstrap, (*earlier, *events)) == listed
     expected = (panel, "RESEARCH_READY") if owner == "CANCELLED" else (candidate, record.status)
     assert (active.active_manifest_revision, active.status) == expected
     assert bool(restored) is (owner == "CANCELLED") and again == {}, restored
     if restored:
         moved = restored["restored_membership"]
         assert (moved["cycle_id"], moved["from_revision"]) == (cycle, candidate), moved
+
+
+def _an_entrant(
+    market: MarketDataRepository, revisions: Sequence[str]
+) -> tuple[str, tuple[str, ...]]:
+    """A listing that no journal member is, and the members."""
+    members = journal_members(market.universe_bootstrap(PROFILE), market.membership_events(PROFILE))
+    known = {
+        item.listing_id
+        for revision in revisions
+        for item in market.load_universe_manifest_revision(revision).listings
+    }
+    return min(known - set(members)), members
+
+
+def _changes(
+    market: MarketDataRepository,
+    following: Sequence[str],
+    revision: str,
+    at: datetime,
+    reference: str = fixture_digest("a list"),
+) -> tuple[MembershipEvent, ...]:
+    """The journal's events from its members to `following`."""
+    events = market.membership_events(PROFILE)
+    return membership_events_for_transition(
+        market_profile_id=PROFILE,
+        current_listing_ids=journal_members(market.universe_bootstrap(PROFILE), events),
+        next_listing_ids=tuple(following),
+        effective_session=membership_effective_session(
+            observed_at=at, decided_at=at, not_before=at.date()
+        ),
+        observed_at=at,
+        decided_at=at,
+        authority="qualified_source_membership",
+        reference_hash=reference,
+        manifest_revision=revision,
+        first_sequence=len(events) + 1,
+    )
+
+
+def _journal(
+    market: MarketDataRepository,
+    following: Sequence[str],
+    revision: str,
+    at: datetime,
+    **named: str,
+) -> None:
+    market.append_membership_events(_changes(market, following, revision, at, **named))
+
+
+def _panel(market: MarketDataRepository) -> PanelStateRepository:
+    return PanelStateRepository(market.database, market_data=market)
+
+
+def _standing(market: MarketDataRepository, revision: str, listing: str) -> list[ListingQuarantine]:
+    held = _panel(market).active_listing_quarantines(revision, include_profile_history=True)
+    return [item for item in held if item.listing_id == listing]
+
+
+def _set_aside(
+    market: MarketDataRepository, revision: str, entrant: str, at: datetime
+) -> tuple[str, str]:
+    """The entrant set aside for want of a base feature and for its prices: both identities."""
+    own, foreign = (
+        ListingQuarantine.create(
+            listing_id=entrant,
+            reason_codes=(reason,),
+            evidence_hash=fixture_digest(reason),
+            execution_receipt_hash=fixture_digest((reason, "receipt")),
+            recheck_after_at=at + timedelta(days=1),
+        )
+        for reason in ("BASE_FEATURE_UNAVAILABLE:x:y", "PRICE_JUMP")
+    )
+    for item in (own, foreign):
+        _panel(market).record_listing_quarantines(
+            candidate_manifest_revision=revision,
+            quarantines=(item,),
+            observed_at=at - timedelta(minutes=1),
+        )
+    return own.quarantine_hash, foreign.quarantine_hash
+
+
+def _let_in(
+    market: MarketDataRepository, own: str, foreign: str, qualified: str, at: datetime
+) -> None:
+    """At one instant the first ends by the update's own qualification, the second by another's."""
+    clear = _panel(market).clear_listing_quarantine
+    ends: tuple[tuple[str, str, QualificationDomain], ...] = (
+        (own, qualified, "BASE_FEATURES"),
+        (foreign, fixture_digest("another qualification"), "MARKET_DATA"),
+    )
+    for item, receipt, domain in ends:
+        assert clear(
+            quarantine_hash=item,
+            qualification_receipt_hash=receipt,
+            cleared_at=at,
+            qualification_domain=domain,
+        )
+
+
+@pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")
+@pytest.mark.parametrize("stop", ["before-the-journal", "before-the-bind", "begun-by-0.3.0"])
+def test_a_stop_between_an_entry_and_its_bind_is_finished_by_the_cancel(
+    stopped_change, tmp_path, stop
+):
+    """A cycle killed after it let an entrant in and before the list was active is offered its
+    cancel, which leaves the list and the entrant as they were; a second cancel finds nothing."""
+    workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
+    task = SimpleNamespace(lifecycle=SimpleNamespace(value="BLOCKED"))
+    tasks, later = SimpleNamespace(task=lambda _task_id: task), CHANGED_AT + timedelta(hours=1)
+    with _host(
+        workspace, stopped_change.binding, stopped_change.provider, stopped_change.source
+    ) as live:
+        registry, market = _registry(live), MarketDataRepository(workspace)
+        held, record = (
+            registry.cycle(stopped_change.cycle_id).request,
+            market.readiness.load(PROFILE),
+        )
+        panel, candidate = (registry.working_binds()[n].manifest_revision for n in (1, 0))
+        market.readiness.save(
+            **{k: getattr(record, k) for k in _READINESS},
+            active_manifest_id=market.load_universe_manifest_revision(panel).manifest_id,
+            active_manifest_revision=panel,
+            observed_at=later,
+        )
+        cycle = registry.admit(
+            WorkspaceMaintenanceRequest.create(
+                **{k: getattr(held, k) for k in _REQUEST},
+                membership_revision=panel,
+                requested_at=later,
+            ),
+            observed_at=later,
+        ).cycle_id
+        entrant, members = _an_entrant(market, (panel, candidate, stopped_change.active))
+        earlier, qualified = market.membership_events(PROFILE), fixture_digest("qualification")
+        says = registry.owned_by(str(stopped_change.task_id)).record_membership_work
+        named = dict(manifest_revision=candidate, observed_at=later)
+        unsaid = stop == "begun-by-0.3.0"
+        own, foreign = _set_aside(market, panel, entrant, later)
+        if not unsaid:
+            says(cycle, **named, listings=[entrant], quarantines=[own])
+        assert stopped_holder(registry, tasks) is None  # it has changed nothing yet
+        _let_in(market, own, foreign, qualified, later)
+        if stop != "before-the-journal":
+            change = _changes(market, (*members[1:], entrant), candidate, later, qualified)
+            if not unsaid:
+                says(cycle, **named, events=[item.event_hash for item in change])
+            market.append_membership_events(change)
+        if unsaid:  # that release bound and said nothing; this one resumed it, and says its own
+            registry.owned_by(str(stopped_change.task_id)).record_working_manifest(
+                cycle, **named, authority="qualified_source_membership"
+            )
+            named["observed_at"] = later + timedelta(minutes=5)
+            says(cycle, **named, listings=[entrant], quarantines=[])
+        assert stopped_holder(registry, tasks) is task
+        task.lifecycle.value = "CANCELLED"
+        restored = restore_orphaned_membership(registry, tasks, later)
+        assert restore_orphaned_membership(registry, tasks, later) == {}
+        events = market.membership_events(PROFILE)
+        assert restored["restored_membership"]["restored_revision"] == panel
+        assert journal_members(market.universe_bootstrap(PROFILE), events) == members
+        assert len(events) - len(earlier) == (0 if stop == "before-the-journal" else 4)
+        assert [item.quarantine_hash for item in _standing(market, panel, entrant)] == [own]
+        assert market.readiness.load(PROFILE).active_manifest_revision == panel
 
 
 def test_a_cycle_record_naming_another_membership_is_refused_by_name(stopped_change, tmp_path):

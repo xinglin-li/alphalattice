@@ -1,0 +1,52 @@
+{
+ "title": {
+  "en": "Testing on the companies that are left",
+  "zh": "只检验留存至今的公司"
+ },
+ "names": {
+  "en": [
+   "survivorship",
+   "delisted",
+   "today's index members"
+  ],
+  "zh": [
+   "幸存者偏差",
+   "退市",
+   "指数成分"
+  ]
+ },
+ "claim": {
+  "en": "A list of today's companies leaves out those that failed, and a price file often lacks the last, worst return of a company that was delisted.",
+  "zh": "以今天的名单回测，会漏掉已经消失的公司；行情数据还常常缺少退市公司最后一段、也是最差的一段收益。",
+  "by": [
+   "shumway97"
+  ]
+ },
+ "ignored": {
+  "en": "Whole effects appear from nothing: once the missing returns were put back, a well-known size effect on Nasdaq was gone.",
+  "zh": "可能凭空得出效应：补回缺失的收益后，纳斯达克市场上广为人知的规模效应不复存在。",
+  "by": [
+   "shumway99"
+  ]
+ },
+ "instead": {
+  "en": "Use the members of each past day, keep the companies that left, and state what is assumed for a last return that is missing.",
+  "zh": "使用过去每一日当时的成分股，保留已退出的公司，并注明缺失的最后收益如何假定。"
+ },
+ "fails": {
+  "en": "Years in which the list was recorded as it changed. For those, the members of the day are known.",
+  "zh": "名单随变动逐次记录的年份不受影响，当日成分为已知。"
+ },
+ "against": {
+  "en": "The size differs by market and by reason: the loss assumed for missing Nasdaq delistings, 55%, is an estimate for that market and those years.",
+  "zh": "影响因市场和退市原因而异：对纳斯达克缺失的退市收益假定亏损 55%，是针对该市场和当时年份的估计。",
+  "by": [
+   "shumway99"
+  ]
+ },
+ "use": [
+  "data ask",
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

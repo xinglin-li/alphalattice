@@ -1,0 +1,418 @@
+"""How a dated book could lose, and how much: from the model of its day, the prices the workspace
+holds and the record of the study it goes on from."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from datetime import date
+from math import sqrt
+from typing import Any, Final, NamedTuple
+from uuid import UUID
+
+import numpy as np
+from numpy.typing import NDArray
+
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+    beta,
+)
+from alphalattice.investment.risk_research import front as risk_desk
+from alphalattice.protocols.plugin_contract.readers import (
+    BookDay,
+    DayRanks,
+    NotHeld,
+    PriceHistory,
+    StudyRecord,
+)
+
+type Array = NDArray[np.float64]
+
+ONE_IN_TWENTY: Final = 1.6448536269514722
+"""How many of its volatilities a normal return falls below on one day in twenty."""
+TILTS: Final = {
+    "momentum": "mom_252_21",
+    "reversal": "rev_21",
+    "volatility": "vol_252",
+    "liquidity": "dollar_volume_252",
+}
+"""What a book is told to lean on, each by the factor that measures it."""
+FALL: Final = -0.10
+"""How far the index falls from a high for the stretch to be one worth telling."""
+ALIKE: Final = 0.4
+"""The mean correlation from which two groups of holdings are told as one. Half of all pairs of
+a book lie below 0.1 and one in twenty above 0.5."""
+PRICED: Final = ("beside_index", "groups", "past_falls")
+"""The parts told from the prices."""
+YEAR: Final = int(TRADING_SESSIONS_PER_YEAR)
+MONTH: Final = 21
+
+
+def answer(
+    *,
+    task_id: UUID | str,
+    book_day: Callable[[UUID | str], BookDay],
+    price_history: Callable[[Sequence[str], date], PriceHistory],
+    day_ranks: Callable[[date], DayRanks],
+    study_record: Callable[[str | None], StudyRecord],
+) -> dict[str, object]:
+    """The book's risk on its day. A part whose reader holds nothing, or too little, is left out
+    and named in `not_held` with the code that says why.
+
+    Args:
+        task_id: The dated update whose positions are weighed.
+        book_day: The Host's reader of that book beside its day's model.
+        price_history: What a dollar in each listing came to.
+        day_ranks: Where each name of the list stood on each factor.
+        study_record: What the study's model expected, and what came.
+    """
+    book = book_day(task_id)
+    at = np.flatnonzero(book.weights)
+    held, whole = _held(book, at), risk_desk.book_risk(book.model, book.weights)
+    # every published position: those the model covers, then those it does not
+    names = (*held.names, *(book.names[listing] for listing in book.uncovered))
+    weights = np.r_[held.weights, np.array([*book.uncovered.values()], dtype=np.float64)]
+
+    parts: dict[str, Callable[[], dict[str, object]]] = {
+        "tilts": lambda: {"tilts": tilts(day_ranks(book.formation), held.listings, held.weights)},
+        "model_record": lambda: {"model_record": model_record(study_record(book.study_task))},
+    }
+    said: dict[str, object] = {}
+    not_held: list[dict[str, str]] = []
+    try:  # one read for three parts, and one reason for all of them where it holds nothing
+        prices = price_history((*held.listings, *book.uncovered), book.formation)
+    except NotHeld as error:
+        not_held = [{"part": part, "reason": str(error)} for part in PRICED]
+    else:
+        parts = {
+            "beside_index": lambda: {"beside_index": beside_index(prices, weights)},
+            "groups": lambda: _together(prices, held, whole.shares[at]),
+            "past_falls": lambda: {"past_falls": past_falls(prices, weights, names)},
+        } | parts
+    for part, told in parts.items():
+        try:
+            said |= told()
+        except NotHeld as error:
+            not_held.append({"part": part, "reason": str(error)})
+    return {
+        "status": "BOOK_RISK",
+        "risk_as_of": book.formation.isoformat(),
+        "positions_for": book.entry.isoformat(),
+        **_by_the_model(book, at, whole),
+        **said,
+        "covered_weight": book.covered,
+        "uncovered": [
+            {"name": book.names[listing], "weight": weight}
+            for listing, weight in book.uncovered.items()
+        ],
+        "not_held": not_held,
+        "claim": "REPORT_ONLY_NEVER_USED_FOR_WEIGHTS",
+    }
+
+
+class Held(NamedTuple):
+    """The names the model covers and the book holds, in the model's order."""
+
+    listings: tuple[str, ...]
+    names: tuple[str, ...]
+    sectors: tuple[str, ...]
+    weights: Array
+
+
+def _held(book: BookDay, at: NDArray[np.intp]) -> Held:
+    listings = tuple(book.listings[one] for one in at)
+    return Held(
+        listings,
+        tuple(book.names[one] for one in listings),
+        tuple(book.sectors[one] for one in listings),
+        book.weights[at],
+    )
+
+
+def _by_the_model(
+    book: BookDay, held: NDArray[np.intp], whole: risk_desk.BookRisk
+) -> dict[str, object]:
+    session = sqrt(whole.variance)
+    of = np.array([book.sectors[listing] for listing in book.listings])
+    alone = np.sqrt(book.variances[held])
+    order = held[np.argsort(-whole.shares[held], kind="stable")]
+    sectors = sorted({of[at] for at in held}, key=lambda one: -float(whole.shares[of == one].sum()))
+    return {
+        "volatility_per_session": session,
+        "volatility_annualized": sqrt(whole.variance * TRADING_SESSIONS_PER_YEAR),
+        "loss_one_day_in_twenty": ONE_IN_TWENTY * session,
+        "shared_share": whole.systematic / whole.variance,
+        "companies": len(held),
+        "as_many_as": (float(np.abs(book.weights[held]) @ alone) / session) ** 2,
+        "sectors": [
+            {
+                "sector": one,
+                "weight": float(book.weights[of == one].sum()),
+                "share": float(whole.shares[of == one].sum()),
+            }
+            for one in sectors
+        ],
+        "holdings": [
+            {
+                "listing_id": book.listings[at],
+                "name": book.names[book.listings[at]],
+                "sector": str(of[at]),
+                "weight": float(book.weights[at]),
+                "share": float(whole.shares[at]),
+            }
+            for at in order
+        ],
+    }
+
+
+def _last_year(prices: PriceHistory) -> slice:
+    """The sessions of the last year, where there are more than a month of them."""
+    if len(prices.sessions) <= MONTH:
+        raise NotHeld("book_risk.prices_too_few")
+    return slice(-(YEAR + 1), None)
+
+
+def beside_index(prices: PriceHistory, weights: Array) -> dict[str, object]:
+    """How the holdings moved beside the index over the last year, on each session one of them has
+    a price for."""
+    year = _last_year(prices)
+    index = prices.index[year][1:] / prices.index[year][:-1] - 1.0
+    ours = _daily(prices.worth[year], weights)
+    both = np.isfinite(ours)
+    moved = beta(ours[both], index[both]) if both.sum() > MONTH else None
+    if moved is None:
+        raise NotHeld("book_risk.prices_too_few")
+    return {
+        "since": prices.sessions[year][0].isoformat(),
+        "beta": moved,
+        "index_volatility_annualized": float(
+            np.std(index, ddof=1) * sqrt(TRADING_SESSIONS_PER_YEAR)
+        ),
+    }
+
+
+def _together(prices: PriceHistory, held: Held, shares: Array) -> dict[str, object]:
+    known, tie = _ties(prices.worth[_last_year(prices)][:, : len(held.listings)])
+    return {
+        "groups": groups(known, tie, held, shares),
+        "closest": _closest(known, tie, held.names),
+    }
+
+
+def _ties(worth: Array) -> tuple[NDArray[np.intp], Array]:
+    """The columns with a price at every session that moved at all, and the correlation of each
+    of them with each other."""
+    came = worth[1:] / worth[:-1] - 1.0
+    known = np.flatnonzero(np.isfinite(came).all(axis=0) & (np.ptp(came, axis=0) > 0))
+    if len(known) < 2:
+        return known, np.ones((len(known), len(known)))
+    return known, np.asarray(np.corrcoef(came[:, known], rowvar=False))
+
+
+def _closest(
+    known: NDArray[np.intp], tie: Array, names: Sequence[str], few: int = 3
+) -> dict[str, dict[str, float]]:
+    """The few names each one moved closest with, each with its correlation."""
+    told = {}
+    for row, at in enumerate(known):
+        near = [other for other in np.argsort(-tie[row], kind="stable") if other != row][:few]
+        told[names[at]] = {names[known[other]]: round(float(tie[row, other]), 3) for other in near}
+    return told
+
+
+def groups(known: NDArray[np.intp], tie: Array, held: Held, shares: Array) -> list[dict[str, Any]]:
+    """The holdings that moved together over a year, the largest share of risk first.
+
+    Starting from each name alone, the two groups whose names move most alike, by the mean of
+    their correlations, become one while that mean is `ALIKE` or more. A name without a price at
+    every session, and one that moved with no other, is in none.
+
+    Args:
+        known: Which holdings have a price at every session.
+        tie: The correlation of each of those with each other.
+        held: The holdings.
+        shares: Each holding's part of the book's risk.
+    """
+    members, size, between = [[at] for at in range(len(known))], np.ones(len(known)), tie.copy()
+    np.fill_diagonal(between, -np.inf)
+    while len(members) > 1:
+        mean = between / np.multiply.outer(size, size)
+        one, other = sorted(np.unravel_index(int(np.argmax(mean)), mean.shape))
+        if mean[one, other] < ALIKE:
+            break
+        members[one] += members.pop(int(other))
+        size[one] += size[other]
+        between[one] += between[other]
+        between[:, one] = between[one]
+        between[one, one] = -np.inf
+        size = np.delete(size, other)
+        between = np.delete(np.delete(between, other, axis=0), other, axis=1)
+    told: list[dict[str, Any]] = []
+    for group in members:
+        if (many := len(group)) < 2:
+            continue
+        own = known[group]
+        own = own[np.argsort(-held.weights[own], kind="stable")]
+        inside: dict[str, float] = {}
+        for at in own:
+            inside[held.sectors[at]] = inside.get(held.sectors[at], 0.0) + float(held.weights[at])
+        told.append(
+            {
+                "names": [held.names[at] for at in own],
+                "sectors": dict(sorted(inside.items(), key=lambda one: -one[1])),
+                "weight": float(held.weights[own].sum()),
+                "share": float(shares[own].sum()),
+                "moves_alike": float((tie[np.ix_(group, group)].sum() - many) / many / (many - 1)),
+            }
+        )
+    return sorted(told, key=lambda one: -one["share"])
+
+
+def _daily(worth: Array, weights: Array) -> Array:
+    """Each session's return of these weights, the rest in cash. A name without a price at both
+    ends came to what the others did on average; NaN on a session none has."""
+    came = worth[1:] / worth[:-1] - 1.0
+    known = np.isfinite(came)
+    priced = known @ weights
+    ours = np.where(known, came, 0.0) @ weights * weights.sum()
+    return np.divide(ours, priced, out=np.full(len(came), np.nan), where=priced > 0)
+
+
+def past_falls(
+    prices: PriceHistory, weights: Array, names: Sequence[str]
+) -> list[dict[str, object]]:
+    """Today's holdings bought at the start of each bad stretch and held to its end, oldest first:
+    each fall of the index from a high by a tenth or more, and the holdings' own worst month of
+    the last year, which stands for a fall it shares days with.
+
+    Args:
+        prices: What a dollar in each listing, and in the index, came to.
+        weights: The holdings' weights, one for each of its columns; what is left of one is cash.
+        names: Their names, in the same order.
+    """
+    spans = [(*fall, "INDEX_FALL") for fall in _falls(prices.index)]
+    first = max(0, len(prices.sessions) - YEAR)
+    month = [
+        _held_through(prices.worth, weights, at, at + MONTH)[0]
+        for at in range(first, len(prices.sessions) - MONTH)
+    ]
+    if month and np.isfinite(month).any():
+        start = first + int(np.nanargmin(month))
+        spans = [each for each in spans if each[1] < start or each[0] > start + MONTH]
+        spans.append((start, start + MONTH, "WORST_MONTH_OF_THE_YEAR"))
+    told = []
+    for start, end, kind in sorted(spans):
+        ours, priced = _held_through(prices.worth, weights, start, end)
+        if np.isfinite(ours):
+            told.append(
+                {
+                    "kind": kind,
+                    "from": prices.sessions[start].isoformat(),
+                    "to": prices.sessions[end].isoformat(),
+                    "book": ours,
+                    "index": float(prices.index[end] / prices.index[start] - 1.0),
+                    "path": _path(prices, weights, start, end),
+                    "without_a_price": [
+                        {"name": name, "weight": float(weight)}
+                        for name, weight, known in zip(names, weights, priced, strict=True)
+                        if not known
+                    ],
+                }
+            )
+    return told
+
+
+def _held_through(
+    worth: Array, weights: Array, start: int, end: int
+) -> tuple[float, NDArray[np.bool_]]:
+    """What the book came to, and which names have a price at both ends. The others are given what
+    these came to on average, and the book's cash nothing."""
+    came = worth[end] / worth[start] - 1.0
+    known = np.isfinite(came)
+    share = float(weights[known].sum())
+    ours = float(came[known] @ weights[known]) / share * float(weights.sum()) if share else np.nan
+    return ours, known
+
+
+def _path(prices: PriceHistory, weights: Array, start: int, end: int) -> dict[str, list[Any]]:
+    """What the same names, and the index, had come to by each session of a stretch. A session a
+    name has no price on keeps its last one."""
+    span = slice(start, end + 1)
+    known = np.isfinite(prices.worth[start]) & np.isfinite(prices.worth[end])
+    worth, held = prices.worth[span][:, known], weights[known]
+    rows = np.where(np.isfinite(worth), np.arange(len(worth))[:, None], 0)
+    whole = np.take_along_axis(worth, np.maximum.accumulate(rows, axis=0), axis=0)
+    ours = (whole / whole[0] - 1.0) @ held / held.sum() * weights.sum()
+    return {
+        "sessions": [day.isoformat() for day in prices.sessions[span]],
+        "book": ours.round(5).tolist(),
+        "index": (prices.index[span] / prices.index[start] - 1.0).round(5).tolist(),
+    }
+
+
+def _falls(index: Array) -> list[tuple[int, int]]:
+    """The high and the low of each fall by `FALL` or more, a fall ending where a high is met
+    again."""
+    found, high, low = [], 0, 0
+    for at in range(1, len(index) + 1):
+        if at == len(index) or index[at] >= index[high]:
+            if index[low] / index[high] - 1.0 <= FALL:
+                found.append((high, low))
+            high = low = at
+        elif index[at] < index[low]:
+            low = at
+    return found
+
+
+def tilts(day: DayRanks, listings: Sequence[str], weights: Array) -> list[dict[str, Any]]:
+    """The book's mean rank on each measure beside the list's plain mean, a rank being a name's
+    place from 0 to 1 inside its own Sector."""
+    place = {listing: at for at, listing in enumerate(day.listings)}
+    rows = np.array([place.get(listing, -1) for listing in listings])
+    told = []
+    for measure, factor in TILTS.items():
+        if factor not in day.factors:
+            continue
+        ranks = day.ranks[:, day.factors.index(factor)]
+        own = np.where(rows >= 0, ranks[rows], np.nan)
+        known = np.isfinite(own)
+        if share := float(weights[known].sum()):
+            told.append(
+                {
+                    "measure": measure,
+                    "factor": factor,
+                    "book": float(own[known] @ weights[known]) / share,
+                    "list": float(np.nanmean(ranks)),
+                }
+            )
+    return told
+
+
+def model_record(record: StudyRecord) -> dict[str, object]:
+    """What the model expected of the study's own book against what came, over its last 60 and
+    250 sessions, and each session of the shorter one: what it came to, and the loss the model gave
+    one day in twenty to pass."""
+    line = -ONE_IN_TWENTY * record.expected
+    beyond = record.came < line
+    last = slice(-60, None)
+    return {
+        "through": record.sessions[-1].isoformat(),
+        "spans": [
+            {
+                "sessions": len(record.came[-many:]),
+                "expected_volatility_annualized": float(
+                    np.sqrt(np.mean(record.expected[-many:] ** 2) * TRADING_SESSIONS_PER_YEAR)
+                ),
+                "came_volatility_annualized": float(
+                    np.std(record.came[-many:], ddof=1) * sqrt(TRADING_SESSIONS_PER_YEAR)
+                ),
+                "days_beyond_the_loss": int(beyond[-many:].sum()),
+                "days_beyond_expected": len(record.came[-many:]) / 20,
+            }
+            for many in (60, 250)
+        ],
+        "days": {
+            "sessions": [day.isoformat() for day in record.sessions[last]],
+            "came": record.came[last].round(5).tolist(),
+            "loss_line": line[last].round(5).tolist(),
+        },
+    }

@@ -90,7 +90,7 @@ attributes:
   stability: development
 - key: failure_code
   type: string
-  brief: The product refusal code.
+  brief: The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds the flag or argument by our name for it, or `unknown`, never what was typed.
   stability: development
 - key: source
   type: string
@@ -175,6 +175,8 @@ spans:
   - ref: command
     requirement_level: required
   - ref: exit_code
+    requirement_level: recommended
+  - ref: failure_code
     requirement_level: recommended
   - ref: unattributed
     requirement_level: recommended

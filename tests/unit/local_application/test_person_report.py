@@ -707,6 +707,24 @@ def test_nothing_disputed_and_no_exit_are_said_plainly():
     assert "Exits" not in text
 
 
+@pytest.mark.proves("local_application.a_dated_reports_first_screen_is_one_plain_value")
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        pytest.param("en", "2026-12-17 16:05, New York time", id="english"),
+        pytest.param("zh", "\u7ebd\u7ea6\u65f6\u95f4 2026-12-17 16:05", id="chinese"),
+    ],
+)
+def test_the_page_says_to_when_filings_were_read(language, said):
+    """The hour the review's filings were read to stands on its page, by the market's clock."""
+    snapshot, reading = _snapshot(), replace(READING, language=language)
+    review = snapshot["sections"]["evidence_cro"]["value"]["review"]
+    review["dossier"]["evidence_as_of"] = "2026-12-17T21:05:00Z"
+    told = first_screen(snapshot, reading).answer()["read_to"]
+    assert said in told and told in _text(person_page(snapshot, RECORD, reading))
+    assert first_screen(_without("committee and review"), reading).answer()["read_to"] == ""
+
+
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_each_late_state_is_its_own_mark():
     """An entry whose open has passed and evidence that has expired are said beside the title."""
@@ -1440,6 +1458,37 @@ def test_the_schedules_own_line_is_said_in_the_pages_language_and_only_when_owed
     chinese = _text(person_page(snapshot, RECORD, Reading(language="zh", companies=NAMES)))
     assert all(bound in page for page in (footer, chinese) for bound in ("10", "2%"))
     assert "已恢复" in chinese and line not in chinese
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_a_day_the_index_changed_names_who_moved_and_what_it_did(language):
+    """The companies by name, and either that the day kept the list it had, or the two days the
+    change was read on and the day of the person's yes; what was sold for it is named on the day
+    that sells it, and the evening before says it applies from the next day."""
+    reading = Reading(language=language, companies=NAMES)
+    change = {
+        "joined": {"NEW": "Newcomer"},
+        "left": {"GLT": ""},
+        "read_on": ["2026-12-21"],
+        "sold": [],
+        "state": "WAITS",
+    }
+
+    def said(**more):
+        page = person_page(_snapshot() | {"index_changes": [change | more]}, RECORD, reading)
+        return unescape(page.partition("<footer><p>")[2].partition("</p>")[0])
+
+    waits = said()
+    assert "Newcomer" in waits and "GLT" in waits and "21" not in waits
+    of = {"read_on": ["2026-12-21", "2026-12-22"], "yes_at": "2026-11-03T15:00:00+00:00"}
+    taken, applied = said(state="TAKEN", **of), said(state="APPLIED", sold=["GLT"], **of)
+    chinese = ("12 月 21 日", "12 月 22 日", "11 月 3 日")
+    days = chinese if language == "zh" else ("Dec 21", "Dec 22", "Nov 3")
+    assert all(day in page for day in days for page in (taken, applied))
+    assert (taken.count("GLT"), applied.count("GLT")) == (1, 2)
+    alone = said(state="APPLIED", **of)
+    assert taken.startswith(alone) and len(taken) > len(alone)
 
 
 @pytest.mark.proves("local_application.a_dated_report_keeps_codes_to_its_full_record")

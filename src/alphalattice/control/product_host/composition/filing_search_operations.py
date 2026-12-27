@@ -14,8 +14,8 @@ import json
 import os
 import shutil
 import time
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Mapping
+from contextlib import suppress
 from datetime import datetime, timedelta
 from functools import partial
 from itertools import islice
@@ -30,7 +30,6 @@ from alphalattice.evidence.alternative_evidence.contracts import (
     SecIssuerRegistrySnapshot,
 )
 from alphalattice.evidence.alternative_evidence.sources import filing_search as sec
-from alphalattice.evidence.alternative_evidence.sources.admission import admit_workspace_source
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.failure_codes import public_failure
@@ -105,7 +104,7 @@ def _search(
     if search is None or not search.done:
         # Read before the source is taken: the Host's owners are never asked for while it is held.
         held = None if (review := operations.review) is None else review.registry
-        with _source(operations) as source:
+        with operations.sec_source() as source:
             # Another call may have read on before this one had the source.
             search = standing() or _begun(held, source, question, tickers, now)
             if len(search.companies) > sec.MAXIMUM_COMPANIES:
@@ -127,27 +126,6 @@ def _search(
                 "next_requests": {"again": again},
             }
     return _found(search)
-
-
-@contextmanager
-def _source(operations: PortfolioResearchOperations) -> Iterator[SecEdgarSource]:
-    """The official SEC source as this workspace's consent and network control admit it: the
-    review's own where Evidence is installed, else one opened for this call."""
-    review, fixed = operations.review, operations.official_source
-    if fixed is None and review is not None and review.official_source is not None:
-        with review.lent_source() as source:
-            yield source
-        return
-    admission = fixed or admit_workspace_source(
-        operations.workspace_session.workspace, clock=operations.goals.clock
-    )
-    if admission.source is None or admission.refusal_code is not None:
-        raise ValueError("evidence_search.source_not_open")
-    try:
-        yield admission.source
-    finally:
-        if fixed is None:
-            admission.source.close()  # with its campaign's ownership
 
 
 def _listed(workspace: Path, named: object) -> tuple[str, ...]:
@@ -342,7 +320,7 @@ def _quote(
     }
     withdrawn = []
     if unread := [one for one in asked if one in answered and one not in words]:
-        with _source(operations) as source:
+        with operations.sec_source() as source:
             before = search = _held(
                 folder, search_id
             )  # as the last call that had the source left it

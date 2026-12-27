@@ -31,6 +31,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.calibration impo
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
+    PortfolioEntryBook,
     PortfolioUpdatePublication,
     advance_decision_state,
     continue_issued_observations,
@@ -40,6 +41,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     source_revision_impact,
     transition_decision_checkpoint,
     verify_issued_continuation,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
     FrozenHistoricalBookRecipe,
@@ -581,6 +585,7 @@ def test_axis_transition_settles_sealed_intent_before_reindexing(numerical):
     assert old.model_dump_json() == original
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_name_nobody_traded_is_neither_bought_nor_sold")
 def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(numerical):
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         settle_entry,
@@ -637,6 +642,26 @@ def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(
     )
     assert expected.entry.weights[chosen] > 0 == missed.entry.weights[chosen]
     assert missed.missed_executions == expected.missed_executions + 1
+
+    def quoted(names, **bar):  # a bar with a price and no volume: nobody traded it
+        bars = tuple(
+            replace(v, **{"volume": 0, **bar})
+            if v.session_date == full_entry.through and v.listing_id in names
+            else v
+            for v in full_entry.bars
+        )
+        observed = LocalQAMarketSnapshot.create(**_fields_without_hash(full_entry, bars=bars))
+        return settle_entry(checkpoint=n.checkpoint, proposal=full, observed=observed)
+
+    sold = int(np.argmin(np.subtract(expected.entry.weights, expected.pretrade_weights)))
+    axis = n.checkpoint.ordered_listing_ids
+    quiet = quoted((axis[sold], stopped))
+    assert quiet.entry.weights[sold] == expected.pretrade_weights[sold] > 0
+    assert quiet.entry.weights[chosen] == 0
+    assert quiet.missed_executions == expected.missed_executions + 2
+    for names, fault in ((axis[sold], {"open": 0.0}), (axis, {})):  # unread, or nobody at all
+        with pytest.raises(ValueError, match="held_return_missing"):
+            quoted(names, **fault)
 
 
 def _stopped_after(n, index, listing, last, *, back=None):
@@ -919,6 +944,44 @@ def test_checkpoint_input_epoch_and_pending_guards(numerical, monkeypatch):
         PortfolioUpdatePublication.model_validate(raw)
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_files_running_book_is_never_opened_as_a_model")
+def test_the_ledger_opens_a_running_book_of_either_kind_as_its_own(numerical, tmp_path):
+    """One reader gives back a model's checkpoint or a file's, each as it was sealed; a reader of
+    models finds no model under a file's name."""
+    models = numerical.checkpoint
+    book = models.initial_book
+    files = PortfolioFileCheckpoint.create(
+        activated_at=NOW,
+        strategy_id="trend-half",
+        name="The stronger half",
+        file_hash=fixture_digest("file"),
+        entry=str(uuid4()),
+        opening_hash=fixture_digest("run"),
+        universe="us-current-index-research",
+        parts=1,
+        largest_name=1.0,
+        ordered_listing_ids=models.ordered_listing_ids,
+        listing_labels=models.listing_labels,
+        initial_book=PortfolioEntryBook.create(
+            schedule=book.schedule,
+            next_position=book.next_position,
+            weights=book.weights,
+            cash=book.cash,
+            sleeves=(book.weights,),
+            part_cash=(book.cash,),
+        ),
+        source_hashes=(fixture_digest("run"),),
+    )
+    store = PortfolioLedgerStore.for_workspace(tmp_path)
+    for value in (models, files):
+        store.publish_decision_checkpoint(value)
+        found = store.load_running_book(value.content_hash)
+        assert (type(found), found) == (type(value), value)
+    assert store.load_decision_checkpoint(models.content_hash) == models
+    with pytest.raises(ContentAddressedStoreError, match="artifact_missing"):
+        store.load_decision_checkpoint(files.content_hash)
+
+
 @pytest.mark.parametrize(
     "lookup", ["publication-name", "content-hash", "legacy-before-review-name", "missing"]
 )
@@ -1097,11 +1160,12 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         plan_hash="today",
         source_snapshot_hash=published.content_hash,
         observed_through=published.through,
+        pending_proposal=None,
     )
     app._load_plan = plans.__getitem__
     monkeypatch.setattr(
         store,
-        "load_decision_checkpoint",
+        "load_running_book",
         lambda _: SimpleNamespace(history_hash="history", content_hash="checkpoint"),
         raising=False,
     )
@@ -1117,7 +1181,7 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         app.verify_continued_market(today, previous)
         assert len(heads) == 2, heads
         branch = advancement._branch(
-            SimpleNamespace(parent_hash="previous", target=published.through)
+            SimpleNamespace(parent_hash="previous", target=published.through, file_hash=None)
         )
     assert branch == (value,)
     assert len(heads) == len(set(heads)) == 4, heads

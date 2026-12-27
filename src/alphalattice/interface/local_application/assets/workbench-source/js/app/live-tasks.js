@@ -184,7 +184,7 @@ const LiveTasks = (() => {
     const [id,key,remedy]=JSON.parse(value);
     S.busy=true;
     try {
-      const view=await Data.read('/api/tasks/recovery?'+new URLSearchParams({task_id:id}));
+      const view=await Data.read('/api/tasks/recovery?'+new URLSearchParams({task_id:id}),false,true);
       S.confirming={kind:'remedy',id,key,remedy,version:view.task_record_hash};
       openDialog(t('Task · explicit confirmation'),t(REMEDY_WORDS[remedy] || codeWords(remedy)),
         html`<div class="tp-confirm"><p>${t('The Host performs this remedy on the Task version shown ({version}) and records the attempt with the incident; a Task that moved first is shown again, and nothing is sent.',{version:short(view.task_record_hash)})}</p></div>`,
@@ -201,7 +201,7 @@ const LiveTasks = (() => {
       S.remedy={key,replan:body.status==='REPLAN_OFFERED' && Boolean(body.next_requests?.replan),words:body.status==='REPLAN_OFFERED' ? t(body.next_requests?.replan ? 'Declare it again: preview its plan here, then confirm the work it admits.' : 'Declare it again from its draft; its owner plans the work again.') : t('Attempt {n}: {outcome}; the Task is now {state}.',{n:a.ordinal ?? '',outcome:codeWords(a.disposition || ''),state:codeWords(a.lifecycle_after || '')})};
       notify('Remedy sent');
     } catch(e) { S.remedy={key,words:e.message}; }
-    finally { S.busy=false; await refresh(); }
+    finally { S.busy=false; paint(); await refresh(); }
   }
   /* a Task's re-PLAN as its owner binds it (`next_requests.replan`: the preview's operation and
    * the retained declaration, never a default) -- previewed here through the session's route for that operation, which
@@ -245,7 +245,7 @@ const LiveTasks = (() => {
       const answer=await (Data.posts(operation) ? Data.post(Data.route(operation),fields) : Data.readShared(Data.route(operation)+'?'+new URLSearchParams(Object.entries(fields).map(([k,v])=>[k,typeof v==='object' ? JSON.stringify(v) : String(v)]))));
       offerAdmissions(id,operation,answer,'preview');
     } catch(e) {
-      if(!id) openDialog(t('Portfolio controls'),t('Not done'),html`${refusal(e.body || {detail:e.message})}${prerequisiteWays(e.body?.next_requests)}`);
+      if(!id) openDialog(t('Portfolio controls'),unsettled(e.body?.refused,t('Not done')),html`${refusal(e.body || {detail:e.message})}${prerequisiteWays(e.body?.next_requests)}`);
       else S.replanRefused={id,code:e.body?.failure_code || String(e.message).split(':')[0],detail:e.body?.detail || ''};
     }
     finally { S.busy=false; paint(); }
@@ -261,7 +261,7 @@ const LiveTasks = (() => {
       else if(admissionsOf(b,operation).length) offerAdmissions(p.id,operation,b,'next'); // consent given: its run is the next press
       else notify('Answered without a Task');
     } catch(e) { S.replanRefused={id:p.id,code:e.body?.failure_code || String(e.message).split(':')[0],detail:e.body?.detail || ''}; }
-    finally { S.busy=false; await refresh(); }
+    finally { S.busy=false; paint(); await refresh(); }
   }
   /* The run's one body: the truth line, the summary line, the cause and the next action
    * beside it, the steps, the receipt, the log, the guardian's line. */
@@ -351,6 +351,8 @@ const LiveTasks = (() => {
   /* One read for the selected Task: the recovery view carries the same STATUS block every
    * reader receives, at the same moment, beside the owners' explanation. */
   const readView=(id)=>Data.readShared('/api/tasks/recovery?'+new URLSearchParams({task_id:id}));
+  // What a press begins with waits for no Host. A confirmed one is carried through wherever the reader goes; a preview ends with its page.
+  const readPressed=(id)=>Data.readShared('/api/tasks/recovery?'+new URLSearchParams({task_id:id}),false,undefined,true);
   const readStatus=(id)=>Data.readShared('/api/status?'+new URLSearchParams({task_id:id}));
   // a read the page can do without (the guardian, the incidents, the selected Task's STATUS): its failure
   // leaves its facts out (ST7), never the list
@@ -458,7 +460,7 @@ const LiveTasks = (() => {
       const entries = [];
       for (const task of tasks) {
         readingTask = task;
-        const view = await readView(task.task_id), action = view.actions.find(a => a.action === 'CANCEL');
+        const view = await readPressed(task.task_id), action = view.actions.find(a => a.action === 'CANCEL');
         if (!Data.navigationCurrent(intent)) return;
         if (view.status.task_id === view.task_id && view.status.task_record_hash === view.task_record_hash) Data.mergeTasks([{...view.status, attention: view.attention}]);
         if (!unrecoverable(view) || !action?.available) throw Error(action?.reason || 'The task no longer admits this action. Refresh its status.');
@@ -476,7 +478,7 @@ const LiveTasks = (() => {
     S.confirming = null; S.busy = true; S.closureFailures = []; closeDialog();
     for (const {id, version} of entries) {
       try {
-        const current = await readView(id), action = current.actions.find(a => a.action === 'CANCEL');
+        const current = await readPressed(id), action = current.actions.find(a => a.action === 'CANCEL');
         if (current.task_record_hash !== version || !unrecoverable(current) || !action?.available) {
           S.closureFailures.push({task_id: id, reason: t('Not sent: the Task changed since you reviewed it and is now {state} (version {version}). Review it again.', {state: codeWords(current.lifecycle), version: short(current.task_record_hash)})});
           continue;
@@ -484,6 +486,7 @@ const LiveTasks = (() => {
         await Data.post('/api/cancel', {task_id: id, expected_task_hash: version});
       } catch(e) { S.closureFailures.push({task_id: id, code: e.body?.failure_code || e.body?.refused || '', reason: e.body?.detail || e.message}); }
     }
+    paint(); // what was answered is said before anything is read again
     try { await refresh(); await Data.refreshDecisions(); await Data.refreshHistory(); }
     catch(e) { S.closureFailures.push({task_id: entries[0].id, code: e.body?.failure_code || e.body?.refused || '', reason: e.body?.detail || e.message}); }
     finally { S.busy = false; paint(); }
@@ -495,7 +498,7 @@ const LiveTasks = (() => {
     if(S.busy) return;
     S.busy=true;
     try {
-      const view=await Data.read('/api/tasks/recovery?'+new URLSearchParams({task_id:id}));
+      const view=await Data.read('/api/tasks/recovery?'+new URLSearchParams({task_id:id}),false,true);
       const action=view.actions.find(a=>a.action===ACTIONS[kind]);
       if(!action?.available) throw Error(action?.reason || 'The task no longer admits this action. Refresh its status.');
       S.confirming={kind,id,version:view.task_record_hash,lifecycle:view.lifecycle};
@@ -516,12 +519,12 @@ const LiveTasks = (() => {
     const {kind,id,version}=S.confirming; S.confirming=null;S.busy=true;closeDialog();
     let renew=null, outcome='not-sent';
     try {
-      const current=await readView(id);
+      const current=await readPressed(id);
       const action=current.actions.find(a=>a.action===ACTIONS[kind]);
       if(current.task_record_hash!==version || !action?.available) renew=current;
       else {
         try { const body=await Data.post(kind==='cancel' ? '/api/cancel' : '/api/recover',{task_id:id,expected_task_hash:version}); outcome='sent'; if(S.selected===id) { S.settling=true; if(body.lifecycle) S.record={...S.record,...body}; } }
-        catch(e) { if(String(e.message).includes('local_application.confirmation_stale')) { outcome=e.body?.refused_at==='TASK_CONTROL' ? 'refused-at-owner' : 'refused-at-entry'; renew=await readView(id); } else throw e; }
+        catch(e) { if(String(e.message).includes('local_application.confirmation_stale')) { outcome=e.body?.refused_at==='TASK_CONTROL' ? 'refused-at-owner' : 'refused-at-entry'; renew=await readPressed(id); } else throw e; }
       }
       await refresh();
       if(outcome==='sent' && kind==='recover' && S.selected===id && S.view && STALE_AT_OWNER.has(S.view.worker_failure?.code || '') && S.view.lifecycle!=='RUNNING' && S.view.lifecycle!=='SUCCEEDED') { outcome='refused-at-task-control'; renew=S.view; }

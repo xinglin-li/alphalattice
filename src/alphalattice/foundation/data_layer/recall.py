@@ -17,7 +17,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import alphalattice.foundation.data_layer.knowledge as knowledge
 from alphalattice.capabilities.data.errors import DataError
@@ -73,6 +73,9 @@ _BODY: Final = (
     "SELECT t.text FROM knowledge_source_version v JOIN event_text t ON t.seq = v.body_seq"
     " WHERE v.source_id = ? AND v.version = ?"
 )
+
+type ClosedHalf = Literal["NOT_INSTALLED", "NOT_READABLE", "NOT_IN_TIME"]
+"""Why a recall cannot search by meaning at once."""
 
 _guard = threading.Lock()
 _held: dict[str, Any] = {}
@@ -207,14 +210,31 @@ class ReferenceIndex:
     reused: int
 
 
+def _declared(log: HostLog) -> dict[str, Any]:
+    """The log's store with the recipe and the model its chunks are kept under, none opened."""
+    from alphalattice.capabilities.knowledge import model_store  # lazy: the setup's pack owner
+
+    store = KnowledgeStore(log)
+    model = {
+        "manifest": _manifest(model_store.RETRIEVAL_STORE_PACKS[0]),
+        "dimension": 512,
+        "precision": PRECISION,
+    }
+    return {
+        "log": log,
+        "store": store,
+        "recipe_id": store.recipe(_recipe()),
+        "model_id": store.model(**model),
+        "model": model,
+    }
+
+
 def _hold(log: HostLog) -> dict[str, Any]:
     """The held log's store, recipe, model and model sessions, made at its first search and held
     only once whole. With a pack not installed it holds no model sessions and names the missing
     half (`missing`); every search while it does reads both packs again through their owner
     (`_packs`), as a fresh Host would, so a pack become unreadable is refused by name whatever
     its peer's state, and the packs once installed open the model sessions."""
-    from alphalattice.capabilities.knowledge import model_store  # lazy: the setup's pack owner
-
     if _held.get("missing") is not None:
         packs = _packs()  # refuses an unreadable pack by name
         if isinstance(packs, str):
@@ -224,16 +244,7 @@ def _hold(log: HostLog) -> dict[str, Any]:
     if _held.get("log") is not log:
         _drop()
         packs = _packs()
-        manifest = _manifest(model_store.RETRIEVAL_STORE_PACKS[0])
-        store = KnowledgeStore(log)
-        recipe_id = store.recipe(_recipe())
-        made: dict[str, Any] = {
-            "log": log,
-            "store": store,
-            "recipe_id": recipe_id,
-            "model_id": store.model(manifest, dimension=512, precision=PRECISION),
-        }
-        made["model"] = {"manifest": manifest, "dimension": 512, "precision": PRECISION}
+        made = _declared(log)
         if isinstance(packs, str):
             made.update(encoder=None, reranker=None, missing=packs)
         else:
@@ -281,6 +292,13 @@ def _search(log: HostLog, root: Path) -> tuple[HybridSearch, str | None]:
         store, vectors, held["encoder"], held["reranker"], _body(store, root / "blobs")
     )
     return search, held["missing"]
+
+
+def _words(log: HostLog, root: Path) -> HybridSearch:
+    """The full-text half of the log's recall by itself, as its index stands."""
+    made = _declared(log)
+    store, recipe_id = made["store"], made["recipe_id"]
+    return HybridSearch(store, NoVectors(recipe_id), None, None, _body(store, root / "blobs"))
 
 
 def index_references(
@@ -432,23 +450,29 @@ def recall(
     cutoff_us: int,
     superseded: bool | None = False,
     limit: int = 5,
+    words_alone: bool = False,
 ) -> tuple[tuple[Recollection, ...], str | None]:
     """The experiences in `workspace` as known at `cutoff_us` best by the memory score among the
     fused order's best 20 (the default path calls no cross-encoder), each with its
     trials (the trial its note is on, or each one its review task reviewed). An experience with a
     fact that no longer stands comes after every current one, its marks named. Beside them, the
-    words naming the vector half when its model is not installed (None when both halves ran)."""
-    with _guard:
-        search, missing = _search(log, root)
-        found = search.retrieve(
-            query,
-            language="zh" if _HAN.search(query) else "en",
-            workspace=workspace,
-            cutoff_us=cutoff_us,
-            kind="experience",
-            superseded=superseded,
-            limit=CANDIDATES,
-        )
+    words naming the vector half when its model is not installed (None when both halves ran).
+    `words_alone` reads the full-text half as its index stands: it brings no experience in and
+    opens no model."""
+    ask: dict[str, Any] = {
+        "language": "zh" if _HAN.search(query) else "en",
+        "workspace": workspace,
+        "cutoff_us": cutoff_us,
+        "kind": "experience",
+        "superseded": superseded,
+        "limit": CANDIDATES,
+    }
+    if words_alone:
+        found, missing = _words(log, root).retrieve(query, **ask), None
+    else:
+        with _guard:
+            search, missing = _search(log, root)
+            found = search.retrieve(query, **ask)
     sources = dict.fromkeys(hit.hit.source_id for hit in found.hits)
     trials = {source: tuple(row[0] for row in log.read(_TRIALS, (source,))) for source in sources}
     pairs = sorted({(hit.hit.source_id, int(hit.hit.version)) for hit in found.hits})
@@ -459,6 +483,40 @@ def recall(
     return ordered(
         found.hits, known, verdicts, trials, stale, cutoff_us=cutoff_us, limit=limit
     ), missing
+
+
+def behind(log: HostLog, *, embedded: bool) -> int:
+    """How many experiences the next search has to bring in first: to chunk, and to embed too
+    where it searches by meaning (`embedded`)."""
+    made = _declared(log)
+    due = log.read(_DUE, (made["recipe_id"], made["model_id"], False, embedded))
+    return len(due)
+
+
+def missing_half(log: HostLog) -> ClosedHalf | None:
+    """Why this log's next recall would not search by meaning at once, and None when it would.
+    `NOT_IN_TIME` is a model that is installed and not open yet, which takes most of a second."""
+    if _held.get("log") is log and _held.get("legacy_experiences_checked"):
+        return None  # opened, and every review saved until then embedded
+    try:
+        return "NOT_INSTALLED" if isinstance(_packs(), str) else "NOT_IN_TIME"
+    except DataError:
+        return "NOT_READABLE"
+
+
+def bring_in(log: HostLog, root: Path) -> None:
+    """Bring the words of every experience not yet searchable into the index; opens no model."""
+    made = _declared(log)
+    _catch_up(made["store"], made["recipe_id"], made["model_id"], None, root / "blobs")
+
+
+def make_ready(log: HostLog, root: Path) -> None:
+    """Bring every experience in, by its words and then, where the models can be read, by its
+    meaning, which opens them."""
+    bring_in(log, root)
+    if missing_half(log) in (None, "NOT_IN_TIME"):
+        with _guard:
+            _search(log, root)
 
 
 def ordered(

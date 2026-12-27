@@ -10,6 +10,7 @@ from typing import NamedTuple, Protocol
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
+from .active_metrics import beta, downside_deviation, information_ratio, sample_deviation
 from .contracts import (
     DEFAULT_REPORTING_COST_BPS,
     FloatArray,
@@ -52,7 +53,8 @@ class PortfolioEconomicMetricSet(BaseModel):  # type: ignore[misc]
     beta: float
     zero_cash_jensen_alpha: float
     tracking_error: float = Field(ge=0.0)
-    information_ratio: float
+    information_ratio: float | None
+    """None where the path repeats its benchmark. A record kept before that was said holds 0.0."""
     benchmark_relative_return: float
     anchor_relative_return: float | None = None
 
@@ -236,20 +238,15 @@ def evaluate_raw_simple_return_path(
     benchmark_log_returns = np.log1p(benchmark)
     anchor_log_returns = np.log1p(anchor) if anchor is not None else None
     active = net - benchmark
-    benchmark_variance = float(np.var(benchmark, ddof=1))
-    beta = (
-        float(np.cov(net, benchmark, ddof=1)[0, 1] / benchmark_variance)
-        if benchmark_variance > 0.0
-        else 0.0
-    )
-    tracking = annualized_volatility(active)
+    slope = beta(net, benchmark) or 0.0
+    tracking = annualized_volatility(active, sample_deviation(active, net, benchmark))
     return PortfolioEconomicMetricSet(
         cost_bps=float(cost_bps),
         **net_metrics.model_dump(),
-        beta=beta,
-        zero_cash_jensen_alpha=float((np.mean(net) - beta * np.mean(benchmark)) * 252.0),
+        beta=slope,
+        zero_cash_jensen_alpha=float((np.mean(net) - slope * np.mean(benchmark)) * 252.0),
         tracking_error=tracking,
-        information_ratio=(float(np.mean(active) * 252.0 / tracking) if tracking > 0.0 else 0.0),
+        information_ratio=information_ratio(active, tracking),
         benchmark_relative_return=float(np.expm1(log_returns.sum() - benchmark_log_returns.sum())),
         anchor_relative_return=(
             float(np.expm1(log_returns.sum() - anchor_log_returns.sum()))
@@ -272,17 +269,12 @@ def evaluate_net_simple_return_path(
     net = np.asarray(net_simple_returns, dtype=np.float64)
     if net.ndim != 1 or net.size < 2 or not np.isfinite(net).all() or np.any(net <= -1.0):
         raise PortfolioWalkForwardError("portfolio_strategy_lab.net_return_invalid")
-    log_returns = np.log1p(net)
-    standard_deviation = float(np.std(net, ddof=1))
+    log_returns, deviation = np.log1p(net), sample_deviation(net)
     return PortfolioNetReturnMetricSet(
         cumulative_return=float(np.expm1(log_returns.sum())),
         annualized_return=float(np.expm1(log_returns.sum() * 252.0 / int(net.size))),
-        annualized_volatility=annualized_volatility(net),
-        sharpe=(
-            float(np.mean(net) / standard_deviation * math.sqrt(252.0))
-            if standard_deviation > 0.0
-            else 0.0
-        ),
+        annualized_volatility=annualized_volatility(net, deviation),
+        sharpe=sharpe_ratio(net, deviation) or 0.0,
         sortino=sortino_ratio(net),
         maximum_drawdown=maximum_drawdown(log_returns),
     )
@@ -302,16 +294,34 @@ def maximum_drawdown(log_returns: FloatArray) -> float:
     return float(np.max(1.0 - wealth / peaks, initial=0.0))
 
 
-def annualized_volatility(simple_returns: FloatArray) -> float:
+def annualized_volatility(simple_returns: FloatArray, deviation: float | None = None) -> float:
     """Scale sample simple-return deviation by the square root of 252 sessions.
 
     Args:
         simple_returns: Simple-return observations; sample deviation uses ddof=1.
+        deviation: Their `sample_deviation`, where the caller has it already.
 
     Returns:
         The annualized sample volatility.
     """
-    return float(np.std(simple_returns, ddof=1) * math.sqrt(252.0))
+    spread = sample_deviation(simple_returns) if deviation is None else deviation
+    return spread * math.sqrt(252.0)
+
+
+def sharpe_ratio(simple_returns: FloatArray, deviation: float | None = None) -> float | None:
+    """Scale mean simple return by its sample deviation (ddof=1) and the annualization factor.
+
+    Args:
+        simple_returns: Simple-return observations; cash is taken to earn nothing.
+        deviation: Their `sample_deviation`, where the caller has it already.
+
+    Returns:
+        The annualized Sharpe ratio, or None when the path never moves.
+    """
+    spread = sample_deviation(simple_returns) if deviation is None else deviation
+    if spread <= 0.0:
+        return None
+    return float(np.mean(simple_returns) / spread * math.sqrt(252.0))
 
 
 def sortino_ratio(simple_returns: FloatArray) -> float:
@@ -323,8 +333,7 @@ def sortino_ratio(simple_returns: FloatArray) -> float:
     Returns:
         The annualized Sortino ratio, or infinity when downside RMS is zero.
     """
-    downside = np.minimum(simple_returns, 0.0)
-    deviation = float(np.sqrt(np.mean(np.square(downside))))
+    deviation = float(downside_deviation(simple_returns))
     return float(np.mean(simple_returns) / deviation * math.sqrt(252.0)) if deviation else math.inf
 
 
@@ -486,13 +495,12 @@ def evaluate_portfolio_walk_forward_segments(
         risk_forecast_required=forecast_required,
     )
     selection_simple = np.expm1(net)
-    selection_deviation = float(np.std(selection_simple, ddof=1))
     metrics = PortfolioTrialMetrics(
         cumulative_gross_log_wealth=float(gross_log.sum()),
         cumulative_net_log_wealth_5bps=float(net_paths[5].sum()),
         cumulative_net_log_wealth_10bps=float(net_paths[10].sum()),
         cumulative_net_log_wealth_20bps=float(net_paths[20].sum()),
-        realized_annualized_volatility=float(np.std(selection_simple, ddof=1) * np.sqrt(252.0)),
+        realized_annualized_volatility=annualized_volatility(selection_simple),
         maximum_drawdown=maximum_drawdown(net),
         mean_one_way_turnover=float(turnovers.mean()),
         mean_hhi=float(hhi.mean()),
@@ -519,11 +527,7 @@ def evaluate_portfolio_walk_forward_segments(
             (int(bps), float(net_paths[bps].sum())) for bps in policy.reporting_bps
         ),
         selection_cost_bps=int(policy.selection_bps),
-        sharpe=(
-            float(np.mean(selection_simple) / selection_deviation * np.sqrt(252.0))
-            if selection_deviation > 0.0
-            else None
-        ),
+        sharpe=sharpe_ratio(selection_simple),
         annual_net_log_returns=_year_summary(sessions, net),
         chronological_block_net_log_returns=_chronological_blocks(net),
         bootstrap_probability_net_positive=moving_block_probability_positive(
@@ -549,5 +553,6 @@ __all__ = [
     "evaluate_raw_simple_return_path",
     "maximum_drawdown",
     "moving_block_probability_positive",
+    "sharpe_ratio",
     "sortino_ratio",
 ]

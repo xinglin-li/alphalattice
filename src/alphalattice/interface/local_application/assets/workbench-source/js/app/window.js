@@ -25,6 +25,12 @@ const PAGE_GROUPS = [
 const DOCK_WORDS = {overview: 'workbench.nav.overview', 'portfolio-studies': 'workbench.nav.backtests', factor: 'workbench.nav.factors', alpha: 'workbench.nav.models', 'alpha-compare': 'workbench.nav.compare', requests: 'workbench.nav.record', strategies: 'workbench.nav.strategies', portfolio: 'workbench.nav.holdings', changes: 'workbench.nav.changes', evidence: 'workbench.nav.risks', report: 'workbench.nav.report',
   data: 'workbench.page.data', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'team-committee': 'workbench.page.team_committee', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
   kit: 'workbench.page.kit', models: 'workbench.page.models', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', risk: 'workbench.page.risk', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
+for (const {id, after, icon: ic, word} of TOOL_PAGES) {
+  const rows = SIDE.map(([, all]) => all).find((all) => all.some(([key]) => key === after));
+  rows.splice(rows.findIndex(([key]) => key === after) + 1, 0, [id, ic]);
+  PAGE_GROUPS.push({place: id, word: PAGE_GROUPS.find(({place}) => place === after).word, pages: [id]});
+  DOCK_WORDS[id] = word;
+}
 const DOCK_PARTS = {advanced: '#governance'}; // a row whose page is a section of another: the address opens there
 const GROUP_OF = {};
 for (const item of PAGE_GROUPS) for (const page of item.pages) GROUP_OF[page] = item;
@@ -65,11 +71,12 @@ const Window = (() => {
   /* The one rule of a row: the first page and those of a day carry what the page on screen names of one
    * (`LiveToday.dayNamed`: the date, the book, its update, the review) and leave the rest to the Host, which they ask. A
    * day read before is never taken for it. Every other row opens its own page. */
-  const DAY = new Set(['overview', 'portfolio', 'changes', 'evidence']);
+  const OF_A_TOOL = new Set(TOOL_PAGES.map((x) => x.id)), DAY = new Set(['overview', 'portfolio', 'changes', 'evidence', ...OF_A_TOOL]);
   function entryUrlOf(key) {
     if (!DAY.has(key)) return railUrl(key);
-    const {selector, publication, ...of} = LiveToday.dayNamed(), day = {...of, performance: of.date || of.forward_update || of.book ? 'forward' : '', session: ''};
+    const {selector, publication, ...of} = LiveToday.dayNamed(), day = {...of, performance: !of.strategy && (of.date || of.forward_update || of.book) ? 'forward' : '', session: ''};
     if (['portfolio', 'changes'].includes(key)) return routeUrl('portfolio', {...(DATA_PAGES.has(app.page) ? {} : day), list: key === 'changes' ? 'changes' : ''}); // the group's own rows keep a replayed day too
+    if (OF_A_TOOL.has(key)) return routeUrl(key, day);
     if (key === 'overview' || !selector) return routeUrl('overview', {...day, ...(key === 'overview' ? {} : {open: 'review'})});
     return routeUrl('evidence', DayReport.at(selector, publication).extra);
   }
@@ -141,6 +148,8 @@ const Window = (() => {
     const top = $('#top');
     if (!top) return;
     top.innerHTML = html`<div class="top-path"></div><span class="top-state"></span><span class="top-actions"></span>`;
+    const notice = $('#pageNotice');
+    if (notice && Data.example) { notice.hidden = false; notice.innerHTML = html`<b>${t('workbench.example.name')} ${Data.example.days[I18N.zh ? 'zh' : 'en']}</b> ${t('workbench.example.note')}`; }
     S.topPainted = '';
     syncPageTop(); // a redrawn head takes the page's name and state again
   }
@@ -369,6 +378,13 @@ const Window = (() => {
     if (r) r.dataset.inspector = S.inspector ? 'open' : 'closed';
     const main = $('#main'); if (main) main.inert = Boolean(S.inspector) && pane() && !S.inspector.hosted; // the lane waits under the layer (a detail its list hosts is the layer inside it)
   }
+  /* The page has lost its Host: one line over what it still shows, with the sentence to say to the agent beside it. */
+  function syncHost() {
+    const line = $('#hostLine');
+    if (!line) return;
+    line.hidden = !Data.lost;
+    line.innerHTML = Data.lost ? html`${icon('info')}<span>${t('local_web.service_ended')}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', t('local_web.open_again'), 'button compact')}` : '';
+  }
   // a width or a scale moves the detail between a layer and a column
   const syncLayout = syncFrame;
   /* The mounted entries follow the reader's current context: a page's in-place repaint replaces
@@ -384,6 +400,7 @@ const Window = (() => {
   }
   function render() {
     localizeChrome();
+    syncHost();
     renderSide();
     renderTop();
     syncFrame();
@@ -396,7 +413,7 @@ const Window = (() => {
     syncFrame();
     syncRoutes(); // the page has rendered and recorded what it shows; the side was built before it
     markScrollEdges();
-    Board.markCut();
+    Board.markCut(); DataTable.fit();
     openPart();
   }
   // the section such a row names comes to the top, and stays there while what stands above it is still
@@ -435,7 +452,6 @@ const Window = (() => {
   function bind(repaint = null) {
     S.repaint = repaint;
     Object.assign(ACTIONS, OWN);
-    for (const name of Object.keys(OWN)) READ_ACTIONS.add(name);
     applyZoom(zoomLevel());
     let resizeTimer;
     addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(syncLayout, 60); });
@@ -469,7 +485,7 @@ const Window = (() => {
     return tabStrip(t(place), set.tabs.filter(page => page !== 'team-committee' || page === app.page || LiveTeam.hasCommittee?.()).map((page) => ({word: t(set.words?.[page] || pageWord(page)), on: page === app.page, action: 'go', value: page, count: counted(page)})), 'page-tabs');
   }
   const leftAt = () => { const key = readPreference('entry'); return PLACED.has(key) ? key : 'overview'; };
-  return {entryUrlOf, leftAt, listsNow, render, afterRender, renderSide, renderTop, syncFrame, syncRoutes, pageTabs, openInspector, detailPane, inspectorTitle, setInspectorBody, redrawInspector, refreshInspectorHeader, closeInspector, toggleInspector, inspectorOpen, inspectorMode, detailOpen, openedBy, closeDetail, clearDetailTrail, markDetail, notePress, trailMark, trailAfter, backTo, back, backMarkup, returnFocus, focusAfterPaint, onNavigate, bind, pane, zoomLevel, setZoom, stepZoom, toggleProduct, about, hotkeys};
+  return {entryUrlOf, leftAt, listsNow, render, afterRender, renderSide, renderTop, syncHost, syncFrame, syncRoutes, pageTabs, openInspector, detailPane, inspectorTitle, setInspectorBody, redrawInspector, refreshInspectorHeader, closeInspector, toggleInspector, inspectorOpen, inspectorMode, detailOpen, openedBy, closeDetail, clearDetailTrail, markDetail, notePress, trailMark, trailAfter, backTo, back, backMarkup, returnFocus, focusAfterPaint, onNavigate, bind, pane, zoomLevel, setZoom, stepZoom, toggleProduct, about, hotkeys};
 })();
 
 /* Remember how the open dialog was produced so a language switch can rebuild it in place. */

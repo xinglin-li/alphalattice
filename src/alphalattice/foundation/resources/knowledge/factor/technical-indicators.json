@@ -1,0 +1,60 @@
+{
+ "title": {
+  "en": "Chart indicators",
+  "zh": "技术指标"
+ },
+ "names": {
+  "en": [
+   "cutler_rsi_14",
+   "stoch_k_14",
+   "bollinger_pctb_20_2",
+   "cmf_21",
+   "obv_slope_63",
+   "directional_strength_14",
+   "RSI",
+   "range_position"
+  ],
+  "zh": [
+   "技术指标",
+   "相对强弱指标",
+   "布林带",
+   "随机指标"
+  ]
+ },
+ "claim": {
+  "en": "Chart patterns carried some information about later returns in US stocks from 1962 to 1996, by a method that leaves no room for the eye.",
+  "zh": "以不依赖肉眼判断的方法检验，1962 至 1996 年美国股票的图形形态对后续收益含有一定信息。",
+  "by": [
+   "lo_ta"
+  ]
+ },
+ "ignored": {
+  "en": "Indicators with different names restate one thing, the past days' return, and are counted as so many confirmations.",
+  "zh": "名称不同的指标重复表达同一件事，即近期涨跌，却被当作多重印证。"
+ },
+ "instead": {
+  "en": "Check first how far an indicator repeats momentum or short-term reversal, and count each one tried.",
+  "zh": "先检查指标与动量或短期反转的重合程度，每试一个都计入检验次数。",
+  "see": [
+   "trap/best-of-many"
+  ]
+ },
+ "fails": {
+  "en": "Information is no profit: the study speaks of some practical value and not of a return after costs.",
+  "zh": "含有信息不等于盈利：该研究仅称可能有实用价值，并未给出扣费后的收益。",
+  "by": [
+   "lo_ta"
+  ]
+ },
+ "against": {
+  "en": "A study of a hundred years of one index judges all its rules together, since a search finds winners by itself.",
+  "zh": "一项覆盖同一指数百年数据的研究，对全部规则合并检验，因为搜索本身就会产生赢家。",
+  "by": [
+   "sullivan"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

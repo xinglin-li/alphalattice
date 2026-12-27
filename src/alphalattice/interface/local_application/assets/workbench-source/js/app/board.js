@@ -35,7 +35,7 @@ const Board = (() => {
   const held = (long = false) => html`<div class="card-held${long ? ' is-long' : ''}" aria-busy="true" aria-label="${t('Reading')}">${Array.from({length: 5}, () => html`<span class="ph"></span>`)}</div>`;
   const none = (words, failed = false) => html`<div class="card-none${failed ? ' is-failed' : ''}">${words}</div>`;
   /* The records a list could not read, under what it could: which they are, by the last of their IDs, and why the first was not. */
-  const NAMED = 5, lost = (all) => all?.length ? notRead(say('lost', {n: count(all.length), ids: [...all.slice(0, NAMED).map((one) => one.task_id.slice(-8)), ...(all.length > NAMED ? ['\u2026'] : [])].join(', ')}), {body: all[0]}) : '';
+  const NAMED = 5, lost = (all) => all?.length ? notRead(say('lost', {n: count(all.length), ids: [...all.slice(0, NAMED).map((one) => (one.task_id || one.trial).slice(-8)), ...(all.length > NAMED ? ['\u2026'] : [])].join(', ')}), {body: all[0]}) : '';
   const unread = (words, action) => none(html`<p>${words}</p>${btn(t('Try again'), action)}`, true);
   /* The pages of one place, their names in a list at its left and over it on a narrow page: each with its icon, a grey word
    * (`note`), or how many things in it wait for the person (`waits`). */
@@ -50,11 +50,11 @@ const Board = (() => {
 
   /* The day in view between the day before and the day after, and every day in its list. `all`: each day's value, its words
    * and what is known of it, the newest first; one that is the day above it once more is `again`, and no step stops at it. `from`:
-   * the day last asked for, which the arrows go on from while it is read. */
-  function days(id, action, all, shown, face, busy = false, from = shown) {
+   * the day last asked for, which the arrows go on from while it is read; `foot`: a line under the list. */
+  function days(id, action, all, shown, face, busy = false, from = shown, foot = '') {
     const whole = (one) => !one.again, each = all.filter(whole), here = all.slice(0, all.findIndex((one) => one.value === from) + 1).filter(whole).length - 1;
     const step = (one, word) => btnAttrs(icon('chevron', 'is-' + word), action, one?.value || '', 'icon-btn', html`aria-label="${say(word)}" data-tip="${one ? one.title : say(word)}"${one ? '' : ' disabled'}`);
-    return html`<span class="day-switch"${busy ? ' aria-busy="true"' : ''}>${step(here < 0 ? null : each[here + 1], 'before')}${picker(id, all, {kind: 'text', selected: shown, label: say('day'), face: html`<span class="num">${face}</span>`})}${step(here < 0 ? null : each[here - 1], 'after')}</span>`;
+    return html`<span class="day-switch"${busy ? ' aria-busy="true"' : ''}>${step(here < 0 ? null : each[here + 1], 'before')}${picker(id, all, {kind: 'text', selected: shown, label: say('day'), foot, face: html`<span class="num">${face}</span>`})}${step(here < 0 ? null : each[here - 1], 'after')}</span>`;
   }
 
   /* ---- a company's row ---- */
@@ -69,14 +69,16 @@ const Board = (() => {
   const points = (row) => signed(row.points, 'ratio');
   /* ---- a state, and how a strategy was judged ---- */
   /* A state is a shape and a word: a tick, a cross, a turning mark, an empty ring. */
-  const SHAPES = {passed: 'checkcircle', seen: 'checkcircle', failed: 'ban', running: 'activity', waiting: 'clock', short: 'partial', none: 'ring', elsewhere: 'ring', lost: 'info', watch: 'warning', stopped: 'warning'};
-  const state = (kind, word) => html`<span class="state-mark is-${kind}">${icon(SHAPES[kind])}<span>${word}</span></span>`;
+  const SHAPES = {passed: 'checkcircle', seen: 'checkcircle', failed: 'ban', running: 'activity', waiting: 'clock', short: 'partial', untold: 'minus', repeats: 'copy', none: 'ring', elsewhere: 'ring', lost: 'info', watch: 'warning', stopped: 'warning'};
+  /* Why a result that leads has no verdict, by its list or by the files before it: under the pointer wherever its word stands. */
+  const untold = (key) => ['untold', 'repeats'].includes(key) ? html` data-tip="${t('report.strategy.' + key)}"` : '';
+  const state = (kind, word) => html`<span class="state-mark is-${kind}"${untold(kind)}>${icon(SHAPES[kind])}<span>${word}</span></span>`;
   /* What kind a thing is, as a chip: its mark and its word on a pale ground, the same in a list, on the thing that is opened and in
    * its title. One table for every page: `words` is where the kinds of a sort have their words, and a kind's ground is one of the
    * six of the design (`chip-…`), none of which is a state's colour. */
   const KINDS = {
     work: {words: 'report.entry.kind.', research: ['note', 'blue'], backtest: ['rise', 'teal'], factor: ['bars', 'violet'], day: ['history', 'grey']},
-    result: {words: 'workbench.page.judged_', passed: ['checkcircle', 'blue'], failed: ['ban', 'grey'], short: ['partial', 'amber'], stopped: ['warning', 'amber'], running: ['activity', 'grey'], queued: ['clock', 'grey'], elsewhere: ['outside', 'grey'], lost: ['info', 'amber'], none: ['ring', 'grey']},
+    result: {words: 'workbench.page.judged_', passed: ['checkcircle', 'blue'], failed: ['ban', 'grey'], short: ['partial', 'amber'], untold: ['minus', 'grey'], repeats: ['copy', 'grey'], too_few: ['calendar', 'grey'], stopped: ['warning', 'amber'], running: ['activity', 'grey'], queued: ['clock', 'grey'], elsewhere: ['outside', 'grey'], lost: ['info', 'amber'], none: ['ring', 'grey']},
     family: {words: 'workbench.page.factor_family_', momentum: ['linear', 'blue'], trend: ['rise', 'blue'], reversal: ['turned', 'blue'], seasonality: ['calendar', 'blue'], volatility: ['speed', 'violet'], systematic: ['globe', 'violet'], moments: ['grouped', 'violet'], lottery: ['lightning', 'violet'],
       liquidity: ['stream', 'teal'], volume: ['dollar', 'teal'], technical: ['measure', 'pink'], own: ['user', 'grey']},
     sector: {words: 'workbench.sector.', technology: ['chip', 'blue'], communication_services: ['speech', 'blue'], financial_services: ['dollar', 'teal'], real_estate: ['office', 'teal'], healthcare: ['plusbox', 'pink'], consumer_defensive: ['shop', 'pink'], consumer_cyclical: ['credit', 'violet'],
@@ -88,12 +90,12 @@ const Board = (() => {
     seat: {words: 'workbench.page.review_seat_', alpha: ['nodes', 'blue'], risk: ['review', 'violet'], cro: ['approve', 'teal'], pm: ['portfolio', 'grey']},
   };
   /* With `n`, how many there are of it: a chip that is pressed to show them. */
-  const kind = (sort, key, n = null) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-${ground}">${icon(ic)}<span>${t(words + key)}</span>${n === null ? '' : html`<b class="num">${count(n)}</b>`}</span>`; };
+  const kind = (sort, key, n = null) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-${ground}"${untold(key)}>${icon(ic)}<span>${t(words + key)}</span>${n === null ? '' : html`<b class="num">${count(n)}</b>`}</span>`; };
   /* The same as a mark alone, before the name of a thing that has a page of its own; its word is under the pointer. */
   const tile = (sort, key) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-tile is-${ground}" role="img" aria-label="${t(words + key)}" data-tip="${t(words + key)}">${icon(ic)}</span>`; };
   /* What stands beside any return of a strategy or a try: whether it passed, among how many tries, over which days. `kind`
-   * is `passed`, `failed`, `short` (too few days to say), `stopped`, `waiting`, or `none` where it never was judged. */
-  const judged = ({kind, tries = null, from = '', to = ''}) => html`<span class="page-judged">${state(kind, t('workbench.page.judged_' + kind))}${tries ? html`<span class="num">${t('workbench.page.judged_tries', {n: count(tries)})}</span>` : ''}${from ? html`<span class="num">${t('workbench.page.judged_span', {from, to})}</span>` : ''}</span>`;
+   * is `passed`, `failed`, `short` (too few days to say), `untold` (a list that cannot tell), `repeats` (the lead of earlier files), `stopped`, `waiting`, or `none` where it never was judged. */
+  const judged = ({word = '', kind = Researches.endedAs(word), tries = null, from = '', to = ''}) => html`<span class="page-judged">${state(kind, t('workbench.page.judged_' + kind))}${tries ? html`<span class="num">${countText(tries, 'workbench.page.judged_tries_one', 'workbench.page.judged_tries')}</span>` : ''}${from ? html`<span class="num">${t('workbench.page.judged_span', {from, to})}</span>` : ''}</span>`;
 
   /* How a holding stands in its review, in one mark and one word on every page; amber is for the ones to watch alone. */
   const LEVELS = {watch: 'watch', minor: 'none', calm: 'passed', quiet: 'none', missed: 'short'};

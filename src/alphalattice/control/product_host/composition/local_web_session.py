@@ -194,6 +194,7 @@ from alphalattice.interface.local_application.thin_cli import (
     host_build,
     host_build_stamp,
 )
+from alphalattice.interface.local_application.tool_table import ROUTES as TOOL_ROUTES
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LocalWebApplication,
@@ -774,6 +775,7 @@ class LocalPortfolioWebSession:
                 "workspace_purpose": self.workspace_manifest.purpose,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,
+                "instance": web.external_instance,
                 "workspace_serve_command": workspace_serve_command,
                 "upgrade": first.view()["first_start"],
                 "routes": {op: {"method": m, "path": path} for op, (m, path) in routes.items()},
@@ -1059,6 +1061,7 @@ class LocalPortfolioWebSession:
             self.dispatcher.serving_request, resume_writer=False
         )
         _agent_telemetry_routes(web_application, self.native_usage_reader, self.workspace_id)
+        self.dispatcher.serve_reading(web_application, lambda: self.idle_timeout_seconds)
         self.operations.stop_host = self.stop_host
         self.operations.page_open = web_application.page_open
         # The first Query should find its read owners loaded when the endpoint appears.
@@ -1083,6 +1086,7 @@ class LocalPortfolioWebSession:
                 url = self.web.url
             self._publish_connection(web_application, url, activity.serving_host)
         self.resumed_task_ids = self.resume()
+        self.operations.hand_backup_on()  # what an update left to copy, behind the resumed Tasks
         # A Codex lead's wake whose Task ended, stopped or deferred while no Host ran (WAKE), and
         # each road due walked on: what finished is reused, a resumed Task joined.
         activity.replay_wakes()
@@ -1091,6 +1095,7 @@ class LocalPortfolioWebSession:
         if not self.resumed_task_ids:
             # A Host that starts idle sweeps as one that went idle would.
             self.operations.sweep_if_due()
+        self.operations.go_on_behind()
         self.operations.supervisor.start()
         self.forward_prewarm.start()
         self.operations.goal_ends.start()
@@ -1136,6 +1141,10 @@ class LocalPortfolioWebSession:
             TaskLifecycle.QUEUED,
         }:
             return None
+        if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
+            self.operations is not None and self.operations.supervisor.stands_aside(task)
+        ):
+            return "task_control.task_superseded"
         if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
             task.failure_code or ""
         ).startswith(RECOVERY_EVIDENCE_INVALID):
@@ -1414,6 +1423,9 @@ class LocalPortfolioWebSession:
             quiet = self.operations.stop_first_use_packs(remaining()) and quiet
             quiet = self.operations.goal_ends.close(remaining()) and quiet
             quiet = self.operations.work_notes.close(remaining()) and quiet
+            if (behind := self.operations._years_behind) is not None:
+                quiet = behind.close(remaining()) and quiet
+            self.operations.stop_statements()
         if self.operations is not None and (automation := self.operations._automation) is not None:
             quiet = automation.close(timeout=remaining()) and quiet
         if self._timers is not None:
@@ -1653,7 +1665,13 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/experience-recall", "EXPERIENCE_RECALL"),
     ("GET", "/api/experience-research", "EXPERIENCE_RESEARCH"),
     ("GET", "/api/experience-sql", "EXPERIENCE_SQL"),
+    ("GET", "/api/data/surface", "DATA_SHOW"),
+    ("GET", "/api/data/ask", "DATA_ASK"),
     ("POST", "/api/experience", "EXPERIENCE_RECORD"),
+    ("POST", "/api/experience-weigh", "EXPERIENCE_WEIGH"),
+    ("POST", "/api/experience-about", "EXPERIENCE_ABOUT"),
+    ("POST", "/api/directions", "DIRECTION_KEEP"),
+    ("POST", "/api/directions/take-back", "DIRECTION_TAKE_BACK"),
     ("GET", "/api/upgrade", "UPGRADE_OVERVIEW"),
     ("POST", "/api/upgrade/acknowledge", "UPGRADE_ACKNOWLEDGE"),
     ("GET", "/api/workspace/network", "NETWORK_ACCESS"),
@@ -1752,7 +1770,9 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/strategy/activate/run", "STRATEGY_ACTIVATE_RUN"),
     ("POST", "/api/strategy/deactivate", "STRATEGY_DEACTIVATE"),
     ("POST", "/api/strategy/days", "STRATEGY_DAYS"),
+    ("POST", "/api/data/take", "DATA_TAKE"),
     ("POST", "/api/strategy/judge", "STRATEGY_JUDGE"),
+    ("GET", "/api/strategy/watch", "STRATEGY_WATCH"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),
     ("POST", "/api/feature-research/activate", "FEATURE_ACTIVATE"),
@@ -1776,6 +1796,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/experiments/verify-all", "EXPERIMENT_VERIFY_ALL"),
     ("GET", "/api/tasks/incidents", "TASK_INCIDENTS"),
     ("POST", "/api/tasks/remediate", "TASK_REMEDIATE"),
+    *(("GET", path, operation) for operation, path in TOOL_ROUTES.items()),
 )
 """Every operation the Local Web serves by name, with its method and path: the one table the
 Host routes and the session answer names (U13, OW10), so a page turns a next request into its
@@ -2004,6 +2025,7 @@ def build_local_web_application(
                 include_context=_query.get("context") == ["1"],
                 opening=True,
             ),
+            "instance": web.external_instance,
             "workspace_serve_command": workspace_serve_command,
             # Each operation's route, from the table the Host serves.
             "routes": {
@@ -2107,6 +2129,12 @@ def build_local_web_application(
         from .workbench_review import read_workbench_review  # lazy: the review's records, on use
 
         return operations.work_notes.shown(read_workbench_review(operations, query))
+
+    @web.route("GET", "/api/workbench/published-review")
+    def _published_review(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_review import read_published_review  # lazy: the review's records, on use
+
+        return read_published_review(operations, query)
 
     @web.route(*_HANDLED_ROUTE["DATA_UPDATE_PLAN"], mutates=True)
     def _data_plan(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
@@ -2255,7 +2283,11 @@ def _maintenance_routes(web: LocalWebApplication, operations: PortfolioResearchO
 
     @web.route(*_HANDLED_ROUTE["DATA_CHANGE_CONFIRM"], mutates=True)
     def _data_change_confirm(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
-        if set(payload) != {"update_plan_hash"} or not isinstance(payload["update_plan_hash"], str):
+        if (
+            set(payload) - {"later_index_changes"} != {"update_plan_hash"}
+            or not isinstance(payload["update_plan_hash"], str)
+            or type(payload.get("later_index_changes", True)) is not bool
+        ):
             raise LocalWebError("workspace_data_update.proposal_required")
         return operations.execute(
             PortfolioResearchOperationRequest(operation="DATA_CHANGE_CONFIRM", **payload)

@@ -33,13 +33,24 @@ const work=(id,at,more)=>({id,source:'goal',kind:'research',title:id,asked:null,
 const RECORD={status:'RECORD',total:3,counts:{research:0,backtest:0,factor:0,day:3},next:null,entries:Object.values(DAYS).map(({day,update})=>work('goal-'+update,day+'T03:20:00Z',{kind:'day',update,session:day}))};
 /* What was done a day over two weeks, by kind, the last of them today. */
 const DONE={status:'DONE',days:Array.from({length:14},(_,i)=>({date:`2026-12-${10+i}`,counts:{day:i%2,research:0,backtest:i===12?3:0,factor:0,model:i===13?1:0}}))};
+/* The answer about a strategy at work (`/api/strategy/watch`): one that does as its history did, with four of its days told; below its
+ * history from the second of them; with too few days, or none that counts yet; and one that cannot be read. */
+const RUNS_AS='trend_rebound',COURSE=[['2026-12-16',0.004,-0.01,0.012,0],['2026-12-17',-0.01,-0.014,0.016,-0.01],['2026-12-18',-0.02,-0.017,0.02,-0.02],['2026-12-21',-0.031,-0.02,0.024,-0.018]].map(([day,excess,low,high,fall])=>({day,excess,usual:{low,middle:0.002,high},fall,below:null}));
+const IN_LINE={strategy_package_id:RUNS_AS,runs:'blake3:runs',began:'2026-11-16',benchmark:'SP500_WITH_DIVIDENDS',history:{first:'2024-04-01',last:'2026-11-13',sessions:660},days:{counted:24,needed:20,last:'2026-12-21',not_counted:{}},state:'USUAL',below_since:null,since_work:{excess:-0.031,usual:COURSE[3].usual},last_month:{excess:0.013,usual:{low:-0.03,middle:0.009,high:0.05},days:21,from:'2026-11-20'},fall:{now:-0.018,deepest_of_history:-0.252},alarm:{sum:2.1,bar:16,spoke_on:null},course:COURSE};
+const BELOW={...IN_LINE,state:'BELOW_ITS_HISTORY',below_since:'2026-12-17',alarm:{sum:17,bar:16,spoke_on:'2026-12-18'}},bare=one=>one&&{...one,usual:null};
+const FEW={...IN_LINE,state:'TOO_FEW_DAYS',alarm:null,days:{...IN_LINE.days,counted:4},since_work:bare(IN_LINE.since_work),last_month:{...bare(IN_LINE.last_month),days:4},course:COURSE.map(bare)};
+const FIRST={...FEW,days:{...FEW.days,counted:1,last:'2026-12-16'},since_work:bare({excess:0.004}),last_month:{...bare(IN_LINE.last_month),excess:0.004,days:1,from:'2026-12-16'},fall:{...IN_LINE.fall,now:0},course:COURSE.slice(0,1).map(bare)};
+const NO_DAY={...FEW,days:{counted:0,needed:20,last:null,not_counted:{BACKFILLED:2,NO_BENCHMARK:1,NO_REVIEW:3,OUTCOME_NOT_YET_SETTLED:1}},since_work:null,last_month:null,fall:{...IN_LINE.fall,now:null},course:[]};
+const UNREAD={strategy_package_id:RUNS_AS,runs:'blake3:runs',began:'2026-11-16',state:'NOT_READABLE',reason:{failure_code:'strategy_watch.history_missing',detail:'The history this strategy was put to work on is no longer in the workspace.',next_action:'RUN_THE_STRATEGY_BOOK_AGAIN_AND_PUT_IT_TO_WORK'}};
+/* What the route says of `all` at work: each without its days, or the one named with them. */
+const watched=(url,all)=>{const named=new URLSearchParams(url.split('?')[1]||'').get('strategy_package_id');return {status:'WATCHED',strategies:all.filter(one=>!named||one.strategy_package_id===named).map(one=>named?one:Object.fromEntries(Object.entries(one).filter(([key])=>key!=='course')))};};
 /* What the Host says of them: the list, how many a day, or the days a page names. */
-const recorded=(url,record=RECORD,days=DAYS,done=DONE)=>url.startsWith('/api/workbench/record?done=')?done:url.startsWith('/api/workbench/record')?record:url.startsWith('/api/workbench/history?')?{status:'DAYS',days:Object.fromEntries(new URLSearchParams(url.split('?')[1]).getAll('day').map(one=>[one,days[one]]))}:url.startsWith('/api/workbench/companies')?COMPANIES:null;
+const recorded=(url,record=RECORD,days=DAYS,done=DONE)=>url.startsWith('/api/strategy/watch')?watched(url,[IN_LINE]):url.startsWith('/api/workbench/record?done=')?done:url.startsWith('/api/workbench/record')?record:url.startsWith('/api/workbench/history?')?{status:'DAYS',days:Object.fromEntries(new URLSearchParams(url.split('?')[1]).getAll('day').map(one=>[one,days[one]]))}:url.startsWith('/api/workbench/companies')?COMPANIES:null;
 /* A page's words, without its pictures and what a template holds for the frame. */
 const words=markup=>String(markup).replace(/<template[^]*?<\/template>|<svg[^]*?<\/svg>/g,' ').replace(/<[^>]*>/g,' ').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 /* The rows of one table (`DataTable`), each its cells' words as a wide page has them. */
 function rowsOf(markup,table) {
-  const one=(String(markup).split(`data-table="${table}"`)[1]?.split('</section>')[0]||'').replace(/<span class="table-under is-narrow">[^]*?<\/span>/g,'');
+  const one=(String(markup).split(`data-table="${table}"`)[1]?.split('</section>')[0]||'').replace(/<span class="table-under is-narrow[^>]*>[^]*?<\/span>/g,'');
   return one.split('<tr data-key=').slice(1).map(row=>row.split('</tr>')[0].split(/<td[^>]*>/).slice(1).map(words)).map(cells=>one.includes('class="is-box"')?cells.slice(1):cells);
 }
 /* The figures of a page's strip, each its name, its value and the note under it. */
@@ -59,4 +70,4 @@ const REVIEW={status:'REVIEW',holdings:[{ticker:'ADI',entity:'ADI',level:'watch'
 /* Every company of the day at once, and the last days its book changed (`/api/workbench/companies`). */
 const COMPANIES={status:'COMPANIES',date:'2026-12-23',days:COMPANY.days,in:35,out:70,risk:{day:'1.39%',year:'22.1%',market:'95%',as_of:'2026-12-22'},moves:[{date:'2026-12-23',opened:2,increased:1,reduced:1,exited:1,turnover:'1.3%',lived:true},{date:'2026-12-18',opened:0,increased:3,reduced:0,exited:0,turnover:'0.9%',lived:false}],
   rows:HOLDINGS.map(row=>({id:'listing-'+row.ticker.toLowerCase(),ticker:row.ticker,name:row.name,sector:row.sector,close:[100,102,null,104,103],before:row.was,now:row.held,ranks:[{key:'momentum',name:'momentum',rank:12}],said:row.held?'No. 12 by momentum, into the top 35':'It has no reversal score',risk:row.held?1.2:null}))};
-module.exports={COMPANY,COMPANIES,REVIEW,DONE,figuresOf,BOOK,RAN,DAYS,RECORD,work,recorded,HOLDINGS,WATCHED,line,words,rowsOf};
+module.exports={RUNS_AS,IN_LINE,BELOW,FEW,FIRST,NO_DAY,UNREAD,watched,COMPANY,COMPANIES,REVIEW,DONE,figuresOf,BOOK,RAN,DAYS,RECORD,work,recorded,HOLDINGS,WATCHED,line,words,rowsOf};

@@ -1,0 +1,109 @@
+{
+  "name": {
+    "en": "Foretell",
+    "zh": "预测"
+  },
+  "question": {
+    "en": "How far may it move next, and how sure is that?",
+    "zh": "接下来波动多大，在什么范围？"
+  },
+  "says": {
+    "en": [
+      "Where might Apple trade tomorrow?",
+      "How much could Nvidia move over the next month?",
+      "Were the ranges you gave me last month right?"
+    ],
+    "zh": [
+      "苹果明天大概什么价位？",
+      "英伟达下个月会波动多大？",
+      "你上个月说的波动，估得准吗？"
+    ]
+  },
+  "effect_mode": "KEEPS_A_PREDICTION",
+  "takes": [
+    "SHARE",
+    "INDEX",
+    "SECTOR"
+  ],
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "names"
+    ],
+    "properties": {
+      "names": {},
+      "ahead": {
+        "type": "string",
+        "pattern": "^(day|week|month)$",
+        "description": "How far: `day` (the next session), `week` (5 sessions) or `month` (21); left out, `day`."
+      }
+    }
+  },
+  "positional": "names",
+  "figures": {
+    "low": {
+      "unit": "fraction",
+      "meaning": "The return it ends above in 9 of 10 cases, from the last close to the close it settles at"
+    },
+    "high": {
+      "unit": "fraction",
+      "meaning": "The return it ends below in 9 of 10 cases, so 8 of 10 end between the two"
+    },
+    "low_price": {
+      "unit": "usd",
+      "meaning": "The price at `low`; of a share and SPY"
+    },
+    "high_price": {
+      "unit": "usd",
+      "meaning": "The price at `high`"
+    },
+    "volatility_over_the_span": {
+      "unit": "fraction",
+      "meaning": "How far its return spreads over the whole span, one standard deviation"
+    },
+    "held_before": {
+      "unit": "fraction",
+      "meaning": "Of the ranges worked out the same way over the last ten years or as far back as prices are held here, on spans that do not overlap and each from the days before it alone, the part that held, `count` being how many"
+    },
+    "held_since": {
+      "unit": "fraction",
+      "meaning": "Of the ranges said here of it for this span and settled by now, the part that held, `count` being how many"
+    },
+    "traded_middle": {
+      "unit": "usd",
+      "meaning": "The money traded in it a day over the span, as likely more as less; of a share and SPY"
+    },
+    "traded_low": {
+      "unit": "usd",
+      "meaning": "The money traded a day it stays above in 9 of 10 cases"
+    },
+    "traded_high": {
+      "unit": "usd",
+      "meaning": "The money traded a day it stays below in 9 of 10 cases"
+    }
+  },
+  "facts": {
+    "settles": {
+      "type": "string",
+      "description": "The session whose close the range is for."
+    },
+    "method": {
+      "type": "object",
+      "description": "How the range was worked out: its `name`, and `how` in a sentence."
+    },
+    "kept": {
+      "type": "boolean",
+      "description": "Whether this range stands in the record, to be marked when its day has come."
+    },
+    "said_before": {
+      "type": "array",
+      "description": "The last five ranges said here of it, of any span: the day each was `said`, the day it `settles`, its `low` and `high`, what `came`, and whether it `held`; `state` is `SETTLED`, `OPEN`, or `NOT_SETTLED` where it had no close within five sessions of that day."
+    }
+  },
+  "readers": [
+    "courses",
+    "said_ranges",
+    "session_after",
+    "keep"
+  ]
+}

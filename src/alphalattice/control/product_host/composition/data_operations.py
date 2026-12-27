@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
     from . import portfolio_research_operations as host
     from .operation_route_families import WorkspaceOperationCall
+    from .research_update_automation import ResearchUpdateAutomation
 
 
 def execute(
@@ -83,7 +84,18 @@ def _data_confirm(
 ) -> dict[str, object]:
     if operations.data_update is None or request.update_plan_hash is None:
         raise ValueError("workspace_data_update.not_configured")
+    automation = (
+        _daily_update_of(operations, request.update_plan_hash)
+        if request.later_index_changes
+        else None
+    )
+    if request.later_index_changes and automation is None:
+        raise ValueError("research_update.later_index_changes_not_offered")
     admitted = operations.data_update.confirm(request.update_plan_hash, caller=caller)
+    if automation is not None:
+        from .research_update_automation import relayed_yes  # lazy: with that schedule alone
+
+        automation.take_index_changes(relayed_yes(request, operations.dispatcher.clock()))
     task = operations.workspace_session.task_control_registry.task(admitted.task_id)
     # An audit recorded onto a research update's stopped data stage resumes by that update's
     # own run; the data update's run would execute it as a data update.
@@ -100,6 +112,33 @@ def _data_confirm(
         "next_requests": resume
         or {"run": {"operation": "DATA_UPDATE_RUN", "update_plan_hash": request.update_plan_hash}},
     }
+
+
+def _daily_update_of(
+    operations: host.PortfolioResearchOperations, plan_hash: str
+) -> ResearchUpdateAutomation | None:
+    """The daily update that runs on the list a plan asks the person to change, where the index
+    itself changed it; none for an audit, any other confirmation or a list no strategy of the
+    schedule runs on."""
+    automation, update = operations.automation, operations.data_update
+    if automation is None or update is None or not automation.runs_on_the_list():
+        return None
+    return automation if update.asks_index_change(plan_hash) else None
+
+
+def _offers(
+    operations: host.PortfolioResearchOperations, planned: dict[str, object]
+) -> dict[str, object]:
+    """A plan's answer with the person's other yes beside the one it asks for: to this change of
+    the index and to its later ones, while a daily update runs on that list with no such yes."""
+    asks = cast(dict[str, Any], planned.get("next_requests") or {}).get("confirm")
+    if asks is None:
+        return planned
+    automation = _daily_update_of(operations, asks["update_plan_hash"])
+    if automation is None or automation.index_yes() is not None:
+        return planned
+    later = {**asks, "later_index_changes": True}
+    return {**planned, "next_requests": {"confirm": asks, "confirm_and_later": later}}
 
 
 def _data_update(
@@ -132,7 +171,8 @@ def _data_update(
         if operations.data_update is None:
             raise ValueError("workspace_data_update.not_configured")
         if request.operation == "DATA_UPDATE_PLAN":
-            return operations.data_update.plan(recovery_task_id=request.recovery_task_id)
+            planned = operations.data_update.plan(recovery_task_id=request.recovery_task_id)
+            return _offers(operations, planned)
         if request.operation == "DATA_UPDATE_READBACK":
             return operations._data_update_readback(request.task_id)
         assert request.update_plan_hash is not None

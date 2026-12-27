@@ -24,6 +24,7 @@ from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer import lessons as standing
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, LogSetEvent, uuid7
 from alphalattice.foundation.data_layer.root import make_body_directory, publish_body
@@ -59,8 +60,10 @@ def note_text(
     hypothesis: str, method: str, conclusion: str, lessons: list[str | dict[str, Any]]
 ) -> str:
     """A note's one text form; refused by name unless each part is said. A lesson is a sentence,
-    uncited, or `{"lesson": <sentence>, "facts": [<id>, ...]}` citing the facts it was learned
-    from by their identities on the log: an event's `event_id` or an artifact's `artifact_id`."""
+    uncited, or `{"lesson": <sentence>, "facts": [<id>, ...], "about": [{"kind", "name"}, ...]}`,
+    either left out: the facts it was learned from by their identities on the log (an event's
+    `event_id` or an artifact's `artifact_id`), and what it is about, which the lesson's own record
+    holds (`about`) and the note does not."""
     parts = {"hypothesis": hypothesis, "method": method, "conclusion": conclusion}
     for key, part in parts.items():
         if not isinstance(part, str) or not part.strip():
@@ -77,12 +80,17 @@ def _lesson(lesson: object) -> str | dict[str, Any]:
         return lesson
     if not (
         isinstance(lesson, dict)
-        and set(lesson) == {"lesson", "facts"}
+        and {"lesson"} < set(lesson) <= {"lesson", "facts", "about"}
         and isinstance(lesson["lesson"], str)
         and lesson["lesson"].strip()
     ):
-        raise NoteIncomplete("lessons", "each lesson is a sentence, or a sentence with its facts")
-    said, facts = lesson["lesson"], lesson["facts"]
+        raise NoteIncomplete(
+            "lessons", "each lesson is a sentence, or one with its facts or what it is about"
+        )
+    said = lesson["lesson"]
+    if "facts" not in lesson:
+        return said
+    facts = lesson["facts"]
     if (
         not isinstance(facts, list)
         or not facts
@@ -90,6 +98,17 @@ def _lesson(lesson: object) -> str | dict[str, Any]:
     ):
         raise NoteIncomplete("lessons", "a cited lesson names its facts as a list of ids")
     return {"lesson": said, "facts": sorted(set(facts))}
+
+
+def about(lessons: Sequence[object]) -> list[tuple[tuple[str, str], ...]]:
+    """What each of a note's lessons is about, by its place; nothing for one that names nothing."""
+    try:
+        return [
+            standing.about(one["about"]) if isinstance(one, dict) and "about" in one else ()
+            for one in lessons
+        ]
+    except ValueError as error:
+        raise NoteIncomplete("lessons", str(error)) from None
 
 
 def cited(written: Mapping[str, Any]) -> list[str]:
@@ -260,8 +279,11 @@ def record_note(
     workspace: str,
     actor: tuple[str, str],
     trials: list[str] | None = None,
+    named: Sequence[tuple[tuple[str, str], ...]] = (),
 ) -> int:
-    """Record a review's note with its run's aggregates as one event in one unit; returns its seq.
+    """Record a review's note with its run's aggregates as one event, and each of its lessons as
+    one of its own with what it is about (`named`, by its place), in one unit; returns the note's
+    seq.
     Refused by name for an unknown layer, verdict or unit, and (by the projection) a trial or task
     that has not ended. A review task's note names the trials it reviewed (`trials`), which its
     experience names in turn. A lesson's cited fact must be an event or artifact of `workspace`,
@@ -283,9 +305,13 @@ def record_note(
             )
         attrs = {"verdict": verdict, **aggregates(con, layer, unit)}
         attrs |= {"trials": sorted(set(trials))} if trials else {}
-        return log.record(
+        seq = log.record(
             "review.completed", (layer, unit), attrs, text=text, workspace=workspace, actor=actor
         )
+        ((note_id,),) = log.read("SELECT event_id FROM event WHERE seq = ?", (seq,))
+        said, by = json.loads(text)["lessons"], (layer, unit)
+        standing.record(log, con, (seq, note_id), by, said, named, workspace=workspace, actor=actor)
+        return seq
 
 
 def aggregates(con: Any, layer: str, unit: str) -> dict[str, Any]:

@@ -1,0 +1,49 @@
+{
+ "title": {
+  "en": "Harder to enter than to stay",
+  "zh": "进严出宽"
+ },
+ "names": {
+  "en": [
+   "buy hold spread",
+   "hysteresis",
+   "turnover band"
+  ],
+  "zh": [
+   "缓冲区",
+   "换手控制",
+   "进出门槛"
+  ]
+ },
+ "claim": {
+  "en": "Asking more of a stock to enter a book than to stay in it was the most effective of the simple ways to save costs.",
+  "zh": "买入门槛高于保留门槛，是节省成本的简单方法中最有效的一种。",
+  "by": [
+   "novy16"
+  ]
+ },
+ "ignored": {
+  "en": "Stocks near the line go in and out on noise, and each crossing is paid for twice.",
+  "zh": "排名在门槛附近的股票因噪声反复进出，每次都要付两遍成本。"
+ },
+ "instead": {
+  "en": "Set two ranks, as in at the top 35 and out below 70, and compare turnover and the return after costs with a single line.",
+  "zh": "设两个名次，例如进入前 35 名买入、跌出前 70 名卖出，并与单一门槛对比换手率和扣费后收益。"
+ },
+ "fails": {
+  "en": "A signal that is stale within days loses more by waiting than it saves.",
+  "zh": "数日内即失效的信号，等待的损失大于节省的成本。"
+ },
+ "against": {
+  "en": "The two ranks are choices too: trying many pairs and keeping the best is a search.",
+  "zh": "两个名次同样是选择：试多组后保留最好的一组，也属于多次检验。",
+  "see": [
+   "trap/best-of-many"
+  ]
+ },
+ "use": [
+  "strategy-book controls",
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

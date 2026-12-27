@@ -94,10 +94,12 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         method = body.rpartition("# Local method")[2]
         if name != "alphalattice_maintainer":
             preparation = method.partition("For other assignments,")[0]
-            assert role_file in preparation and "project folder" in preparation
+            assert "only where the bundle's README names it" in preparation
+            assert role_file not in preparation
             assert ".alphalattice/user/memory/" not in preparation
         else:
-            assert role_file in method
+            assert "check `.alphalattice/user` once" in method
+            assert f"read the listed `cards/{name}.md`" in method
         assert "\r" not in text
 
 

@@ -31,7 +31,11 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.task_control.ledger import REQUESTS_DIRECTORY
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
-from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
+from alphalattice.control.task_control.runner import (
+    StageDisposition,
+    StageExecutionResult,
+    TaskControlRunner,
+)
 from alphalattice.control.task_control.upgrade import carry_tasks
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
@@ -172,6 +176,19 @@ class FixtureTaskAdapter:
     def verify_stage(self, *, task, execution, work_item, evidence):
         del task, execution, work_item
         return evidence
+
+
+def run_to_its_end(live: Any, task: TaskRecord, at: datetime | None = None) -> Any:
+    """The admitted Task as the Host's own runner leaves it, each stage ready with its evidence."""
+    adapter = FixtureTaskAdapter()
+    runner = TaskControlRunner(
+        registry=live.session.task_control_registry,
+        adapters={task.task_kind: adapter},
+        runtime_path=str(live.session.runtime_path),
+        clock=live.dispatcher.clock if at is None else lambda: at,
+    )
+    adapter.task_kind = task.task_kind
+    return runner.run_next(expected_task_id=task.task_id)
 
 
 @contextmanager

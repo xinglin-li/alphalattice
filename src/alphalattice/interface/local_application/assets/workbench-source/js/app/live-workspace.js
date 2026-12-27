@@ -55,7 +55,6 @@ const LiveWorkspace = (() => {
   const awaitingPreparation=state=>state?.body?.status==='AWAITING_PREPARATION';
   const stringify = v => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
   const facts = rows => kv(rows.map(([k,v]) => [t(k),stringify(v)]));
-  const detail = (b, title='Exact identity, scope and receipt') => html`${codeRef(t(title), b)}`;
   const said = (code) => code ? html`<span class="coded" data-tip="${code}">${codeWords(code)}</span>` : ''; // law 80: an owner's code in words, the code on hover
   const action = (label,name,value='',reason='',cls='button compact') => typedBtn(t(label),'workspace-'+name,value,cls,S.busy?t('Waiting for the product owner'):reason);
   const primary = (label,name,value='',reason='') => typedBtn(t(label),'workspace-'+name,value,'button primary',S.busy?t('Waiting for the product owner'):reason);
@@ -271,8 +270,9 @@ const LiveWorkspace = (() => {
       ['Permitted response',optionText({option_id:preview.option_id})],['Expires',when(preview.expires_at)]);
     const CAPTIONS={update:'Confirming admits one update Task through the data owner. It may reach the configured source for the target session; saved research, published input versions and every selection stay unchanged. Nothing is downloaded before this confirmation, and an unchanged workspace is reused exactly rather than rebuilt.',capture:'Confirming admits one publication Task: the prepared data is sealed as a separate immutable version. Existing versions, configured defaults and saved research stay unchanged; selecting the new version is a further explicit step.',issue:'Confirming records your decision for this case. The data owner re-evaluates the source evidence when the update continues; a decision is not proof of qualified data.',delegate:'This Human authorization permits an external executor to confirm only the displayed case, evidence, option and target for the named blocked preparation Task. No effect is applied by issuing it; the executor remains EXTERNAL_AUTOMATION and the owner revalidates at confirmation.',pin:'Retention only decides what cleanup may release; nothing is deleted or downloaded by this change.',backup:'Backing up copies the held state outside the workspace as one new generation, sealed by its hash; nothing in the workspace changes. The owner keeps its newest generations and removes older ones.'};
     const caption=kind==='revoke-delegation' ? 'Revoking stops future delegated confirmations and continuations; recorded decisions and admitted Tasks are not undone.' : preparing ? 'Confirming admits one Task through the preparation owner. It may access the declared sources; saved research, defaults and selections stay unchanged, and nothing else starts.' : CAPTIONS[kind] || 'Only the displayed operation is sent; nothing else is planned or run.';
-    openDialog(t('Workspace · explicit confirmation'),t(title),html`${kv(summary.filter(([,v])=>v!=null).map(([k,v])=>[t(k),typeof v==='string'||typeof v==='number'?String(v):v]))}${detail(preview)}<p class="caption">${t(caption)}</p>`,
-      html`${action('Confirm','commit','','','button primary')}`);
+    openDialog(t('Workspace · explicit confirmation'),t(title),html`${kv(summary.filter(([,v])=>v!=null).map(([k,v])=>[t(k),typeof v==='string'||typeof v==='number'?String(v):v]))}<p class="caption">${t(caption)}</p>`,
+      // the owner's other yes, where it offers one: to this change of the index and to its later ones
+      html`${preview.next_requests?.confirm_and_later ? action('workbench.page.index_confirm_and_later','commit','later','','button') : ''}${action('Confirm','commit','','','button primary')}`);
   }
   /* The preparation preview in the owner's terms: scope, reuse versus new work, what may use
    * the network, the storage estimate it does not have yet, and what stays unchanged. */
@@ -323,6 +323,8 @@ const LiveWorkspace = (() => {
     if(p.candidate_recheck) rows.push(['Candidate recheck',countText(p.candidate_recheck.listing_ids?.length ?? '','{n} listing due for its Feature recheck','{n} listings due for their Feature recheck')]);
     if(p.candidate_data_recheck) rows.push(['Data recheck',countText(p.candidate_data_recheck.listing_ids?.length ?? '','{n} failed candidate due for a raw retry','{n} failed candidates due for a raw retry')]);
     if(change) rows.push(['Change requiring confirmation',change.action==='UNIVERSE' ? t('Membership transition: {a}, {r}; the entrants are hydrated and qualified before they enter.',{a:countText(change.additions?.length ?? 0,'{n} addition','{n} additions'),r:countText(change.removals?.length ?? 0,'{n} removal','{n} removals')}) : t('Full-history audit of {n}: {labels}',{n:countText(change.full_history_listing_ids?.length ?? 0,'{n} listing','{n} listings'),labels:(p.audit_labels || []).join(', ') || ''})]);
+    // the same company under another ticker, and what a yes does to a holding of it
+    for(const [old,now] of change?.renamed || []) rows.push(['workbench.page.index_new_ticker',t('workbench.page.index_renamed',{old,new:now})]);
     rows.push(['Unchanged',t('Published input versions, saved research and every selection. Foundation research is retained as it is.')]);
     return rows;
   }
@@ -454,9 +456,10 @@ const LiveWorkspace = (() => {
     }
     finally {S.busy=false;render();}
   }
-  async function commit() {
+  async function commit(also='') {
     const pending=S.pending;
     if(S.busy||!pending||pending.page!==here()||pending.revision!==S.revision)return;
+    if(also==='later') pending.steps[0]=requestStep(pending.preview.next_requests.confirm_and_later,'DATA_CHANGE_CONFIRM');
     S.pending=null;S.busy=true;S.error='';closeDialog();render();
     try {
       let body;
@@ -1051,12 +1054,13 @@ const LiveWorkspace = (() => {
   /* An issue is named by its listing and its kind in the owner's words (`QD000 · Unexplained move`). */
   /* Every listing the Data issues answer names, by its symbol: an open case's subjects, a rule's decided row, a
    * standing quarantine. A recorded decision carries its listing ids alone, so its row reads its names here. */
-  const listingNames=(b)=>Object.assign({},...(b.issues || []).map(x=>x.subjects || {}),...[...(b.decided_by_rule?.decided || []),...(b.continued_dispositions || [])].filter(x=>x.listing_id && x.symbol).map(x=>({[x.listing_id]:x.symbol})));
+  const listingNames=(b)=>Object.assign({},...[...(b.issues || []),...(b.recorded_decisions || [])].map(x=>x.subjects || {}),...[...(b.decided_by_rule?.decided || []),...(b.continued_dispositions || [])].filter(x=>x.listing_id && x.symbol).map(x=>({[x.listing_id]:x.symbol})));
   const issueName=(subjects,code)=>`${subjects.join(', ') || t('Unnamed listing')} · ${codeWords(code)}`;
   // a listing no answer names reads as unnamed: its id is no name; the id stays in the page's labelled Listing fact
   const listingName=(names,id)=>names[id] || t('Unnamed listing');
   const subjectsOf=(issue)=>(issue.case.listing_ids || []).map(id=>listingName(issue.subjects,id));
   const firstMove=(c)=>(c.evidence || [])[0]?.unexplained_moves?.[0] || null;
+  const daysOf=(issue)=>(issue.case.evidence || []).flatMap(one=>(one.unexplained_moves || []).map(move=>move.session));
   /* A Task that waits for the reader to continue it (N6): named once, in words -- a decision
    * recorded is said as recorded, never as still needed -- with its one way on. Offered only when no case asks first. */
   function continuationCard(c, i, decided) {
@@ -1091,19 +1095,23 @@ const LiveWorkspace = (() => {
   /* ---- the prices in doubt: what waits for the person, what was settled and how, and what is not used for now ---- */
   const sayIssue=(key,slots)=>t('workbench.page.issue_'+key,slots), MANY=10;
   /* Companies by their own names, one the prices do not name by its symbol; and under them their symbols with what is wrong. */
-  const namedStock=(symbol)=>LivePrices.nameOf(symbol) || symbol, stocks=(symbols)=>symbols.map(namedStock).join(I18N.zh ? '、' : ', ');
-  const wrongWith=(symbols,code)=>[...symbols.filter(x=>namedStock(x)!==x),codeWords(code)].join(' · ');
+  const namedStock=(symbol)=>(get('issues')?.recorded_decisions || []).find(x=>x.companies?.[symbol])?.companies[symbol] || LivePrices.nameOf(symbol) || symbol, stocks=(symbols)=>symbols.map(namedStock).join(I18N.zh ? '、' : ', ');
+  const begun=(words)=>words.charAt(0).toUpperCase()+words.slice(1); // a reason another sentence holds, standing alone
+  const wrongWith=(symbols,code,days=[])=>[...symbols.filter(x=>namedStock(x)!==x),codeWords(code),days.map(LiveToday.wholeDay).join(I18N.zh ? '、' : '; ')].filter(Boolean).join(' · ');
+  /* One move is one row, however often the prices behind it were read again and asked of. */
+  const moveOf=(h)=>h ? JSON.stringify([h.listing_ids,h.failure_code,h.sessions?.length ? h.sessions : h.case_token]) : '';
+  const settled=(history)=>history.filter((h,i)=>history.findIndex(x=>moveOf(x)===moveOf(h))===i);
   /* The first ten stand, and the rest under one line. */
   const rowsOf=(rows)=>rows.length>MANY+1 ? html`${rows.slice(0,MANY)}${plainRow({name:sayIssue('rest',{n:count(rows.length-MANY)}),body:html`<div class="plain-box">${rows.slice(MANY)}</div>`})}` : rows;
   function issues(b) {
-    const own=askedOnly(b), names=listingNames(b), asked=askingYou(), waiting=(own.issues || []).filter(x=>!asked.includes(x)), history=b.recorded_decisions || [], standing=own.continued_dispositions || [], token=hashParams().get('issue') || '';
+    const own=askedOnly(b), names=listingNames(b), asked=askingYou(), waiting=(own.issues || []).filter(x=>!asked.includes(x)), history=settled(b.recorded_decisions || []), standing=own.continued_dispositions || [], token=hashParams().get('issue') || '', sought=moveOf((b.recorded_decisions || []).find(h=>h.case_token===token));
     const refused=[...(b.task_refusals || []),...(b.refused_cases || [])].map(r=>refusedAt(r,r.task_id || r.case_token));
     const decided=(own.issues || []).some(x=>x.status==='CONFIRMED_PENDING_REVALIDATION'), onward=(own.issues || []).some(undecided) ? '' : (b.continuations || []).map((c,i)=>c.operation==='DATA_UPDATE_RUN' ? '' : continuationCard(c,i,decided));
     const state=(x)=>t(issueReading(x) ? 'decisions.decider_reading' : issueAgent(x) ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]);
-    const open=waiting.map(x=>plainRow({name:stocks(subjectsOf(x)),line:wrongWith(subjectsOf(x),x.case.failure_code),end:state(x),to:'issues',extra:{issue:x.case.case_token}}));
+    const open=waiting.map(x=>plainRow({name:stocks(subjectsOf(x)),line:wrongWith(subjectsOf(x),x.case.failure_code,daysOf(x)),end:state(x),to:'issues',extra:{issue:x.case.case_token}}));
     const done=history.map(h=>{const {facts}=dataDecisionWords(h.resolution?.receipt), symbols=(h.listing_ids || []).map(id=>listingName(names,id)), option=h.resolution?.receipt?.policy_decision?.option_id;
-      return plainRow({name:stocks(symbols),line:wrongWith(symbols,h.failure_code),end:option ? optionText({option_id:option}) : '',open:h.case_token===token,body:kv([...facts.map(([k,v])=>[k || sayIssue('by'),v]),...(h.resolution?.effect?.quarantines || []).slice(0,1).filter(q=>q.recheck_after_at).map(q=>[sayIssue('recheck'),when(q.recheck_after_at)]),[sayIssue('id'),copyId(h.case_token)]])});});
-    const left=[...(b.left_out || []).map(x=>plainRow({name:x.companies.join(I18N.zh ? '、' : ', '),line:t(x.why)})),
+      return plainRow({name:stocks(symbols),line:wrongWith(symbols,h.failure_code,h.sessions),end:option ? optionText({option_id:option}) : '',open:moveOf(h)===sought,body:kv([...facts.map(([k,v])=>[k || sayIssue('by'),v]),...(h.resolution?.effect?.quarantines || []).slice(0,1).filter(q=>q.recheck_after_at).map(q=>[sayIssue('recheck'),when(q.recheck_after_at)]),[sayIssue('id'),copyId(h.case_token)]])});});
+    const left=[...(b.left_out || []).map(x=>plainRow({name:x.companies.join(I18N.zh ? '、' : ', '),line:[...(x.symbols || []).filter(one=>!x.companies.includes(one)),begun(t(x.why))].join(' · ')})),
       ...standing.map(d=>plainRow({name:namedStock(d.symbol || t('Unnamed listing')),line:[d.symbol,d.recheck_after_at ? sayIssue('again',{when:when(d.recheck_after_at)}) : ''].filter(Boolean).join(' · ')}))];
     return html`${refused}${onward}
       ${plainRows(sayIssue('waiting'),asked.length || open.length ? html`${asked.map(askBox)}${open}${b.next_cursor ? html`<div class="sheet-note"><span>${sayIssue('more',{n:count((b.issues || []).length)})}</span><span class="page-tools">${typedBtn(t('Read more'),'workspace-more',b.next_cursor,'button compact',S.busy ? t('Reading') : '')}</span></div>` : ''}` : plainRow({name:sayIssue('none')}),{key:'waiting',ic:'warning',n:asked.length+open.length})}
@@ -1115,7 +1123,7 @@ const LiveWorkspace = (() => {
     const issue=(b.issues || []).find(v=>v.case.case_token===token);
     if(!issue) return null;
     const history=b.recorded_decisions || [], asking=(b.issues || []).some(undecided), decided=(b.issues || []).some(v=>v.status==='CONFIRMED_PENDING_REVALIDATION'), facts=dataDecisionWords(issue.resolution?.receipt).facts.map(([k,v])=>[k || sayIssue('by'),v]);
-    return html`${plainRows(stocks(subjectsOf(issue)),html`<div class="sheet-body">${issueBody(issue,history)}${facts.length ? kv(facts) : ''}</div>`,{key:'issue',ic:'warning',note:wrongWith(subjectsOf(issue),issue.case.failure_code)})}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
+    return html`${plainRows(stocks(subjectsOf(issue)),html`<div class="sheet-body">${issueBody(issue,history)}${facts.length ? kv(facts) : ''}</div>`,{key:'issue',ic:'warning',note:wrongWith(subjectsOf(issue),issue.case.failure_code,daysOf(issue))})}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
   }
 
   /* ---- the inputs page: each copy of the data that research reads, the newest first ---- */

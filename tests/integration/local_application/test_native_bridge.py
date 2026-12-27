@@ -757,8 +757,13 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
     assert decoy.read_text() == "theirs"
     again = run("configure", "--host", "claude-code", "--workspace", selected)[1]
     assert again["workspace_directories_granted"] == []
-    assert run("configure", "--host", "claude-code")[1]["workspace_directories_granted"] == []
+    (project / ".orca-task-folder.json").write_text("{}")  # what Orca leaves in a task's folder
+    unnamed = run("configure", "--host", "claude-code")[1]
+    assert unnamed["workspace_directories_granted"] == []
     here = configured["continue_here"]
+    told = unnamed["continue_here"]["disclosure"].removeprefix(f"{here['disclosure']} ")
+    assert str(Path.home() / "alphalattice") in told != unnamed["continue_here"]["disclosure"]
+    (project / ".orca-task-folder.json").unlink()
     assert configured["next"] == setup.worded("native_setup.specialist_next")
     assert "claude --print --output-format json" in here["open_session"]
     directory = project.resolve().as_posix() if setup.shell() == "posix" else str(project.resolve())

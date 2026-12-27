@@ -1,0 +1,45 @@
+{
+ "title": {
+  "en": "Momentum without the market's part",
+  "zh": "剔除市场影响的动量"
+ },
+ "names": {
+  "en": [
+   "residual_mom_252_21",
+   "residual momentum"
+  ],
+  "zh": [
+   "残差动量"
+  ]
+ },
+ "claim": {
+  "en": "Ranking stocks by the part of their past return that market, size and value do not explain gave about twice the risk-adjusted profit of plain momentum.",
+  "zh": "按剔除市场、规模和价值影响后的过去收益排序，风险调整后收益约为普通动量的两倍。",
+  "by": [
+   "blitz11"
+  ]
+ },
+ "ignored": {
+  "en": "Plain momentum buys whatever style has just won, and falls with it when the style turns.",
+  "zh": "普通动量买入近期占优的风格，风格转向时随之下跌。",
+  "by": [
+   "blitz11"
+  ]
+ },
+ "instead": {
+  "en": "Run both on the same stocks and days, and look at the spread between good and bad years as well as the average.",
+  "zh": "两者以相同股票和日期检验，除均值外，还应对比好年份与差年份的差距。"
+ },
+ "fails": {
+  "en": "The residual comes from a fitted model. With a short history it is mostly error.",
+  "zh": "残差来自拟合模型，历史较短时以误差为主。"
+ },
+ "against": {
+  "en": "The comparison is adjusted for risk. The plain return may be no larger.",
+  "zh": "上述对比经风险调整，未调整的收益未必更高。"
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

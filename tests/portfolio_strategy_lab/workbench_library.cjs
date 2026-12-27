@@ -9,6 +9,7 @@ const vm = require('node:vm');
 // Create each harness context in one place; only an explicit app directory adds library defaults.
 library.context = function(c, appDir) {
   c.DATA_PAGES ??= new Set(['portfolio', 'performance', 'compare']); // the book's pages, for a harness that leaves the router out
+  c.TOOL_PAGES ??= []; // the tools' pages, for a harness that leaves their list out
   const context = vm.createContext(arguments.length === 1 ? c : library.into(c, appDir));
   for (const [owner, file] of [['CommitteeAgenda','live-committee.js'],['ReviewPositions','review-positions.js']])
     if (appDir && fs.existsSync(path.join(appDir,file)) && !vm.runInContext(`typeof ${owner} !== 'undefined'`, context))
@@ -96,6 +97,7 @@ function hostRoutes() {
 library.hostRoutes = hostRoutes;
 // the context gains what it does not define itself (a harness may keep its own stub)
 library.into = (c, appDir) => {
+  c.unsettled ??= (code, words) => String(code).startsWith('local_web.outcome_unknown') ? c.t('local_web.outcome_unknown.word') : words;
   if (!c.refusalParts) {
     const source = fs.readFileSync(path.join(appDir, 'components.js'), 'utf8');
     c.refusalParts = vm.runInNewContext(source.slice(source.indexOf('function refusalParts('), source.indexOf('function notRead(')) + ';refusalParts;');
@@ -211,9 +213,9 @@ library.words = (appDir, routeUrl = null) => {
     html: (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), ''),
     ...(routeUrl ? {routeUrl} : {}), ...library(appDir)};
   library.context(c);
-  for (const name of ['html.js', '../data/zh.js', 'i18n.js', 'status.js', 'icons.js', 'components.js'])
+  for (const name of ['html.js', '../data/zh.js', 'i18n.js', 'status.js', 'icons.js', 'tools.js', 'components.js'])
     vm.runInContext(fs.readFileSync(path.join(appDir, name), 'utf8'), c);
-  return vm.runInContext('({MESSAGE_WORDS, I18N, t, said, html, link, coded, badge, countText, actorWords, ACTORS, codeWords, declaredCodeWord, stageOf, stageWord, stateLine, stateOf, signed, typedBtn, refCell, hashCell, locatorCell, codeCell, notRead, refusal, refusalParts, causeLine, evidenceRow, goalReferenceIntegrity, hint, objectRow, stat, figureTile, glyphWord, measureStrip, TONE, EVIDENCE, CODE_WORDS, STATES, STAGES, MESSAGE_KINDS})', c);
+  return vm.runInContext('({MESSAGE_WORDS, I18N, t, said, html, link, coded, badge, countText, actorWords, ACTORS, codeWords, declaredCodeWord, stageOf, stageWord, stateLine, stateOf, signed, typedBtn, refCell, hashCell, locatorCell, codeCell, notRead,refusedRow, refusal, refusalParts, causeLine, evidenceRow, goalReferenceIntegrity, hint, objectRow, stat, figureTile, glyphWord, measureStrip, TONE, EVIDENCE, CODE_WORDS, STATES, STAGES, MESSAGE_KINDS})', c);
 };
 // The handover's one-argument Node command also enumerates the public owners. Pytest
 // supplies this JSON directly so its eight harnesses need no extra interpreter process.
@@ -230,4 +232,75 @@ library.codes = () => {
 };
 // A clock for a harness that never waits: what is put off to the next turn runs there, and nothing with a time of its own beats.
 library.clock = {setTimeout: (go, ms) => ms ? 0 : setImmediate(go), clearTimeout() {}};
+/* A Task's page over the owner's recovery projection it is given: the product's own views, Tasks and words, with ports a
+ * harness may take the place of. */
+library.tasksPage = function(appDir, recovery) {
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const state = {recovery:copy(recovery), preparation:null, tasks:[], body:'', dialog:null,
+    hash:new URLSearchParams(), inspector:null, writes:[]};
+  const emptyPage = {pages:new Set(), page:()=>''};
+  const c = {console, URLSearchParams, Date, setTimeout, clearTimeout, queueMicrotask,
+    window:{AlphaStaticMark:require(path.resolve(appDir,'../engines/static-mark.js'))},
+    document:{documentElement:{}, hidden:false},
+    app:{page:'overview',workspace:'recovery-fixture'}, DATA_PAGES:new Set(), ...library(appDir),
+    render() {}, patchMain() {}, closeDialog() {}, notify() {}, $:()=>null,
+    readPreference:()=>null, savePreference() {},
+    routeUrl:(page, extra={})=>'#'+new URLSearchParams({page,...extra}),
+    hashParams:()=>state.hash, replaceHash:patch=>{
+      for(const [key,value] of Object.entries(patch)) value ? state.hash.set(key,value) : state.hash.delete(key);
+    },
+    openTaskCount:()=>state.tasks.length,
+    openDialog:(kind,title,body)=>{state.dialog={kind,title,body:String(body)};},
+    Settings:{...emptyPage,dailyUpdate:()=>({value:null,refused:''})}, LiveTeam:emptyPage, LiveGoals:emptyPage, LiveModels:emptyPage, LivePlugins:emptyPage,
+    LiveFeatureResearch:emptyPage, LiveReview:emptyPage, LiveVerdict:{...emptyPage,shows:()=>false}, LiveHistory:{...emptyPage,shows:()=>false}, LiveStrategies:{...emptyPage,shows:()=>false}, LiveStudy:emptyPage,
+    LiveOverview:emptyPage, LiveRanking:{...emptyPage,shows:()=>false}, LiveRecord:{...emptyPage,shows:()=>false}, LivePrices:{late:()=>null,loaded:()=>'',read(){},report:()=>''}, LiveTries:{...emptyPage,shows:()=>false}, LiveBeside:{...emptyPage,shows:()=>false}, LiveFactors:{...emptyPage,shows:()=>false},
+    LiveResearch:emptyPage,
+    LiveActivity:{refresh:async()=>{},markSeen(){},starterOf:()=>'',logLines:()=>[],retained:()=>[]},
+    Inspect:{focus:false,selectAddressMode:(_mode,keys)=>c.replaceHash(keys),
+      addressedMode:()=>state.hash.has('task') ? 'task' : '',closeLens(){},hasFacts:()=>false},
+    Window:{renderSide(){},inspectorMode:()=>state.inspector ? 'task' : '',
+      openedBy:(kind,id)=>state.inspector===id,
+      openInspector:options=>{state.inspector=options.by[1];state.body=String(options.body);},
+      setInspectorBody:body=>{state.body=String(body);}, pageTabs:()=>''},
+  };
+  const read = async request => {
+    const route=request.split('?')[0];
+    switch(route) {
+      case '/api/tasks/recovery':return copy(state.recovery);
+      case '/api/tasks':return {tasks:[copy(state.recovery.status)],refusals:[]};
+      case '/api/status':return copy(state.recovery.status);
+      case '/api/tasks/incidents':return {incidents:[]};
+      case '/api/tasks/guardian':return {tasks:[]};
+      case '/api/workspace/preparation':return {status:'NOT_PREPARED',profile:'DAILY',inputs:[],sources:[],limits:[]};
+      case '/api/data-update':return {status:'BLOCKED',task_id:state.recovery.task_id,
+        inputs:{data_through:'2026-10-02',panel_through:'2026-10-02'},
+        failure_code:state.recovery.stop.code,detail:state.recovery.stop.detail};
+      case '/api/workspace/data-issues':return {issues:[],continuations:[]};
+      case '/api/workspace/storage':return {status:'AVAILABLE',budget:{active_listing_count:3,research_session_count:252},inputs:[],pending_cleanup:[]};
+      default:throw Error('Unexpected fixture read: '+request);
+    }
+  };
+  c.Data={read,readShared:read,post:async(...args)=>{state.writes.push(args);throw Error('Readback sent work');},
+    workspaceStatus:'ready',workspace:()=>c.app.workspace,workspaceName:()=>c.app.workspace?.workspace_name||'',
+    preparation:()=>state.preparation,setPreparation:body=>{state.preparation=body;},
+    tasks:()=>state.tasks,dailyHeld:()=>null,setTasks:tasks=>{state.tasks=tasks;},
+    actionableTasks:()=>[],taskRefusals:()=>[],history:()=>[],recent:()=>[],decisions:()=>[],
+    inputs:()=>[],setInputs(){},inputVersion:()=>null,setWorking(){},clocks:()=>({data:'',feature:''}),
+    workspaceFacts:()=>({}),currentGoal:()=>null,today:()=>({value:{status:'NO_BOOK',date:null},error:null,loading:false}),todayAsked:()=>'',navigationIntent:()=>null,navigationCurrent:()=>true,
+    offers:operation=>Boolean(library.hostRoutes()[operation]),
+    route:operation=>library.hostRoutes()[operation].path,
+    posts:operation=>library.hostRoutes()[operation]?.method==='POST',
+    runsOf:()=>[],groupByDay:()=>new Map(),
+    // BADGE's attention facts: this scene holds no unrecoverable Task and no successor.
+    unrecoverableTasks:()=>[],taskSuccessor:()=>null,taskAttention:()=>null,taskOf:()=>null};
+  library.context(c,appDir);
+  for(const file of ['html.js','../data/zh.js','i18n.js','status.js','icons.js','components.js',
+    'board.js','live-today.js','live-views.js','live-workarea.js','live-workspace.js','live-tasks.js'])
+    vm.runInContext(fs.readFileSync(path.join(appDir,file),'utf8'),c,{filename:file});
+  const api=vm.runInContext('({LiveWorkspace,LiveViews,LiveTasks,I18N,t,codeWords,esc})',c);
+  return {c,state,...api};
+};
+library.textOf = markup => String(markup).replace(/<template\b[^>]*>[\s\S]*?<\/template>/g,'')
+  .replace(/<[^>]*>/g,'').replace(/&(amp|lt|gt|quot|#39);/g,(_whole,entity)=>
+    ({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"})[entity]).replace(/\s+/g,' ').trim();
 module.exports = library;

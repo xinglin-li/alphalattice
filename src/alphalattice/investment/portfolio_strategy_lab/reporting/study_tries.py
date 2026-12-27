@@ -4,6 +4,9 @@ A study's score is measured by how it ranked the returns that followed. Its `t` 
 errors above zero, and the mark it must pass rises with the tries of its own question: the idea it
 was run for, else its method on its list. A judged file's mark counts the files of the whole store
 (`strategy_scorecard.read_try`), so neither count ever raises the other's.
+
+A study ranks the past days of today's list, and its log says nothing else, so none is called
+better (`strategy_lead`).
 """
 
 from __future__ import annotations
@@ -12,14 +15,9 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
+from alphalattice.capabilities.validation.chance import TOGETHER, bar, spoken_from
 from alphalattice.foundation.data_layer.history_studies import Study, StudyMeasure
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    SPOKEN_FROM,
-    Lead,
-    Word,
-    bar,
-    word,
-)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Lead, Word, word
 
 NOT_MEASURED: Final = "not measured"
 """What stands for a word where a study that ended kept no measure."""
@@ -103,11 +101,28 @@ def _measured(
         "value": mean.value,
         "horizon_sessions": mean.dims["horizon_sessions"],
     }
-    if t is not None and sessions >= SPOKEN_FROM:
-        shown |= {"t": t, "mark": bar(tried, sessions), "mark_today": bar(today, sessions)}
+    kept = measured["ic_t", ""].dims.get("sessions_together")
+    together = TOGETHER if kept is None else int(kept)  # an old study keeps the bar it had
+    missing = spoken_from(together) - sessions
+    if t is not None and missing <= 0:
+        then, now = (bar(count, sessions, together=together) for count in (tried, today))
+        shown |= {"t": t, "mark": then, "mark_today": now}
     lead = Lead(0.0, None) if t is None else Lead(t, 1.0)
-    then, now = (word(lead, count, sessions).value for count in (tried, today))
-    return {"word": then, "word_today": now, "measure": shown}
+    said, says = (
+        word(lead, count, sessions, adds=None, todays_members=True, together=together).value
+        for count in (tried, today)
+    )
+    line: dict[str, Any] = {"word": said, "word_today": says, "measure": shown}
+    if kept is None or counted is None:
+        return line
+    scored = measured.get(("n_obs", "scored"))
+    shown["sessions"] = {
+        "read": sessions,
+        "of": None if scored is None or scored.value is None else int(scored.value),
+        "names_at_least": counted.dims.get("names_at_least"),
+        "together": together,
+    }
+    return line | ({"sessions_missing": missing} if missing > 0 else {})
 
 
 __all__ = ["NOT_MEASURED", "read_studies"]

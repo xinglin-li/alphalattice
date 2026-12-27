@@ -1,0 +1,46 @@
+{
+ "title": {
+  "en": "Limits on weights",
+  "zh": "权重约束"
+ },
+ "names": {
+  "en": [
+   "long only",
+   "weight cap",
+   "constraints",
+   "position limit"
+  ],
+  "zh": [
+   "权重上限",
+   "只做多",
+   "持仓限制"
+  ]
+ },
+ "claim": {
+  "en": "Forbidding short sales can lower the risk of an optimised book even where the limit is wrong in theory, since it holds back errors in the estimates.",
+  "zh": "禁止做空可以降低优化组合的风险，即使这一约束在理论上并不正确，因为它抑制了估计误差。",
+  "by": [
+   "jagannathan"
+  ]
+ },
+ "ignored": {
+  "en": "A few names take most of the book, chosen by the errors of the estimate.",
+  "zh": "少数股票占据组合的大部分，而其入选源于估计误差。"
+ },
+ "instead": {
+  "en": "Set the cap before the run, and report how many names stand at it. If most do, the cap makes the book and not the signal.",
+  "zh": "运行前设定上限，并报告触及上限的股票数量；若多数触及，决定组合的是上限而非信号。"
+ },
+ "fails": {
+  "en": "A limit does not help a signal that is wrong. It only bounds what the mistake costs.",
+  "zh": "约束无法改善错误的信号，只能限制其代价。"
+ },
+ "against": {
+  "en": "Every limit also holds back a good forecast, so the return before costs may fall.",
+  "zh": "约束同样会限制正确的预测，扣费前收益可能下降。"
+ },
+ "use": [
+  "strategy-book controls"
+ ],
+ "checked": "2026-12-25"
+}

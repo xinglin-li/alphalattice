@@ -91,7 +91,7 @@ from alphalattice.foundation.data_layer.history_surfaces import (
     ALPHA_SELECTED_SCORE,
 )
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
-from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world, world_backup
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.thin_cli import (
     ABORT_INSTANCE_PREFIX,
@@ -756,6 +756,7 @@ class WorkspaceApplicationSession:
             if workspace_id is not None:  # a Host's open publishes its market data and documents
                 # before it answers: what a stage wrote and committed before a crash, or what was
                 # written outside a Host since its last publish (world.publish_pending)
+                world_backup.admit(root, workspace_id)  # a restored workspace's prices come first
                 world.publish_pending(root / "market-data.duckdb", workspace_id)
                 world.admit_sectors(root / "market-data.duckdb", workspace_id)
                 evidence_world.admit(

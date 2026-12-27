@@ -17,7 +17,7 @@ from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from functools import partial
+from functools import partial, wraps
 from pathlib import Path
 from threading import Event
 from typing import Final, Protocol
@@ -278,6 +278,19 @@ def _bounded_raise(
             # What was raised rides beside the code, as an owner's cause does.
             failure_cause=_untyped_stage_cause(error, detail=str(error)),
         )
+
+
+def _one_holder[**P, T](run: Callable[P, T]) -> Callable[P, T]:
+    """Give a Task's run one digest holder, from its first read of the record to its end: a record
+    it wrote and reads back is not hashed again, however large. The runner owns it, not the Task,
+    whose resources are returned before the run ends."""
+
+    @wraps(run)
+    def held(*args: P.args, **kwargs: P.kwargs) -> T:
+        with stage_digests(ScopedStageDigests(owner_lifetime=True)):
+            return run(*args, **kwargs)
+
+    return held
 
 
 def _spanned[T](
@@ -632,6 +645,7 @@ class TaskControlRunner:
         if self._owned_run is not None:
             self._owned_run.close()
 
+    @_one_holder
     def run_next(
         self, *, expected_task_id: UUID | None = None, expected_task_hash: str | None = None
     ) -> TaskRecord | None:
@@ -679,6 +693,7 @@ class TaskControlRunner:
             task, execution = started
             return self._invoke(task, execution, adapter)
 
+    @_one_holder
     def recover(self, task_id: UUID, *, expected_task_hash: str | None = None) -> TaskRecord:
         """Resume from the verified prefix; a confirmed version is enforced by the registry."""
         task = self.registry.task(task_id)
@@ -780,7 +795,7 @@ class TaskControlRunner:
                     if pool.width > 1 and self.stage_scope is not None
                     else nullcontext(self.stage_scope)
                 )
-                with stage_digests(), scope as stage_scope:
+                with stage_digests(use_current=True), scope as stage_scope:
                     context = _RunnerContext(
                         registry=self.registry,
                         adapter=adapter,

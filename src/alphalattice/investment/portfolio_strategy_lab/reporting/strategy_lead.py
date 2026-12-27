@@ -6,13 +6,28 @@ order: days that follow each other are kept together, `TOGETHER` sessions at a t
 book holds today it mostly held yesterday.
 
 Trying many files finds one that led by luck. So the lead a file must show rises with the number of
-files tried before it: with `bar`, the chance that any of them is called better by luck alone is
-one in twenty, however many they are. It rises, too, as the span gets shorter, since fewer blocks
-know their own spread less well.
+files tried before it: `bar` aims at five in a hundred for the chance that any of them is called
+better by luck alone, however many they are, and came to between 1.0 and 6.5 where it was measured
+(`chance`). It rises, too, as the span gets shorter, since fewer blocks know their own spread less
+well.
+
+A model is read by the same words: its mean rank correlation in the lead's place, and more days
+kept together, since the returns two days foretell share most of their sessions (`together`).
 
 The words assume an edge that holds over the whole span. One that comes and goes for months is
 called better by luck two to three times too often, and no longer block cures it. A span under
 `SPOKEN_FROM` holds too few blocks for the error to be right, so it gets no word at all.
+
+Better is said only where each past day was read on the members the list had that day. Today's list
+holds a company through the years whose rise put it there, and has lost those that failed, so a file
+that finds such companies leads by far more than luck gives and has found nothing. There the lead
+and its error stand as they are, and the word is that it cannot be told (`UNTOLD_SAID`).
+
+The bar counts files and does not see what they are made of. A file joined from the best of those
+before it leads by the luck they were chosen for, so better is said only where what it adds to them
+(`spanning.added`) passes the bar as well, by the error of its whole lead at the least: files joined
+into one trade less, and what that saves is as steady as it is small. Where only the whole lead
+passes, the word is that it cannot be told from the files before it (`REPEATS_SAID`).
 """
 
 from __future__ import annotations
@@ -26,14 +41,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
 from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
-
-TOGETHER: Final = 21
-"""The sessions kept together when the error is worked out: a month, as the engine's own."""
-SPOKEN_FROM: Final = 504
-"""The fewest sessions a word is spoken over, two years: the shortest of the spans measured, on
-made-up and on real returns, where the error covers what it says, as it does on every longer one."""
-_LUCK: Final = 0.05
-"""The chance taken of calling a file better, or worse, by luck alone."""
+from alphalattice.capabilities.validation.chance import TOGETHER, bar, error_of, spoken_from
 
 
 class Word(StrEnum):
@@ -42,8 +50,33 @@ class Word(StrEnum):
     DID_NOT_RUN = "did not run"
     TOO_SHORT = "the span is too short to tell"
     BETTER = "better"
+    UNTOLD = "cannot be told on this list"
+    """It leads as a better one would, on a list of today's members."""
+    REPEATS = "cannot be told from the files before it"
+    """It leads as a better one would, by what files judged before it had already shown."""
     WORSE = "worse"
     LUCK = "cannot be told from luck"
+
+
+UNTOLD_SAID: Final = (
+    "Whether it is better cannot be told on this list: it holds today's companies in years before"
+    " they joined it, and those that left are missing."
+)
+"""What a person or an agent reads where the word is `UNTOLD`, the same everywhere."""
+UNTOLD_WAY: Final = (
+    "A strategy file that does not learn from the past can be judged in a workspace of the"
+    " Nasdaq-100, whose members are known for each day."
+)
+"""Where it can be told. The sectors of those earlier days are not known, which a file that learns
+needs; a model and a study read today's members on every list."""
+
+
+REPEATS_SAID: Final = (
+    "A file joined from the best of earlier ones looks like this whether it is good or not. What"
+    " can tell is the year kept shut, which is opened when it is put to work, and the days from"
+    " then on."
+)
+"""What a person or an agent reads where the word is `REPEATS`, the same everywhere."""
 
 
 class Lead(NamedTuple):
@@ -65,40 +98,61 @@ def lead(strategy: FloatArray, held_list: FloatArray) -> Lead:
     ahead = np.asarray(strategy, dtype=np.float64) - np.asarray(held_list, dtype=np.float64)
     if ahead.ndim != 1 or not ahead.size:
         raise ValueError("a lead is of sessions, one after another")
-    mean = float(ahead.mean())
-    if ahead.size <= TOGETHER:
-        return Lead(mean * TRADING_SESSIONS_PER_YEAR, None)
-    total = np.concatenate(([0.0], np.cumsum(np.concatenate((ahead, ahead[:TOGETHER])) - mean)))
-    runs = (total[TOGETHER : TOGETHER + ahead.size] - total[: ahead.size]) / TOGETHER
-    error = float(np.sqrt(np.mean(np.square(runs)) * TOGETHER / ahead.size))
-    return Lead(mean * TRADING_SESSIONS_PER_YEAR, error * TRADING_SESSIONS_PER_YEAR)
+    found = error_of(ahead)
+    return Lead(
+        float(ahead.mean()) * TRADING_SESSIONS_PER_YEAR,
+        None if found is None else found * TRADING_SESSIONS_PER_YEAR,
+    )
 
 
-def bar(files: int, sessions: int) -> float:
-    """How many errors above zero a lead over `sessions` must stand to be called better, once
-    `files` were tried (Šidák, one-sided, by Student's t of the blocks the span holds): over nine
-    years 1.66 for the first, 2.61 for the tenth and 3.38 for the hundredth; over two, 1.71, 2.80
-    and 3.76. By the normal curve's bar, luck alone called one of a hundred files better in 13% of
-    a thousand made-up sets of two years; by this one, in 4%."""
-    if files < 1:
-        raise ValueError("a file that was tried is one of the files tried")
-    from scipy.special import stdtrit  # lazy: not at the Host's start
+def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:
+    """What a file must add to those before it, once `files` were tried, for its lead to be more
+    than theirs.
 
-    return float(stdtrit(sessions / TOGETHER - 1.0, (1.0 - _LUCK) ** (1.0 / files)))
+    That it is asked at all is the published spanning test; that it is held to the wider of its own
+    error and the whole lead's is ours. By its own error alone, the ten best of a hundred files
+    joined into one that saved 0.3 points a year of trading passed in 78 to 100% of the trials, on
+    real returns with no edge: the saving is tiny, and so steady that no error is left. By the
+    wider, none did, and a true edge of two deviations a year was still found in 86.5% of them over
+    five years, where its own error alone found 88%."""
+    return bar(files, sessions) * max(adds.error or 0.0, found.error or 0.0)
 
 
-def word(found: Lead | None, files: int, sessions: int) -> Word:
+def word(
+    found: Lead | None,
+    files: int,
+    sessions: int,
+    *,
+    adds: Lead | None,
+    todays_members: bool,
+    together: int = TOGETHER,
+) -> Word:
     """What a lead over `sessions` means once `files` were tried; None is a file that did not
-    run."""
+    run. `adds` is what it adds to the files judged before it, and None where nothing was set
+    against them: a model, a study, and a file judged before that was asked. `todays_members`
+    says whether past days were read on the list as it is today, which its reader learns from what
+    was kept of it: where nothing says, they were."""
     if found is None:
         return Word.DID_NOT_RUN
-    if sessions < SPOKEN_FROM or found.error is None:
+    if found.error is None or sessions < spoken_from(together):
         return Word.TOO_SHORT
-    if found.yearly > bar(files, sessions) * found.error:
-        return Word.BETTER
-    if found.yearly < -bar(1, sessions) * found.error:
+    if found.yearly > bar(files, sessions, together=together) * found.error:
+        if todays_members:
+            return Word.UNTOLD
+        repeats = adds is not None and adds.yearly <= added_needs(found, adds, files, sessions)
+        return Word.REPEATS if repeats else Word.BETTER
+    if found.yearly < -bar(1, sessions, together=together) * found.error:
         return Word.WORSE
     return Word.LUCK
 
 
-__all__ = ["SPOKEN_FROM", "TOGETHER", "Lead", "Word", "bar", "lead", "word"]
+__all__ = [
+    "REPEATS_SAID",
+    "UNTOLD_SAID",
+    "UNTOLD_WAY",
+    "Lead",
+    "Word",
+    "added_needs",
+    "lead",
+    "word",
+]

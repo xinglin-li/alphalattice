@@ -280,6 +280,45 @@ def file_holders(relative: str, text: str, *, size_scope: bool = False) -> list[
     return found
 
 
+PAID_AGENT, PERFORMANCE = "paid_agent", "performance"
+ON_REQUEST = {
+    PAID_AGENT: "ALPHALATTICE_PAID_AGENT_RUN",
+    PERFORMANCE: "ALPHALATTICE_PERFORMANCE_RUN",
+}
+"""The marks of the tests only an explicit command runs, each by the variable that asks for it."""
+
+
+def unasked(relative: str, text: str) -> frozenset[str]:
+    """The file's tests that wait for a command of their own which this process was not given: its
+    collection drops them, so nothing may require them."""
+    marks = {mark for mark, variable in ON_REQUEST.items() if os.environ.get(variable) != "1"}
+    if not any(f"mark.{mark}" in text for mark in marks):
+        return frozenset()
+    found: set[str] = set()
+
+    def marked(nodes: Iterable[ast.AST]) -> bool:
+        parts = (part for node in nodes for part in ast.walk(node))
+        return any(isinstance(part, ast.Attribute) and part.attr in marks for part in parts)
+
+    def read(body: list[ast.stmt], prefix: str, held: bool) -> None:
+        held = held or marked(
+            node.value
+            for node in body
+            if isinstance(node, ast.Assign)
+            and any(getattr(target, "id", "") == "pytestmark" for target in node.targets)
+        )
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                read(node.body, f"{prefix}{node.name}::", held or marked(node.decorator_list))
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
+                held or marked(node.decorator_list)
+            ):
+                found.add(prefix + node.name)
+
+    read(ast.parse(text).body, f"{relative}::", False)
+    return frozenset(found)
+
+
 def edited_families(
     before: Iterable[Holder], after: Iterable[Holder], moves: Mapping[str, str] | None = None
 ) -> list[str]:

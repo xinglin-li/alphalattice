@@ -1,0 +1,47 @@
+{
+ "title": {
+  "en": "Stocks that fall with the market",
+  "zh": "下行贝塔"
+ },
+ "names": {
+  "en": [
+   "downside_beta_252",
+   "beta_asymmetry_252",
+   "down_day_absorption_63",
+   "tail_resilience_252",
+   "downside risk"
+  ],
+  "zh": [
+   "下行贝塔",
+   "下跌风险"
+  ]
+ },
+ "claim": {
+  "en": "Stocks that fall most when the market falls had higher average returns, about 6% a year as pay for that risk.",
+  "zh": "市场下跌时跌幅最大的股票，平均收益更高，对应的风险补偿约为每年 6%。",
+  "by": [
+   "downside"
+  ]
+ },
+ "ignored": {
+  "en": "A higher return is taken for skill, though it is paid for bearing losses at the worst time.",
+  "zh": "把较高的收益当作能力，而它是对最差时点承担亏损的补偿。"
+ },
+ "instead": {
+  "en": "Measure beta on days of falling and of rising markets apart, and look at the book on the market's worst days.",
+  "zh": "将市场上涨日与下跌日的贝塔分开衡量，并查看组合在市场最差日的表现。"
+ },
+ "fails": {
+  "en": "Half the days give half the evidence: over one year the figure is rough and changes.",
+  "zh": "仅用一半的日期，证据也只有一半：一年期的数值较粗略且不稳定。"
+ },
+ "against": {
+  "en": "The figure describes returns and falls of the same years. Forecasting which stocks will fall most is another and harder task.",
+  "zh": "该数字描述同一时期的收益与跌幅；预测哪些股票将跌得最多，是另一项更难的任务。"
+ },
+ "use": [
+  "portfolio risk",
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

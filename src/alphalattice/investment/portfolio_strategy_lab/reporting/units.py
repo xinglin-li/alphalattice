@@ -10,7 +10,7 @@ anchor outright is an *excess* return and calling it beta-stripped would be a
 false label: a book with beta 1.19 that is up exactly as much as its benchmark
 has negative beta-stripped return, and excess return zero.
 
-`beta` is not computed here. It comes from `active_path_metrics`, the Backtesting
+`beta` is not computed here. It comes from `active_metrics.beta`, the Backtesting
 owner, and arrives on the economic ledger already estimated over the whole
 materialized path -- never inside the selected window, because a descriptive
 window may slice what is displayed and may not move a coefficient.

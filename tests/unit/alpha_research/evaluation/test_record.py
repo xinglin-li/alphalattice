@@ -22,7 +22,11 @@ def _scored(follows, *, chosen=NAMES):
     """Ten sessions of each month from January, whose scores follow the next return as closely as
     `follows` says of the month; a model that chooses ranks the first `chosen` names."""
     draw = np.random.default_rng(7)
-    days = [date(2026, 1 + month, 1 + day) for month in range(len(follows)) for day in range(10)]
+    days = [
+        date(2026 + month // 12, 1 + month % 12, 1 + day)
+        for month in range(len(follows))
+        for day in range(A_MONTH)
+    ]
     came, noise = draw.normal(0, 0.02, (2, len(days), NAMES))
     scores = 1 + np.repeat(follows, A_MONTH)[:, None] * came + noise
     scores[:, chosen:] = NOT_CHOSEN
@@ -34,19 +38,25 @@ def _scored(follows, *, chosen=NAMES):
 @pytest.mark.parametrize(
     ("follows", "standing"),
     [
-        pytest.param([1.0] * 10, "holds", id="every-month"),
-        pytest.param([1.0] * 4 + [0.0] * 6, "fading", id="not-for-six-months"),
-        pytest.param([0.0] * 10, "unproven", id="never"),
-        pytest.param([-1.0] * 10, "unproven", id="the-wrong-way-round"),
-        pytest.param([1.0] * 3, "holds", id="nothing-to-compare-with"),
+        pytest.param([1.0] * 51, "holds", id="every-month"),
+        pytest.param([1.0] * 45 + [0.0] * 6, "fading", id="not-for-six-months"),
+        pytest.param([0.0] * 51, "unproven", id="never"),
+        pytest.param([-1.0] * 51, "unproven", id="the-wrong-way-round"),
+        pytest.param([1.0] * 50, "short", id="a-few-days-short-of-two-years"),
+        pytest.param([1.0] * 2, "short", id="fewer-days-than-its-error-keeps-together"),
     ],
 )
 def test_a_model_holds_until_its_last_months_fall_by_more_than_chance(follows, standing):
+    """Under two years of days nothing is said but how many more are needed."""
     record = model_record(_scored(follows), 1, (), False)
-    assert record["standing"] == standing
+    days = A_MONTH * len(follows)
+    assert (record["standing"], record["sessions_missing"]) == (standing, max(0, 504 - days))
+    assert (record["ic_t"] is None) is (days <= 21)
     assert (record["start"], record["days"]) == ("2026-01-01", 10 * len(follows))
     months = record["months"]
-    assert [month["month"] for month in months] == [f"2026-{n + 1:02}" for n in range(len(follows))]
+    assert [month["month"] for month in months] == [
+        f"{2026 + n // 12}-{n % 12 + 1:02}" for n in range(len(follows))
+    ]
     assert np.mean([month["ic"] for month in months]) == pytest.approx(record["ic"])
     assert [month["trend"] is None for month in months] == [n < 5 for n in range(len(follows))]
     assert months[-1]["trend"] in (None, pytest.approx(record["recent"]))

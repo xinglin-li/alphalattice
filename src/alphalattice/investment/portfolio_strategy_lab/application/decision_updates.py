@@ -6,10 +6,12 @@ from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
-from typing import Literal, Self
+from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, Self, cast, runtime_checkable
 from uuid import UUID
 
 import numpy as np
+import numpy.typing as npt
+import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus
@@ -23,6 +25,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     FloatArray,
     PortfolioCostPolicy,
+    PortfolioDecisionProvider,
     PortfolioPerSideCostAssumption,
     PortfolioWalkForwardState,
 )
@@ -52,6 +55,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.calibration impo
     PreparedPortfolioBookInput,
     PreparedPortfolioComponentInput,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_day import FileDayAnswer
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     SelectedPortfolioBook,
 )
@@ -110,6 +114,9 @@ class PortfolioEntryBook(_Sealed):
     cash: float
     sleeves: tuple[tuple[float, ...], ...]
     component_sleeve_counts: tuple[int, ...] = Field(default=(), exclude_if=lambda v: not v)
+    part_cash: tuple[float, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Only a strategy file's book has it: each part's own cash, its sleeve being what the part
+    holds after the entry."""
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def state(self) -> Self:
@@ -120,7 +127,8 @@ class PortfolioEntryBook(_Sealed):
 
         Raises:
             ValueError: Weights/cash/reference state, sleeve shape/finiteness or per-component
-                sleeve count/mass violates the declared carry contract.
+                sleeve count/mass violates the declared carry contract, or a file's parts are not
+                together the book.
         """
         weights: FloatArray = np.asarray(self.weights, dtype=np.float64)
         validate_portfolio_state(
@@ -138,7 +146,10 @@ class PortfolioEntryBook(_Sealed):
             or sleeves.shape[1] != weights.size
             or not np.isfinite(sleeves).all()
             or np.any(sleeves < -_FEASIBILITY_WEIGHT_TOLERANCE)
-            or (not self.component_sleeve_counts and abs(float(sleeves.sum()) - 1.0) > 1e-8)
+            or (
+                not (self.component_sleeve_counts or self.part_cash)
+                and abs(float(sleeves.sum()) - 1.0) > 1e-8
+            )
         ):
             raise ValueError("portfolio_update.sleeve_state_invalid")
         if self.component_sleeve_counts:
@@ -151,10 +162,70 @@ class PortfolioEntryBook(_Sealed):
                 if abs(float(sleeves[start : start + count].sum()) - 1.0) > 1e-8:
                     raise ValueError("portfolio_update.component_sleeve_mass_invalid")
                 start += count
+        if self.part_cash:
+            cash: FloatArray = np.asarray(self.part_cash, dtype=np.float64)
+            if (
+                self.component_sleeve_counts
+                or len(cash) != len(sleeves)
+                or not np.isfinite(cash).all()
+                or np.any(cash < 0)
+                or abs(float(cash.sum()) - self.cash) > TOLERANCE
+                or np.abs(sleeves.sum(axis=0) - weights).max() > TOLERANCE
+            ):
+                raise ValueError("portfolio_update.part_state_invalid")
         return self
 
 
-class PortfolioDecisionCheckpoint(_Sealed):
+type DayInput = PreparedPortfolioComponentInput | PreparedPortfolioBookInput | FileDayAnswer
+"""What one session's decision starts from: a model's prepared scores, or a file's own answer."""
+
+
+class RunningBook(_Sealed):
+    """What a checkpoint of either kind is to the estimate and the settlement of a day.
+
+    A checkpoint that later ones continue on a longer axis gives all of them its history.
+    """
+
+    if TYPE_CHECKING:
+        kind: str
+        ordered_listing_ids: tuple[str, ...]
+        listing_labels: tuple[str, ...]
+        initial_book: PortfolioEntryBook
+        lineage_root_hash: str | None
+        previous_checkpoint_hash: str | None
+        source_hashes: tuple[str, ...]
+
+    @property
+    def strategy(self) -> str:
+        """The running strategy, by the id its days are kept and asked for under."""
+        raise NotImplementedError
+
+    @property
+    def runs_bytes(self) -> str:
+        """What runs, by its exact content: the package, or the judged file."""
+        raise NotImplementedError
+
+    @property
+    def decides(self) -> tuple[date, date]:
+        """The first and the last session it can decide."""
+        raise NotImplementedError
+
+    def on_todays_names(self, labels: Mapping[str, str], *, source_hash: str) -> Self:
+        """This running book on an axis that also holds `labels`' names, each with its symbol, of
+        the list's version `source_hash`; itself when it has them all."""
+        raise NotImplementedError
+
+    @property
+    def history_hash(self) -> str:
+        """Read the retained continuation lineage root or the checkpoint content fallback.
+
+        Returns:
+            lineage_root_hash when present, otherwise content_hash.
+        """
+        return self.lineage_root_hash or self.content_hash
+
+
+class PortfolioDecisionCheckpoint(RunningBook):
     """A full starting state and one fixed model/axis epoch, admitted explicitly.
 
     An operator's QA admission, or a person's activation of a reviewed book that runs its
@@ -193,13 +264,26 @@ class PortfolioDecisionCheckpoint(_Sealed):
     )
 
     @property
-    def history_hash(self) -> str:
-        """Read the retained continuation lineage root or the checkpoint content fallback.
+    def strategy(self) -> str:
+        """The package's strategy."""
+        return str(self.package.strategy_id)
 
-        Returns:
-            lineage_root_hash when present, otherwise content_hash.
-        """
-        return self.lineage_root_hash or self.content_hash
+    @property
+    def runs_bytes(self) -> str:
+        """The package's own hash."""
+        return str(self.package.package_hash)
+
+    @property
+    def decides(self) -> tuple[date, date]:
+        """The model epoch it was admitted on."""
+        return self.epoch_start, self.epoch_end
+
+    def on_todays_names(self, labels: Mapping[str, str], *, source_hash: str) -> Self:
+        """The names today's models admit beside those it holds."""
+        return cast(
+            "Self",
+            transition_decision_checkpoint(self, candidate_labels=labels, source_hash=source_hash),
+        )
 
     @property
     def model_recipe_hashes(self) -> tuple[str, ...]:
@@ -316,7 +400,7 @@ class PortfolioConditionalProposal(_Sealed):
 
     kind: Literal["PortfolioConditionalProposal"] = "PortfolioConditionalProposal"
     checkpoint_hash: str
-    input: PreparedPortfolioComponentInput | PreparedPortfolioBookInput
+    input: DayInput
     book: PortfolioEntryBook
     schedule: CausalExecutionSchedulePoint
     source_snapshot_hash: str
@@ -687,7 +771,7 @@ def reindex_entry_book(
 def transition_decision_checkpoint(
     previous: PortfolioDecisionCheckpoint,
     *,
-    candidate_labels: dict[str, str],
+    candidate_labels: Mapping[str, str],
     source_hash: str,
 ) -> PortfolioDecisionCheckpoint:
     """Admitted candidates plus retained valuation names share one history root."""
@@ -944,11 +1028,12 @@ def _holding_returns(
     A listing held with no bar at an end of the holding is valued there at its last official
     close: its return is to that close on the session it stops, zero while no bar comes, and from
     that close once one does. A dividend dated while it has no price counts once, in the window
-    it trades again or leaves the book. A bar that is there and cannot be read stays without a
-    return.
+    it trades again or leaves the book. At an end whose bar has a price and no volume it is valued
+    at that price (`_untraded`). A bar that is there and cannot be read stays without a return.
     """
     observed = market_on_axis(snapshot, axis)
     rows = local_qa_point_rows(observed, schedule)
+    untraded_entry, untraded_end = _untraded(rows, "entry"), _untraded(rows, "holding_end")
     returns = np.array(rows.column("simple_return").to_numpy(zero_copy_only=False), dtype=float)
     unpriced = np.flatnonzero(np.isnan(returns) & (np.asarray(weights) > 0))
     if not unpriced.size:
@@ -960,22 +1045,37 @@ def _holding_returns(
     for index, row in zip(unpriced, rows.take(unpriced).to_pylist(), strict=True):
         listing, no_open = axis[index], ExecutionSessionStatus.NO_OFFICIAL_OPEN
         first, last = row["entry_open_split_adjusted"], row["holding_end_open_split_adjusted"]
-        paid = 0.0
+        paid, since = 0.0, None
+        priced = row["holding_end_status"] in _ELIGIBLE or bool(untraded_end[index])
         if row["entry_status"] == no_open:
             since, first = entry.get(listing, (None, None))
-            if since is not None and (row["holding_end_status"] in _ELIGIBLE or listing in leaving):
-                paid = _dividends_after(market, listing, since, schedule.holding_end_session)
+        elif untraded_entry[index] or (row["entry_status"] in _ELIGIBLE and untraded_end[index]):
+            since = schedule.entry_session
         elif row["entry_status"] not in _ELIGIBLE:
             continue
+        if since is not None and (priced or listing in leaving):
+            paid = _dividends_after(market, listing, since, schedule.holding_end_session)
         if row["holding_end_status"] == no_open:
             _, last = end.get(listing, (None, None))
-        elif row["holding_end_status"] not in _ELIGIBLE:
+        elif not priced:
             continue
         if first is not None and last is not None:
             returns[index] = admitted_open_to_open_simple_returns(
                 *(np.array([value]) for value in (first, last, paid))
             )[0]
     return returns
+
+
+def _untraded(rows: pa.Table, end: Literal["entry", "holding_end"]) -> npt.NDArray[np.bool_]:
+    """Where a listing's bar at that end of the holding has a price and no volume: a session
+    nobody traded it in, so no order is made and a holding stays at that price, as a list is
+    judged (`list_book._over_windows`). None where no listing at all has a volume in the session:
+    that is a fault of the data, not a quiet day."""
+    status = rows.column(f"{end}_status").to_numpy(zero_copy_only=False)
+    price = rows.column(f"{end}_open_split_adjusted").to_numpy(zero_copy_only=False).astype(float)
+    untraded = (status == ExecutionSessionStatus.ELIGIBILITY_UNKNOWN) & (price > 0.0)
+    traded = np.isin(status, [v.value for v in _ELIGIBLE]).any()
+    return np.asarray(untraded & np.isfinite(price) & traded, dtype=np.bool_)
 
 
 def _dividends_after(
@@ -1193,21 +1293,34 @@ def _values(values: FloatArray) -> tuple[float, ...]:
     return tuple(float(v) for v in values)
 
 
+@runtime_checkable
+class PartsProvider(PortfolioDecisionProvider, Protocol):
+    """A book of parts that each keep what they truly hold: a strategy file's. The engine asks it
+    for the whole book, its due part renewed by the sealed answer."""
+
+    def entered(
+        self, executed: FloatArray, cash: float, *, leaving: Mapping[str, date]
+    ) -> tuple[FloatArray, FloatArray]:
+        """Each part's names and cash once the book holds `executed` and `cash`, what it held of
+        a name in `leaving` being cash of the part that held it."""
+        ...
+
+
 type ForwardBookProvider = Callable[
-    [PortfolioDecisionCheckpoint, PortfolioEntryBook, PreparedPortfolioComponentInput],
-    ComponentBookProvider,
+    [RunningBook, PortfolioEntryBook, PreparedPortfolioComponentInput | FileDayAnswer],
+    ComponentBookProvider | PartsProvider,
 ]
-"""Open the selected executor through the Host's composed, verified sizing owner."""
+"""Open the selected or the file's book through the Host's composed, verified owner."""
 
 
 def _provider(
-    checkpoint: PortfolioDecisionCheckpoint,
+    checkpoint: RunningBook,
     book: PortfolioEntryBook,
-    prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput,
+    prepared: DayInput,
     open_selected_book: ForwardBookProvider | None,
-) -> ComponentBookProvider:
-    if checkpoint.selected_book is not None:
-        if open_selected_book is None or not isinstance(prepared, PreparedPortfolioComponentInput):
+) -> ComponentBookProvider | PartsProvider:
+    if isinstance(prepared, FileDayAnswer) or checkpoint.selected_book is not None:
+        if open_selected_book is None or isinstance(prepared, PreparedPortfolioBookInput):
             raise ValueError("portfolio_update.selected_input_invalid")
         return open_selected_book(checkpoint, book, prepared)
     recipe = checkpoint.recipe
@@ -1274,13 +1387,17 @@ def _provider(
 
 def require_proposal_position(
     *,
-    checkpoint: PortfolioDecisionCheckpoint,
-    prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput,
+    checkpoint: RunningBook,
+    prepared: DayInput,
     position: int,
     expected_session: date,
 ) -> None:
     """PLAN and execution share the same input/epoch/continuation refusal."""
     day = prepared.formation_session
+    if isinstance(prepared, FileDayAnswer):
+        if expected_session != day or not checkpoint.runs(prepared, position=position):
+            raise ValueError("portfolio_update.proposal_input_or_position_mismatch")
+        return
     if (
         prepared.strategy_package_hash != checkpoint.package.package_hash
         or not set(prepared.ordered_listing_ids) <= set(checkpoint.ordered_listing_ids)
@@ -1327,9 +1444,9 @@ def require_proposal_position(
             raise ValueError("portfolio_update.component_input_policy_invalid")
 
 
-def _decision_eligible_listings(
-    prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput,
-) -> set[str]:
+def _decision_eligible_listings(prepared: DayInput) -> set[str]:
+    if isinstance(prepared, FileDayAnswer):
+        return set()  # it may ask for a name with no price that day: nothing is traded in it
     components = (
         prepared.components if isinstance(prepared, PreparedPortfolioBookInput) else (prepared,)
     )
@@ -1345,9 +1462,9 @@ def _decision_eligible_listings(
 
 def make_proposal(
     *,
-    checkpoint: PortfolioDecisionCheckpoint,
+    checkpoint: RunningBook,
     book: PortfolioEntryBook,
-    prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput,
+    prepared: DayInput,
     observed: LocalQAMarketSnapshot,
     open_selected_book: ForwardBookProvider | None = None,
     closes: Mapping[str, tuple[date, float]] | None = None,
@@ -1421,7 +1538,7 @@ def make_proposal(
     )
     target = estimate.target_weights
     priced = np.array([v not in closes for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
-    if bool(np.any(close[~priced] > 0)):
+    if bool(np.any(close[~priced] > 0) or np.any(target[~priced] > 0)):
         # The estimate is what the book would hold: no order is made without a price.
         target = execute_portfolio_entry(
             decision=estimate,
@@ -1454,7 +1571,7 @@ def _drift_to_exit(
 
 def settle_entry(
     *,
-    checkpoint: PortfolioDecisionCheckpoint,
+    checkpoint: RunningBook,
     proposal: PortfolioConditionalProposal,
     observed: LocalQAMarketSnapshot,
     open_selected_book: ForwardBookProvider | None = None,
@@ -1464,6 +1581,7 @@ def settle_entry(
 
     A listing with no bar on the entry session has no order: a holding stays as it is carried, or
     after SESSIONS_WITHOUT_A_BAR such sessions in a row leaves for cash, and nothing new is bought.
+    One whose bar has a price and no volume has none either, and its holding stays at that price.
 
     Args:
         checkpoint: Exact policy/component and listing authority.
@@ -1485,7 +1603,8 @@ def settle_entry(
         or proposal.book.schedule.holding_end_session != proposal.schedule.entry_session
     ):
         raise ValueError("portfolio_update.entry_observation_or_state_invalid")
-    rows = local_qa_point_rows(observed, proposal.schedule).to_pylist()
+    table = local_qa_point_rows(observed, proposal.schedule)
+    rows, untraded = table.to_pylist(), _untraded(table, "entry")
     eligible_statuses = {v.value for v in _ELIGIBLE}
     pretrade, cash, _ = _drift_to_exit(proposal.book, observed)
     provider = _provider(checkpoint, proposal.book, proposal.input, open_selected_book)
@@ -1497,7 +1616,7 @@ def settle_entry(
     )
     eligible = _decision_eligible_listings(proposal.input)
     for index, row in enumerate(rows):
-        if row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN:
+        if row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN or untraded[index]:
             continue  # no order is made in it: a holding stays, and nothing new is bought
         if (
             checkpoint.ordered_listing_ids[index] in eligible
@@ -1525,8 +1644,14 @@ def settle_entry(
         stays = np.array([v not in leaving for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
         executed_cash += float(executed[~stays].sum())
         executed = np.where(stays, executed, 0.0)
-    sleeves = provider.sleeve_state
-    assert sleeves is not None
+    part_cash: tuple[float, ...] = ()
+    if isinstance(provider, PartsProvider):
+        sleeves, kept = provider.entered(executed, executed_cash, leaving=leaving)
+        part_cash = _values(kept)
+    else:
+        target_sleeves = provider.sleeve_state
+        assert target_sleeves is not None
+        sleeves = target_sleeves
     book = PortfolioEntryBook.create(
         schedule=proposal.schedule,
         next_position=proposal.book.next_position + 1,
@@ -1534,6 +1659,7 @@ def settle_entry(
         cash=executed_cash,
         sleeves=tuple(_values(row) for row in sleeves),
         component_sleeve_counts=proposal.book.component_sleeve_counts,
+        part_cash=part_cash,
     )
     policy = PortfolioCostPolicy()
     costs = tuple(
@@ -1602,23 +1728,33 @@ def settle_outcome(
     return PortfolioObservedSettlement.create(**values)
 
 
-def advance_decision_state(
-    *,
-    checkpoint: PortfolioDecisionCheckpoint,
-    previous: PortfolioUpdatePublication | None,
-    prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput | None,
-    observed: LocalQAMarketSnapshot,
-    plan_hash: str,
-    published_at: datetime,
-    previous_checkpoint: PortfolioDecisionCheckpoint | None = None,
-    revised_source_hash: str | None = None,
-    source_revision: PortfolioSourceRevision | None = None,
-    open_selected_book: ForwardBookProvider | None = None,
-    provisional_session: date | None = None,
-) -> PortfolioUpdatePublication:
-    """Evaluate one observed prefix, then optionally issue the next close proposal.
+class LineAtClose(NamedTuple):
+    """A line of updates at a close, once what it owed by then has been observed, on the names of
+    the checkpoint it goes on with."""
 
-    `provisional_session` is the last session when its source had not settled some bar of it.
+    book: PortfolioEntryBook
+    pending: PortfolioConditionalProposal | None
+    active: PortfolioObservedSettlement | None
+    events: tuple[PortfolioObservedSettlement, ...]
+    left: tuple[LeftHolding, ...]
+
+
+def line_at_close(
+    *,
+    checkpoint: RunningBook,
+    previous: PortfolioUpdatePublication | None,
+    observed: LocalQAMarketSnapshot,
+    previous_checkpoint: RunningBook | None = None,
+    open_selected_book: ForwardBookProvider | None = None,
+) -> LineAtClose:
+    """Settle what the last update left to be observed by the close `observed` ends with.
+
+    What it returns is what `advance_decision_state` decides that session from; a decision that
+    has to be asked with the book is asked with this one.
+
+    Raises:
+        ValueError: The observations are on other names, before the last update or of another
+            line, or the names change while an entry has not been observed yet.
     """
     if observed.ordered_listing_ids != checkpoint.ordered_listing_ids:
         raise ValueError("portfolio_update.listing_epoch_mismatch")
@@ -1627,12 +1763,12 @@ def advance_decision_state(
         or observed.through < previous.observed_through
     ):
         raise ValueError("portfolio_update.parent_or_observation_invalid")
-    book = checkpoint.initial_book if previous is None else previous.book
+    prior_checkpoint = previous_checkpoint or checkpoint
+    book = prior_checkpoint.initial_book if previous is None else previous.book
     pending = None if previous is None else previous.pending_proposal
     active = None if previous is None else previous.active_entry
-    prior_checkpoint = previous_checkpoint or checkpoint
     prior_market = market_on_axis(observed, prior_checkpoint.ordered_listing_ids)
-    events = []
+    events: list[PortfolioObservedSettlement] = []
     left: tuple[LeftHolding, ...] = ()
     if active is not None and active.entry.schedule.holding_end_session <= observed.through:
         events.append(settle_outcome(active, prior_market))
@@ -1685,6 +1821,46 @@ def advance_decision_state(
                 ),
             }
         )
+    return LineAtClose(book, pending, active, tuple(events), left)
+
+
+def first_undecided(checkpoint: RunningBook, previous: PortfolioUpdatePublication | None) -> date:
+    """The first session a line has not decided: the one its last decision is entered at, or its
+    book."""
+    if previous is not None and previous.pending_proposal is not None:
+        return previous.pending_proposal.schedule.entry_session
+    book = checkpoint.initial_book if previous is None else previous.book
+    return book.schedule.entry_session
+
+
+def advance_decision_state(
+    *,
+    checkpoint: RunningBook,
+    previous: PortfolioUpdatePublication | None,
+    prepared: DayInput | None,
+    observed: LocalQAMarketSnapshot,
+    plan_hash: str,
+    published_at: datetime,
+    previous_checkpoint: RunningBook | None = None,
+    revised_source_hash: str | None = None,
+    source_revision: PortfolioSourceRevision | None = None,
+    open_selected_book: ForwardBookProvider | None = None,
+    provisional_session: date | None = None,
+    line: LineAtClose | None = None,
+) -> PortfolioUpdatePublication:
+    """Evaluate one observed prefix, then optionally issue the next close proposal.
+
+    `provisional_session` is the last session when its source had not settled some bar of it.
+    `line` is what `line_at_close` gave for this prefix, where its caller has it; worked out here
+    otherwise.
+    """
+    book, pending, active, events, left = line or line_at_close(
+        checkpoint=checkpoint,
+        previous=previous,
+        observed=observed,
+        previous_checkpoint=previous_checkpoint,
+        open_selected_book=open_selected_book,
+    )
     closes = _last_closes(observed, observed.through)
     if prepared is not None:
         if pending is not None:
@@ -1712,7 +1888,7 @@ def advance_decision_state(
         book=book,
         pending_proposal=pending,
         active_entry=active,
-        events=tuple(events),
+        events=events,
         source_snapshot_hash=observed.content_hash,
         claim=update_claim(pending, published_at),
         revised_source_hash=revised_source_hash,

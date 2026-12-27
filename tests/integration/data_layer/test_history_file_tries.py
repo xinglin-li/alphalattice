@@ -185,10 +185,21 @@ def test_an_entry_is_whole_and_on_disk_when_it_is_answered(root, log, monkeypatc
             "answers: .* 2048 bytes written",
             id="past-the-bytes-the-log-holds",
         ),
+        pytest.param(
+            None,
+            {"goal": "g1", "change": "holds 20 names, was 35"},
+            r"'holds 20 names, was 35' is already the change of 'reversal' \(\S{36}\)",
+            id="another-versions-change",
+        ),
     ],
 )
 def test_an_entry_refused_at_any_part_leaves_nothing(log, monkeypatch, unwritten, changed, fault):
-    """The entry is one transaction: a part refused, the last one included, leaves no other."""
+    """The entry is one transaction: a part refused, the last one included, leaves no other. A
+    research's versions each say their own change; the same file goes on under the words it has."""
+    log.record("goal.set", ("goal", "g1"), {"title": "One question"}, workspace="w1")
+    version = replace(OTHER, goal="g1", change="holds 20 names, was 35")
+    stood = [tries.enter(log, "w1", version, actor=AGENT).trial_id for _asked in range(2)]
+    assert stood[0] == stood[1]
     before, append = log.read("SELECT count(*) FROM event")[0][0], log.append
 
     def refusing(row, *args, **more):  # every part of an entry is appended here

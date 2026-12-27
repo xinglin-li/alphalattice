@@ -3,11 +3,12 @@ of it goes to, how many of the list's companies it covers, and which of them are
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from alphalattice.capabilities.data.calendar import next_us_session_day_start
+from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -53,8 +54,9 @@ def read_workbench_data(
         closed since, with the first of those and the first day whose holdings need them, the
         session after it; each kind of data with how many of the list's companies it covers and
         the day it goes to; how many filings are held; and every company of the list, with why
-        it is not used where it is not and the years of prices of one that has too few. Nothing
-        but its status before the first prices are in.
+        it is not used where it is not and the years of prices of one that has too few, or on a
+        list that takes young companies the sessions it has traded and the first day it can be
+        ranked. Nothing but its status before the first prices are in.
     """
     if set(query) - {"language"}:
         raise LocalWebError("workbench.query_field_unknown")
@@ -87,7 +89,7 @@ def _composed(operations: _PortfolioOperationsCore, now: datetime, language: str
     known_us = (now - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
     closed = closed_sessions(first, latest_settled_us_session(now), known_us=known_us)
     unpriced = [day for day in closed if day > through]
-    companies = _companies(operations, {one.symbol for one in used.listings}, language)
+    companies = _companies(operations, used, language, closed)
     checked = record.last_checked_at
     index = FeatureStateRepository(market.database, market_data=market).market_reference()
     port = filings.serving()
@@ -115,9 +117,11 @@ def _composed(operations: _PortfolioOperationsCore, now: datetime, language: str
     }
 
 
-def _session_after(day: date) -> date:
-    """The next day with a session, whose holdings a day's close decides."""
-    return next_us_session_day_start(datetime.combine(day, time(12), UTC)).date()
+def _session_after(day: date, sessions: int = 1) -> date:
+    """The session that many after a day; the next one holds what the day's close decides."""
+    for _ in range(sessions):
+        day = next_us_session_day_start(datetime.combine(day, time(12), UTC)).date()
+    return day
 
 
 def _kind(kind: str, covered: int | None, through: date | datetime | None) -> dict[str, Any]:
@@ -149,11 +153,15 @@ def _market_kinds(
 
 
 def _companies(
-    operations: _PortfolioOperationsCore, used: set[str], language: str
+    operations: _PortfolioOperationsCore,
+    list_used: UniverseManifest,
+    language: str,
+    closed: Sequence[date],
 ) -> list[dict[str, Any]]:
     """Every company of the list by its symbol, with why one of them is not used: one the day set
     aside is not, though it stands in the list in use."""
     issues, review = operations.data_issues, operations.review
+    used = {one.symbol for one in list_used.listings}
     names = company_names(
         operations.workspace_session.workspace, None if review is None else review.registry
     )
@@ -166,8 +174,12 @@ def _companies(
             return {"why": _WHY[aside[symbol]]}
         if symbol in used:
             return {"why": None}
-        code, observed = unqualified.get(symbol, ("", None))
+        code, observed, read_to = unqualified.get(symbol, ("", None, None))
         if code == _YOUNG and observed is not None:
+            if list_used.has_small_sectors and read_to is not None:
+                since = sum(day > read_to for day in closed)
+                ranked = _session_after(read_to, RANKED_SESSIONS - observed)
+                return {"why": "new", "sessions": observed + since, "ranked_from": ranked}
             return {"why": "young", "years": round(observed / TRADING_SESSIONS_PER_YEAR, 1)}
         return {"why": "prices" if code else "history"}
 

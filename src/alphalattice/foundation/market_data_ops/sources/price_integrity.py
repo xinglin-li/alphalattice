@@ -14,10 +14,12 @@ import numpy as np
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
 )
+from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
 #: Data-owned quarantine bound for a single cash dividend against the same
 #: session's close. Deliberately broad: ordinary dividends sit far below one
@@ -343,6 +345,44 @@ class PriceActionIntegritySentinelReport:
         if any(finding.code == BAR_SESSION_NOT_TRADING for finding in self.findings):
             return BAR_SESSION_NOT_TRADING
         return "data.price_action_sentinel_quarantine"
+
+
+REFUSED_ROW_CODES = frozenset({"data.price_action_sentinel_quarantine", BAR_SESSION_NOT_TRADING})
+"""What a refresh refused for a row its source sent: `refused_rows_signature` says which."""
+
+
+def refused_rows_signature(
+    report: PriceActionIntegritySentinelReport,
+    bars: Sequence[RawDailyBar],
+    actions: Sequence[CorporateActionEvent],
+) -> str:
+    """The identity of what a report refused: each finding with the prices and actions observed on
+    its session. It names no day it was asked on, so the same rows read the same on a later day; a
+    volume, which a source settles overnight, is no part of what was judged."""
+    refused = {(finding.listing_id, finding.session_date) for finding in report.findings}
+    rows = {
+        "findings": sorted(
+            [finding.listing_id, finding.session_date.isoformat(), finding.code]
+            for finding in report.findings
+        ),
+        "bars": sorted(
+            [bar.listing_id, bar.session_date.isoformat(), bar.open, bar.high, bar.low, bar.close]
+            for bar in bars
+            if (bar.listing_id, bar.session_date) in refused
+        ),
+        "actions": sorted(
+            [
+                event.listing_id,
+                event.effective_date.isoformat(),
+                event.action_kind,
+                repr(event.cash_amount),
+                repr(event.new_shares_per_old_share),
+            ]
+            for event in actions
+            if (event.listing_id, event.effective_date) in refused
+        ),
+    }
+    return tagged_blake3(identity_blake3(canonical(["refused-price-rows/1", rows])))
 
 
 def evaluate_price_action_integrity_sentinels(

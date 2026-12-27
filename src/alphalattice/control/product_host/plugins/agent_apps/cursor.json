@@ -1,0 +1,20 @@
+{
+  "host_id": "cursor",
+  "title": "Cursor",
+  "session_variable": "CURSOR_CONVERSATION_ID",
+  "configuration": ".cursor/settings.json",
+  "shell": "powershell",
+  "follow": "on Cursor, run this command in the foreground with block_until_ms 600000 and --max-wait 540, and act on its printed answer, which leads with its step; at its cap, run the continuation it prints. If the call says the command moved to background, wait for that shell to end and read its answer; do not start the work again",
+  "start_member": "Task(subagent_type=\"{role}\", description=\"Read Analyst bundle\", prompt=<pack assignment>, run_in_background=true)",
+  "roles": ".cursor/agents",
+  "role_tools": {
+    "Read": "Read",
+    "Write": "Write",
+    "Edit": "StrReplace",
+    "Grep": "Grep",
+    "Glob": "Glob",
+    "Bash": "Shell"
+  },
+  "role_model": null,
+  "role_effort": null
+}

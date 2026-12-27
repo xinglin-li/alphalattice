@@ -1,0 +1,308 @@
+{
+"schema": "alphalattice.surface.v1",
+"columns_also": {"ticker": "symbol", "tickers": "symbol", "date": "day", "trade_date": "day", "session_date": "day", "adj_close": "close", "adjusted_close": "close", "price": "close", "return": "total_return", "returns": "total_return", "daily_return": "total_return", "index": "list", "index_name": "list", "valid_from": "since", "valid_to": "until", "from": "since", "to": "until", "filed": "public_day", "filed_at": "public_day", "filing_date": "public_day", "form_type": "form", "company": "name", "company_name": "name", "industry": "sector"},
+"market": {
+ "price": {
+  "line": "One row a share a trading day: its prices in today's shares and its return with dividends.",
+  "columns": {
+   "symbol": "The symbol the share trades under today, for all its days.",
+   "sector": "The company's sector today; empty for a fund.",
+   "day": "The trading day.",
+   "open": "The first price of the day, in today's shares.",
+   "high": "The highest price of the day, in today's shares.",
+   "low": "The lowest price of the day, in today's shares.",
+   "close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
+   "volume": "The shares traded that day, in today's shares.",
+   "dividend": "Cash paid after the previous priced day through this day, in today's shares; 0 without a payment.",
+   "total_return": "Return from the previous priced day through this day, with splits and dividends, as a fraction: 0.01 is 1%. Empty on a share's first priced day.",
+   "since": "The share's previous priced day. Compare it with previous_session(symbol, day) to exclude gaps in trading sessions."
+  },
+  "days": ["day", "day"],
+  "also": ["prices", "bar", "bars", "raw_bar", "raw_bar_latest", "raw_bar_versions", "raw_bar_asof", "daily_bar", "ohlcv", "stock_price", "stock_prices", "quote", "quotes", "returns", "corporate_action", "corporate_action_asof", "corporate_action_versions", "dividends", "splits"],
+  "asks": [
+   ["What did 1 dollar in Coca-Cola on the first day of 2026 grow to, dividends included?", "SELECT exp(sum(ln(1 + total_return))) AS grew_to FROM price WHERE symbol = 'KO' AND day >= '2026-01-01'"],
+   ["Which ten companies rose most over the last year?", "SELECT symbol, last(close ORDER BY day) / first(close ORDER BY day) - 1 AS rose FROM price WHERE sector IS NOT NULL AND day >= (SELECT max(day) FROM price) - INTERVAL 1 YEAR GROUP BY symbol ORDER BY rose DESC LIMIT 10"],
+   ["How much does Tesla swing in a year?", "SELECT stddev_samp(total_return) * sqrt(252) AS a_year FROM (SELECT symbol, day, since, total_return FROM price WHERE symbol = 'TSLA' ORDER BY day DESC LIMIT 252) WHERE since = previous_session(symbol, day)"]
+  ]
+ },
+ "company": {
+  "line": "One row a company or fund: what it is called, its sector and the days its prices cover.",
+  "columns": {
+   "symbol": "The symbol it trades under today.",
+   "former_symbols": "The other symbols its source has named it by, with commas between; empty when there are none.",
+   "name": "The company's name; empty when no source names it.",
+   "sector": "Its sector today, as its source gives it; empty for a fund. A past sector is not kept.",
+   "first_day": "The first day with a price here, not the day it was listed; empty with no price.",
+   "last_day": "The last day with a price here; empty with no price.",
+   "known_since": "The day this name and sector were recorded here. On an earlier day the company may have had others."
+  },
+  "days": ["first_day", "last_day"],
+  "also": ["companies", "listing", "listings", "issuer", "issuers", "ticker", "tickers", "symbols", "security", "sector", "sectors", "sector_asof", "provider_symbol", "provider_symbol_asof", "stock", "stocks", "instrument"],
+  "asks": [
+   ["Which symbol is Berkshire Hathaway?", "SELECT symbol, name FROM company WHERE name ILIKE '%berkshire%'"],
+   ["How many companies stand in each sector?", "SELECT sector, count(*) AS companies FROM company WHERE sector IS NOT NULL GROUP BY sector ORDER BY companies DESC"],
+   ["Which companies have no price here?", "SELECT symbol, name FROM company WHERE last_day IS NULL"]
+  ]
+ },
+ "member": {
+  "line": "One row a company a stay in an index list. The lists are known from the day `since` names: a past day's list is not here, and a company that left before it cannot be seen.",
+  "columns": {
+   "list": "The list: SP500, NASDAQ100 or DJIA.",
+   "symbol": "The company, by its symbol today.",
+   "since": "The day this copy first saw it in the list, not the day it joined.",
+   "until": "The day it was gone from the list; empty while it is in it."
+  },
+  "days": ["since", "since"],
+  "also": ["members", "membership", "universe", "universes", "universe_member", "universe_member_asof", "universe_member_versions", "index_member", "constituents", "lists"],
+  "asks": [
+   ["Which companies are in the Dow today?", "SELECT symbol FROM member WHERE list = 'DJIA' AND until IS NULL ORDER BY symbol"],
+   ["How many are in each list?", "SELECT list, count(*) AS companies FROM member WHERE until IS NULL GROUP BY list"],
+   ["Which Nasdaq-100 companies are not in the S&P 500?", "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND until IS NULL EXCEPT SELECT symbol FROM member WHERE list = 'SP500' AND until IS NULL"]
+  ]
+ },
+ "filing": {
+  "line": "One row a filing this copy holds, for the companies its reviews have read: not every company, nor every filing.",
+  "columns": {
+   "symbol": "The company, by its symbol today; empty where this copy cannot say which company it is.",
+   "form": "The form, as the SEC names it: 10-K, 10-Q, 8-K.",
+   "public_day": "The day it was public, in New York. Most results come after 16:00, so that day's close had not heard of them.",
+   "known_day": "The first trading day at whose close it was public. Judge a filing from this day's close, never from `public_day`'s; empty until that day is held here.",
+   "period_end": "The last day of the period it reports on; empty when it names none.",
+   "title": "What it is filed as, with its accession number."
+  },
+  "days": ["public_day", "public_day"],
+  "also": ["filings", "document", "documents", "evidence_doc", "evidence_doc_asof", "sec", "report", "reports"],
+  "asks": [
+   ["Did Hewlett Packard file anything last month?", "SELECT public_day, form, title FROM filing WHERE symbol = 'HPQ' AND public_day >= (SELECT max(public_day) FROM filing) - INTERVAL 1 MONTH ORDER BY public_day"],
+   ["What is the newest 10-Q here of each company?", "SELECT symbol, max(public_day) AS public_day FROM filing WHERE form = '10-Q' GROUP BY symbol ORDER BY public_day DESC"],
+   ["What did each share do in the month after its 8-Ks?", "SELECT f.symbol, f.known_day, count(*) AS days, exp(sum(ln(1 + p.total_return))) - 1 AS month_after FROM (SELECT DISTINCT symbol, known_day FROM filing WHERE form = '8-K') f JOIN price p ON p.symbol = f.symbol AND p.day > f.known_day AND p.day <= f.known_day + INTERVAL 1 MONTH GROUP BY ALL ORDER BY f.known_day, f.symbol"],
+   ["How many filings of each form are here?", "SELECT form, count(*) AS filings FROM filing GROUP BY form ORDER BY filings DESC"]
+  ]
+ }
+},
+"history": {
+ "experience": {
+  "line": "One row a trial: what was tried, on what, and what came of it.",
+  "columns": {
+   "trial_id": "The trial's id.",
+   "task_id": "The Task that ran it.",
+   "trace_id": "Its trace.",
+   "workspace_id": "The workspace's id.",
+   "goal_id": "The goal's id.",
+   "hypothesis_id": "The hypothesis it tests.",
+   "hypothesis_name": "The hypothesis's name in its goal.",
+   "hypothesis_text": "The hypothesis in words.",
+   "cutoff_us": "What was known to it, in microseconds since 1970.",
+   "knowledge_cutoff": "What was known to it, as a time.",
+   "universe": "The list it chose from, by name.",
+   "universe_id": "The list's id.",
+   "valid_from": "The first day of the data it read.",
+   "valid_to": "The last day of the data it read.",
+   "product_version": "The product's version that ran it.",
+   "model": "The agent's model, when one asked.",
+   "context": "What the agent said of its setting.",
+   "reads_legacy": "Whether it read data whose knowledge time was derived.",
+   "method": "The method, by its current name.",
+   "method_version": "The method's version.",
+   "recipe_key": "The key of its method, version and settings together.",
+   "params": "Its settings.",
+   "seeds": "Its random seeds.",
+   "outcome": "How it ended.",
+   "seconds": "How long it ran.",
+   "artifact_id": "Its headline result.",
+   "meaning": "What that result is.",
+   "body_state": "Whether the result's body is still kept.",
+   "measures": "Its measures, by name.",
+   "hypothesis_standing": "What the trial said of its hypothesis.",
+   "hypothesis_standing_now": "What stands of the hypothesis now.",
+   "conclusions": "The conclusions written on it.",
+   "lessons": "The lessons written on it.",
+   "adopted": "The person's newest word on it.",
+   "deployed": "Whether a book followed it.",
+   "hypothesis_conclusions": "The conclusions on its hypothesis.",
+   "hypothesis_lessons": "The lessons on its hypothesis.",
+   "goal_conclusions": "The conclusions on its goal.",
+   "goal_lessons": "The lessons on its goal.",
+   "review": "Its review.",
+   "experience_id": "The experience written of it.",
+   "registered_at": "When it was registered."
+  }
+ },
+ "goal_note": {
+  "line": "One row a conclusion or lesson written on a goal.",
+  "columns": {
+   "note_id": "The note's id.",
+   "workspace_id": "The workspace's id.",
+   "goal_id": "The goal's id.",
+   "type": "What kind of note it is.",
+   "text": "The note.",
+   "hypothesis_id": "The hypothesis it names, if any.",
+   "method": "The method it names, if any.",
+   "recorded_at": "When it was written."
+  }
+ },
+ "note_index": {
+  "line": "One row a conclusion or lesson, on a goal, a hypothesis or a trial.",
+  "columns": {
+   "note_id": "The note's id.",
+   "seq": "Its place in the log.",
+   "kind": "A conclusion or a lesson.",
+   "subject_kind": "What it is on: a goal, a hypothesis or a trial.",
+   "subject_id": "Which one.",
+   "workspace_id": "The workspace's id.",
+   "goal_id": "The goal's id.",
+   "hypothesis_id": "The hypothesis it informs.",
+   "method": "The method it informs.",
+   "text": "The note; empty once forgotten.",
+   "recorded_at": "When it was written."
+  }
+ },
+ "trial_measure": {
+  "line": "One row a measure of a trial's result.",
+  "columns": {
+   "trial_id": "The trial's id.",
+   "artifact_id": "The result measured.",
+   "artifact_type": "What the result is.",
+   "metric_id": "The measure's id.",
+   "metric": "The measure, by its current name.",
+   "metric_version": "The measure's version.",
+   "dims": "What the measure is cut by.",
+   "value": "The measure's value.",
+   "recorded_seq": "Its place in the log."
+  }
+ },
+ "approach_spread": {
+  "line": "One row an approach's measure: how far its results lie apart.",
+  "columns": {
+   "recipe_key": "The key of its method, version and settings together.",
+   "method": "The method, by its current name.",
+   "method_version": "The method's version.",
+   "artifact_type": "What the result is.",
+   "metric": "The measure.",
+   "metric_version": "The measure's version.",
+   "dims": "What the measure is cut by.",
+   "n": "How many trials.",
+   "mean": "Their mean.",
+   "sd": "Their standard deviation.",
+   "lo": "The lowest.",
+   "mid": "The median.",
+   "hi": "The highest."
+  }
+ },
+ "class_member": {
+  "line": "One row a trial, with what puts it in a class of like trials.",
+  "columns": {
+   "trial_id": "The trial's id.",
+   "workspace_id": "The workspace's id.",
+   "goal_id": "The goal's id.",
+   "actor_kind": "Who did it: a person, an agent or the Host.",
+   "actor_id": "Which one.",
+   "recipe_key": "The key of its method, version and settings together.",
+   "method_id": "The method's id.",
+   "method": "The method, by its current name.",
+   "method_version": "The method's version.",
+   "params": "Its settings.",
+   "selection_id": "The data window it read.",
+   "universe_id": "The list's id.",
+   "cutoff_us": "What was known to it, in microseconds since 1970.",
+   "valid_from": "The first day of the data it read.",
+   "valid_to": "The last day of the data it read.",
+   "upstream_recipes": "The recipes of what it read.",
+   "state": "How it stands.",
+   "candidates": "How many settings it tried.",
+   "result_artifact": "Its headline result.",
+   "registered_seq": "Its place in the log.",
+   "ended_seq": "The place in the log of its end."
+  }
+ },
+ "search_size": {
+  "line": "One row a goal: how much was tried for it.",
+  "columns": {
+   "workspace_id": "The workspace's id.",
+   "goal_id": "The goal's id.",
+   "trials": "How many trials.",
+   "candidates": "How many settings they tried.",
+   "methods": "How many methods.",
+   "recipes": "How many recipes.",
+   "completed": "How many trials finished."
+  }
+ },
+ "search_size_by_selection": {
+  "line": "One row a data window of trials without a goal: how much was tried on it.",
+  "columns": {
+   "workspace_id": "The workspace's id.",
+   "selection_id": "The data window's id.",
+   "trials": "How many trials.",
+   "candidates": "How many settings they tried.",
+   "methods": "How many methods.",
+   "recipes": "How many recipes.",
+   "completed": "How many trials finished."
+  }
+ },
+ "decision_scorecard": {
+  "line": "One row a prediction that was scored.",
+  "columns": {
+   "prediction_id": "The prediction's id.",
+   "trial_id": "The trial it is on.",
+   "workspace_id": "The workspace's id.",
+   "actor_kind": "Who did it: a person, an agent or the Host.",
+   "actor_id": "Which one.",
+   "registered_at": "When it was made.",
+   "horizon": "How far ahead it looked.",
+   "confidence": "How sure it was.",
+   "score": "What it scored.",
+   "score_metric": "The score's name.",
+   "score_metric_version": "The score's version."
+  }
+ },
+ "span": {
+  "line": "One row a finished step.",
+  "columns": {
+   "seq": "Its place in the log.",
+   "span_id": "The step's id.",
+   "trace_id": "Its trace.",
+   "parent_span_id": "The step it ran in.",
+   "type": "What kind of step.",
+   "node": "The part of the product that ran it.",
+   "workspace_id": "The workspace's id.",
+   "actor_kind": "Who did it: a person, an agent or the Host.",
+   "actor_id": "Which one.",
+   "subject_kind": "What it worked on.",
+   "subject_id": "Which one.",
+   "started_at": "When it began.",
+   "ended_at": "When it ended.",
+   "seconds": "How long it took.",
+   "outcome": "How it ended.",
+   "tokens_in": "The tokens a model read.",
+   "tokens_out": "The tokens a model wrote.",
+   "cost_usd": "What the model cost, in dollars.",
+   "bytes_read": "The bytes it read.",
+   "bytes_written": "The bytes it wrote."
+  }
+ },
+ "agent_daily": {
+  "line": "One row an agent a day: what it used.",
+  "columns": {
+   "day": "The day.",
+   "actor_id": "The agent.",
+   "turns": "How many turns.",
+   "tokens_in": "The tokens it read.",
+   "tokens_out": "The tokens it wrote.",
+   "cost_usd": "What it cost, in dollars.",
+   "completed": "How many steps finished.",
+   "failed": "How many failed."
+  }
+ },
+ "node_io": {
+  "line": "One row a part of the product a day: what it read and wrote.",
+  "columns": {
+   "day": "The day.",
+   "node": "The part of the product.",
+   "calls": "How many steps.",
+   "bytes_read": "The bytes it read.",
+   "bytes_written": "The bytes it wrote.",
+   "seconds": "How long they took."
+  }
+ }
+}
+}

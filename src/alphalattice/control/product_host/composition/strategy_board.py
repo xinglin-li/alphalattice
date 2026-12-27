@@ -1,20 +1,23 @@
-"""The strategies a workspace holds, each with its recorded backtest beside the S&P 500, for the
-Workbench's Strategies page."""
+"""The strategies a workspace holds, each with its recorded backtest beside the S&P 500, a strategy
+file's beside its own list held, for the Workbench's Strategies page."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
+from uuid import UUID
 
 import numpy as np
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.day_facts import (
     index_returns,
     index_sessions,
@@ -29,10 +32,27 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     installed_source_binding,
 )
-from alphalattice.control.product_host.composition.strategy_judge_task import few
+from alphalattice.control.product_host.composition.strategy_activation_task import (
+    StartedFile,
+    started_files,
+)
+from alphalattice.control.product_host.composition.strategy_judge_task import (
+    days_since,
+    example_has_years,
+    few,
+)
+from alphalattice.control.product_host.composition.task_kinds import (
+    STRATEGY_JUDGE_TASK_KIND,
+    YEARS_BEHIND_TASK_KIND,
+)
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.strategy_authoring import example
+from alphalattice.foundation.data_layer.history_file_research import files_of
+from alphalattice.foundation.data_layer.history_file_results import StandingResult, file_result
+from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.portfolio_research import (
     LocalPortfolioResearchService,
@@ -46,11 +66,24 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import read_beside
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
+    on_todays_members,
+    read_beside,
+    read_books,
+    read_try,
+    stands_beside,
+)
 
 if TYPE_CHECKING:
+    from pathlib import Path
+    from uuid import UUID
+
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
         _PortfolioOperationsCore,
+    )
+    from alphalattice.control.task_control.registry import TaskRecordBatch
+    from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+        PortfolioFileCheckpoint,
     )
 
 _RECORDED: Final = {
@@ -60,6 +93,13 @@ _RECORDED: Final = {
     "volatility": "annualized_volatility",
 }
 """A figure of a card, and the name its record keeps it under."""
+_JUDGED: Final = {
+    "annual": "yearly_return",
+    "sharpe": "sharpe",
+    "drawdown": "deepest_fall",
+    "volatility": "yearly_volatility",
+}
+"""The same, and the name a strategy file's judge keeps it under."""
 
 
 def read_workbench_strategies(
@@ -75,9 +115,10 @@ def read_workbench_strategies(
 
 
 def strategy_board(operations: _PortfolioOperationsCore, language: Language) -> dict[str, Any]:
-    """The Strategies page: what runs first, then every other strategy, the newest first. An
-    installed strategy stands once, by its newest book; a study of a policy of one's own stands by
-    itself.
+    """The Strategies page: what runs first, then what is stopping, then every other strategy, the
+    newest first. An installed strategy stands once, by its newest book; a study of a policy of
+    one's own stands by itself; a strategy file stands from the day it first went to work, judged
+    or not yet.
 
     Args:
         operations: The Host's operations: its saved books, its studies and what runs forward.
@@ -89,10 +130,25 @@ def strategy_board(operations: _PortfolioOperationsCore, language: Language) -> 
     """
     running = () if operations.activations is None else operations.activations.running()
     manifest = operations.workspace_manifest
+    rows = () if manifest is None else manifest.decision_updates or ()
+    stopping = {row.strategy_package_id for row in rows if row.closes_after is not None}
     other = "trial" if manifest is not None and manifest.purpose == "TRYOUT" else "saved"
     held, lost = _held(operations)
-    strategies = [replace(one, state="in_use" if one.package in running else other) for one in held]
-    strategies.sort(key=lambda one: one.state != "in_use")
+    strategies = [
+        replace(
+            one,
+            state="in_use"
+            if one.package in running
+            else "stopping"
+            if one.package in stopping
+            else "stopped"
+            if one.named
+            else other,
+        )
+        for one in sorted(held, key=lambda one: one.saved, reverse=True)
+    ]
+    order = ("in_use", "stopping")
+    strategies.sort(key=lambda one: order.index(one.state) if one.state in order else len(order))
     return {"status": "STRATEGIES", **strategy_page(strategies, language), "lost": lost}
 
 
@@ -114,13 +170,180 @@ def compared_strategies(
 
 
 type _Lost = list[dict[str, Any]]
-"""A refusal for each record that could not be read, naming its Task."""
+"""A refusal for each record that could not be read, naming its Task or its try."""
 
 
 def _held(operations: _PortfolioOperationsCore) -> tuple[list[Strategy], _Lost]:
-    """Every strategy as its record tells it, read once until a book or a study ends; and those
-    whose record cannot be read, which are asked for again at the next read."""
-    saved, lost = _saved(operations)
+    """Every strategy, the installed ones and the studies, and the files that went to work, by one
+    read of the Tasks; and those whose record cannot be read."""
+    batch = operations.workspace_session.task_control_registry.record_collection()
+    books, lost = _books(operations, batch)
+    files, unread = _files(operations, batch.records)
+    return [*books, *files], [*lost, *unread]
+
+
+def _files(
+    operations: _PortfolioOperationsCore, records: Sequence[TaskRecord]
+) -> tuple[list[Strategy], _Lost]:
+    """Each strategy file that went to work: its judge's own figures, read once, and the word its
+    judge has for it today; and those not read. One that runs or is stopping is the one its row
+    binds, by the book the row names; one that stopped is told by the start that was sealed."""
+    if operations.activations is None:
+        return [], []
+    manifest, session = operations.workspace_manifest, operations.workspace_session
+    went = started_files(session.task_control_registry, records)
+    files, lost = list[Strategy](), list[dict[str, Any]]()
+    for row in () if manifest is None else manifest.decision_updates or ():
+        if row.runs is None:
+            continue
+        name = row.strategy_package_id
+        try:
+            book = operations.activations.ledger.load_running_book(row.checkpoint_hash)
+            bound = cast("PortfolioFileCheckpoint", book)
+            went[name] = StartedFile(name, bound.entry, bound.name, bound.activated_at)
+        except (ValueError, LookupError, OSError) as error:
+            went.pop(name, None)
+            lost.append(_unread(error) | {"trial": name})
+    # the same bytes started under another file's name are the same strategy, by its newest start
+    for one in {one.trial: one for one in sorted(went.values(), key=lambda one: one.at)}.values():
+        try:
+            known = {
+                "key": one.trial,
+                "package": one.runs_as,
+                "named": one.name,
+                "saved": one.at.date().isoformat(),
+            }
+            if (result := file_result(ledger()[0], one.trial)) is None:
+                why = _stands(records, one.trial)
+                files.append(replace(_unjudged(session.workspace, one.trial, why), **known))
+                continue
+            key = ("strategy_file", one.trial)
+            if (held := operations.todays.get(key)) is None:
+                scorecard = strategy_documents.read(session.workspace, result.scorecard)
+                held = {"figures": _judged_file(scorecard, result), "scorecard": scorecard}
+                operations.todays[key] = held
+            scorecard = held["scorecard"]
+            # its days are more with every session that closes
+            beside = stands_beside(scorecard, days_since(scorecard["file"]))
+            word = _word_today(scorecard, result)
+            files.append(replace(held["figures"], **known, word=word, robust=beside))
+        except (ValueError, LookupError, OSError, DataError) as error:
+            lost.append(_unread(error) | {"trial": one.trial})
+    return files, lost
+
+
+def _stands(records: Sequence[TaskRecord], trial: str) -> str:
+    """What the judgement of an open try waits for: why its judge stopped, else why the reading of
+    the years behind it did, else those years while they are read; empty where neither is asked."""
+    said = ""
+    for task in records:  # in the order they were admitted: the newest says it
+        judges = task.task_kind == STRATEGY_JUDGE_TASK_KIND
+        if judges and task.input.payload["trial"] == trial:
+            said = _stopped(task, "strategy_judge.stopped") or "years_behind.being_judged"
+        if task.task_kind == YEARS_BEHIND_TASK_KIND:
+            said = _stopped(task, "years_behind.stopped") or "years_behind.coming_in"
+    return said
+
+
+def _stopped(task: TaskRecord, unnamed: str) -> str | None:
+    """Why a Task stopped, by a key that has words: `unnamed` for a cause that has none."""
+    code = task.failure_code
+    return code if code is None or code in catalog_words() else unnamed
+
+
+def _unjudged(workspace: Path, trial: str, waits: str) -> Strategy:
+    """A strategy file at work that no judge has scored yet: it has no figure to show, and says
+    why, with what its judgement `waits` for. Only the example a first use began with is put to work
+    before it is judged.
+
+    Raises:
+        ValueError: `experience.trial_unknown`: the workspace knows no such try.
+    """
+    if (file := files_of(*ledger(), trial)[0]) is None:
+        raise ValueError("experience.trial_unknown")
+    too_few = file == example().hash and not example_has_years(workspace)
+    return Strategy(
+        key="",
+        package="",
+        saved="",
+        state="saved",
+        figures={},
+        line=(),
+        first="",
+        last="",
+        sessions=0,
+        held=None,
+        picks=None,
+        leaves=None,
+        weights=None,
+        parts=None,
+        scores=(),
+        todays_members=False,
+        beside={},
+        cost=None,
+        against="list",
+        word="too_few" if too_few else "none",
+        waits=waits,
+    )
+
+
+def _unread(error: Exception) -> dict[str, Any]:
+    """The refusal of a strategy whose own record cannot be read."""
+    return refused(public_failure(error, "research_experiment.refused"))
+
+
+def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strategy:
+    """One strategy file as its judge's record tells it, beside its list held on the same days; its
+    start says the rest of it."""
+    judged = read_books(scorecard)
+    ours, listed = judged["strategy"], judged["list"]
+    figures = {name: ours.get(own) for name, own in _JUDGED.items()}
+    if (traded := ours.get("traded_a_year")) is not None:  # said only of a year or more
+        figures["turnover"] = traded / TRADING_SESSIONS_PER_YEAR
+    figures["excess"] = result.lead
+    days = judged["days"]
+    came = zip(days, *(judged["came_to"][book] for book in ("strategy", "list")), strict=True)
+    return Strategy(
+        key="",
+        package="",
+        saved="",
+        state="saved",
+        figures=figures,
+        line=(
+            {"date": days[0], "ours": 0.0, "index": 0.0},
+            *({"date": day, "ours": ours, "index": index} for day, ours, index in came),
+        ),
+        first=days[0],
+        last=days[-1],
+        sessions=len(days),
+        held=len(judged["last_book"]["names"]),
+        picks=None,
+        leaves=None,
+        weights=None,
+        parts=len(scorecard["last_book"]["parts"]),
+        scores=(),
+        todays_members=on_todays_members(scorecard),
+        beside={name: listed.get(own) for name, own in _JUDGED.items()},
+        cost=ours.get("costs_a_year"),
+        against="list",
+        priced=scorecard.get("priced"),
+        shut=scorecard["span"].get("prices_through", ""),
+    )
+
+
+def _word_today(scorecard: Mapping[str, Any], result: StandingResult) -> str:
+    """What a file's judge says of its try with every file tried since counted."""
+    then, now = result.files_then, result.files_now
+    said: str = read_try(scorecard, result, files_then=then, files_now=now)["word_today"]
+    return said
+
+
+def _books(
+    operations: _PortfolioOperationsCore, batch: TaskRecordBatch
+) -> tuple[list[Strategy], _Lost]:
+    """Every installed strategy and study as its record tells it, read once until another ends; and
+    those whose record cannot be read, which are asked for again at the next read."""
+    saved, lost = _saved(operations, batch)
     key = ("strategies", tuple(task.task_id for _, task in saved))
     if (held := operations.todays.get(key)) is None:
         strategies, unread = _read(operations, saved)
@@ -130,12 +353,13 @@ def _held(operations: _PortfolioOperationsCore) -> tuple[list[Strategy], _Lost]:
     return held["strategies"], lost + held["lost"]
 
 
-def _saved(operations: _PortfolioOperationsCore) -> tuple[list[tuple[str, TaskRecord]], _Lost]:
+def _saved(
+    operations: _PortfolioOperationsCore, batch: TaskRecordBatch
+) -> tuple[list[tuple[str, TaskRecord]], _Lost]:
     """Every strategy's own Task, the newest first: an installed one's newest book under its
     package's id, and each finished study of a policy under none; and what could not be read."""
     found: list[tuple[str, TaskRecord]] = []
     packages = set[str]()
-    batch = operations.workspace_session.task_control_registry.record_collection()
     ended = [task for task in batch.records if task.lifecycle is TaskLifecycle.SUCCEEDED]
     planned, refusals = operations.experiments.plans(ended)
     of_a_policy = {task.task_id for task, plan in planned if plan.portfolio_source}
@@ -156,7 +380,7 @@ def _read(
     """Each strategy with its figures and its line, the index read once for all of them; and those
     whose own record cannot be read."""
     workspace = operations.workspace_session.workspace
-    sessions = index_sessions(workspace)
+    through = max(index_sessions(workspace), default=None)
     books, lost = [], []
     for package, task in saved:
         try:
@@ -165,10 +389,9 @@ def _read(
                 if package
                 else study_record(operations, task)
             )
-            books.append((package, task, book, replayed_days(book["series"], sessions)))
+            books.append((package, task, book, replayed_days(book["series"], through)))
         except (ValueError, LookupError, OSError) as error:
-            code = public_failure(error, "research_experiment.refused")
-            lost.append(refused(code) | {"task_id": str(task.task_id)})
+            lost.append(_unread(error) | {"task_id": str(task.task_id)})
     index = index_returns(workspace, [day for *_, own in books for day in own])
     return [
         _strategy(package, task, book, own, result_beside_index(own, index))
@@ -176,20 +399,33 @@ def _read(
     ], lost
 
 
-def book_record(
-    operations: _PortfolioOperationsCore, package: str, task: TaskRecord
-) -> dict[str, Any]:
-    """An installed strategy's newest book: its replay, its recorded figures and its rules."""
+def _replay(operations: _PortfolioOperationsCore, task_id: UUID) -> tuple[Any, Any, dict[str, Any]]:
+    """A saved book's own reader, its report, and the ledgers both are read with."""
     application = operations.application
     assert application is not None
-    manifest = application.pipeline.find_for_task(task.task_id)
+    manifest = application.pipeline.find_for_task(task_id)
     assert manifest is not None
     service = LocalPortfolioResearchService(application=application)
     result = service.open_result(manifest.result_hash)
     report = service.report_of(result)
     execution = application.ledger.load_execution(result.execution_ledger_hash)
     economics = application.ledger.load_economics(report.economic_ledger_hash)
-    told = service.selected_window_performance_of(report, execution=execution, economics=economics)
+    return service, report, {"execution": execution, "economics": economics}
+
+
+def book_series(operations: _PortfolioOperationsCore, task_id: UUID) -> list[dict[str, Any]]:
+    """A saved book's replay: a row a session, with its net return at the cost it was run at."""
+    service, report, ledgers = _replay(operations, task_id)
+    series: list[dict[str, Any]] = service.path_readback_of(report, **ledgers)["series"]
+    return series
+
+
+def book_record(
+    operations: _PortfolioOperationsCore, package: str, task: TaskRecord
+) -> dict[str, Any]:
+    """An installed strategy's newest book: its replay, its recorded figures and its rules."""
+    service, report, ledgers = _replay(operations, task.task_id)
+    told = service.selected_window_performance_of(report, **ledgers)
     installed = operations._packages.get(package)
     # a rule the book sets by itself is not the request's to tell
     unread = (
@@ -198,9 +434,7 @@ def book_record(
         else {rule.control_id for rule in installed.controls.frozen if not rule.request_applies}
     )
     return {
-        "series": service.path_readback_of(report, execution=execution, economics=economics)[
-            "series"
-        ],
+        "series": service.path_readback_of(report, **ledgers)["series"],
         "figures": told["selected_window_metrics"],
         "turnover": report.mean_one_way_turnover,
         "held": report.window_end_distinct_names,
@@ -213,6 +447,18 @@ def book_record(
         if installed is None
         else tuple(part.component_id for part in installed.component_plan),
         "scope": _scope(operations, report.window_guard),
+    }
+
+
+def saved_books(operations: _PortfolioOperationsCore) -> dict[str, UUID]:
+    """Each installed strategy's newest saved book, by the strategy's id. A Task that cannot be
+    read refuses them all, since it may be the newest."""
+    tasks = operations.workspace_session.task_control_registry.tasks()
+    return {
+        portfolio_research_task_input(task).selected_strategy_package_id: task.task_id
+        for task in sorted(tasks, key=lambda task: task.admitted_at)
+        if task.task_kind == PORTFOLIO_PUBLIC_TASK_KIND
+        and task.lifecycle is TaskLifecycle.SUCCEEDED
     }
 
 

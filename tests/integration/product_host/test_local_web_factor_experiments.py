@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+import yaml
 from scripts.release import wheel_smoke
 from threadpoolctl import threadpool_limits
 
@@ -1725,6 +1726,12 @@ def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(
         controls = _json(live, "/api/experiments/controls")
         factor, factor_binding = controls["prerequisites"], controls["input_binding_hash"]
         document = controls["template"]
+        # An agent chooses by what a factor is, never by its id alone.
+        named = controls["factor_names"]
+        assert list(named) == controls["factor_options"]
+        assert named["rev_21"] == "Reversal (1 month): One-month loss; higher for larger losses."
+        assert f"- rev_21  # {named['rev_21']}\n" in controls["yaml"]
+        assert yaml.safe_load(controls["yaml"]) == document
         document["factor"]["prediction_horizon_sessions"] = "1"
         refused = live.operations.execute(
             Request(operation="EXPERIMENT_PLAN", experiment_document=document)
@@ -1981,6 +1988,8 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
     with _session(inputs) as session:
         controls = _json(session, f"/api/experiments/curation?task_id={task_id}")
         assert controls["status"] == "AVAILABLE", controls
+        offered = _json(session, "/api/experiments/controls")["factor_names"]
+        assert all(v["name"] == offered[v["factor_id"]] for v in controls["choices"])
         allowed = [v for v in controls["choices"] if v["roles"]]
         assert allowed, controls
         chosen = allowed[0]

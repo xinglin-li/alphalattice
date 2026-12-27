@@ -49,6 +49,26 @@ def person_question(code: str, *, operation: str | None = None) -> dict[str, Any
     }
 
 
+_ONE_AGENT_WORDS: Final = {"network.daily_updates": "first_use.daily_ask_one_agent"}
+"""The questions that speak of helpers, each with its registered words for an app that starts
+none."""
+
+
+def one_agent_question(code: str) -> dict[str, Any]:
+    """A registered question in its words for an app whose one agent does every part."""
+    words = catalog_words()[_ONE_AGENT_WORDS[code]]
+    return person_question(code) | {"words": words["en"], "words_zh": words["zh-CN"]}
+
+
+def _as_registered(code: str, proposed: Mapping[str, Any]) -> dict[str, Any]:
+    """The registered question a proposed one is, in whichever of its registered words."""
+    if code in _ONE_AGENT_WORDS:
+        alone = one_agent_question(code)
+        if proposed.get("words") == alone["words"]:
+            return alone
+    return person_question(code)
+
+
 def offered_question(
     question: Mapping[str, Any],
     question_id: str,
@@ -152,6 +172,14 @@ DEPLOY_QUESTION = "strategy.deploy"
 """Whether to put one strategy to work in place of what runs, on the terms its words state."""
 REPLACES: Final = "replace_"
 """The choice of the running strategy that goes, before its name, where more than one runs."""
+
+
+def runs_as(terms: Mapping[str, Any]) -> str:
+    """The name the strategy of a deployment's kept terms runs under: a judged file's own, else
+    the installed strategy it names."""
+    return str((terms.get("file") or {}).get("runs_as", terms["strategy"]))
+
+
 HOST_WORDED = frozenset({ANALYST_READS_QUESTION, DEPLOY_QUESTION})
 """The questions the Host words for each asking, around their registered words."""
 CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": ANALYST_READS_QUESTION}
@@ -218,7 +246,7 @@ def asked_questions(operation: str, proposed: object) -> list[dict[str, Any]]:
         else {}
     )
     return [
-        by_code[code] if code in HOST_WORDED else person_question(code)
+        by_code[code] if code in HOST_WORDED else _as_registered(code, by_code[code])
         for code, entry in _catalog().items()
         if code in by_code and operation in entry["ask_operations"]
     ]

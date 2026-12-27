@@ -13,7 +13,7 @@ function notify(message, vars = null, act = null) {
   toastVars = vars;
   toastAct = act;
   const failure=refusalParts(message), full=failure.detail ? `${failure.code}: ${said(failure.detail)}` : t(message,vars), source=String(message || '').toLowerCase();
-  const brief=source==='link copied' ? t('Link copied') : source.includes('copied') ? t('Copied') : source.includes('filter')&&source.includes('clear') ? t('Filters cleared') : source.includes('verified') ? t('Result verified') : source.includes('cancel') ? t('Task cancelled') : source.includes('export') ? t('Exported') : source.includes('refus') ? t('Action refused') : full.trim().split(/\s+/).length<=4 ? full : t('Action needs attention');
+  const brief=/^local_web\.(service_ended|outcome_unknown)/.test(source) ? full.replace(/^[a-z_.]+: /, '') : source==='link copied' ? t('Link copied') : source.includes('copied') ? t('Copied') : source.includes('filter')&&source.includes('clear') ? t('Filters cleared') : source.includes('verified') ? t('Result verified') : source.includes('cancel') ? t('Task cancelled') : source.includes('export') ? t('Exported') : source.includes('refus') ? t('Action refused') : full.trim().split(/\s+/).length<=4 ? full : t('Action needs attention');
   const ref = vars?.ref ? String(vars.ref) : '', name = vars?.name ? String(vars.name) : '';
   $('#toastText').innerHTML = ref ? html`<code class="line-cut">${ref}</code> ${brief.toLowerCase()}` : name ? html`<b class="line-cut toast-name">${name}</b> ${brief.toLowerCase()}` : html`${brief}`;
   $('#toastIcon').innerHTML = icon(/copied|verified|exported|completed/.test(source) ? 'check' : 'info');
@@ -74,29 +74,6 @@ function openDialog(eyebrow, heading, body, footer = '', sheet = false, again = 
   Controls.sync(d);
   if (detail) d.querySelector('[data-action="close"]')?.focus({preventScroll: true});
 }
-function codeDialog(title, kind, text, {lang = 'json', detail = false} = {}) {
-  const body = html`<pre class="code-block code-document" tabindex="0" aria-label="${title}">${raw(codeMarkup(text, lang))}</pre>`;
-  openDialog(kind || t('Document'), title, body, '', 'code-dialog', null, detail);
-  const d = $('#dialog'), close = d.querySelector('.dialog-head > .icon-btn');
-  if (close) {
-    const tools = document.createElement('div');
-    tools.className = 'dialog-tools';
-    close.replaceWith(tools);
-    tools.insertAdjacentHTML('beforeend', btnAttrs(icon('copy'), 'code-copy', '', 'icon-btn', html`aria-label="${t('Copy the document')}" data-tip="${t('Copy the document')}"`));
-    tools.append(close);
-  }
-  Controls.sync(d);
-}
-/* The document a `codeRef` link carries, by its id. The eyebrow is the open object's name (as the
- * Facts panel's), else the page's. */
-function openCodeRef(id) {
-  const tpl = document.querySelector(`template[data-code-id="${id}"]`);
-  if (!tpl) return false;
-  const name = String(document.querySelector('#main .object-header h1')?.textContent || '').replace(/\s+/g, ' ').trim() || t(ROUTES[app.page]?.[1] || '');
-  const detail = $('#dialog').contains(tpl) && Dialog.suspend();
-  codeDialog(tpl.dataset.codeTitle || t('Document'), name, tpl.content.textContent, {lang: tpl.dataset.codeLang || 'json', detail});
-  return true;
-}
 /* A Facts link inside a confirmation stays in its modal decision, without opening a page panel. */
 function openDialogFacts(id) {
   const d = $('#dialog'), tpl = d.querySelector(`template[data-facts-id="${id}"]`);
@@ -107,9 +84,6 @@ function openDialogFacts(id) {
   openDialog(kind, title, raw(tpl.innerHTML), '', false, null, true);
   return true;
 }
-function showInfo(title, text) {
-  openDialog(t('Detail · prototype'), title, html`<p class="small muted">${text}</p>`, '');
-}
 
 /* ---- clipboard and exports ---- */
 function copyText(text, word = 'Copied') {
@@ -118,9 +92,11 @@ function copyText(text, word = 'Copied') {
   copyFallback(text);
 }
 function copyFallback(text) {
-  openDialog('AlphaLattice', t('Copy'), html`<p class="caption">${t('workbench.page.copy_by_hand')}</p><textarea id="copyField" class="yaml-editor copy-field" readonly aria-label="${t('Copyable context')}">${(text)}</textarea>`, '');
-  $('#copyField').focus();
-  $('#copyField').select();
+  openDialog('AlphaLattice', t('Copy'), html`<p class="caption">${t('workbench.page.copy_by_hand')}</p><textarea id="copyField" class="yaml-editor copy-field" rows="1" readonly aria-label="${t('Copyable context')}">${(text)}</textarea>`, '');
+  const field = $('#copyField');
+  field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`; // its text's own, and no more than the sheet allows
+  field.focus();
+  field.select();
 }
 function download(text, name, type = 'application/json') {
   const url = URL.createObjectURL(new Blob([text], {type}));

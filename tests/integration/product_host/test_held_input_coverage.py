@@ -256,6 +256,9 @@ def test_research_plan_names_the_same_source_need_its_stage_refuses(
         StageDisposition,
         StageExecutionResult,
     )
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        PortfolioDecisionCheckpoint,
+    )
 
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1")
     data_plan = _plan((1, 1, 1) if missing else (2, 2, 2))
@@ -271,11 +274,13 @@ def test_research_plan_names_the_same_source_need_its_stage_refuses(
         score_sessions=(),
         data_plan=data_plan,
     )
-    checkpoint = SimpleNamespace(
-        epoch_end=date(2026, 12, 31), recipe=SimpleNamespace(components=[])
+    checkpoint = PortfolioDecisionCheckpoint.model_construct(
+        epoch_start=date(2026, 1, 2),
+        epoch_end=date(2026, 12, 31),
+        recipe=SimpleNamespace(components=[]),
     )
     updates = SimpleNamespace(
-        store=SimpleNamespace(load_decision_checkpoint=lambda _hash: checkpoint),
+        store=SimpleNamespace(load_running_book=lambda _hash: checkpoint),
         calibration=SimpleNamespace(scoring=SimpleNamespace()),
         session=SimpleNamespace(workspace=tmp_path, task_control_registry=SimpleNamespace()),
         clock=lambda: datetime(2026, 10, 3, 12, tzinfo=UTC),

@@ -52,6 +52,7 @@ from alphalattice.interface.local_application import (
     native_bridge,
     plain_agents,
 )
+from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
 from alphalattice.interface.local_application.cli_contract import (
     BUNDLE_WORKSPACE,
     DELIVERY_LOST,
@@ -63,6 +64,7 @@ from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
     LocalResearchClient,
     LocalResearchClientError,
+    saved_answer_json,
 )
 from alphalattice.interface.local_application.goals import (
     FIRST_USE_HOURS,
@@ -126,8 +128,8 @@ ROOT = Path(__file__).resolve().parents[3]
 _JOURNEY = command_table()["journey"]
 _TOOLS = {
     tool_name(line) for line, ops in command_table()["commands"].items() if set(ops) & set(_JOURNEY)
-} | {"wait_task", "resolve_data_issue"}
-"""The registry's journey, each operation's command as a tool, and the two composed tools every
+} | {"wait_task", "resolve_data_issue", "lookup"}
+"""The registry's journey, each operation's command as a tool, and the three composed tools every
 client is offered; a Windows Codex client is also offered `serve_workspace`."""
 
 
@@ -238,8 +240,11 @@ async def _read_workspace(wire, live):
     )
     assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
     assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
-        "reflection_read"  # Codex's `wait_task` also takes a first use's steps
+        "reflection_read",  # Codex's `wait_task` also takes a first use's steps
+        "lookup",
     }
+    told = await wire.tool("lookup", sentence="How much could I lose with these positions?")
+    assert "portfolio" in [one.get("family") for one in told["found"]]
     malformed = await wire.call("tools/call", name="task_show", arguments={})
     assert malformed["error"]["code"] == -32602
     cursor = await wire.call("tools/call", name="activity_list", arguments={"after": "a" * 257})
@@ -622,7 +627,8 @@ async def _large_saved_result(wire, live, monkeypatch):
     assert len(expected) > 8192 and declaration["scope"] in json.dumps(full, ensure_ascii=False)
     assert summary["representation"] == "alphalattice.mcp-result-summary.v1", summary
     assert summary["status"] == "GOAL_SHOW" == full["status"]
-    assert len(json.dumps(summary, ensure_ascii=False).encode("utf-8")) <= 8192
+    # The server cuts it to the head its command prints, each other part named by its path.
+    assert len(json.dumps(summary)) <= PRINT_BYTES and "record" in summary["omitted_sections"]
     uri = summary["resource_uri"]
     scheme, remainder = uri.split(":", 1)
     for requested_uri in (uri, f"{scheme.upper()}:{remainder}"):
@@ -631,7 +637,7 @@ async def _large_saved_result(wire, live, monkeypatch):
         (resource,) = reply["result"]["contents"]
         assert resource["uri"] == uri
         assert resource["mimeType"] == "application/json"
-        assert resource["text"].encode("utf-8") == expected
+        assert resource["text"].encode("utf-8") == saved_answer_json(full)
 
     # A date's report reaches the person through a tool as through the command: a page of its own.
     page = "<!doctype html><p>" + "held " * 3000 + "</p>"
@@ -1046,7 +1052,7 @@ def test_a_step_whose_wait_ran_out_goes_on_by_the_call_that_gives_the_whole_answ
 
     ran_out = step({"command": "first-use prepare"}, 2).answer
     assert ran_out["wait_status"] == "MAX_WAIT_REACHED", ran_out
-    assert ran_out["next_command"] is None and "answer.json" not in json.dumps(ran_out)
+    assert ran_out.get("next_command") is None and "answer.json" not in json.dumps(ran_out)
     assert (list(ran_out["next_requests"]), ran_out["next_commands"]) == (["again"], None)
     silent[0] = False
     call = ran_out["next_requests"]["again"]["mcp_tool"]["arguments"]
@@ -1105,7 +1111,8 @@ def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monke
         assert [each[:4] for each in sent] == [each[:4] for each in asked] != []
         assert {each[4] for each in sent} == {True} and {each[4] for each in asked} == {False}
         for told in (by_command, reply.answer):
-            for own in ("request_id", "timing", "session_launches"):  # each call's own count
+            # Each call's own count, and the file the command saves its whole answer in.
+            for own in ("request_id", "timing", "session_launches", "output_file"):
                 told.pop(own, None)
             told["data"].pop("resource_estimate", None)  # the machine at that moment, where shown
         assert reply.answer == by_command
@@ -1499,7 +1506,8 @@ def test_reflection_tools_read_terminal_questions_without_starting_work(
             )
             for _ in range(2):
                 answer = await wire.tool("goal_show", goal_id=str(first.goal_id))
-                assert "reflect" not in answer["next_requests"]
+                assert "reflect" not in (answer["next_requests"] or {})
+                assert "next_requests.reflect" not in answer.get("omitted_sections", ())
 
     asyncio.run(replay())
     assert registry.tasks() == tasks
@@ -1609,6 +1617,10 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
     assert unbound["failure_code"] == "local_client.workspace_unbound"
     assert "serve_workspace" in unbound["detail"]
     assert unbound["next_requests"]["serve"]["mcp_tool"]["name"] == "serve_workspace"
+    # A sentence needs no workspace, and one that does not open takes nothing from its answer.
+    asked = "How much could I lose with these positions?"
+    bare = mcp_stdio._looked_up(None, bind, asked, served=None)
+    assert "portfolio" in [one.get("family") for one in bare["found"]]
 
     record_research_workspace(tmp_path, named)
     (named / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
@@ -1630,6 +1642,7 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
 
     # The project's recorded workspace is offered to this server's own tool, where it has one. A
     # workspace the session named keeps the launch line, as a client with no such tool does.
+    assert mcp_stdio._looked_up(named, ended, asked, served=None) == bare
     refused = mcp_stdio._request(None, ended, overview, can_serve=True).answer
     assert refused["failure_code"] == "local_client.service_not_running"
     assert refused["next_requests"]["serve"]["mcp_tool"] == {

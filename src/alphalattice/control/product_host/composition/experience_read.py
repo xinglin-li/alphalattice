@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.foundation.data_layer import experiences, history, reading
+from alphalattice.foundation.data_layer import directions, experiences, history, lessons, reading
+from alphalattice.foundation.data_layer.directions import Direction
 from alphalattice.foundation.data_layer.history_runtime import experience_recovery_failed
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -20,9 +22,12 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
 from alphalattice.kernel.clock import utc_now
+from alphalattice.protocols.plugin_contract.readers import KeptDirection
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
+    from alphalattice.interface.local_application.cli_contract import RequestProvenance
+    from alphalattice.interface.local_application.goals import Goal
     from alphalattice.interface.local_application.portfolio_research import (
         PortfolioResearchOperationRequest,
     )
@@ -34,6 +39,7 @@ if TYPE_CHECKING:
 class _GoalStoreOwner(Protocol):
     @property
     def store(self) -> GoalStore: ...
+    def attributed_goal(self, provenance: RequestProvenance | None) -> Goal | None: ...
 
 
 class _ExperienceHost(Protocol):
@@ -107,25 +113,6 @@ def read_experience_class(request: PortfolioResearchOperationRequest) -> dict[st
         )
     except DataError as error:  # the read's own code, or the history unavailable
         return refused(public_failure(error, "experience.history_unavailable"))
-    return refused("experience.history_unavailable") if found is None else found
-
-
-def read_sql(request: PortfolioResearchOperationRequest) -> dict[str, object]:
-    """One agent SELECT over the history's views and their macros, read only
-    (`history.read_sql`); refused by name, with the reader's own words on the statement."""
-    assert request.experience_statement is not None
-    try:
-        found = history.read_sql(statement=request.experience_statement)
-    except DataError as error:  # the read's own code, or the history unavailable
-        code = public_failure(error, "experience.history_unavailable")
-        body = refused(code)
-        if code in {
-            "experience.sql_invalid",
-            "experience.sql_off_the_surface",
-            "experience.sql_refused",
-        }:
-            body["statement_error"] = error.failure.message
-        return body
     return refused("experience.history_unavailable") if found is None else found
 
 
@@ -249,7 +236,10 @@ def record_experience(request: PortfolioResearchOperationRequest, caller: str) -
             note.get("hypothesis"), note.get("method"), note.get("conclusion"), note.get("lessons")
         )
         trials = note.get("trials")  # a review task's: the trials it reviewed
-        held = history.record_review(layer, unit, request.review_verdict, text, caller, trials)
+        about = experiences.about(note["lessons"])
+        held = history.record_review(
+            layer, unit, request.review_verdict, text, caller, trials, about
+        )
     except experiences.NoteIncomplete as error:
         code = error.failure.code
         field = f"review_note.{error.key}"
@@ -273,7 +263,94 @@ def record_experience(request: PortfolioResearchOperationRequest, caller: str) -
         "seconds": held["seconds"],
         "place": held.get("place", []),
         "trials": held.get("trials", []),
+        "lessons": held["lessons"],
+        **_which_fits(held["lessons"]),
     }
+
+
+def _which_fits(lessons: list[dict[str, Any]]) -> dict[str, object]:
+    """What to say of the earlier lessons an answer names, where it names any."""
+    if not any(one["earlier"] for one in lessons):
+        return {}
+    return {"detail": str(worded("experience.lesson.which_fits"))}
+
+
+def correct_lesson(request: PortfolioResearchOperationRequest, caller: str) -> dict[str, object]:
+    """Commit what a lesson is about from now on, and answer the earlier ones about the same."""
+    assert request.lesson_id is not None
+    try:
+        named = lessons.about(request.lesson_about)
+    except ValueError:
+        return refused("experience.about_invalid")
+    try:
+        held = history.set_lesson_about(request.lesson_id, named, caller)
+    except (DataError, ValueError) as error:  # the lesson's or the history's own code
+        return refused(public_failure(error, "experience.history_unavailable"))
+    return {"status": "RECORDED", **held, **_which_fits([held])}
+
+
+def weigh_lesson(request: PortfolioResearchOperationRequest, caller: str) -> dict[str, object]:
+    """Commit what a later work or lesson found of an earlier lesson, and answer how it stands."""
+    assert request.lesson_id and request.lesson_found and request.lesson_by and request.lesson_why
+    kind, unit = request.lesson_by.split(":", 1)
+    try:
+        held = history.record_finding(
+            request.lesson_id, request.lesson_found, (kind, unit), request.lesson_why, caller
+        )
+    except (DataError, ValueError) as error:  # the finding's or the history's own code
+        return refused(public_failure(error, "experience.history_unavailable"))
+    return {"status": "RECORDED", **held}
+
+
+def _direction(one: Direction) -> KeptDirection:
+    back = one.taken_back_us
+    return KeptDirection(
+        id=one.id,
+        said=one.said,
+        said_at=_moment(one.said_us),
+        goal_id=one.goal,
+        taken_back_at=None if back is None else _moment(back),
+    )
+
+
+def kept_directions(_operations: object) -> tuple[KeptDirection, ...]:
+    """What the person said of how research should go, for a tool to answer from."""
+    opened = history.opened_log()
+    if opened is None:
+        raise ValueError("experience.history_unavailable")
+    return tuple(_direction(one) for one in directions.every(*opened))
+
+
+def _moment(at_us: int) -> str:
+    return datetime.fromtimestamp(at_us / 1e6, UTC).isoformat()
+
+
+def route_directions(call: WorkspaceOperationCall[_ExperienceHost]) -> dict[str, object]:
+    """Keep what the person said of how research should go, or take one back by their words."""
+    request, opened = call.request, history.opened_log()
+    if opened is None:
+        return refused("experience.history_unavailable")
+    log, workspace = opened
+    goal = call.operations.goals.attributed_goal(REQUEST_PROVENANCE.get())
+    within = None if goal is None else str(goal.goal_id)
+    actor = ("person" if call.caller == "HUMAN" else "agent", call.caller)
+    said, status = str(request.direction_said), "KEPT"
+    try:
+        if request.operation == "DIRECTION_KEEP":
+            held = directions.keep(log, said, workspace=workspace, goal=within, actor=actor)
+        else:
+            status = "TAKEN_BACK"
+            held = directions.take_back(
+                log, str(request.direction_id), said, workspace=workspace, goal=within, actor=actor
+            )
+    except DataError as error:  # the direction's or the log's own code
+        code = public_failure(error, "experience.history_unavailable")
+        if code != directions.AMBIGUOUS:
+            return refused(code)
+        named = directions.fitting(directions.every(log, workspace), str(request.direction_id))
+        return refused(code) | {"detail": f"{worded(code)} {', '.join(one.id for one in named)}"}
+    detail = str(worded(f"direction.{status.lower()}"))
+    return {"status": status, **asdict(_direction(held)), "detail": detail}
 
 
 def run_with_hypothesis(
@@ -300,10 +377,15 @@ def route(call: WorkspaceOperationCall[_ExperienceHost]) -> dict[str, object]:
         "EXPERIENCE_READ": read_experience,
         "EXPERIENCE_CLASS": read_experience_class,
         "EXPERIENCE_RECALL": recall_experience,
-        "EXPERIENCE_SQL": read_sql,
     }
+    if call.request.operation.startswith("DIRECTION_"):
+        return route_directions(call)
     if call.request.operation == "EXPERIENCE_RECORD":
         return record_experience(call.request, call.caller)
+    if call.request.operation == "EXPERIENCE_ABOUT":
+        return correct_lesson(call.request, call.caller)
+    if call.request.operation == "EXPERIENCE_WEIGH":
+        return weigh_lesson(call.request, call.caller)
     if call.request.operation == "EXPERIENCE_BRIEF":
         return read_experience_brief(call.request, call.operations.goals.store)
     return handlers[call.request.operation](call.request)

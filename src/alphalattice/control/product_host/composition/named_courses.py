@@ -1,0 +1,444 @@
+"""What the workspace holds of the things a tool is asked about by name: a share, the index, the
+strategy at work, any other strategy, and an industry. A name is the register's (`data show`), so
+it means here what it means in a statement. One read of the prices serves every name of an ask, by
+the owner an opened company's page reads them from."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
+from uuid import UUID
+
+import numpy as np
+from numpy.typing import NDArray
+
+from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.company_name_display import (
+    company_names,
+    listed_companies,
+)
+from alphalattice.control.product_host.composition.day_facts import (
+    book_cost,
+    file_cost,
+    index_listing,
+    index_sessions,
+    listing_prices,
+    replayed_days,
+    settled_days,
+    worth_at_opens,
+)
+from alphalattice.control.product_host.composition.record_operations import spoken
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.register_asked import (
+    Company,
+    nearest,
+    quoted,
+    trading_as,
+)
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.company_page import sector_word
+from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.strategy_page import strategy_name
+from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
+    HELD_WEIGHT_EPSILON,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    PortfolioUpdatePublication,
+    portfolio_update_positions,
+)
+from alphalattice.protocols.plugin_contract.readers import BookNow, Course, Filing, NotHeld
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.portfolio_operations_core import (
+        _PortfolioOperationsCore,
+    )
+    from alphalattice.foundation.market_data_ops.publication.projection import ProjectedColumns
+
+_PROFILE: Final = "us-current-index-research"
+INDEX: Final = "SPY"
+BOOK: Final = "book"
+STRATEGY: Final = "strategy:"
+SECTOR: Final = "sector:"
+_FILINGS: Final = 3
+"""How many of a company's filings are told."""
+_LANGUAGES: Final[tuple[Language, ...]] = ("en", "zh")
+
+type Floats = NDArray[np.float64]
+
+
+class _Clock(NamedTuple):
+    """The prices of an ask, each read at the moment the ask is about."""
+
+    at: Literal["CLOSE", "OPEN"]
+    prices: Mapping[str, ProjectedColumns]
+    spy: ProjectedColumns
+    fund: str
+    """The listing `spy` is of."""
+    exchange: NDArray[np.datetime64]
+    """The exchange's own sessions, from the first any of these has a price on to the last."""
+
+    @property
+    def last(self) -> date:
+        """The market's last session here."""
+        found: date = self.exchange[-1].item()
+        return found
+
+    def worth(self, own: ProjectedColumns) -> Floats:
+        """What a dollar in a listing came to by each of its sessions."""
+        return np.asarray(own.total_return if self.at == "CLOSE" else worth_at_opens(own))
+
+    def beside(self, sessions: NDArray[np.datetime64], own: ProjectedColumns) -> Floats:
+        """The same on another's sessions; NaN where it has no price."""
+        return _on(sessions, own.sessions, self.worth(own))
+
+
+def _on(sessions: NDArray[np.datetime64], days: Any, values: Any) -> Floats:
+    """Values a day put on other sessions; NaN on one they have none for."""
+    found = np.full(len(sessions), np.nan)
+    _, rows, places = np.intersect1d(sessions, days, return_indices=True)
+    found[rows] = np.asarray(values)[places]
+    return found
+
+
+class _Names:
+    """Every name the workspace can be asked about, with what stands behind it."""
+
+    def __init__(self, operations: _PortfolioOperationsCore) -> None:
+        """Read the register's companies, which every ask needs."""
+        self.operations, self.language = operations, spoken()
+        self._told: dict[Language, dict[str, str]] = {}
+        self.workspace = operations.workspace_session.workspace
+        self.companies = {one.symbol: one for one in register(_asked)}
+        source = MarketDataRepository(self.workspace).source_admission_manifest(
+            market_profile_id=_PROFILE
+        )
+        self.listings = (
+            {} if source is None else {one.symbol: one.listing_id for one in source.listings}
+        )
+        self.symbols = {listing: symbol for symbol, listing in self.listings.items()}
+
+    def company(self, asked: str) -> Company | None:
+        """The company that holds a symbol today, or that held it before."""
+        return trading_as(self.companies, asked)
+
+    def title(self, one: Company) -> str:
+        """A company's name in the language asked."""
+        return self._titles(self.language).get(one.symbol) or one.name or one.symbol
+
+    def _titles(self, language: Language) -> dict[str, str]:
+        """Every company's name in a language, read once an ask."""
+        if (told := self._told.get(language)) is None:
+            review = self.operations.review
+            english = company_names(self.workspace, None if review is None else review.registry)
+            market = MarketDataRepository(self.workspace)
+            told = dict(listed_companies(market, review, english, language).values())
+            self._told[language] = told
+        return told
+
+    def sector(self, asked: str) -> str | None:
+        """An industry by any of its words."""
+        return self._sector_words().get(asked.casefold())
+
+    def own_sector(self, asked: str) -> tuple[str, ...]:
+        """The Sector a company is in, as a name to ask; none for anything else."""
+        found = None if asked.casefold() == BOOK else self.company(asked)
+        return () if found is None or found.sector is None else (SECTOR + found.sector,)
+
+    def _sector_words(self) -> dict[str, str]:
+        sectors = {one.sector for one in self.companies.values() if one.sector}
+        return {
+            word.casefold(): sector
+            for sector in sectors
+            for word in (sector, *(sector_word(sector, one) for one in _LANGUAGES))
+        }
+
+    def unknown(self, asked: str, strategies: Sequence[str] = ()) -> NotHeld:
+        """Why a name is refused, with the nearest that stand."""
+        review = self.operations.review
+        registry = None if review is None else review.registry
+        ticker = asked.upper().replace(".", "-")
+        if registry is not None and any(ticker == one.ticker for one in registry.entries):
+            return NotHeld("analysis.share_not_held", asked=asked)
+        stand = {one.casefold(): one for one in (*self.companies, INDEX, BOOK)}
+        for language in _LANGUAGES:
+            for symbol, title in self._titles(language).items():
+                stand.setdefault(title.casefold(), symbol)
+        for word, sector in self._sector_words().items():
+            stand.setdefault(word, SECTOR + sector)
+        for one in strategies:
+            for word in _strategy_words(one):
+                stand.setdefault(word, STRATEGY + one)
+        plain = asked.casefold().removeprefix(SECTOR).removeprefix(STRATEGY)
+        return NotHeld("analysis.name_unknown", asked=asked, nearest=nearest(plain, stand))
+
+
+def register(ask: Callable[[str], Mapping[str, Any]]) -> list[Company]:
+    """Every company of the register that `ask` answers from, over as many reads as its rows
+    take."""
+    found: list[Company] = []
+    more = True
+    while more:
+        after = f"WHERE symbol > '{quoted(found[-1].symbol)}'" if found else ""
+        read = ask(
+            f"SELECT symbol, former_symbols, name, sector FROM company {after} ORDER BY symbol"
+        )
+        found += [Company(*row) for row in read["rows"]]
+        more = read["truncated"]
+    return found
+
+
+def _asked(statement: str) -> Mapping[str, Any]:
+    """One statement over the register's views as they stand: a look writes nothing. One that fails
+    for another cause than prices that are not there keeps its own code."""
+    try:
+        found = history.read_sql(statement=statement)
+    except DataError as error:
+        if error.failure.code == "experience.sql_refused":
+            raise NotHeld("analysis.prices_not_held") from error
+        raise
+    if found is None:
+        raise NotHeld("experience.history_unavailable")
+    return found
+
+
+def courses(
+    operations: _PortfolioOperationsCore, names: Sequence[str], *, beside: bool = False
+) -> tuple[Course, ...]:
+    """What a dollar in each thing named came to, each on its own sessions and all on one clock.
+
+    Args:
+        operations: The Host's operations: its workspace, its saved books and its register.
+        names: A symbol, `SPY`, `book`, `strategy:<name>` or `sector:<name>`.
+        beside: After them also SPY and, where the first is a company, its Sector.
+
+    Raises:
+        NotHeld: A name nothing here has, with the nearest that stand; a share the workspace
+            holds no price of; or `book` with no strategy at work.
+    """
+    known = _Names(operations)
+    asked = tuple(dict.fromkeys(name.strip() for name in names))
+    if beside:
+        asked = tuple(dict.fromkeys((*asked, INDEX, *known.own_sector(asked[0]))))
+    runs = {name for name in asked if name.casefold() == BOOK or _is(STRATEGY, name)}
+    held: dict[str, tuple[str, list[str]]] = {}
+    for name in asked:
+        if name not in runs and name.upper() != INDEX:
+            held[name] = _members(known, name)
+    fund = index_listing(known.workspace)
+    wanted = (*(() if fund is None else (fund,)), *(one for _, own in held.values() for one in own))
+    prices = listing_prices(known.workspace, tuple(dict.fromkeys(wanted)), date.min, date.max)
+    if fund is None or fund not in prices:
+        raise NotHeld("analysis.prices_not_held")
+    at: Literal["CLOSE", "OPEN"] = "OPEN" if runs else "CLOSE"
+    clock = _Clock(at, prices, prices[fund], fund, _exchange(prices))
+    return tuple(
+        _run(known, clock, name) if name in runs else _held(known, clock, name, held.get(name))
+        for name in asked
+    )
+
+
+def _exchange(prices: Mapping[str, ProjectedColumns]) -> NDArray[np.datetime64]:
+    first = min(one.sessions[0] for one in prices.values())
+    last = max(one.sessions[-1] for one in prices.values())
+    sessions = exchange_calendar("XNYS").sessions_in_range(first.item(), last.item())
+    return np.array([one.date() for one in sessions], dtype="datetime64[D]")
+
+
+def _is(prefix: str, name: str) -> bool:
+    return name.casefold().startswith(prefix)
+
+
+def _members(known: _Names, name: str) -> tuple[str, list[str]]:
+    """A share or an industry by the name asked: the name it goes by here, and its listings."""
+    if _is(SECTOR, name):
+        if (sector := known.sector(name[len(SECTOR) :].strip())) is None:
+            raise known.unknown(name)
+        own = [one.symbol for one in known.companies.values() if one.sector == sector]
+        return SECTOR + sector, [known.listings[one] for one in own if one in known.listings]
+    if (company := known.company(name)) is None:
+        raise known.unknown(name)
+    if company.symbol not in known.listings:
+        raise NotHeld("analysis.share_not_held", asked=name)
+    return company.symbol, [known.listings[company.symbol]]
+
+
+def _held(known: _Names, clock: _Clock, asked: str, found: tuple[str, list[str]] | None) -> Course:
+    """A share, the index or an industry, from the prices."""
+    if found is None:
+        title = "\u6807\u666e 500 \u6307\u6570" if known.language == "zh" else "S&P 500"
+        return _priced(clock, INDEX, title, clock.fund, None)
+    name, listings = found
+    listings = [one for one in listings if one in clock.prices]
+    own = [clock.prices[one] for one in listings]
+    if not own:
+        raise NotHeld("analysis.share_not_held", asked=asked)
+    if not name.startswith(SECTOR):
+        company = known.companies[name]
+        return _priced(clock, name, known.title(company), listings[0], company.sector)
+    worth = np.column_stack([clock.beside(clock.exchange, one) for one in own])
+    priced = np.flatnonzero(np.isfinite(worth).any(axis=1))
+    if not len(priced):
+        raise NotHeld("analysis.share_not_held", asked=asked)
+    within = slice(int(priced[0]), int(priced[-1]) + 1)
+    return Course(
+        name=name,
+        kind="SECTOR",
+        title=sector_word(name[len(SECTOR) :], known.language),
+        clock=clock.at,
+        sessions=clock.exchange[within],
+        worth=worth[within],
+        index=clock.beside(clock.exchange, clock.spy)[within],
+        members=tuple(known.symbols[one] for one in listings),
+        market=clock.last,
+    )
+
+
+def _priced(clock: _Clock, name: str, title: str, listing: str, sector: str | None) -> Course:
+    own = clock.prices[listing]
+    days, market = own.sessions, clock.exchange
+    between = market[(market > days[0]) & (market < days[-1])]
+    sessions = np.union1d(days, between)
+    price = own.close_split_adjusted if clock.at == "CLOSE" else own.open_split_adjusted
+    return Course(
+        name=name,
+        kind="INDEX" if name == INDEX else "SHARE",
+        title=title,
+        clock=clock.at,
+        sessions=sessions,
+        worth=clock.beside(sessions, own)[:, None],
+        index=clock.beside(sessions, clock.spy),
+        price=_on(sessions, days, price),
+        traded=_on(sessions, days, own.close_split_adjusted * own.volume_split_adjusted),
+        sector=sector,
+        listing=listing,
+        market=clock.last,
+    )
+
+
+def _strategy_words(package: str) -> set[str]:
+    return {package.casefold(), *(strategy_name(package, one).casefold() for one in _LANGUAGES)}
+
+
+def _run(known: _Names, clock: _Clock, name: str) -> Course:
+    """A strategy's own result, after its costs: its saved book's replay, and for the one at work
+    the days it has been held for real in their place."""
+    from .strategy_board import book_series, saved_books  # lazy: for a strategy alone
+
+    operations, at_work = known.operations, name.casefold() == BOOK
+    settled: Sequence[Mapping[str, Any]] = ()
+    if at_work:
+        body = _at_work(operations)
+        package, performance = str(body["strategy_package_id"]), body["realized_performance"]
+        running = operations._research_history().checkpoint(body["publication"]["checkpoint_hash"])
+        settled = settled_days(operations, body, running) or ()
+        task = performance["source_book_task_id"]
+        saved = None if task is None else UUID(str(task))
+    else:
+        asked, books = name[len(STRATEGY) :].strip().casefold(), saved_books(operations)
+        package = next((one for one in books if asked in _strategy_words(one)), "")
+        if not package:
+            raise known.unknown(name, tuple(books))
+        saved = books[package]
+    cost = file_cost() if saved is None else book_cost(operations, str(saved))
+    replayed = () if saved is None else book_series(operations, saved)
+    first = settled[0]["formation_session"] if settled else None
+    through = max(index_sessions(known.workspace), default=None)
+    days = [
+        *(
+            day
+            for day in replayed_days(replayed, through)
+            if first is None or day["formation_session"] < first
+        ),
+        *settled,
+    ]
+    if not days:
+        raise NotHeld("analysis.strategy_without_a_day", asked=name)
+    ends = [days[0]["entry_session"], *(day["holding_end_session"] for day in days)]
+    sessions = np.array(ends, dtype="datetime64[D]")
+    came = np.array([day["net_simple_return"] for day in days], dtype=np.float64)
+    return Course(
+        name=BOOK if at_work else STRATEGY + package,
+        kind="BOOK" if at_work else "STRATEGY",
+        title=strategy_name(package, known.language),
+        clock=clock.at,
+        sessions=sessions,
+        worth=np.cumprod(np.r_[1.0, 1.0 + came])[:, None],
+        index=clock.beside(sessions, clock.spy),
+        lived=date.fromisoformat(settled[0]["entry_session"]) if settled else None,
+        cost=cost,
+    )
+
+
+def _at_work(operations: _PortfolioOperationsCore) -> Mapping[str, Any]:
+    """The latest published day of a strategy that runs, whether its review has come or not, read
+    once for all an ask wants of it."""
+    from .company_days import published_update  # lazy: for the book alone
+    from .research_history import refuse_unread, strategy_key  # lazy: with the History
+
+    activations, manifest = operations.activations, operations.workspace_manifest
+    running = () if activations is None else activations.running()
+    if manifest is None or not running:
+        raise NotHeld("analysis.nothing_at_work")
+    records = operations._research_history()
+    at_work = {
+        strategy_key(records.checkpoint(row.checkpoint_hash))
+        for row in manifest.decision_updates or ()
+        if row.strategy_package_id in running
+    }
+    listing = records.listing(limit=None)
+    own = [
+        one
+        for one in cast(list[dict[str, Any]], listing["entries"])
+        if one["kind"] == "CONTINUOUS_UPDATE"
+        and one["final_delivery"]
+        and strategy_key(records.checkpoint(one["checkpoint_hash"])) in at_work
+    ]
+    newest = max(own, key=lambda one: str(one["positions_session"]), default=None)
+    # one that cannot be read may hold a later day
+    refuse_unread(listing, "update", after=None if newest is None else str(newest["recorded_at"]))
+    if newest is None:
+        raise NotHeld("analysis.strategy_without_a_day", asked=BOOK)
+    key = ("at work", newest["book"]["update_publication_hash"])
+    if (held := operations.todays.get(key)) is None:
+        held = operations.todays[key] = published_update(operations, newest["book"])
+    return cast(Mapping[str, Any], held)
+
+
+def book_now(operations: _PortfolioOperationsCore) -> BookNow:
+    """What the strategy at work holds on its last day.
+
+    Raises:
+        NotHeld: No strategy is at work.
+    """
+    body = _at_work(operations)
+    value = PortfolioUpdatePublication.model_validate(body["publication"])
+    earlier = tuple(PortfolioUpdatePublication.model_validate(v) for v in body.get("history", ()))
+    positions = portfolio_update_positions(value, earlier)
+    labels = cast(Mapping[str, str], body["listing_labels"])
+    held = sorted(zip(labels.values(), positions.weights, strict=True), key=lambda one: -one[1])
+    return BookNow(
+        day=positions.schedule.entry_session,
+        task=str(body["task_id"]),
+        weights={ticker: weight for ticker, weight in held if weight > HELD_WEIGHT_EPSILON},
+    )
+
+
+def last_filings(_operations: _PortfolioOperationsCore, symbol: str) -> tuple[Filing, ...]:
+    """A company's last filings the workspace holds, the newest first; none where it holds none."""
+    read = _asked(
+        f"SELECT form, public_day, period_end, title FROM filing WHERE symbol = "
+        f"'{quoted(symbol)}' ORDER BY public_day DESC, title LIMIT {_FILINGS}",
+    )
+    return tuple(
+        Filing(form, _day(public), None if period is None else _day(period), title)
+        for form, public, period, title in read["rows"]
+    )
+
+
+def _day(value: Any) -> date:
+    return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+
+__all__ = ["book_now", "courses", "last_filings"]

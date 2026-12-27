@@ -145,9 +145,9 @@ def judged(source: str, folder: Path, rows: int = 168, rule: Answer | None = Non
 
 @pytest.mark.proves("portfolio_strategy_lab.a_judged_file_goes_on_past_its_shut_year")
 def test_a_judged_file_goes_on_as_if_its_days_had_never_been_shut(tmp_path: Path) -> None:
-    """Judged on 73 sessions, and one of its names has then had no bar on four of them. Gone on
-    from the book in its scorecard, with prices from a week before, it leaves that name the next
-    day, and every later day and the last book are those of a run that never stopped."""
+    """Judged on 73 sessions, one name then without a bar on four of them, and gone on from its
+    scorecard's book: every later day, that name's exit and the last book are those of a run
+    that never stopped, and its list is held beside it over the same days."""
     source = re.sub(r"parts = \d+", "parts = 3", TOP) + (
         "def positions(day):\n    if len(day.held) and day.date.day % 3:\n"
         "        return day.held\n    some = list(day.names)[day.date.day % 4 :: 2]\n"
@@ -176,6 +176,10 @@ def test_a_judged_file_goes_on_as_if_its_days_had_never_been_shut(tmp_path: Path
     finally:
         kept.close()
 
+    assert ended.sessions == whole.market.formation_sessions[73:]
+    held = whole.beside.held.gross_simple_returns[-20:]  # renewed since, so the same shares
+    np.testing.assert_allclose(ended.beside.gross_simple_returns[-20:], held, atol=1e-12)
+    assert len(ended.beside.one_way_turnovers) == len(ended.sessions)
     assert first.exits == () and [left.listing_id for left in ended.exits] == ["N05"]
     assert ended.exits[0].session == whole.exits[0].session
     for lane in ("one_way_turnovers", "gross_simple_returns"):

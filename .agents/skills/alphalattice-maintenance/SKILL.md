@@ -9,7 +9,8 @@ Date: 2026-10-10
 The checkout ships the guide, the Skills and the cards. The person's tuning lives beside them in
 `.alphalattice/user/`, which no release contains or writes. Each shipped file reads its matching
 user file, so one change there reaches Codex and Claude sessions alike, from the next session on.
-If `.alphalattice/user/skills/alphalattice-maintenance.md` exists, read it too.
+Check `.alphalattice/user` once. Read `.alphalattice/user/skills/alphalattice-maintenance.md`
+only if the listing names it.
 
 ## The user layer
 
@@ -31,17 +32,20 @@ The shipped [research Skill](../alphalattice-research/SKILL.md) reads its matchi
 
 ## When
 
-- A sealing goal answer offers Goal and Task reads for optional experience recording.
+- A research goal records what it taught as it ends, and needs no maintainer. Another goal's
+  sealing answer offers Goal and Task reads for optional experience recording.
   If the agent chooses to record, use the maintainer in RECORD mode with those readbacks
   and the person's corrections. Report its changes in one line. Complete a date's positions
   and critical handoff before sealing its goal.
 - On the person's correction or requested language or reporting preference: RECORD at once, with their own words. The agent starts `alphalattice_maintainer` to update the matching memory and its `.alphalattice/user/memory/MEMORY.md` index; no extra choice about whether or where to remember it is needed.
+- What the person says of how later research should go is no memory of this layer: keep it with
+  `alphalattice direction keep`, which hands it to every later research on either host.
 - Before an upgrade: back up (below). After it: CLEAN in full.
 - When a bound is reached: CLEAN before adding; one in, one out.
 
 Start the experience maintainer card (`alphalattice_maintainer`) with the mode and the nominated
-material: the goal or run summary, the person's corrections in their own words, the owner
-readbacks (`goal show`, `task show`) and the shipped file at issue. Tell the person its answer in
+material: the goal or run summary, the person's question and corrections in their own words, the
+owner readbacks (`goal show`, `task show`) and the shipped file at issue. Tell the person its answer in
 one line: what was added, merged, promoted and deleted. In a Codex session that lists no such
 role, start a plain agent with the same material, told first to read
 `.codex/agents/alphalattice_maintainer.toml` whole and follow its `developer_instructions`.
@@ -127,7 +131,7 @@ count before and after; there is no separate ledger.
 1. Before: copy `.alphalattice/user/` (without `backups/`) and each shipped file that
    `git status --porcelain` shows modified into `.alphalattice/user/backups/<YYYY-MM-DD>/`.
 2. Upgrade: inspect the current installation, and use its checkout branch (`git pull`) or release-wheel install route. Follow the upgrade and readiness answers. Ask about the target version only when the installation and request leave it unresolved. Stop your own Host through the existing release's launcher, preserving the absolute workspace and data-root paths. The [operating reference](../alphalattice-research/references/operating.md) explains shutdown. Wait for the workspace lease to be released before replacing the installation.
-   - **Moving to 0.3.0:** from 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.0 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
+   - **Moving to 0.3.1:** from 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.1 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
    - **Moving to 0.2.10 or later from an earlier release:** 0.2.10 and every later release refuse an earlier-format workspace or backup by name and open only data in their BLAKE3 format. Preserve the old data root, workspace and backups for their original release. Use a fresh, absolute data root and a new workspace when starting the new Host. A named earlier-format refusal means the original release is needed to read or restore that store. Keep the person's layer backed up independently of these stores.
    - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
    - A detached Host stops when idle by default. If the person chooses residency, pass
@@ -139,10 +143,19 @@ count before and after; there is no separate ledger.
 ## Read and record experience
 
 Before new work, recall relevant method with `alphalattice experience recall` when the
-assigned workspace and permissions allow it. Check each recalled detail against the current
+assigned workspace and permissions allow it; a research goal's opening has done so for its
+own question. Check each recalled detail against the current
 Host and the cited result; a `STALE` hit names the facts that no longer stand. When a Goal is sealed or a Task or trial has ended, pass a verified
 hypothesis, method, conclusion and lesson to the agent authorized to run
-`alphalattice experience record`. The experience record belongs to the Host's history.
+`alphalattice experience record`, written in the language of the person's question: they read it on
+the research's page. The experience record belongs to the Host's history.
+Say what each lesson is about, so that later work on the same finds it:
+`{"lesson": "The merger closes only after a vote.", "about": [{"kind": "instrument", "name": "TPL"}]}`.
+A new lesson is `unverified` until a later goal finds the same or that it holds. The answer names
+earlier lessons about the same: where one says the same as yours, or your work shows that it holds
+or fails, record that word with `alphalattice experience weigh`. Where a lesson was put about the
+wrong thing, `alphalattice experience about` gives it the right list. An opening relies on `verified`
+lessons, hands you at most one `unverified` to test, and never shows a broken one.
 Keep a separate user-layer lesson only when it changes how the next session should act.
 
 ## Rules

@@ -41,7 +41,10 @@ from alphalattice.control.product_host.composition.company_prices import (
     known,
     list_prices,
 )
-from alphalattice.control.product_host.composition.day_facts import index_sessions
+from alphalattice.control.product_host.composition.day_facts import (
+    index_sessions,
+    told_industries,
+)
 from alphalattice.control.product_host.composition.local_web_query import (
     dated,
     dated_field,
@@ -76,8 +79,12 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     HELD_WEIGHT_EPSILON,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    PortfolioDecisionCheckpoint,
     PortfolioUpdatePublication,
     portfolio_update_positions,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.kept_scores import (
     Scores,
@@ -457,6 +464,13 @@ def _selected(fields: Mapping[str, Any]) -> BookSelector:
     return BookSelector(**{**fields, "update_task_id": UUID(fields["update_task_id"])})
 
 
+def published_update(
+    operations: _PortfolioOperationsCore, selector: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The update a day shows, as it was published."""
+    return cast(dict[str, Any], operations._published_day(_selected(selector)).update)
+
+
 def _reviewed(
     operations: _PortfolioOperationsCore,
     shown: Mapping[str, Any],
@@ -572,10 +586,9 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
     application, manifest = operations.application, operations.workspace_manifest
     assert application is not None and manifest is not None
     ledger, workspace = application.ledger, operations.workspace_session.workspace
-    chosen = _selected(selector)
-    readback = cast(dict[str, Any], operations._published_day(chosen).update)
+    readback = published_update(operations, selector)
     value = PortfolioUpdatePublication.model_validate(readback["publication"])
-    checkpoint = ledger.load_decision_checkpoint(value.checkpoint_hash)
+    checkpoint = ledger.load_running_book(value.checkpoint_hash)
     chain = ledger.decision_history(checkpoint.history_hash)
     own = next(at for at, one in enumerate(chain) if one.content_hash == value.content_hash)
     lived, scored = _issued(ledger, chain[: own + 1])
@@ -596,23 +609,27 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
     sectors: Mapping[str, str | None] = {}
     task = readback["realized_performance"]["source_book_task_id"]
     saved = None if task is None else application.pipeline.find_for_task(UUID(task))
-    if saved is not None:
+    # a strategy file's names have no score, and no study's book stands before its days
+    recipe = checkpoint.recipe if isinstance(checkpoint, PortfolioDecisionCheckpoint) else None
+    if saved is not None and recipe is not None:
         replayed = _replay(ledger, saved.result_hash, first)
         rows = {day: row for day, row in replayed.items() if day < first}
         program = ledger.load_program(saved.program_hash)
         if (bound := _bound(workspace, manifest, program)) is not None:
-            kept = kept_scores(*bound, checkpoint.recipe, formed, SPAN)
+            kept = kept_scores(*bound, recipe, formed, SPAN)
             scored = {score: kept.get(score, {}) | days for score, days in scored.items()} or kept
             sectors, _ = _classified(bound[0], program, formed)
+    elif isinstance(checkpoint, PortfolioFileCheckpoint):
+        sectors = told_industries(workspace, readback, formed.isoformat())
     return _Book(
         day=positions.schedule.entry_session,
         rows=rows | lived,
         tickers=tickers,
         scored=scored,
-        rule=None if checkpoint.selected_book is not None else _rule(checkpoint.recipe),
+        rule=None if recipe is None or checkpoint.selected_book is not None else _rule(recipe),
         sectors=sectors,
         lived=first,
-        chosen=operations._day_chosen(readback) or None,
+        chosen=operations._day_chosen(readback, checkpoint) or None,
         beside=beside,
     )
 
@@ -679,9 +696,7 @@ def _issued(
     scored: Scores = {}
     axis: tuple[str, ...] = ()
     for at, value in enumerate(chain):
-        point = ledger.load_decision_checkpoint(
-            value.input_checkpoint_hash or value.checkpoint_hash
-        )
+        point = ledger.load_running_book(value.input_checkpoint_hash or value.checkpoint_hash)
         axis = axis or point.ordered_listing_ids
         for entry in (*value.events, value.active_entry):
             if entry is not None:
@@ -703,7 +718,9 @@ def _issued(
         issued[schedule.entry_session] = _Row(
             schedule.formation_session, axis, _shares(positions.weights), carried
         )
-        if (proposal := value.pending_proposal) is not None:
+        if (proposal := value.pending_proposal) is not None and isinstance(
+            point, PortfolioDecisionCheckpoint
+        ):
             parts = getattr(proposal.input, "components", None) or (proposal.input,)
             for component, part in zip(point.recipe.components, parts, strict=True):
                 scores = np.array([np.nan if v is None else v for v in part.scores], dtype=float)

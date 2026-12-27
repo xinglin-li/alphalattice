@@ -1,0 +1,48 @@
+{
+ "title": {
+  "en": "Which lawsuits are told",
+  "zh": "披露哪些诉讼"
+ },
+ "names": {
+  "en": [
+   "lawsuit",
+   "litigation",
+   "Item 3"
+  ],
+  "zh": [
+   "法律诉讼",
+   "未决诉讼"
+  ]
+ },
+ "claim": {
+  "en": "A company must describe its material pending lawsuits, but need not name a claim for damages of up to 10% of its current assets.",
+  "zh": "公司须披露重大未决诉讼，但索赔金额不超过流动资产 10% 的，可不披露。",
+  "by": [
+   "cfr_legal"
+  ]
+ },
+ "ignored": {
+  "en": "No mention is read as no lawsuit.",
+  "zh": "未提及被理解为没有诉讼。"
+ },
+ "instead": {
+  "en": "Read the item together with the note on contingencies in the financial statements, which gives what was set aside.",
+  "zh": "与财务报表附注中的或有事项一并阅读，后者列示已计提的金额。"
+ },
+ "fails": {
+  "en": "Several claims on the same grounds count together towards the line.",
+  "zh": "基于相同事由的多项索赔合并计算。",
+  "by": [
+   "cfr_legal"
+  ]
+ },
+ "against": {
+  "en": "A large sum that is claimed is no forecast of what will be paid.",
+  "zh": "索赔金额大，并不等于最终赔付金额。"
+ },
+ "use": [
+  "evidence search",
+  "evidence quote"
+ ],
+ "checked": "2026-12-25"
+}

@@ -2665,6 +2665,93 @@ def test_a_cancelled_successor_without_a_verified_stage_gives_its_source_back() 
     # One rule: the plan and the data issues' readback both read it, and neither keeps its own.
 
 
+@pytest.mark.proves("product_host.preparation_retries_source_transport_on_the_same_plan")
+@pytest.mark.parametrize("header", [None, "seconds", "date", "zero", "past"])
+def test_a_provider_timeout_before_source_capture_uses_the_preparation_retry(
+    tmp_path, monkeypatch, header
+):
+    """The preparation's provider retry keeps the original plan and unverified stage."""
+    from email.utils import format_datetime
+
+    from alphalattice.capabilities.data import universe
+    from alphalattice.capabilities.data.errors import DataProviderError
+    from alphalattice.interface.local_application.message_catalog import catalog_words
+    from tests.researcher_methodology_surface.real_workspace import SYMBOLS
+    from tests.workspace_maintenance.local_data_provider import recording_provider
+
+    now = OBSERVED_AT
+    told = now + timedelta(hours=1)
+    retry_after = {
+        "seconds": "3600",
+        "date": format_datetime(told),
+        "zero": "0",
+        "past": format_datetime(now - timedelta(hours=1)),
+    }.get(header)
+    deferrals = 3 if header in {"zero", "past"} else 1
+    # The fake fetcher is the only transport. No test changes the Host's network setting.
+    monkeypatch.setattr(universe, "offline", lambda: False)
+    loads = []
+    sleeps = []
+    source = _source_loader_for(SYMBOLS)
+
+    def load(**request):
+        loads.append(request)
+        if len(loads) <= deferrals:
+            if retry_after is not None:
+                return universe.fetch_universe_source(
+                    next(iter(universe.FROZEN_UNIVERSE_SOURCES.values())),
+                    clock=lambda: now,
+                    fetcher=lambda _uri: SimpleNamespace(
+                        status_code=429, headers={"Retry-After": retry_after}
+                    ),
+                    sleep=sleeps.append,
+                )
+            raise DataProviderError(
+                "Universe source timed out", code="data.provider_timeout", retryable=True
+            )
+        return source(**request)
+
+    provider = recording_provider(now=now)
+    live = LocalPortfolioWebSession.from_workspace(tmp_path, clock=lambda: now)
+    live.data_provider = provider
+    live.data_source_loader = load
+    publish_research_workspace_manifest(
+        tmp_path, ResearchWorkspaceManifest.research_only("retry-source")
+    )
+    with live:
+        app, operations = live.operations.preparation, live.operations
+        plan = app.plan()["plan_hash"]
+        task = app.confirm(plan, caller="HUMAN").task_id
+        previous_delay = timedelta()
+        for attempt in range(deferrals):
+            app.execute(task)
+            answer = operations._preparation_readback(task)
+            assert answer["status"] == "DEFERRED", answer
+            retry_at = datetime.fromisoformat(answer["retry_after_at"])
+            delay = retry_at - now
+            assert delay > previous_delay
+            previous_delay = delay
+            if header is None:
+                assert answer["failure_code"] == "data.provider_timeout"
+                words = catalog_words()["workspace_preparation.source_timeout_at"]["en"]
+                assert answer["detail"] == words.format(subject=answer["retry_after_at"])
+            else:
+                assert answer["failure_code"] == "data.rate_limited"
+                if header in {"seconds", "date"}:
+                    assert retry_at == told
+                    assert not sleeps
+            resume = answer["next_requests"]["resume"]
+            assert resume["preparation_plan_hash"] == plan
+            assert len(loads) == attempt + 1
+            assert app._load(task, "freeze_sources", optional=True) is None
+            now = retry_at
+            assert app.confirm(plan, caller="HUMAN").task_id == task
+        provider.unavailable, provider.unavailable_code = True, "data.rate_limited"
+        app.execute(task)
+        assert len(loads) == deferrals + 1
+        assert app._load(task, "freeze_sources", optional=True) is not None
+
+
 def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monkeypatch, capsys):
     """A provider deferral offers one exact continuation, before and after its stored time."""
     from shlex import split

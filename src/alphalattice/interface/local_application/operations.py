@@ -19,7 +19,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, get_args
 
-from alphalattice.interface.local_application.activity import READ_OPERATIONS
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
+from pydantic_core import core_schema
+
+from alphalattice.interface.local_application.activity import READ_OPERATIONS, WORKSPACE_SETTINGS
+from alphalattice.interface.local_application.goals import (
+    GoalDeclaration,
+    GoalEnding,
+    GoalReferenceRequest,
+)
+from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
+    EMBEDDED_OPERATION,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     FIRST_USE_STEPS,
     PERSON_ONLY,
@@ -27,6 +38,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     full_request_document,
 )
+from alphalattice.interface.local_application.tool_table import COMMANDS as TOOL_COMMANDS
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 OPERATIONS: Final[tuple[str, ...]] = tuple(get_args(PortfolioResearchOperation.__value__))
@@ -364,8 +376,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EVIDENCE_SEARCH": Command(
         "evidence",
         "search",
-        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase; "
-        "opens none.",
+        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, "
+        "and reads when each was accepted; opens the text of none.",
     ),
     "EVIDENCE_QUOTE": Command(
         "evidence",
@@ -788,7 +800,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "decision",
         "answer",
         "Records the person's answer to a question an agent asked or to a pending plugin "
-        "activation.",
+        "activation; an agent that relays it gives the person's own words in `--person-said`.",
     ),
     "PLAN": Command(
         "strategy-book",
@@ -884,15 +896,60 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_SQL": Command(
         "experience",
         "sql",
-        "Answers one read-only SELECT over the history's views and their macros, at most 1,000 "
-        "rows, with no table, file, network or path past them in reach; anything else is refused "
-        "by name.",
+        "Answers one read-only SELECT, as `data ask` does, over the history's views and the "
+        "market's.",
+    ),
+    "DATA_SHOW": Command(
+        "data",
+        "show",
+        "Lists what a question to the data may read: the prices, companies, index lists and "
+        "filings here, each view with a line for every column, its span, how many rows it holds "
+        "and questions already put to it; and the history's views.",
+    ),
+    "DATA_ASK": Command(
+        "data",
+        "ask",
+        "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a "
+        "statement it refuses is told what to change.",
+        "experience_statement",
+    ),
+    "DATA_TAKE": Command(
+        "data",
+        "take",
+        "Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet "
+        "with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and "
+        "days given.",
+        "experience_statement",
     ),
     "EXPERIENCE_RECORD": Command(
         "experience",
         "record",
         "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the "
-        "Host renders the note into an experience.",
+        "Host renders the note into an experience, and each of its lessons stands by itself.",
+    ),
+    "EXPERIENCE_ABOUT": Command(
+        "experience",
+        "about",
+        "Corrects what a recorded lesson is about, so that later work on the same finds it: the "
+        "list given takes the place of the one it has.",
+    ),
+    "EXPERIENCE_WEIGH": Command(
+        "experience",
+        "weigh",
+        "Records what a later work or lesson found of an earlier lesson: that it says the same or "
+        "stands apart after all, or that what it says holds or fails there, and why.",
+    ),
+    "DIRECTION_KEEP": Command(
+        "direction",
+        "keep",
+        "Keeps the person's own words on how research should go from now on, which every later "
+        "research is handed as it opens; it grants nothing and starts nothing.",
+    ),
+    "DIRECTION_TAKE_BACK": Command(
+        "direction",
+        "take-back",
+        "Takes back a direction of the person's, by their own words: no later research is handed "
+        "it, and it stays in the record.",
     ),
     "RESEARCH_INPUTS": Command(
         "input",
@@ -950,9 +1007,15 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_JUDGE": Command(
         "strategy",
         "judge",
-        "Runs a checked strategy file over the past beside holding its own list and shows its "
-        "scorecard; the same bytes again show the result they had, and a stopped run goes on.",
+        "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, "
+        "accepts a declared span ending at least a month later, and resumes a stopped run.",
         "strategy_file",
+    ),
+    "STRATEGY_WATCH": Command(
+        "strategy",
+        "watch",
+        "Compares settled results with each running strategy's historical range to show when "
+        "a sustained shortfall began, with daily results for a named strategy.",
     ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
@@ -996,9 +1059,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "RESEARCH_UPDATE_PLAN": Command(
         "research-update",
         "plan",
-        "Plans a research update bringing data, scores, calibration and the book to the latest "
-        "completed session, or to the close before --date, the trade date whose positions it "
-        "yields, for the one strategy that runs forward unless --package names one of several.",
+        "Plans the stages a running strategy needs through the latest completed session or the "
+        "close before the trade date given by --date, with --package to name one of several "
+        "strategies.",
     ),
     "RESEARCH_UPDATE_READBACK": Command(
         "research-update",
@@ -1175,6 +1238,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.",
     ),
+    **{operation: Command(*row) for operation, row in TOOL_COMMANDS.items()},
 }
 """Every operation's command, declared (the user, 2026-10-01: the CLI's grammar). Two operations
 share a command only where their required selectors tell them apart (`study show <id>` or
@@ -1215,6 +1279,7 @@ FLAGS: Final[dict[str, str]] = {
     "analyst_reads_bundles": "bundles",
     "analyst_reads_mode": "mode",
     "automation_enabled": "enabled",
+    "later_index_changes": "later",
     "automation_package_ids": "packages",
     "declared_capital_usd": "capital-usd",
     "backup_generations_kept": "keep",
@@ -1294,6 +1359,13 @@ FLAGS: Final[dict[str, str]] = {
     "experience_limit": "limit",
     "experience_query": "query",
     "experience_statement": "statement",
+    "lesson_id": "lesson",
+    "lesson_about": "about",
+    "lesson_found": "found",
+    "lesson_by": "by",
+    "lesson_why": "why",
+    "direction_id": "direction",
+    "direction_said": "said",
     "review_subject": "reviews",
     "review_verdict": "verdict",
     "incident_key": "incident",
@@ -1308,6 +1380,10 @@ FLAGS: Final[dict[str, str]] = {
     "decision_id": "decision",
     "decision_answer": "answer",
     "strategy_replaced": "in-place-of",
+    "table_names": "names",
+    "table_list": "list",
+    "table_fields": "fields",
+    "table_format": "as",
     "evidence_documents_per_issuer": "per-issuer",
     "evidence_total_documents": "documents",
     "evidence_total_bytes": "bytes",
@@ -1427,21 +1503,63 @@ def _types(spec: dict[str, Any], definitions: dict[str, Any]) -> list[str]:
 
 
 def _reference(spec: dict[str, Any]) -> bool:
-    """Whether the contract types a field as a hash or an id, or a list of them, or
-    names it an id the Host issues around one (`reference: issued`)."""
-    if spec.get("reference") == "issued":
-        return True
-    options = (spec, *spec.get("anyOf", []))
-    for option in options:
-        if not isinstance(option, dict):
+    """Whether this shape types a value as a hash or an issued id."""
+    return (
+        spec.get("reference") == "issued"
+        or spec.get("format") == "uuid"
+        or spec.get("pattern")
+        in (
+            BLAKE3_PATTERN,
+            r"^[0-9a-f]{64}$",
+            r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+        )
+    )
+
+
+_DOCUMENTS: Final = {
+    "goal_declaration": GoalDeclaration,
+    "goal_reference": GoalReferenceRequest,
+    "goal_submission": GoalEnding,
+}
+"""The Host's typed document for each field transported as a dictionary."""
+
+
+class _ReferenceSchema(GenerateJsonSchema):
+    """Expose operation request roots only to the reference table generator."""
+
+    def model_schema(self, schema: core_schema.ModelSchema) -> JsonSchemaValue:
+        shown = super().model_schema(schema)
+        for name, field in schema["cls"].model_fields.items():
+            if EMBEDDED_OPERATION in field.metadata:
+                shown["properties"][name][EMBEDDED_OPERATION] = True
+        return shown
+
+
+def _field_paths(
+    spec: dict[str, Any],
+    definitions: dict[str, Any],
+    path: str,
+    parents: frozenset[int] = frozenset(),
+) -> Iterator[tuple[str, bool, bool]]:
+    """Yield each path and whether it holds an issued reference or an embedded request."""
+    for option in _schema_options(spec, definitions):
+        if id(option) in parents:
             continue
-        for typed in (option, option.get("items")):
-            if isinstance(typed, dict) and (
-                typed.get("format") == "uuid"
-                or typed.get("pattern") in (BLAKE3_PATTERN, r"^[0-9a-f]{64}$")
-            ):
-                return True
-    return False
+        seen = parents | {id(option)}
+        items = option.get("items")
+        yield (
+            path,
+            _reference(option)
+            or (
+                isinstance(items, dict)
+                and any(_reference(item) for item in _schema_options(items, definitions))
+            ),
+            option.get(EMBEDDED_OPERATION, False),
+        )
+        for name, child in option.get("properties", {}).items():
+            yield from _field_paths(child, definitions, f"{path}.{name}", seen)
+        if isinstance(items, dict):
+            yield from _field_paths(items, definitions, f"{path}[]", seen)
 
 
 def _first_sentence(text: str) -> str:
@@ -1497,6 +1615,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("workbench", "Get a fresh single-use link from the serving Host."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
+            ("data", "The market here, asked in one SELECT: what may be read, and the question."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
             ("tryout", "The five-minute trial in its own workspace."),
             ("task", "A Task, the work a command started: show it, wait on it, cancel it."),
@@ -1525,6 +1644,10 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ),
             ("training", "A component's model-training inputs."),
         ),
+    ),
+    (
+        "Small questions, answered in seconds",
+        (("analyze", "One question about a share, an index, a Sector, a strategy or the book."),),
     ),
     (
         "Portfolio",
@@ -1567,6 +1690,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("record", "Everything done in the workspace, each by its id."),
             ("history", "Past studies, results, updates and reviews."),
             ("experience", "Trials, measures and conclusions from recorded research."),
+            ("direction", "What the person said of how research should go."),
         ),
     ),
     (
@@ -1585,6 +1709,8 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     (
         "The CLI itself",
         (
+            ("lookup", "What the product has for a wish or a question said in a sentence."),
+            ("demo", "A finished example of the Workbench, opened with no workspace of yours."),
             ("answer", "A saved full answer read locally, without a Host or fresh verification."),
             ("problem", "A redacted local problem report, reviewed before sending."),
             ("serve", "Start the Local Web Host on this workspace."),
@@ -1623,6 +1749,8 @@ TOOL_OPERATIONS: Final[frozenset[str]] = frozenset(
         "REFLECTION_READ",
         "GOAL_SUBMIT",
         "DATA_ISSUES",
+        # A question to the market in one SELECT.
+        "DATA_ASK",
         # The person's answers a first use relays.
         "NETWORK_ACCESS_SET",
         "EVIDENCE_CONSENT_SET",
@@ -1687,6 +1815,21 @@ def table() -> dict[str, Any]:
     properties = document["properties"]
     definitions = document.get("$defs", {})
     contracts = {operation: fields(operation) for operation in OPERATIONS}
+    paths = set()
+    # These legacy contracts name the artifact hashes in their field descriptions.
+    references = {"experiment_receipt_hash", "risk_report_hash", "upgrade_set_hash"}
+    request_roots = set()
+    for name, spec in properties.items():
+        schema_definitions = definitions
+        if shape := _DOCUMENTS.get(name):
+            spec = shape.model_json_schema(schema_generator=_ReferenceSchema)
+            schema_definitions = spec.get("$defs", {})
+        for path, issued, embedded in _field_paths(spec, schema_definitions, name):
+            paths.add(path)
+            if issued and not path.endswith("[]"):
+                references.add(path)
+            if embedded:
+                request_roots.add(path)
     return {
         "schema": "alphalattice.local-application.operations",
         "commands": {f"{noun} {verb}": list(ops) for (noun, verb), ops in sorted(COMMANDS.items())},
@@ -1717,7 +1860,10 @@ def table() -> dict[str, Any]:
         "inner_required": _inner_required(document),
         # Each field the contract types as a hash or an id: the only ones where the client reads
         # a beginning the compact view shows back as the whole value.
-        "references": sorted(name for name, spec in properties.items() if _reference(spec)),
+        "references": sorted(references),
+        "request_paths": sorted(paths - properties.keys()),
+        "request_roots": sorted(request_roots),
+        "workspace_settings": sorted(WORKSPACE_SETTINGS),
         "person_only": sorted(PERSON_ONLY),
         "first_use": sorted(FIRST_USE_STEPS),
         # The first use's own operations, which the MCP server offers as tools.

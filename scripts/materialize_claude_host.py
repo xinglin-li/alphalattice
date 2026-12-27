@@ -390,7 +390,8 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "or source refusal's exact offered recovery. The declared current universe and Sector stay "
         "retrospective, with observation times recorded; historical membership is not claimed. "
         "With `--dir`, the same call goes on to the review's preparation, so it is waited for "
-        "once.",
+        "once. It starts on the Nasdaq-100 with one strategy file; `--list large`, only where the "
+        "person asks for the S&P 500 or trained models, starts on about 500 companies.",
     ),
     RoleCommand(
         "preparation preview",
@@ -400,8 +401,8 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     ),
     RoleCommand(
         "strategy build",
-        "Runs the strategy's required Alpha and Risk studies on their defaults, then prepares and "
-        "installs it.",
+        "On the large list, runs the strategy's required Alpha and Risk studies on their "
+        "defaults, then prepares and installs it.",
     ),
     RoleCommand(
         "strategy-book controls --package <package>",
@@ -825,17 +826,14 @@ STAGE_BOUNDARIES = "\n".join(
 """Every stage card's boundaries, one text: what a stage specialist never does, and its answer."""
 
 READ_LOCAL_METHOD = (
-    "read the person's method for this card where the checkout has it: "
-    "`.alphalattice/user/cards/{card}.md` whole, and of `.alphalattice/user/memory/` only the "
-    "memories whose `domain` is `method:{card}`. They are the only files outside your assignment "
-    "you always read; a fresh checkout has none, and nothing is missing: this card is then your "
-    "whole method. The experience maintainer keeps them; they refine how you work here, never "
-    "widen what this card permits, and where they differ, this card holds."
+    "check `.alphalattice/user` once. If present, read the listed "
+    "`cards/{card}.md` whole and only the listed memories whose `domain` is "
+    "`method:{card}`. The person's method refines your work within this shipped card's "
+    "permissions."
 )
 BUNDLE_LOCAL_METHOD = (
-    "For a prepared bundle, read `.alphalattice/user/cards/{card}.md` once if it exists in "
-    "your project folder. The person's method refines your work within this shipped card's "
-    "permissions."
+    "For a prepared bundle, read the person's method for this card only where the bundle's "
+    "README names it. The person's method refines your work within this shipped card's permissions."
 )
 
 _GENERATED = ("# CLI", "# Bundle", "CLI capability.", "Bundle capability.", "Your commands:")

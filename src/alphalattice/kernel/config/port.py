@@ -12,6 +12,8 @@ from threading import Lock
 from types import MappingProxyType
 from typing import Protocol, overload
 
+from .agent_hosts import AGENT_HOSTS
+
 CPU_SHARE = "OMP_NUM_THREADS"
 NETWORK_DISABLED = "ALPHALATTICE_NETWORK_DISABLED"
 HOST_RESIDENT_ENV = "ALPHALATTICE_HOST_RESIDENT"
@@ -42,10 +44,8 @@ _PUBLIC_NAMES = frozenset(
         "ALPHALATTICE_TERMINAL_PANEL_HOST",
         "ALPHALATTICE_WORK_CENSUS",
         "BAGGAGE",
-        "CLAUDE_CODE_SESSION_ID",
-        "CLAUDE_CONFIG_DIR",
-        "CODEX_HOME",
-        "CODEX_THREAD_ID",
+        *(host.session_variable for host in AGENT_HOSTS.values()),
+        *(host.home_variable for host in AGENT_HOSTS.values() if host.home_variable),
         "HOME",
         "LOCALAPPDATA",
         "MSYSTEM",

@@ -1,0 +1,39 @@
+# relate
+
+## How it is used
+
+<!-- use: written from tool.json -->
+What does it move with, and has that changed?
+它随什么波动，近期是否变化？
+
+`alphalattice analyze relate <names> [--since]`
+
+It answers:
+
+- Does Exxon follow the market or the energy industry?
+- How much does Nvidia fall on the market's worst days?
+- Does my strategy just follow the S&P 500?
+- 埃克森美孚跟着大盘走，还是跟着能源板块走？
+- 大盘大跌的那几天，英伟达平均跌多少？
+- 苹果和大盘的走势有多一致？
+<!-- /use -->
+
+## What its answer means
+
+The first name is set beside the market (SPY), then its own Sector with the company itself left out, then up to three more names in the order given. `adds` is how much more of its daily moves is explained as each one joins, so what two of them share is counted once, for the one that comes first. `explained` is all of them together; the rest is its own.
+
+**Most alike or moves most?** `correlation` says how alike two things' days are, and `slope_alone` how far one moves when the other does. A quiet share can follow the market closely and a wild one loosely, so "which moves most with the market" is a slope and "which moves most like it" a correlation.
+
+`slope_alone` on SPY is the usual beta. `slope` is the same with the others held still. Beside its Sector, most companies' slope on the market is near zero or below, since the Sector carries the market already; the answer's sentence therefore tells `slope_alone`.
+
+An error of a slope allows for days that are alike when they follow each other and for spells of large swings (Newey and West, Econometrica, 1987). `slope_change` sets the last 63 sessions against the 252 before them, and its error is of the difference itself. A change within two of its errors is one luck often makes.
+
+`on_its_worst_days` is what it returned on the market's worst twentieth of days, on average. It answers "how much does it fall when the market falls hard", and it rests on few days: `count` says how many.
+
+## When it deceives
+
+- **Together is not because.** Two things may move with a third that nobody named.
+- **The order.** What the market and a Sector share is counted for the market. Named the other way round, the same total would be split another way.
+- **A large company is in SPY.** The largest are several parts in a hundred of it each, so a little of their slope is on themselves.
+- **One year.** Unless a day is named, the figures are of the last 252 sessions. A slope over ten years averages companies that were different then.
+- **Today's list.** A Sector is made of today's companies, so those that failed or were bought are missing.

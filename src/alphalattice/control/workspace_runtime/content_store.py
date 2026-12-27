@@ -95,6 +95,8 @@ _VERIFIED_MODEL_CACHE: OrderedDict[_VERIFIED_MODEL_KEY, BaseModel] = OrderedDict
 _VERIFIED_MODEL_CACHE_LOCK = Lock()
 _VERIFIED_ARRAY_CACHE_LIMIT_BYTES = 512 * 1024 * 1024
 _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES = 512 * 1024 * 1024
+_PROOF_MARKS = 4096
+"""The most proofs one request remembers as passed; an export of a full day's book holds 415."""
 _VERIFIED_ARRAY_KEY = tuple[object, ...]
 _VERIFIED_ARRAY_SCOPE: ContextVar[OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] | None] = (
     ContextVar("content_store_verified_arrays", default=None)
@@ -778,12 +780,22 @@ def _remember_request_value(
     size: int,
 ) -> None:
     """Keep ``value`` in the request, evicting its oldest past the bound; the caller holds the
-    cache lock, so two threads of the request never both count the same bytes."""
+    cache lock, so two threads of the request never both count the same bytes. A value of no
+    bytes, the mark that a proof passed, is bounded by number alone (`_PROOF_MARKS`): letting it
+    go for bytes would free none, and prove the same sources again."""
     scope.pop(key, None)
-    retained = sum(entry_size for _, entry_size in scope.values())
-    while scope and retained + size > _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
-        _, (_, evicted_size) = scope.popitem(last=False)
-        retained -= evicted_size
+    if size:
+        held = [(name, kept) for name, (_, kept) in scope.items() if kept]
+        excess = sum(kept for _, kept in held) + size - _VERIFIED_ARRAY_CACHE_LIMIT_BYTES
+        for name, kept in held:
+            if excess <= 0:
+                break
+            del scope[name]
+            excess -= kept
+    elif len(scope) >= _PROOF_MARKS:  # fewer values hold no mark too many, and are not counted
+        marks = [name for name, (_, kept) in scope.items() if not kept]
+        if len(marks) >= _PROOF_MARKS:
+            del scope[marks[0]]
     scope[key] = (value, size)
 
 

@@ -8,7 +8,8 @@ cohort evolved by recorded entries and exits, each with the session it
 takes effect, the time the evidence was observed and the time the decision
 was made. Earlier intervals are never rewritten: a listing joining later is
 absent before its entry, a listing leaving keeps what it had, a re-entry is
-a new interval and the gap stays.
+a new interval and the gap stays. An event of an update that was cancelled before
+any Panel held it is taken back by one of its own; every reader passes over both.
 
 The journal is incremental (the cohort once, then only actual changes) and
 the interval index is a pure function of it, recomputed on demand. Each
@@ -20,12 +21,12 @@ does not reach.
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from functools import lru_cache
 from itertools import pairwise
-from typing import Literal
+from typing import Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -425,7 +426,7 @@ def resolve_membership_schedule(
     cohort: every session holds ``fallback_listing_ids`` (the manifest being
     built) and the whole calendar is under the initialization assumption.
     With one, sessions before T0 hold the initial cohort and sessions from T0 on hold the cohort
-    evolved by the events effective at or before them, in journal order.
+    evolved by the standing events effective at or before them, in journal order.
     """
     calendar = tuple(sorted(set(sessions)))
     if not calendar:
@@ -446,7 +447,7 @@ def resolve_membership_schedule(
             journal_sequence=0,
             admitted_listing_ids=listing_ids,
         )
-    ordered = sorted(events, key=lambda item: item.sequence)
+    ordered = sorted(standing_events(events), key=lambda item: item.sequence)
     if any(item.effective_session < bootstrap.t0_session for item in ordered):
         raise ValueError("membership event takes effect before the bootstrap session")
     members = set(bootstrap.cohort_listing_ids)
@@ -556,12 +557,56 @@ def membership_events_for_transition(
     return tuple(events)
 
 
+WITHDRAWN: Final = "unpublished_update_cancelled"
+"""The authority of an event that takes back an earlier one, which its reference names."""
+
+
+def withdrawal_events(
+    events: Sequence[MembershipEvent], *, recorded: Collection[str], observed_at: datetime
+) -> tuple[MembershipEvent, ...]:
+    """The events that take back each standing one of those `recorded`, by their hashes.
+
+    The journal only grows: each is the opposite change, in the next sequences and newest first.
+    None where every such event is already taken back.
+    """
+    taken = [item for item in standing_events(events) if item.event_hash in recorded]
+    if not taken:
+        return ()
+    last = max(events, key=lambda item: item.sequence)
+    effective = membership_effective_session(
+        observed_at=observed_at, decided_at=observed_at, not_before=last.effective_session
+    )
+    return tuple(
+        MembershipEvent(
+            market_profile_id=item.market_profile_id,
+            sequence=last.sequence + step,
+            listing_id=item.listing_id,
+            kind="EXIT" if item.kind == "ENTRY" else "ENTRY",
+            effective_session=effective,
+            observed_at=observed_at,
+            decided_at=observed_at,
+            authority=WITHDRAWN,
+            reference_hash=item.event_hash,
+            manifest_revision=item.manifest_revision,
+        )
+        for step, item in enumerate(sorted(taken, key=lambda e: -e.sequence), start=1)
+    )
+
+
+def standing_events(events: Sequence[MembershipEvent]) -> tuple[MembershipEvent, ...]:
+    """The journal without its withdrawn events and the withdrawals themselves."""
+    taken = {item.reference_hash for item in events if item.authority == WITHDRAWN}
+    return tuple(
+        item for item in events if item.authority != WITHDRAWN and item.event_hash not in taken
+    )
+
+
 def journal_members(
     bootstrap: UniverseBootstrapRecord, events: Sequence[MembershipEvent]
 ) -> tuple[str, ...]:
-    """Apply recorded events to obtain the journal's current member set."""
+    """Apply the journal's standing events to obtain its current member set."""
     members = set(bootstrap.cohort_listing_ids)
-    for event in sorted(events, key=lambda item: item.sequence):
+    for event in sorted(standing_events(events), key=lambda item: item.sequence):
         if event.kind == "ENTRY":
             if event.listing_id in members:
                 raise ValueError("membership entry for a listing already present")
@@ -581,6 +626,7 @@ def _previous_session(calendar: Sequence[date], session: date) -> date | None:
 __all__ = [
     "FORWARD_AS_OBSERVED",
     "INITIAL_COHORT_BACKFILL",
+    "WITHDRAWN",
     "MembershipBasisRange",
     "MembershipEpoch",
     "MembershipEvent",
@@ -591,4 +637,6 @@ __all__ = [
     "membership_events_for_transition",
     "membership_identity",
     "resolve_membership_schedule",
+    "standing_events",
+    "withdrawal_events",
 ]

@@ -1,0 +1,50 @@
+{
+  "one": {
+    "en": "{title}, by the close of {settles}: an 80% chance that its return from the close of {day} ends between {low} and {high}",
+    "zh": "{title}截至 {settles} 收盘的 80% 概率区间：较 {day} 收盘变动 {low} 至 {high}"
+  },
+  "one_priced": {
+    "en": "{title}, by the close of {settles}: an 80% chance that it ends between {low_price} and {high_price} dollars, {low} to {high} from the close of {day}",
+    "zh": "{title}截至 {settles} 收盘的 80% 概率区间：{low_price} 至 {high_price} 美元，较 {day} 收盘变动 {low} 至 {high}"
+  },
+  "one_untold": {
+    "en": "{title} has too few days for a range",
+    "zh": "{title}交易日不足，无法给出区间"
+  },
+  "held": {
+    "en": "{said}. Looking back, such ranges held {held} times of {count}",
+    "zh": "{said}。回看此前 {count} 段互不重叠的同长区间，实际落入 {held} 次"
+  },
+  "then": {
+    "en": "{a}. {b}",
+    "zh": "{a}。{b}"
+  },
+  "end": {
+    "en": "{said}.",
+    "zh": "{said}。"
+  },
+  "direction": {
+    "en": "Whether it rises or falls is not foretold. From a share's own past the side came out right on 51% of days, 50% of weeks and 50% of months, measured over ten years on the 470 companies of today's list; those that have left it are missing.",
+    "zh": "涨跌方向不作预测。仅凭个股自身历史判断方向，日、周、月的正确率分别为 51%、50%、50%（当前名单 470 家公司、十年数据，不含已退出名单的公司）。"
+  },
+  "news": {
+    "en": "The range knows only its past prices. A report or another piece of news due before {settles} can carry it further.",
+    "zh": "区间只依据历史价格。{settles} 之前如有财报或其他重要消息，波动可能更大。"
+  },
+  "also": {
+    "en": "{a}, {b}",
+    "zh": "{a}、{b}"
+  },
+  "begun": {
+    "en": "{title}: the market has opened since the close of {day}, the last one here, so part of what this range spans may be known already, and it is not kept. Ask again once the prices hold the next close; `alphalattice data-update plan` says how to bring them.",
+    "zh": "{title}：本地行情只到 {day} 收盘，此后市场已经开盘，区间内的部分走势可能已为人所知，因此本次区间不计入记录。待下一个收盘价入库后再问即可；更新行情请先运行 `alphalattice data-update plan`，再按它给出的步骤执行。"
+  },
+  "method": {
+    "en": "From its last 500 daily returns, or as many as there are from 315 on: a volatility in which each earlier day fades by 0.94, and the lows and highs its own last 252 days reached against it.",
+    "zh": "依据最近 500 个日收益率（不足时至少 315 个）：波动率按每日 0.94 的衰减加权，区间两端取自最近 252 个交易日相对该波动率的实际分布。"
+  },
+  "todays_list": {
+    "en": "A Sector here is made of the companies on today's list; those that have left it are missing.",
+    "zh": "行业由当前名单中的公司组成，不含已退出名单的公司。"
+  }
+}

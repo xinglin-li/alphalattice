@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import window_beta
 from alphalattice.capabilities.quant.factor_contracts import FactorFamily, FactorSpec, FactorTrack
 from alphalattice.foundation.feature_engine.catalog.observation_clock import (
     NO_ECONOMIC_SKIP,
 )
 
-from .series_math import centered_beta, ordered_frame
+from .series_math import ordered_frame
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -206,7 +207,7 @@ def beta_asymmetry_252(source: pd.DataFrame, specification: FactorSpec) -> pd.Se
         down, up = y < 0.0, y >= 0.0
         if int(down.sum()) < 20 or int(up.sum()) < 20:
             return np.nan
-        return float(centered_beta(x[down], y[down]) - centered_beta(x[up], y[up]))
+        return float(window_beta(x[down], y[down]) - window_beta(x[up], y[up]))
 
     return _apply(source, specification.minimum_observations, evaluate)
 
@@ -240,7 +241,7 @@ def down_day_absorption_63(source: pd.DataFrame, specification: FactorSpec) -> p
         down = y < 0.0
         if int(down.sum()) < 10:
             return np.nan
-        beta = centered_beta(x, y)
+        beta = window_beta(x, y)
         if not np.isfinite(beta):
             return np.nan
         residual = x - float(np.mean(x)) - beta * (y - float(np.mean(y)))
@@ -277,7 +278,7 @@ def tail_resilience_252(source: pd.DataFrame, specification: FactorSpec) -> pd.S
         x, y = stock[end - 251 : end + 1], market[end - 251 : end + 1]
         if not (np.isfinite(x).all() and np.isfinite(y).all()):
             return np.nan
-        beta = centered_beta(x, y)
+        beta = window_beta(x, y)
         if not np.isfinite(beta):
             return np.nan
         residual = x - float(np.mean(x)) - beta * (y - float(np.mean(y)))

@@ -1,4 +1,6 @@
-"""A strategy file's tries: each entered on the log before its first day, and counted.
+"""The tries of the files people write, a strategy's or a model's: each entered on the log
+before its first day, and counted. Models and strategies are one count, since a strategy built on
+the best of fifty models is the fifty-first look at the same years.
 
 `enter` writes the whole entry as one transaction and commits it: what the file is, the list and
 span it is judged on, the idea, the try it was changed from, the answers to the brief and the
@@ -26,20 +28,22 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import project
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history_runtime import (
-    define_in,
     opened_log,
     recipe_in,
     select_in,
 )
-from alphalattice.foundation.data_layer.log import ATTRS_CHARACTERS, HostLog, uuid7
+from alphalattice.foundation.data_layer.log import ATTRS_CHARACTERS, HostLog, define_in, uuid7
 from alphalattice.kernel.identity import blake3_digest
 
 METHOD: Final = "strategy_file"
-"""The method a file's recipe is of; its parameters are the file, its list, the judge and the
-costs."""
+"""The method a file's recipe is of, whatever its kind; its parameters are the file, its list,
+the judge and the costs, which a model has none of."""
 _METHOD_TEXT: Final = "A strategy file judged day by day, holding what the file answers."
-_TARGET: Final = {"kind": METHOD, "true_when": "lead_above_zero"}
-"""What an entry's chance is of: the file beats holding its own list, after costs."""
+CHANCE_OF: Final = {
+    "strategy": ("lead_above_zero", "The file beats holding its own list, after costs."),
+    "model": ("ranking_above_zero", "The file's scores rank the returns that followed."),
+}
+"""What an entry's chance is of, for each kind of file."""
 _LONGEST: Final = {"idea": 300, "label": 60, "why": 120, "change": 150, "considered": 110}
 _MOST_ANSWERS: Final = 3
 _MOST_CONSIDERED: Final = 5
@@ -93,6 +97,29 @@ _WORKS_FOR: Final = (
     " LEFT JOIN trial t ON t.hypothesis_id = h.hypothesis_id"
     " WHERE h.goal_id = ? AND coalesce(t.trial_id, json_extract(e.attrs, '$.trial_id')) = ?"
 )
+_VERSIONS: Final = (
+    "SELECT t.trial_id, t.recipe_key, json_extract(t.context, '$.label') AS label,"
+    " json_extract(e.attrs, '$.change') AS change,"
+    " json_extract(e.attrs, '$.considered') AS considered"
+    " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq"
+    " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
+    " JOIN trial t ON t.trial_id = coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id'))"
+    " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE r.method_id = ? AND h.goal_id = ?"
+)
+"""The files judged for a goal, each with what was said beside its idea there."""
+_REPEATED: Final = (
+    f"WITH held AS ({_VERSIONS}) SELECT label, trial_id FROM held"
+    " WHERE change = ? AND ? NOT IN (SELECT recipe_key FROM held) LIMIT 1"
+)
+"""The version of a goal that has a change's words, unless this file is a version of it already."""
+_UNWEIGHED: Final = (
+    f"WITH held AS ({_VERSIONS}) SELECT count(*) > 0 AND count(considered) = 0 FROM held"
+)
+_HOW_MANY: Final = (
+    f"WITH held AS ({_VERSIONS}) SELECT count(DISTINCT recipe_key) FROM held"
+    " WHERE ? IN (SELECT trial_id FROM held)"
+)
+"""How many files a goal has, the asked one among them."""
 
 
 class FileFault(StrEnum):
@@ -180,7 +207,7 @@ class FileEntry:
 
     `window` is a selection's (its cutoff_us, universe, valid_from, valid_to and spec), and
     `closes_us` the close of its last session, when `chance` has come true or not. `model` is
-    named only when the session reported one."""
+    the one its writer ran on, named only when the session reported one."""
 
     file: str
     judge: int
@@ -194,6 +221,8 @@ class FileEntry:
     parent: str | None = None
     answers: tuple[BriefAnswer, ...] = ()
     model: str | None = None
+    kind: str = "strategy"
+    """A `strategy`'s file or a `model`'s."""
     goal: str | None = None
     """The research it is entered for: a goal of the workspace. It is no part of what makes two
     tries the same; a try entered for none stands among the workspace's loose ones."""
@@ -241,6 +270,7 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
     A judged try is renewed, as a try of its own, once the span asked for ends a month later; one
     still open goes on. One a person cancelled never stands. An entry too long for the log is
     refused by name, and so is one inside an open unit of the log, before anything is written.
+    A version whose change repeats another's in the same research is refused with both named.
     A try that stands joins the research the entry names, under the entry's idea (`join`)."""
     require_room(entry)
     with log.unit(durable=True) as con:  # a try that stands may be one whose own sync failed
@@ -251,6 +281,7 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
         params = {"file": entry.file, "judge": entry.judge, "costs": dict(entry.costs)}
         params["universe"] = universe
         recipe = recipe_in(log, con, METHOD, params, workspace=workspace, actor=actor)
+        _require_own_change(con, entry, recipe)
         stands = con.execute(_STANDING, (recipe, universe, workspace)).fetchone()
         if stands is not None and still_stands(
             stands["state"], stands["valid_to"], entry.window["valid_to"]
@@ -348,10 +379,10 @@ def _write(
         actor=actor,
         version=project.FILE_TRIAL_VERSION,
     )
-    said = "The file beats holding its own list, after costs."
+    true_when, said = CHANCE_OF[entry.kind]
     expected = {
         "trial_id": trial,
-        "target": _TARGET,
+        "target": {"kind": METHOD, "true_when": true_when},
         "horizon_us": entry.closes_us,
         "confidence": entry.chance,
     }
@@ -399,6 +430,33 @@ def _require_named(con: sqlite3.Connection, entry: FileEntry) -> None:
     for field, tries in (("answers", shown), ("parent", parent)):
         if not held.issuperset(tries):
             raise _invalid(field, "a try of this store, by its id")
+
+
+def _require_own_change(con: sqlite3.Connection, entry: FileEntry, recipe: str) -> None:
+    """Refuse a change in the words another version of the same research has, since neither then
+    says what it changed. A file that is a version of it already goes on under any words."""
+    if entry.goal is None or entry.change is None:
+        return
+    method = project.lineage(con, "method", METHOD)
+    said = con.execute(_REPEATED, (method, entry.goal, entry.change, recipe)).fetchone()
+    if said is not None:
+        raise DataError(
+            f"'{entry.change}' is already the change of '{said['label']}' ({said['trial_id']});"
+            " say the one thing this file changes, with its new and its old value",
+            code="data_layer.file_change_repeated",
+        )
+
+
+def nothing_weighed(log: HostLog, goal: str) -> bool:
+    """Whether files were judged for `goal` and none says what was weighed and not run."""
+    ((unweighed,),) = log.read(_UNWEIGHED, (log.lineage("method", METHOD), goal))
+    return bool(unweighed)
+
+
+def versions(log: HostLog, goal: str, trial: str) -> int:
+    """How many files `goal` has, where `trial` is one of them; none where it is not."""
+    ((count,),) = log.read(_HOW_MANY, (log.lineage("method", METHOD), goal, trial))
+    return int(count)
 
 
 def registration(entry: FileEntry, *, renews: str | None, **parts: str) -> dict[str, Any]:

@@ -1,0 +1,94 @@
+{
+  "over": {
+    "en": "{first} to {last}, {days} sessions: {came}. {led}.",
+    "zh": "{first} 至 {last}，共 {days} 个交易日：{came}。{led}。"
+  },
+  "then": {
+    "en": "{a}; {b}",
+    "zh": "{a}；{b}"
+  },
+  "index": {
+    "en": "the S&P 500",
+    "zh": "标普 500 指数"
+  },
+  "ahead_a_year": {
+    "en": "{title} was ahead of {beside} by {lead} points a year, give or take {error} points: {word}",
+    "zh": "{title}年化领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+  },
+  "behind_a_year": {
+    "en": "{title} was behind {beside} by {lead} points a year, give or take {error} points: {word}",
+    "zh": "{title}年化落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+  },
+  "ahead_over_the_days": {
+    "en": "{title} was ahead of {beside} by {lead} points over these days, give or take {error} points: {word}",
+    "zh": "{title}区间内领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+  },
+  "behind_over_the_days": {
+    "en": "{title} was behind {beside} by {lead} points over these days, give or take {error} points: {word}",
+    "zh": "{title}区间内落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+  },
+  "better": {
+    "en": "better, by more than luck does",
+    "zh": "差异显著，表现更好"
+  },
+  "worse": {
+    "en": "worse, by more than luck does",
+    "zh": "差异显著，表现更差"
+  },
+  "too_short": {
+    "en": "too few sessions to tell",
+    "zh": "区间过短，无法判断"
+  },
+  "later": {
+    "en": "not told apart from luck; at this lead it would take {years} years more to tell",
+    "zh": "差异不显著，按当前差距约需再积累 {years} 年数据"
+  },
+  "later_one": {
+    "en": "not told apart from luck; at this lead it would take a year more to tell",
+    "zh": "差异不显著，按当前差距约需再积累一年数据"
+  },
+  "never": {
+    "en": "not told apart from luck; at this lead it would take over 50 years more to tell",
+    "zh": "差异不显著，按当前差距需再积累 50 年以上数据"
+  },
+  "same": {
+    "en": "the same day by day",
+    "zh": "逐日收益完全相同"
+  },
+  "compounded": {
+    "en": "{title}'s lead over {beside} is of the average day; over the whole span the money went the other way, since larger swings cost a holder more.",
+    "zh": "{title}相对{beside}的超额按日均收益计算；区间累计收益的高低与之相反，因为波动越大，复利损耗越大。"
+  },
+  "shorter": {
+    "en": "Asked from {asked}, counted from {day}: not all of them have earlier prices.",
+    "zh": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"
+  },
+  "late": {
+    "en": "The figures end on {day}, the last day all of them have.",
+    "zh": "数据截至 {day}，即各项都有行情的最后一日。"
+  },
+  "left_out": {
+    "en": "Sessions left out because one of them has no price: {days}.",
+    "zh": "因部分项目缺少行情，已剔除 {days} 个交易日。"
+  },
+  "todays_list": {
+    "en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.",
+    "zh": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"
+  },
+  "replayed": {
+    "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
+    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"
+  },
+  "over_all": {
+    "en": "Over all {days} sessions they share, from {first}: {said}",
+    "zh": "按各项共有的全部 {days} 个交易日（自 {first} 起）：{said}"
+  },
+  "came": {
+    "en": "{title} returned {came}",
+    "zh": "{title}收益率 {came}"
+  },
+  "lived": {
+    "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",
+    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"
+  }
+}

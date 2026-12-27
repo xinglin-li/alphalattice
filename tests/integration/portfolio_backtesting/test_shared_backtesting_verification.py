@@ -23,10 +23,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    ActiveMetricsError,
-    active_path_metrics,
-)
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import beta
 from alphalattice.capabilities.portfolio_backtesting.clocks import EveryFormationClock
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioCostPolicy,
@@ -376,12 +373,9 @@ def test_the_benchmark_owner_aligns_on_the_same_axis_and_refuses_a_flat_one() ->
         [float(workspace.realized_simple_returns[index].mean()) for index in range(10)],
         dtype=np.float64,
     )
-    metrics = active_path_metrics(portfolio_simple=net, benchmark_simple=anchor)
     expected = float(np.cov(net, anchor, ddof=1)[0][1] / np.var(anchor, ddof=1))
-    assert metrics.beta == pytest.approx(expected, rel=0.0, abs=1e-12)
-
-    with pytest.raises(ActiveMetricsError):
-        active_path_metrics(portfolio_simple=net, benchmark_simple=np.zeros(10, dtype=np.float64))
+    assert beta(net, anchor) == pytest.approx(expected, rel=0.0, abs=1e-12)
+    assert beta(net, np.zeros(10, dtype=np.float64)) is None
 
 
 def test_wealth_compounds_the_path_the_owner_actually_produced() -> None:

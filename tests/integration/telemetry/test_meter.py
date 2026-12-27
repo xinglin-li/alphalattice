@@ -2,6 +2,7 @@ import json
 import multiprocessing
 import os
 import sys
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -61,6 +62,18 @@ def test_the_meter_reads_private_bytes_on_every_platform() -> None:
     )
     before, peak = json.loads(read.stdout)
     assert peak >= before + (32 << 20)
+
+
+@pytest.mark.proves("telemetry.memory_is_read_as_one_private_quantity")
+def test_a_child_that_ended_before_a_reading_is_unmeasured_and_never_zero() -> None:
+    memory = child_process.TreeMemory("test", 100, "observe")
+    memory.source = "tree_watcher_sample"
+    for seen, said in ((0, (None, "unmeasured")), (7, (7, "tree_watcher_sample"))):
+        memory.observe(seen)
+        ran = child_process.TreeRun(["child"], 0, b"", b"", memory)
+        assert (ran.peak_bytes, ran.peak_source) == said
+    alone = child_process.TreeRun(["child"], 0, b"", b"", None)
+    assert (alone.peak_bytes, alone.peak_source) == (None, None)
 
 
 _ROLLUP = b"Rss: 900 kB\nPrivate_Clean: 3 kB\nPrivate_Dirty: 4 kB\nPrivate_Hugetlb: 0 kB\n"
@@ -204,7 +217,7 @@ def test_each_registered_kind_is_read_under_its_kind(
         finally:
             workers.shutdown()
         return
-    gate = tmp_path / "gate"
+    gate, sampled = tmp_path / "gate", threading.Event()
     waiter = [sys.executable, "-c", _WAIT, str(gate)]
     if launch == "attached":
         monkeypatch.setattr(sys, "stdin", open(os.devnull))  # noqa: SIM115 -- the child's stdin
@@ -212,6 +225,14 @@ def test_each_registered_kind_is_read_under_its_kind(
             waiter, env=environment, job_factory=child_process.ChildJob, process_kind=kind
         )
     else:
+        observe = child_process.TreeMemory.observe
+
+        def read(memory: child_process.TreeMemory, amount: int, **event: bool) -> bool:
+            if amount:
+                sampled.set()
+            return observe(memory, amount, **event)
+
+        monkeypatch.setattr(child_process.TreeMemory, "observe", read)
         lease = 1 << 30 if _KINDS.get(kind or "", {}).get("tree_memory_bytes") == "lease" else None
         call = lambda: spawn.run(waiter, env=environment, process_kind=kind, leased_memory=lease)
     with ThreadPoolExecutor(1) as runner:
@@ -232,6 +253,8 @@ def test_each_registered_kind_is_read_under_its_kind(
 
                 ours, reading = wait_until(own, timeout=60, what=f"the {kind} process, read")
                 assert ours and not ours & {row["pid"] for row in reading["unlabelled"]}
+                if launch != "attached" and sys.platform != "win32":
+                    assert sampled.wait(60)  # a sample a second; Windows' Job keeps the peak
             else:
                 child = wait_until(
                     lambda _left: next(
