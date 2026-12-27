@@ -1091,6 +1091,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 review = resume_first_use_review(self)
                 answer = {**answer, **({"first_use_review": review} if review else {})}
             if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
+                self.work_notes.owe()  # an end the log holds may be one to send on
                 first = self.goals.first_use()
                 self._settle_first_use(first or self.goals.store.tryout())
                 if (

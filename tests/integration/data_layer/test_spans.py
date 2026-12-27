@@ -11,6 +11,9 @@ from contextvars import copy_context
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import Queue
+from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
@@ -24,7 +27,7 @@ from alphalattice.control.product_host.composition.application_session import (
 )
 from alphalattice.control.task_control.child import run_in_child
 from alphalattice.control.workspace_runtime.network_access import set_network_access
-from alphalattice.foundation.data_layer import create_data_root, history
+from alphalattice.foundation.data_layer import create_data_root, history, history_runtime
 from alphalattice.foundation.data_layer.log import HostLog, envelope
 from alphalattice.foundation.data_layer.spans import (
     ExternalSpanProcessor,
@@ -429,3 +432,42 @@ def test_a_cli_trace_runs_through_a_host_step_into_its_worker_as_one_tree(
     assert worker.parent_span_id.hex() == step["span_id"]
     if weaver_capture is not None:
         _assert_weaver_trace(weaver_capture, rows, client_span, step["span_id"], call["span_id"])
+
+
+@pytest.mark.proves("data_layer.a_finished_work_reaches_the_persons_receiver")
+@pytest.mark.parametrize("ways", ["names only", "with its words", "network off"])
+def test_a_receiver_on_this_machine_reads_a_finished_work_whole(
+    otlp_receiver, monkeypatch, tmp_path, ways
+):
+    """Its steps arrive as one trace in one body, with their words only where the person chose
+    them, and none arrives while the workspace's network is off."""
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(tmp_path / "data"))
+    if ways == "with its words":
+        monkeypatch.setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "span_only")
+    work = str(UUID(int=7))
+    step = {"kind": "work", "state": "done", "gives": [], "takes": [{"text": "Is it so?"}]}
+    step |= {"began": 1_000_000, "ended": 3_000_000}
+    whole, file = (
+        SimpleNamespace(**step, key=key, name=name) for key, name in ((work, "all"), ("t", "20"))
+    )
+    asked = SimpleNamespace(id=work, session="talk", state="COMPLETE")
+    came: Queue[str | None] = Queue()
+    history.open_history("w1", "Work", tmp_path, can_export=lambda _own: ways != "network off")
+    try:
+        sending = history_runtime.remote_spans()
+        assert sending is not None
+        sending.finished_work(asked, [(whole, None), (file, work)], came.put)
+        assert came.get(timeout=20) == (None if ways == "network off" else "sent")
+    finally:
+        history.close_history()
+    assert len(otlp_receiver) == (ways != "network off")
+    if ways == "network off":
+        return
+    [body] = otlp_receiver
+    [resource] = ExportTraceServiceRequest.FromString(body).resource_spans
+    [scope] = resource.scope_spans
+    named = {span.name: span for span in scope.spans}
+    assert named["20"].parent_span_id == named["all"].span_id
+    assert {span.trace_id.hex() for span in scope.spans} == {UUID(work).hex}
+    told = {item.key: item.value.string_value for item in named["all"].attributes}
+    assert told.get("input.value") == ("Is it so?" if ways == "with its words" else None)

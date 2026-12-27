@@ -75,7 +75,9 @@ class AnswerWarning(TypedDict):
     """A condition an answer needs a reader to see, with its local words."""
 
     code: str
+    """The condition's name, one a program can tell apart."""
     detail: str
+    """What it means for this answer, in the language it was asked in."""
 
 
 type CheckState = Literal["passed", "failed", "not_run", "not_applicable"]

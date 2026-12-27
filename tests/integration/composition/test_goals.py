@@ -22,8 +22,13 @@ from alphalattice.control.product_host.publication.goals import (
 )
 from alphalattice.foundation.data_layer import directions, earlier_works, history, recall
 from alphalattice.foundation.data_layer import history_file_tries as tries
+from alphalattice.foundation.data_layer.history_work_facts import unsent
 from alphalattice.interface.local_application import goal_history
-from alphalattice.interface.local_application.cli_contract import RequestProvenance, worded
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_LANGUAGE,
+    RequestProvenance,
+    worded,
+)
 from alphalattice.interface.local_application.goals import Goal, GoalCompletion, GoalSubmission
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.portfolio_research import (
@@ -229,6 +234,32 @@ def test_an_opening_keeps_the_persons_sentence_and_who_opened_it(
     goal = goals.store.load(opened["goal_hash"])
     assert SENTENCE not in goal.model_dump_json() and SENTENCE not in json.dumps(opened)
     assert {"AGENTS.md", "alphalattice_cro"} <= instructed("goal", opened["goal_id"])
+
+
+@pytest.mark.proves("composition.only_a_works_own_end_has_it_sent_on")
+@pytest.mark.parametrize("named", [True, False], ids=["a-receiver", "no-receiver"])
+def test_a_work_is_to_be_sent_on_by_the_write_that_ends_it_alone(
+    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    """A submit that ends nothing owes nothing; the end that holds owes the work once, in the
+    language it was asked in, and a work that ended with no receiver named is never owed."""
+    monkeypatch.setattr(goal_history, "remote_spans", lambda: object() if named else None)
+    opened = _opened(goals)
+    this = UUID(opened["goal_id"])
+    log = history.opened_log()
+    assert log is not None
+    short = Request(operation="GOAL_SUBMIT", goal_id=this, goal_submission=_submission())
+    refused = goals.operate(short, "EXTERNAL_AUTOMATION", CLAUDE)
+    assert (refused["status"], refused["goal_id"]) == ("INCOMPLETE", opened["goal_id"])
+    assert unsent(*log) == {}
+    spoken = REQUEST_LANGUAGE.set("zh")
+    try:
+        left = Request(operation="GOAL_ABANDON", goal_id=this, change_reason="Too late.")
+        goals.operate(left, "EXTERNAL_AUTOMATION", CLAUDE)
+    finally:
+        REQUEST_LANGUAGE.reset(spoken)
+    assert unsent(*log) == ({opened["goal_id"]: "zh"} if named else {})
+    instructed("goal", opened["goal_id"])  # the look its opening started has ended
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")

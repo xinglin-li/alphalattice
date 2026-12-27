@@ -1160,6 +1160,7 @@ _OWNED_THREAD_SITES = {
     },
     "control/task_control/plugin_child.py": {"_answering", "_held"},
     "foundation/data_layer/log.py": {"HostLog._arm"},
+    "foundation/data_layer/spans.py": {"_unwaited"},
     "kernel/egress/gate.py": {"Gate.__enter__"},
     "interface/local_application/client.py": {"LocalResearchClient._exchange"},
     "interface/local_application/web.py": {"_Server.process_request", "LocalWebService.start"},

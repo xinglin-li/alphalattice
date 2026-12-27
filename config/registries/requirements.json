@@ -1040,6 +1040,13 @@
       "seconds": 30,
       "lower_layer": "The judging Task, the file's guarded processes and the workspace's own prices take part in every fit."
     },
+    "composition.a_finished_works_end_waits_for_no_send": {
+      "description": "If ending a work waited for its export, or one failed send were tried for ever, a person's collector could hold up or trouble their work.",
+      "lower_layer": "One worker sends it on the Host's idle signal, beside the notes it writes to a real log.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 5
+    },
     "composition.a_first_uses_questions_are_issued_once": {
       "description": "If a stop between a first use's opening and the write that queues its questions counted as asking them, no later call would ask the person.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1454,6 +1461,13 @@
       "seconds": 1,
       "lower_layer": "The Goal composition owner imports Host facilities that the unit layer cannot load."
     },
+    "composition.only_a_works_own_end_has_it_sent_on": {
+      "description": "If a refused end, or an end before a receiver was named, had a work sent on, a person's tool would hold a work twice, or one they never meant to send.",
+      "lower_layer": "The goal's own store and the log write one end between them; only both show what a refusal leaves.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 5
+    },
     "composition.preparation_tasks_release_market_selection_tables": {
       "description": "Repeated first-use and model-training input Tasks in one Host process release every nonempty market selection table at Task end, with no surviving table allowed.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1809,6 +1823,19 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_finished_work_is_one_trace": {
+      "description": "If a finished work's steps left in parts, lost their parents, claimed an end they never had or came with new ids when sent again, a person's own tool would show a work that was not.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_finished_work_reaches_the_persons_receiver": {
+      "description": "If a finished work did not arrive whole at the receiver a person named, or arrived with words or a network they had not allowed, the export would break their terms.",
+      "lower_layer": "The Host's opening builds the exporter from the process settings; only a real receiver shows what arrives and that a refused send reaches nobody.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
     "data_layer.a_forward_record_links_only_days_known_before_their_outcome": {
       "description": "If a day whose book or review the log learned after its outcome could be known were linked into the forward return, or a correction took its day's place, the record would claim results chosen after the fact.",
       "lower_layer": "It reads the real log through the reader's DuckDB with its prediction projection and events, which no in-memory unit holds.",
@@ -1998,6 +2025,12 @@
       "seconds": 4,
       "lower_layer": "What a process may open is decided by DuckDB's own settings in a real process, which no unit holds."
     },
+    "data_layer.a_place_on_this_machine_stays_here": {
+      "description": "If a file or folder a person named in a sentence left with it, a tool elsewhere would learn where their private files stand and what they are called.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_projection_writes_an_events_items_as_one_statement": {
       "description": "A projection writes an event's artifacts, tags, measures and ledger lines as one statement per table, and reads the metrics it measures as one set.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2106,6 +2139,12 @@
     },
     "data_layer.a_statement_that_outlasts_its_host_ends_itself": {
       "description": "If a statement's process lived on after the Host that would have ended it died, one question could hold a machine's cores for ever.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_stop_waits_for_no_receiver": {
+      "description": "If a stop waited for a receiver that never answers, the Host would pass its own allowance to stop and hold its log and its folder meanwhile.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1

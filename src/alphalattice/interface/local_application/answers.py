@@ -26,6 +26,7 @@ from pydantic import (
     ValidationError,
     create_model,
     model_validator,
+    with_config,
 )
 from pydantic.main import BaseModel as _SchemaModel
 
@@ -46,6 +47,10 @@ from .cli_contract import (
     task_state,
 )
 from .tool_table import ANSWERS as TOOL_ANSWERS
+
+with_config(ConfigDict(use_attribute_docstrings=True))(
+    AnswerWarning
+)  # its fields say what they mean where they are declared
 
 
 class ErrorInfo(BaseModel):  # type: ignore[misc]

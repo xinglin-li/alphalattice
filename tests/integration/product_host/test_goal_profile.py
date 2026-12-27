@@ -112,7 +112,11 @@ def _correlated_clock(anchor, system, quantized=False):
 
 @pytest.mark.parametrize("fault", [None, "missing", "drift", "quantized", "physical_drift"])
 @pytest.mark.parametrize("terminal", ["GOAL_ABANDON", "GOAL_SUBMIT"])
-@pytest.mark.parametrize("live", [_correlated_clock(NOW, NOW + timedelta(days=30))], indirect=True)
+@pytest.mark.parametrize(
+    "live",
+    [pytest.param(_correlated_clock(NOW, NOW + timedelta(days=30)), id="a-month-ahead")],
+    indirect=True,
+)
 def test_profile_aligns_two_hosts_without_charging_the_scripted_date_jump(
     live, monkeypatch, fault, terminal
 ):

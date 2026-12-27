@@ -121,6 +121,24 @@ def _parts_malformed(parts: Any) -> bool:
     )
 
 
+_START: Final = (
+    r"(?:file:|(?<![A-Za-z0-9_])[A-Za-z]:(?=[\\/])|\\\\(?=\w)"
+    r"|(?<![A-Za-z0-9_/\\.])\\{1,2}(?=[^\s\\\"'])|(?<![\w:/\\.])//(?=\w)"
+    r"|(?<![\w:/\\.])(?:~\w*|\.\.?|%\w+%|\$[\w:{}]+)[\\/]"
+    r"|(?:(?<=[\s\"'`(\[{,;:=|>\uff0c\u3002\uff1b\uff1a\u3001\uff08\u201c\u300a])|^)/(?=[^\s/])"
+    r"|(?<=[^\x00-\x7f])/(?=[\w.~-]*[A-Za-z0-9]|[^\s/]+/))"
+)
+"""How a place in somebody's files begins: at a drive, a share, a home, a variable, a folder above
+or the root, whichever way its slash leans."""
+_PLACE: Final = re.compile(rf"(?<=\"){_START}[^\"\r\n]*|{_START}[^\r\n]*", re.MULTILINE)
+
+
+def without_places(text: str) -> str:
+    """The text with `[path]` for each file or folder of a machine and all that follows it in its
+    line, or in its double quotes: a name may hold spaces, so nothing else says where it ends."""
+    return _PLACE.sub("[path]", text)
+
+
 def secrets_in(value: Any, name: str = "") -> list[str]:
     """Each place in an attribute tree holding a credential.
 

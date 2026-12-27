@@ -1307,7 +1307,10 @@ def test_an_entry_says_who_asked_it_and_which_step_was_taken_up(bench: Bench) ->
     for one in (first, later):
         shared: Any = record.show(bench.host, one, export=True)
         assert set(found) - set(shared) == STAYS
-        said = json.dumps(shared, ensure_ascii=False)
+        told: Any = record.steps_of(bench.host, one)
+        assert told.root.gives and told.work.state == "COMPLETE"  # as another tool is told it
+        steps = [[step.name, step.takes, step.gives] for step, _ in told.steps()]
+        said = json.dumps([shared, steps], ensure_ascii=False)
         assert not [one for one in ("少碰大盘股", "多往小公司找", "没有小公司") if one in said]
     assert "a-model" in shared["html"] and f"{first[-8:]}-b" in shared["html"]
 

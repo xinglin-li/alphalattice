@@ -96,6 +96,7 @@ from alphalattice.kernel.identity import FileDigestTrust, seal_bytes
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.knowledge import Retrieved
     from alphalattice.foundation.data_layer.result_receipts import ResultReceiptFrontier
+    from alphalattice.foundation.data_layer.spans import ExternalSpanProcessor
     from alphalattice.foundation.data_layer.store import StorePort
 
 OTLP_ENDPOINT_ENV: Final = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -1290,6 +1291,13 @@ def opened_log() -> tuple[HostLog, str] | None:
     """The Host's log and its workspace while its history records; None outside a Host."""
     with _lock:
         return (_open["log"], str(_open["workspace"])) if recording() else None
+
+
+def remote_spans() -> ExternalSpanProcessor | None:
+    """What sends spans to the person's own collector; None where they named none."""
+    with _lock:
+        found: ExternalSpanProcessor | None = _open.get("remote")
+        return found
 
 
 def receive_agent_telemetry(rows: list[dict[str, Any]]) -> int:

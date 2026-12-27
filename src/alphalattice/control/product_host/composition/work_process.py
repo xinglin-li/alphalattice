@@ -93,6 +93,8 @@ def process_of(
         opened_us=_at(entry["opened_at"]),
         ended_us=None if ended is None else _at(ended),
         tries=entry["tries_list"],
+        session=asked_from[0]["session_id"] if asked_from else None,
+        state=goal.state,
     )
     return ProcessPage(work, trace, kept, told, language)
 

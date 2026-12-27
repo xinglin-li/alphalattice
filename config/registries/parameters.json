@@ -13866,6 +13866,21 @@
 "count": 1,
 "description": "How many names that stand are offered for one nothing here has."
 },
+"src/alphalattice/foundation/data_layer/spans.py::MOST_BYTES::20000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "A finished work over 20 MB is left out whole: an OpenTelemetry collector takes 20 MiB in one request by default."
+},
+"src/alphalattice/foundation/data_layer/spans.py::STOP_SECONDS::0.5": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Seconds a Host's stop waits for a receiver to take the last spans, and as long for the last metric points."
+},
+"src/alphalattice/foundation/data_layer/spans.py::timeout_millis::1000": {
+"class": "METHOD",
+"count": 1,
+"description": "Milliseconds in a second, for the SDK's own shutdown."
+},
 "src/alphalattice/foundation/data_layer/sql_read.py::TAKEN_ROWS::5000000": {
 "class": "LIMIT",
 "count": 1,
@@ -14448,7 +14463,7 @@
 },
 "src/alphalattice/foundation/data_layer/spans.py::end_time::1000": {
 "class": "METHOD",
-"count": 1,
+"count": 2,
 "description": "Converts the event log's microsecond end time into the nanoseconds that a span's end time is held in."
 },
 "src/alphalattice/foundation/data_layer/spans.py::force_flush::30000": {
@@ -14473,7 +14488,7 @@
 },
 "src/alphalattice/foundation/data_layer/spans.py::start_time::1000": {
 "class": "METHOD",
-"count": 1,
+"count": 2,
 "description": "Converts the event log's microsecond start time into the nanoseconds that a span's start time is held in."
 },
 "src/alphalattice/foundation/data_layer/spans.py::started_us::1000": {

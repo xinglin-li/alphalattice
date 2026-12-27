@@ -308,7 +308,7 @@ def read_workbench_process(host: _Host, query: Mapping[str, list[str]]) -> dict[
     if works := query.get("of"):
         if len(works) > _COUNTED:
             raise LocalWebError("local_web.query_parameter_invalid:of")
-        taken = {work: _steps_known(host, show(host, work, faced=True)) for work in works}
+        taken = {work: steps_of(host, work) for work in works}
         counts = {work: None if one is None else one.tally() for work, one in taken.items()}
         return {"status": "PROCESS_COUNTS", "works": counts}
     entry = show(host, named(query, "goal_id"), faced=True)
@@ -320,6 +320,11 @@ def read_workbench_process(host: _Host, query: Mapping[str, list[str]]) -> dict[
     if (step := steps.whole(key)) is None:
         raise LocalWebError("local_web.query_parameter_invalid:step")
     return {"status": "PROCESS_STEP", "id": entry["id"], "step": step}
+
+
+def steps_of(host: _Host, work: str) -> ProcessPage | None:
+    """The steps of a goal; None for one whose record cannot be read."""
+    return _steps_known(host, show(host, work, faced=True))
 
 
 def _steps_taken(host: _Host, entry: Mapping[str, Any]) -> ProcessPage | None:

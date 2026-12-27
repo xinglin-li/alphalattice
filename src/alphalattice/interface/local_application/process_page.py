@@ -218,6 +218,10 @@ class Work(NamedTuple):
     ended_us: int | None
     tries: Sequence[Mapping[str, Any]]
     """Each file tried by its own name, with what it came to (`tries_list`)."""
+    session: str | None = None
+    """The agent's conversation it was asked in."""
+    state: str = "OPEN"
+    """Its own: OPEN, COMPLETE or ABANDONED."""
 
 
 class Told(NamedTuple):
