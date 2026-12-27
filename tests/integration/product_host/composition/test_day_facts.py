@@ -156,16 +156,65 @@ def _ends(session):
     return {"holding_end_session": session, "holding_end_open_at": f"{session}T14:30:00+00:00"}
 
 
+HELD = {"active_entry": None, "pending_proposal": None, "checkpoint_hash": "book"}
+"""A publication that proposes nothing and entered nothing."""
+
+
+def _published(own, entered=None, *, own_in_time=True, entered_in_time=True):
+    """An update by the ends of two holdings, its own and the one entered before, each published
+    before it was entered or not."""
+
+    def one(proposal, in_time):
+        claim = (
+            "TIMELY_RESEARCH_NOT_TRADE_ADVICE" if in_time else "POST_OBSERVED_QA_NOT_TIMELY_ADVICE"
+        )
+        return {"claim": claim, "pending_proposal": {"content_hash": proposal}}
+
+    settled = None
+    if entered is not None:
+        settled = {"proposal_hash": "entered", "entry": {"schedule": _ends(entered)}}
+    return {
+        "schedule": _ends(own),
+        "publication": {"active_entry": settled, **one("own", own_in_time)},
+        "history": [one("entered", entered_in_time), one("own", own_in_time)],
+    }
+
+
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
-def test_the_first_result_comes_when_the_holding_entered_before_this_day_ends():
-    """The day's own holding brings it only where none was entered before. It is due once the
-    prices of that session are in, two hours after a whole session's close."""
-    schedule = _ends("2026-12-24")
-    first = {"schedule": schedule, "publication": {"active_entry": None}}
-    assert day_facts.first_result(first) == ("2026-12-24", datetime(2026, 12, 24, 23, tzinfo=UTC))
-    entered = {"active_entry": {"entry": {"schedule": _ends("2026-12-23")}}}
-    before = day_facts.first_result(first | {"publication": entered})
-    assert before == ("2026-12-23", datetime(2026, 12, 23, 23, tzinfo=UTC))
+@pytest.mark.parametrize(
+    ("update", "day"),
+    [
+        (_published("2026-12-24"), 24),
+        (_published("2026-12-24", "2026-12-23"), 23),
+        (_published("2026-12-29", "2026-12-28", entered_in_time=False), 29),
+        (_published("2026-12-30", "2026-12-29", entered_in_time=False), 30),
+        (_published("2026-12-29", "2026-12-28", own_in_time=False, entered_in_time=False), 30),
+        (_published("2026-12-24", own_in_time=False), 28),
+    ],
+    ids=[
+        "its own",
+        "entered before",
+        "a weekend",
+        "an evening",
+        "an open market",
+        "over a holiday",
+    ],
+)
+def test_the_first_result_is_of_the_first_holding_published_before_it_was_entered(update, day):
+    """One worked out afterwards counts as no result (`_realized_performance`), so its end is
+    promised to nobody. The day is due once its prices are in, two hours after a whole session's
+    close."""
+    due = datetime(2026, 12, day, 23, tzinfo=UTC)
+    assert day_facts.first_result(update) == (f"2026-12-{day}", due)
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_the_next_sessions_prices_are_in_by_its_own_clock():
+    """New York's clocks go back between these two sessions, so the second opens an hour later."""
+    late = _published("2026-10-30", own_in_time=False)
+    late["schedule"]["holding_end_open_at"] = "2026-10-30T13:30:00+00:00"
+    due = datetime(2026, 11, 2, 23, tzinfo=UTC)
+    assert day_facts.first_result(late) == ("2026-11-02", due)
 
 
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
@@ -184,7 +233,8 @@ def test_an_update_of_no_saved_book_has_no_result(tmp_path):
     readback = {
         "realized_performance": {"source_book_task_id": None, "cost_lanes": settled},
         "schedule": {"formation_session": "2026-12-22", **_ends("2026-12-24")},
-        "publication": {"active_entry": None, "pending_proposal": None, "checkpoint_hash": "book"},
+        "publication": {**HELD, "claim": "TIMELY_RESEARCH_NOT_TRADE_ADVICE"},
+        "history": [],
     }
     running = SimpleNamespace(book_task_id=None)
     said = day_facts.day_facts(_operations("5", tmp_path), readback, [], running)
@@ -209,7 +259,8 @@ def test_a_stopping_files_day_keeps_its_result_and_the_industries_it_was_told(
 
     def asked(day, known_us):
         schedule = {"formation_session": f"2026-12-{day}"}
-        return {"pending_proposal": {"schedule": schedule, "input": {"known_us": known_us}}}
+        decided = {"schedule": schedule, "input": {"known_us": known_us}, "content_hash": str(day)}
+        return {"claim": "TIMELY_RESEARCH_NOT_TRADE_ADVICE", "pending_proposal": decided}
 
     readback = {
         "realized_performance": {
@@ -217,8 +268,8 @@ def test_a_stopping_files_day_keeps_its_result_and_the_industries_it_was_told(
             "cost_lanes": {"5": {"series": ["settled"]}},
         },
         "schedule": {"formation_session": "2026-12-22", **_ends("2026-12-24")},
-        "publication": {"active_entry": None, "pending_proposal": None, "checkpoint_hash": "book"},
-        "history": [asked(21, 1), asked(22, 2), {"pending_proposal": None}],
+        "publication": {**HELD, "claim": "TIMELY_RESEARCH_NOT_TRADE_ADVICE"},
+        "history": [asked(21, 1), asked(22, 2), HELD | {"claim": "POST_OBSERVED"}],
         "position_rows": [{"listing_id": "a", "name": "AAA"}],
     }
     running = Mock(spec=PortfolioFileCheckpoint)

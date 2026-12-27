@@ -16,7 +16,11 @@ from uuid import UUID
 
 import numpy as np
 
-from alphalattice.capabilities.data.calendar import next_us_session
+from alphalattice.capabilities.data.calendar import (
+    next_us_session,
+    next_us_session_day_start,
+    us_session_day_window,
+)
 from alphalattice.control.data_platform.readiness import daily_source_ready_at
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer.history_file_research import goals_of
@@ -62,10 +66,12 @@ if TYPE_CHECKING:
     )
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         RunningBook,
+        UpdateClaim,
     )
 
 _DIGITS: Final = 6
 _SETTLES_WITHIN: Final = 10  # calendar days, as the sealed benchmark reads past its last formation
+_IN_TIME: Final[UpdateClaim] = "TIMELY_RESEARCH_NOT_TRADE_ADVICE"
 _WHOLE_SESSION: Final = timedelta(hours=6, minutes=30)
 """From a session's open to its close; an early close comes sooner."""
 _TELLING: Final = 20
@@ -318,13 +324,29 @@ def day_sectors(
 
 
 def first_result(readback: Mapping[str, Any]) -> tuple[str, datetime]:
-    """The session whose close brings the book's first result, the one that ends the holding
-    entered before this day's or this day's own where it is the first; and the moment that
-    session's prices are in, from when an update brings it."""
-    entered = readback["publication"]["active_entry"]
-    schedule = readback["schedule"] if entered is None else entered["entry"]["schedule"]
+    """The session whose close brings the book's first result, and the moment that session's prices
+    are in, from when an update brings it.
+
+    A holding whose positions were published once it had been entered counts as no result, so the
+    first one is of the holding entered before this day's, or of this day's own where that one came
+    late; and where this day's did too, of the next one, which an update is still to bring."""
+    publication = readback["publication"]
+    in_time = {
+        one["pending_proposal"]["content_hash"]
+        for one in readback["history"]
+        if one["claim"] == _IN_TIME and one["pending_proposal"] is not None
+    }
+    entered = publication["active_entry"]
+    if entered is not None and entered["proposal_hash"] in in_time:
+        schedule = entered["entry"]["schedule"]
+    else:
+        schedule = readback["schedule"]
+    ends = date.fromisoformat(str(schedule["holding_end_session"]))
     opens = datetime.fromisoformat(str(schedule["holding_end_open_at"]))
-    return str(schedule["holding_end_session"]), daily_source_ready_at(opens + _WHOLE_SESSION)
+    if schedule is readback["schedule"] and publication["claim"] != _IN_TIME:
+        since = opens - us_session_day_window(opens)[0]  # the hour by New York's own clock
+        ends, opens = next_us_session(ends), next_us_session_day_start(opens) + since
+    return ends.isoformat(), daily_source_ready_at(opens + _WHOLE_SESSION)
 
 
 def file_cost() -> str:

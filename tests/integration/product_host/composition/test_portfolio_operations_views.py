@@ -83,7 +83,9 @@ def _lost(kind, admitted=None, ended=None):
 LOST_REVIEW, UPDATE = _lost("CRO_REVIEW"), "portfolio_public_watermark_advancement"
 
 
-def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None, begun=()):
+def _asked(
+    books, reviewed, still_open, day, monkeypatch, of=None, update=None, begun=(), owed=True
+):
     """Ask for a day over what History lists; the first screen is its book's. `begun` names the
     updates whose review road was approved."""
     lost = [book for book in books if "kind" in book]
@@ -117,7 +119,7 @@ def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None, 
         _first_screen=lambda entry, standing, review, _language, _now, floor: {
             "floor": floor(*entry["book"].values()),
             "earlier_update": None,
-            "owed": True,
+            "owed": owed,
             "waits": "an update brings it",
             "book": entry["book"]["update_task_id"],
             "date": entry["positions_session"],
@@ -238,6 +240,8 @@ def test_home_shows_the_latest_delivered_day_or_the_day_named(
     assert answer["earlier_update"] == (None if on_its_page else shown), "any other, by its update"
     owed = (True, "an update brings it") if on_its_page else (False, "")
     assert (answer["owed"], answer["waits"]) == owed, "of any other, a later one came"
+    coming = _asked(books, reviewed.split(), still_open.split(), day, monkeypatch, owed=False)
+    assert coming["waits"] == owed[1], "nor does any other name the day that brings a result"
     named = answer.get("newer")
     assert (named and (named["date"], named["review"])) == newer
 

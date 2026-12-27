@@ -1107,8 +1107,13 @@ class Explorer:
             self._follow(sent, (*path, name), {**seen, key: _way(sent)} if failed else after)
 
     def _form(self, request: dict[str, Any]) -> bool:
-        """Whether its owner wrote a required field as None, for the reader to fill."""
+        """Whether its owner left something for the reader to write: a required field that is None,
+        or a goal's ending with a judgment open (its outcome, its summary, a criterion's answer)."""
         required = self.request_fields.get(str(request["operation"]), {}).get("required", [])
+        if isinstance(ending := request.get("goal_submission"), dict):
+            answers = [one.get("answer", "") for one in ending.get("criteria") or ()]
+            if None in (ending.get("outcome", ""), ending.get("summary", ""), *answers):
+                return True
         return any(request.get(name, name) is None for name in required)
 
     def _confirm_probe(

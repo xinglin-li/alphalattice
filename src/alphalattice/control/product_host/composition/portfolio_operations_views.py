@@ -511,7 +511,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             answer["running"] = package in running
             if shown is not own[0] or shown["positions_session"] < days[0]:
                 answer["earlier_update"] = shown["book"]["update_task_id"]
-                if answer.get("owed"):  # an update came since, and its own page says what waits
+                if answer.get("waits"):  # an update came since, and its own page says what waits
                     answer |= {"waits": "", "owed": False}
             try:  # a record the unnamed ask cannot read leaves the day standing under its own name
                 answer["latest"] = shown is newest_and_latest(dated)[1][0]
