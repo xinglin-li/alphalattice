@@ -260,6 +260,12 @@ try { await navigator.clipboard.writeText(words.textContent); done = true; } cat
 $('span', button).textContent = done ? tr('Copied', '已复制') : tr('Selected', '已选中'); $('#copied').textContent = done ? tr('Message copied.', '消息已复制。') : tr('Message selected. Use your device’s Copy command.', '消息已选中，请用设备自带的复制功能。');
 setTimeout(() => { $('span', button).textContent = tr('Copy', '复制'); $('#copied').textContent = ''; }, 1900);
 };
+$('#mail').onclick = async () => {
+const told = $('#mailed'); let done = false;
+try { await navigator.clipboard.writeText('hello@alphalattice.dev'); done = true; } catch { getSelection().selectAllChildren($('#mail')); }
+told.textContent = done ? tr('Address copied', '地址已复制') : tr('Address selected', '地址已选中');
+setTimeout(() => { told.textContent = ''; }, 2400);
+};
 function atmosphere() {
 const surface = $('#atmosphere'), ctx = surface.getContext('2d'), W = surface.width = 440, H = surface.height = 280, data = ctx.createImageData(W, H), pixels = data.data, tones = [0, 0, 0].map(() => new Float32Array(W * H));
 let seed = 397;
