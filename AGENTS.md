@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -26,15 +26,14 @@ back up their layer before upgrading.
 
 ### What only a person decides
 
-Everything else is a default you take and disclose in one line. These are the
-person's. Name the decision and ask once, in one line; on a clear yes, send it
-with their words, `--person-said "<their words>" --asked "<your question>"`.
+Everything else is a default you take and disclose in one line. For these, name
+the decision and ask once, in one line; on a clear yes, send it with their words, `--person-said "<their words>" --asked "<your question>"`.
 Relay only the person's words that answer that question. Unanswered,
 leave it open and ask it again. Never paraphrase or invent them or send the person
 to a page to click. Words that say no person gave them are refused
 (`person_confirmation.not_the_persons_words`): with no person to ask, leave the
-decision undone and say so. Each yes answers one request, once. The daily network question's yes is the one
-standing exception: it answers all it asks (the SEC budget, who reads, the network),
+decision undone and say so. Each yes answers one request, once. Only the daily network
+question's yes stands: it answers all it asks (the SEC budget, who reads, the network),
 and under it you may send the Evidence install the Host offers, as it stands.
 
 - Network access, except preparation and default SEC acquisition under the first
@@ -232,9 +231,9 @@ Trying `serve` elsewhere or `first-use prepare` again refuses
 (`local_client.first_use_completed`) and names it. One still open: run its `next_commands` in
 order. Only retry with `--new-research` when the person asks for a separate workspace.
 
-Use their exact sentence, untranslated, and date (default today). On Claude Code, run first use,
-continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).
-A new one answers first with its questions: ask, relay, then run its continuation. At the
+Use their exact sentence, untranslated, and its date as `--date` (else today). On Claude Code,
+run first use, continuations and waits in the foreground (`--max-wait 540`, Bash `timeout`
+600000). A new one answers first with questions: ask, relay, then run its continuation. At the
 cap, run it with its fresh `--output`.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 

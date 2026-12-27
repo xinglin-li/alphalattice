@@ -1,5 +1,5 @@
 # Add your agent app
-Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
 AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
 that app works. Adding one is writing its file: no Python, and no list of names to extend. This

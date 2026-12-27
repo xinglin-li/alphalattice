@@ -29,7 +29,7 @@
 <p align="center"><strong>Strategies judged against luck · Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
 <p align="center">
-  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/example/report-en.html"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://alphalattice.dev/example/report-en.html"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a>
 </p>
 
 <p align="center">
@@ -88,12 +88,12 @@ The trial ranks the Nasdaq-100 stocks by past return. Your agent then reviews th
 <details>
 <summary>Start AlphaLattice from a terminal</summary>
 
-Run the command below in PowerShell from your chosen folder. It installs [0.3.0 from PyPI](https://pypi.org/project/alphalattice/0.3.0/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
+Run the command below in PowerShell from your chosen folder. It installs [0.3.1 from PyPI](https://pypi.org/project/alphalattice/0.3.1/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
 
 For macOS and Linux, see [Install and start](docs/public-source/install.md). The [Host operating guide](.agents/skills/alphalattice-research/references/operating.md) lists all command variants.
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.0 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.1 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.1/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 </details>
@@ -107,13 +107,13 @@ If the user asks you to install or use AlphaLattice, follow these steps in the f
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.0-py3-none-any.whl') else 'RUN IT AGAIN')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.1/alphalattice-0.3.1-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.1/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.1/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.1-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
 2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
@@ -279,21 +279,21 @@ Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With
 
 ## Time and cost
 
-We measured 0.3.0 on one Windows desktop, with one run per case. The first portfolios and Claude Code’s daily update ran with most other work paused, the rest beside other work. Costs use each provider’s published rates.
+We measured 0.3.1 on one Windows desktop, with one run per case, beside other work. The last row is 0.3.0’s and was not measured again. Costs use each provider’s published rates.
 
 | Task | Claude Code with Haiku | Codex with GPT-6 Luna |
 | --- | --- | --- |
-| First portfolio and committee report | 32.0 min, $1.41 | 39.0 min, $0.31 |
-| Daily update and review | 12.1 min, $0.46 | 16.9 min, $0.08 |
+| First portfolio and committee report, Nasdaq-100 | 10.6 min, $0.44 | 22.4 min, $0.12 |
+| Daily update and review | 4.3 min, $0.27 | 11.0 min, $0.05 |
 | One question, eight strategies judged | 11.4 min, $0.32 | 14.9 min, $0.05 |
 
-The background service has a 10 GB memory budget. See the [release notes](docs/public-source/release-notes.md) for test conditions. <!-- CUT: 0.3.1 measurements -->
+The background service has a 10 GB memory budget. See the [release notes](docs/public-source/release-notes.md) for test conditions.
 
 ## What it cannot tell you
 
 - **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
-- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file is judged on the companies the index held on each day.
-- **The default screen requires about ten years of price history.** That excludes newer companies such as Palantir, CrowdStrike and Arm.
+- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns, a model and a study read today's list, and the result says so.
+- **The S&P 500 list requires about ten years of price history,** because its models learn from it. That excludes newer companies such as Palantir, CrowdStrike and Arm. The Nasdaq-100 list requires one year.
 - **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 20 MB are skipped. The report names the affected companies.
 - **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
 
@@ -307,11 +307,11 @@ Try thirty versions and one will look good. A tracker records all thirty and wil
 
 If you are building an agent app of your own and want to see each step it takes, a tracker is the better tool for that.
 
-## 0.3.0, now
+## 0.3.1, now
 
-**0.3.0 is the current release.** The Workbench is new. Each page is one finished report, and every piece of work your agent does opens as a report with its steps. A first use asks one question instead of three. A strategy you describe is written as a file and judged against luck, and your agent can search the filings of every company on your list for a sentence. See the [0.3.0 release notes](docs/public-source/release-notes.md#030).
+**0.3.1 is the current release.** A strategy your agent writes can go to work: say yes once, and it decides on its own days beside the others you run. Small questions are answered in seconds: how a stock has done, what moves with it, how far it may go. A strategy file on the Nasdaq-100 is judged on the companies the index held on each day, unless it learns, and a backup holds your prices and your own files. See the [0.3.1 release notes](docs/public-source/release-notes.md#031).
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-0216) to keep using your existing data and workspaces. For earlier versions, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-030) to keep using your existing data and workspaces. For earlier versions, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 
@@ -331,13 +331,14 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 ## Roadmap
 
-0.3.0 is the first 0.3 release.
+0.3.1 is the current release.
 
 Still to come:
 
+- **Ask first, choose a list later.** Questions about any US stock in an empty folder, your own file or web address kept as a table, and a research begun in one app and taken up in another.
 - **Your agents in view.** Who does the work, with which prompts and skills, and how well it goes.
 - **A wider search.** Several strategies tried in one request, where a return came from, and when a strategy stopped working.
-- **More choices.** Your own stock universe, schedule, risk model and data source.
+- **More choices.** Your own stock universe, schedule and risk model.
 - **Later:** company financials, macroeconomic data as first published (ALFRED), news with your consent and several strategies in one portfolio.
 
 Requests in [issues](https://github.com/xinglin-li/alphalattice/issues) set the priorities. New features appear first on the `next` branch.
@@ -354,7 +355,7 @@ Read [CONTRIBUTING](CONTRIBUTING.md) before changing the code. Open an issue bef
 
 To run from source, use `uv sync --locked --all-extras` followed by `uv run python scripts/build_local_web_ui.py --product`. Then follow [Getting started](docs/public-source/getting-started.md).
 
-Xinglin Li created and maintains AlphaLattice. Get in touch on [LinkedIn](https://www.linkedin.com/in/xinglin-li-381571139/) or by email at [xinglin789@outlook.com](mailto:xinglin789@outlook.com). Development began privately on 2026-08-06. Public commits contain changes exported from that work.
+Xinglin Li created and maintains AlphaLattice. Get in touch on [LinkedIn](https://www.linkedin.com/in/xinglin-li/) or by email at [hello@alphalattice.dev](mailto:hello@alphalattice.dev). Development began privately on 2026-08-06. Public commits contain changes exported from that work.
 
 ## Disclaimer and license
 
@@ -362,4 +363,4 @@ AlphaLattice produces research results. It never issues trading instructions or 
 
 AlphaLattice is licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) lists third-party material. Downloaded data and models have [their own terms](docs/public-source/third-party-and-data.md). The software license grants no rights to the data.
 
-Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`

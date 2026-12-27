@@ -12,9 +12,9 @@
 # product needs all of them; a narrower environment is a deliberate choice.
 [project]
 name = "alphalattice"
-version = "0.3.0"
+version = "0.3.1"
 description = "A local quantitative research workstation for Claude Code and Codex."
-authors = [{ name = "Xinglin Li", email = "xinglin789@outlook.com" }]
+authors = [{ name = "Xinglin Li", email = "hello@alphalattice.dev" }]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -63,7 +63,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://xinglin-li.github.io/alphalattice/"
+Homepage = "https://alphalattice.dev/"
 Source = "https://github.com/xinglin-li/alphalattice"
 "Release notes" = "https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md"
 Issues = "https://github.com/xinglin-li/alphalattice/issues"

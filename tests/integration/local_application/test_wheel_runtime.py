@@ -1454,7 +1454,7 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
         assert links == expected_links
         assert any(src.startswith(images + "docs/assets/readme/") for _, src in links)
         assert set(metadata.get_all("Project-URL")) == {
-            "Homepage, https://xinglin-li.github.io/alphalattice/",
+            "Homepage, https://alphalattice.dev/",
             "Source, https://github.com/xinglin-li/alphalattice",
             "Release notes, https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md",
             "Issues, https://github.com/xinglin-li/alphalattice/issues",

@@ -1,5 +1,5 @@
 # Work with research agents
-Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
 The agent of your app leads your research; AlphaLattice calculates, validates and
 records it. With the Claude Code plugin, the installing agent continues in the same

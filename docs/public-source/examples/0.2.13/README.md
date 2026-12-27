@@ -2,8 +2,8 @@
 
 Two measured runs of 0.2.13's release candidate. Each started from an empty folder and covered the full universe, online, with no outside help, for the same trade date, 2026-12-08:
 
-- **Claude Code with Claude Haiku**: first use reached the committee's report in 33.5 minutes for $1.61 of agent usage. Files: [committee report](https://xinglin-li.github.io/alphalattice/examples/0.2.13/claude-code-haiku.html) and [positions](https://xinglin-li.github.io/alphalattice/examples/0.2.13/claude-code-haiku-positions-2026-12-08.csv).
-- **Codex with GPT-6 Luna**: first use took 64.8 minutes for $0.61. Files: [committee report](https://xinglin-li.github.io/alphalattice/examples/0.2.13/codex-luna.html) and [positions](https://xinglin-li.github.io/alphalattice/examples/0.2.13/codex-luna-positions-2026-12-08.md).
+- **Claude Code with Claude Haiku**: first use reached the committee's report in 33.5 minutes for $1.61 of agent usage. Files: [committee report](https://alphalattice.dev/examples/0.2.13/claude-code-haiku.html) and [positions](https://alphalattice.dev/examples/0.2.13/claude-code-haiku-positions-2026-12-08.csv).
+- **Codex with GPT-6 Luna**: first use took 64.8 minutes for $0.61. Files: [committee report](https://alphalattice.dev/examples/0.2.13/codex-luna.html) and [positions](https://alphalattice.dev/examples/0.2.13/codex-luna-positions-2026-12-08.md).
 
 Each committee report is the product's own report, as the agent received it. It holds:
 - the final positions;
