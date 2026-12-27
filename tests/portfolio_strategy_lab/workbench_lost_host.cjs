@@ -41,9 +41,10 @@ async function page(first) {
     Window: {render() {}, syncHost: () => shown.push(c.D.lost)}, Inspect: {reopenFromAddress() {}}, LiveResearch: {ready() {}}, LiveActivity: {setFollowing() {}},
     hashParams: () => new URLSearchParams('page=history'), replaceHash() {}, stateMoving: () => false, patchMain() {}, render() {},
     fetch: async (url, init = {}) => {
-      sent.push({url, init, to: network});
+      const one = {url, init, to: network}; sent.push(one);
       if (!network || faults-- > 0) throw new TypeError('Failed to fetch');
-      const said = network.answer(url, init);
+      one.answered = true;
+      const said = await network.answer(url, init);
       if (!said) throw new TypeError('Failed to fetch');
       const {status = 200, value, text, cut} = said;
       return {ok: status === 200, status, headers: {get: () => (text ? 'text/html' : 'application/json')}, text: async () => { if (cut) throw new TypeError('network error'); return text ?? JSON.stringify(value); }};
@@ -53,7 +54,7 @@ async function page(first) {
   vm.runInContext(fs.readFileSync(path.join(appDir, 'data.js'), 'utf8') + ';globalThis.D=Data;', c, {filename: 'data.js'});
   const world = {
     D: c.D, c, sent, shown,
-    put: (holder) => { network = holder; }, stumble: (times) => { faults = times; },
+    put: (holder) => { network = holder; }, holder: () => network, stumble: (times) => { faults = times; },
     since: (mark) => sent.slice(mark),
     async pass(ms) {
       const until = now + ms;
@@ -113,20 +114,24 @@ async function aPressWaitsForNoHost(read) {
   const mark = w.sent.length;
   w.put(own); await w.pass(10_000);
   assert.equal(w.D.lost, false); assert.ok(!w.since(mark).some((x) => x.url === REPORT), 'nothing pressed before is carried out now');
+  w.stumble(1); // the connection is lost for a moment only
+  pressed = press(); await w.pass(5000);
+  assert.equal((await pressed).body?.refused, 'local_web.service_unreachable'); assert.equal(w.D.lost, false);
+  assert.ok(!w.since(mark).some((x) => x.url === REPORT && x.answered), 'a press ends with the connection that carried it');
   own.known = false;
   pressed = press(); await settle();
   assert.equal((await pressed).body?.refused, 'local_web.service_ended', 'nor where the session is not known');
 }
 
-/* The connection ends after a command left and before its answer: nobody knows whether it was taken. */
+/* The connection ends after a command left and before its answer, or an answer comes that nobody can read: nobody knows whether it was taken. */
 async function anAnswerThatNeverCame() {
-  for (const [stands, when] of [[true, 'fetch'], [true, 'text'], [false, 'fetch']]) {
+  for (const [stands, when] of [[true, 'fetch'], [true, 'text'], [false, 'fetch'], [true, 'html'], [true, 'null']]) {
     const own = hostOf('own'), w = await page(own), answer = own.answer;
     own.answer = (url, init) => {
       const said = answer(url, init);
       if (url !== COMMAND) return said;
       if (!stands) w.put(null);
-      return when === 'text' ? {...said, cut: true} : null;
+      return {text: {...said, cut: true}, html: {status: 502, text: '<h1>Bad gateway</h1>'}, null: {value: null}}[when] || null;
     };
     const taken = own.answers, mark = w.sent.length, refused = await command(w);
     assert.equal(own.answers, taken + 1, 'it was taken');
@@ -233,8 +238,13 @@ async function inputKeepsTheHost() {
   await input('wheel'); w.c.document.hidden = true; await w.pass(60_000); assert.equal(told(), 3, 'what was noted is not told from a tab that is hidden since');
   w.c.document.hidden = false; await w.pass(60_000); assert.equal(told(), 3, 'nor once it is seen again');
   await input('wheel'); assert.equal(told(), 4); await input('wheel'); w.D.seen(false); w.D.seen(true); await w.pass(60_000); assert.equal(told(), 4, 'nor where it was hidden for a moment');
+  await w.pass(60_000);
+  await input('wheel'); assert.equal(told(), 5); await w.pass(66_000); // quiet: the next is told only once the Host is asked for
+  const own = w.holder(); let go; w.put({...own, answer: (url, init) => (url === LIVENESS ? new Promise((open) => { go = () => open(own.answer(url, init)); }) : own.answer(url, init))});
+  void input('wheel'); await settle(); w.D.seen(false); w.D.seen(true); go(); await settle();
+  assert.equal(told(), 5, 'nor where the tab was hidden while the Host was asked for');
   w.put(null); await w.pass(60_000); await input('wheel'); await w.pass(3000);
-  assert.equal(w.D.lost, true); assert.equal(told(), 4, 'a command asks first');
+  assert.equal(w.D.lost, true); assert.equal(told(), 5, 'a command asks first');
 }
 
 async function twoTabsAreTwoPages() {

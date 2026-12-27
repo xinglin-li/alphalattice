@@ -248,7 +248,7 @@ const Data = (() => {
   }
   /* The person's own input keeps their Host. It is told at most once a minute, what came since as the minute ends unless
    * the page was hidden meanwhile; no poll, hidden page or page merely in view tells it. */
-  let keptAt = 0, owed = null;
+  let keptAt = 0, owed = null, visit = null;
   function keep(event) {
     if (!event.isTrusted || document.hidden || host.lost || !host.instance || !sessionToken) return;
     const left = keptAt + LOOK.reading - Date.now();
@@ -258,10 +258,11 @@ const Data = (() => {
     clearTimeout(owed); owed = null;
     if (host.lost || document.hidden) return;
     keptAt = Date.now();
-    void post('/api/session/reading', {}).catch(() => {}); // a refusal that ends the page is `request`'s
+    visit = new AbortController();
+    void request('/api/session/reading', {}, false, 'json', visit.signal).catch(() => {}); // a refusal that ends the page is `request`'s
   }
-  /* The page came into view, or left it: a lost Host is looked for at once, and what was noted to be told is dropped. */
-  const seen = (inView) => { if (inView) void seek(); else { clearTimeout(owed); owed = null; } };
+  /* The page came into view, or left it: a lost Host is looked for at once, and what was noted to be told, or is about to be, is dropped. */
+  const seen = (inView) => { if (inView) void seek(); else { clearTimeout(owed); owed = null; visit?.abort(); } };
   const hear = (root, kinds = ['pointerdown', 'keydown', 'wheel', 'touchmove']) => { for (const kind of kinds) root.addEventListener(kind, keep, {capture: true, passive: true}); };
   /* Every request of the page: behind its Host, and said to nobody else. `press`: a read that a person's press begins,
    * refused at once where the Host is gone; a click never takes effect later. */
@@ -270,12 +271,14 @@ const Data = (() => {
     for (let again = 0; ; again++) {
       if (host.lost && (command || press)) throw ended();
       if (command ? host.instance && !(await here()) : press && quiet() && !(await here())) throw ended();
+      if (command && signal?.aborted) throw cancelled(); // the page was left while its Host was asked for
       if (!command && !press && quiet()) await attended(signal); // a Host just heard costs a read nothing, not a turn
       try { return await send(path, payload, allowUnavailable, representation, signal); } catch (e) {
         if (command && e.body?.failure_code === STOPPING) lose(true);
         else if (!command && e.body?.next_action === REOPEN) { lose(); continue; } // the session is not known
         else if (command && e.body?.refused === UNKNOWN) void here().then((there) => { if (there) void resync(); }); // what stands now tells
         if (command || !host.instance || e.body?.refused !== UNREACHABLE) throw e;
+        if (press) throw await here() ? e : ended(); // it ends with the connection that carried it: a press is made again by its reader
         if (await here() && again > 1) throw e;
       }
     }
@@ -302,7 +305,8 @@ const Data = (() => {
     const media = mediaType(response);
     if (representation === 'html' && response.ok && media === 'text/html') { host.heard = Date.now(); return {value: null, text}; }
     let value;
-    try { value = decodeAnswer(text, media); } catch (e) {
+    try { value = decodeAnswer(text, media); if (!value) throw Error('no answer'); } catch (e) {
+      if (payload !== undefined) throw outcome(UNKNOWN, {status: response.status}); // it may have been taken all the same
       const unreadable = new Error('local_web.service_answer_unreadable: the service answered ' + response.status + ' with something other than JSON; nothing is inferred from it. Read again once the service answers.');
       unreadable.body = {refused: 'local_web.service_answer_unreadable', status: response.status};
       throw unreadable;

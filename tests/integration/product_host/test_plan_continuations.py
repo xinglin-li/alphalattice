@@ -1717,10 +1717,12 @@ def test_an_offer_sent_back_as_it_stands_is_admitted_and_keeps_the_first_uses_da
     truth_check,
 ) -> None:
     """requirement (answer truth): a recovery-bound offer sent back verbatim is never refused as
-    not offered, and an update offered under a dated first use keeps that date."""
+    not offered, and an update of a dated first use's own strategy keeps that date."""
     task = str(uuid4())
     record = SimpleNamespace(lifecycle=SimpleNamespace(value="BLOCKED"))
-    goal = SimpleNamespace(declaration=SimpleNamespace(target_date=date(2026, 10, 10)))
+    named = SimpleNamespace(target_date=date(2026, 10, 10))
+    goal = SimpleNamespace(goal_id=uuid4(), declaration=named)
+    kept = [{"held_update": {"package": "BAL"}}]  # the strategy this first use serves
     host = SimpleNamespace(
         replans=lambda: {
             "prep": SimpleNamespace(
@@ -1731,7 +1733,9 @@ def test_an_offer_sent_back_as_it_stands_is_admitted_and_keeps_the_first_uses_da
             task_control_registry=SimpleNamespace(task=lambda _: record)
         ),
         goals=SimpleNamespace(
-            first_use=lambda: goal, first_use_delegation=lambda _: {"active": True}
+            first_use=lambda: goal,
+            first_use_delegation=lambda _: {"active": True},
+            store=SimpleNamespace(first_use_attributed=lambda _: kept),
         ),
     )
 
@@ -1748,7 +1752,9 @@ def test_an_offer_sent_back_as_it_stands_is_admitted_and_keeps_the_first_uses_da
     planted = list(truth_check(host, "STATUS", answer("a"), lambda _: {"failure_code": code}))
     assert [line.rsplit(" ", 1)[-1] for line in planted] == [code, "date"]
     dated = answer("b", observed_through="2026-10-09")
-    assert list(truth_check(host, "STATUS", dated, lambda _: {"status": "PLANNED"})) == []
+    beside = answer("c", strategy_package_id="ANOTHER")  # a person's own, which keeps no date of it
+    for held in (dated, beside):
+        assert list(truth_check(host, "STATUS", held, lambda _: {"status": "PLANNED"})) == []
 
 
 def test_a_full_training_plan_keeps_its_hash_and_a_light_one_names_its_lifecycle() -> None:
