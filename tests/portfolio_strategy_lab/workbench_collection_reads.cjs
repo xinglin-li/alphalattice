@@ -448,6 +448,24 @@ async function exampleDoor() {
   const absent=await outcome(Data.readShared('/api/workbench/company?company=MU')),write=await outcome(Data.post('/api/goals/open',{}));
   assert.deepEqual([absent,write].map(one=>one.error?.body?.refused),['example.not_recorded','example.read_only']);assert.equal(c.records.requests.length,asked);
 }
+/* In the example a control whose press would change the workspace stands in its place and its state, unavailable, and says why, whichever
+ * builder draws it; one that only reads is as anywhere. On a Host's own page neither is held. */
+async function exampleHolds() {
+  const drawn=(example,lang='en')=>{const c=makeContext({realData:true,example});return JSON.parse(vm.runInContext(`I18N.set('${lang}');JSON.stringify({
+    changes:['task-cancel','today-day','verdict-desk'].map(a=>[btn('x',a),btnAttrs('x',a,'','row'),typedBtn('x',a),typedBtn('x',a,'','button','Busy'),segBtn('x',a,'',true),menuRow({word:'x',action:a})].map(String)),
+    on:String(switchRow('researchUpdate',true,'Daily update')),look:String(switchRow('focusSetting',true,'Focus')),
+    unknown:[...CHANGE_ACTIONS,...HOST_ACTIONS].filter(a=>!Object.hasOwn(PRODUCT_ACTIONS,a) && !['networkAccess','usageReading','researchUpdate'].includes(a))})`,c));};
+  const example={days:{en:'2026-12-23',zh:'2026-12-23'},reads:{}};
+  for(const [lang,why,left] of [['en','The example is read-only.','Not included in the example.'],['zh','示例为只读。','示例未收录此项。']]){
+    const {changes:[held,free,desk],on,look,unknown}=drawn(example,lang),says=`aria-disabled="true" data-tip="${why}"`;
+    for(const one of held)assert.ok(one.includes(says),one);
+    for(const one of free)assert.ok(!one.includes(why),one);
+    for(const one of desk)assert.ok(one.includes(`aria-disabled="true" data-tip="${left}"`),one);
+    assert.match(on,/ checked disabled /);assert.equal(on.split(`data-tip="${why}"`).length,3,'the row and its switch say why');
+    assert.ok(look.includes(' checked') && !look.includes('disabled'),look);assert.deepEqual(unknown,[],'each name is an action or a switch of a page');
+  }
+  const own=drawn(null);assert.ok(!JSON.stringify([own.changes,own.on]).includes('read-only'));assert.ok(!own.on.includes('disabled'));
+}
 async function failedTextRetry() {
   const e=environment(),url='/api/fixture/text-failure';
   const held=e.hold(url,null,{phase:'body',textError:new Error('fixture body read failed')});
@@ -560,6 +578,7 @@ async function servedWire(launch) {
   await documentWireInterpretation();
   await failedTextRetry();
   await exampleDoor();
+  await exampleHolds();
   await mutationWireIsolation();
   finish();
 })().catch(error=>{console.error(error);process.exitCode=1;});

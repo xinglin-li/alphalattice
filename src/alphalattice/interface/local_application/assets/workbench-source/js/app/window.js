@@ -413,7 +413,7 @@ const Window = (() => {
     syncFrame();
     syncRoutes(); // the page has rendered and recorded what it shows; the side was built before it
     markScrollEdges();
-    Board.markCut();
+    Board.markCut(); DataTable.fit();
     openPart();
   }
   // the section such a row names comes to the top, and stays there while what stands above it is still
@@ -452,7 +452,6 @@ const Window = (() => {
   function bind(repaint = null) {
     S.repaint = repaint;
     Object.assign(ACTIONS, OWN);
-    for (const name of Object.keys(OWN)) READ_ACTIONS.add(name);
     applyZoom(zoomLevel());
     let resizeTimer;
     addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(syncLayout, 60); });

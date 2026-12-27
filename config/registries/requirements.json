@@ -4699,6 +4699,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_control_nobody_answers_is_refused_at_the_build": {
+      "description": "A control a page draws has somebody to answer its press: the build of the pages refuses an action that no table of actions holds, by its name.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It reads the pages' own sources, and a unit test may not read a file outside its temporary folder."
+    },
     "local_application.a_dated_book_says_what_moved_and_what_it_holds": {
       "description": "A dated book's read says what each holding did by the report's own rule, how many it holds, opened and sold, and its weight in each sector, so the page derives none of them.",
       "owner": "alphalattice.interface.local_application",
@@ -5849,6 +5856,12 @@
     },
     "local_application.trial_risk_and_handoff_pages_carry_the_frame": {
       "description": "Trial Risk diagnostics, linked Risk and Factor handoff pages all render the workspace warning.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.two_chinese_words_meet_without_a_space": {
+      "description": "Where a Chinese name fills a place beside a Chinese word, a space left between them reads as a fault on every page and in every report.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

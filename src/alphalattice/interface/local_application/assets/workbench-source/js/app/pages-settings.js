@@ -30,10 +30,10 @@ const Settings = (() => {
     })();
     return storageCapReading;
   }
-  async function setStorageCap(value) {
+  async function setStorageCap() {
     if (storageCapBusy) return;
-    const chosen = value === 'auto' ? 'auto' : String($('#storageCap')?.value || '').trim();
-    const draft = storageCapDraft;
+    const draft = storageCapDraft, set = storageCap.value?.capacity?.setting?.cap_bytes ?? 'auto', asked = String(draft ?? '').trim();
+    const chosen = draft === null ? String(set) : !asked ? 'auto' : Number(asked) > 0 ? String(Math.round(Number(asked) * 1e9)) : asked; // what is no number, its owner refuses by name
     storageCapBusy = true; ++storageCapTicket;
     try { storageCap = {value: await Data.post('/api/workspace/storage/cap', {storage_cap_bytes: chosen}), refused: ''}; if (storageCapDraft === draft) storageCapDraft = null; }
     catch (e) { storageCap = {...storageCap, refused: String(e?.message || e)}; }
@@ -42,37 +42,35 @@ const Settings = (() => {
   const observeStorageCap = () => asks('storageCap') ? readStorageCap(true) : undefined;
   /* A size in the unit an owner reads. */
   const size = (bytes) => bytes < 1e6 ? `${count(Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${count(Math.round(bytes / 1e6))} MB` : `${fmt(bytes / 1e9, bytes < 1e10 ? 1 : 0)} GB`;
+  /* The limit as Storage says it, and one field for another: a number of GB, or none for the automatic one. */
   function storageCapRow() {
     if (!storageCapRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readStorageCap());
-    const v = storageCap.value, c = v?.capacity;
-    const words = t('Bounds managed writes; raising it preserves retained work.');
-    const cause = storageCap.refused ? codeWords(storageCap.refused.split(':')[0]) : '';
-    const about = [words, c?.estimate_limit ? t(c.estimate_limit) : '', c?.automatic_basis ? t(c.automatic_basis) : ''].filter(Boolean).join(' ');
-    const control = html`<div class="flow">${field(t('Bytes'), 'storageCap', storageCapDraft ?? c?.setting?.cap_bytes ?? '', 'text', '', html`inputmode="numeric" aria-label="${t('Storage cap in bytes')}"`, {inline: true})}${btn(t('Set'), 'storage-cap-set', '', 'button compact')}${btn(t('Auto'), 'storage-cap-set', 'auto', 'button compact')}</div>`;
-    const reading = c && c.cap_bytes < 1024 ? html`${count(c.cap_bytes)} ${t('Bytes')}` : v?.display?.cap?.split(' (')[0] || '';
-    return formRow({title: hint(t('Storage cap'), about), line: cause ? html`${unsettled(storageCap.refused, t('Not set'))} · ${cause}` : '', detail: reading, control});
+    const c = storageCap.value?.capacity, set = c?.setting?.cap_bytes ?? 'auto', auto = set === 'auto', held = heldBy('storage-cap-set');
+    const about = [t('Bounds managed writes; raising it preserves retained work.'), c?.estimate_limit ? t(c.estimate_limit) : '', c?.automatic_basis ? t(c.automatic_basis) : ''].filter(Boolean).join(' ');
+    const control = html`<div class="flow"><div class="field inline"><input id="storageCap" class="ui-field" type="text" inputmode="decimal" value="${storageCapDraft ?? (auto ? '' : String(Number((set / 1e9).toFixed(2))))}" placeholder="${say('limit_auto')}" aria-label="${say('limit_field')}"${held ? html` disabled data-tip="${held}"` : ''}><label for="storageCap">GB</label></div>${btn(t('Set'), 'storage-cap-set', '', 'button compact')}</div>`;
+    return html`${formRow({title: hint(say('limit'), about), line: c ? html`${size(c.cap_bytes)}${auto ? html` · ${say('limit_auto')}` : ''}` : '', control})}${storageCap.refused ? refusedRow(storageCap.refused) : ''}`;
   }
   /* Whether this workspace may reach anything outside the machine, the person's own switch (CLI-15): read from its owner
    * as the page opens, written by a press, and the row says what the owner answered. */
-  let network = {value: null, refused: ''}, networkRead = false;
+  let network = {value: null, refused: null}, networkRead = false;
   async function readNetwork() {
     if (networkRead) return; networkRead = true;
-    try { network = {value: await Data.readShared('/api/workspace/network', true), refused: ''}; }
-    catch (e) { network = {...network, refused: String(e?.message || e)}; }
+    try { network = {value: await Data.readShared('/api/workspace/network', true), refused: null}; }
+    catch (e) { network = {...network, refused: e, sent: false}; }
     finally { repaint(); }
   }
   async function setNetwork(on) {
-    try { network = {value: await Data.post('/api/workspace/network', {network_enabled: Boolean(on)}), refused: ''}; }
-    catch (e) { network = {...network, refused: String(e?.message || e)}; }
+    try { network = {value: await Data.post('/api/workspace/network', {network_enabled: Boolean(on)}), refused: null}; }
+    catch (e) { network = {...network, refused: e, sent: true}; }
     repaint();
   }
   function networkRow() {
     if (!networkRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readNetwork());
-    const v = network.value, cause = network.refused ? codeWords(network.refused.split(':')[0]) : '';
-    if (!v) return formRow({title: t('Network access'), line: cause ? html`${t('Not read')} · ${cause}` : ''}); // reading: no switch until the owner answers (ST7)
+    const v = network.value, refused = network.refused ? refusedRow(network.refused, {sent: network.sent}) : '';
+    if (!v) return html`${formRow({title: t('Network access'), line: refused ? t('Not read') : ''})}${refused}`; // reading: no switch until the owner answers (ST7)
     // held for the whole process, the workspace's own choice decides nothing: the switch is held too, and says why (CT7)
     const held = v.decided_by === 'OPERATOR_OFFLINE_SWITCH';
-    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${unsettled(network.refused, t('Not set'))} · ${cause}` : say(held ? 'network_held' : 'network_for'), {disabled: held});
+    return html`${switchRow('networkAccess', v.network_allowed === true, t('Network access'), say(held ? 'network_held' : 'network_for'), {disabled: held})}${refused}`;
   }
   let usage = {value: null, error: null, read: false}, usageReading = null, usageTicket = 0, usageBusy = false;
   const repaintUsage = () => { if (app.page === 'settings') repaint(); };
@@ -85,7 +83,7 @@ const Settings = (() => {
       try {
         const value = await Data.readShared('/api/workspace/usage-reading', true);
         if (ticket === usageTicket) usage = {...usage, value, error: null};
-      } catch (error) { if (ticket === usageTicket) usage = {...usage, error}; }
+      } catch (error) { if (ticket === usageTicket) usage = {...usage, error, sent: false}; }
       finally { usageReading = null; repaintUsage(); }
     })();
     return usageReading;
@@ -96,7 +94,7 @@ const Settings = (() => {
     const {operation, ...payload} = request;
     usageBusy = true; ++usageTicket; repaintUsage();
     try { usage = {...usage, value: await Data.post(Data.route(operation), payload), error: null}; }
-    catch (error) { usage = {...usage, error}; }
+    catch (error) { usage = {...usage, error, sent: true}; }
     finally { usageBusy = false; repaintUsage(); }
   }
   const rereadUsage = () => usageReading ? usageReading.then(() => readUsage(true)) : readUsage(true);
@@ -104,9 +102,9 @@ const Settings = (() => {
   function usageRow() {
     if (!usage.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUsage());
     const title = t('Usage reading'), v = usage.value;
-    const failed = usage.error ? notRead(title, usage.error, '', btn(t('Read again'), 'usage-reading-read', '', 'button compact')) : '';
-    if (!['READ', 'OFF'].includes(v?.usage_reading)) return html`${failed}${formRow({title, line: t('Not read')})}`;
-    return html`${failed}${switchRow('usageReading', v.usage_reading === 'READ', title, t(v.detail), {disabled: usageBusy || !Data.offers(v.next_requests?.set?.operation)})}`;
+    const refused = usage.error ? refusedRow(usage.error, {sent: usage.sent, again: 'usage-reading-read'}) : '';
+    if (!['READ', 'OFF'].includes(v?.usage_reading)) return html`${formRow({title, line: t('Not read')})}${refused}`;
+    return html`${switchRow('usageReading', v.usage_reading === 'READ', title, t(v.detail), {disabled: usageBusy || !Data.offers(v.next_requests?.set?.operation)})}${refused}`;
   }
   const UPDATE_STATES = {DISABLED: '', ENABLED_SERVICE_LIFETIME: '', AUTOMATION_CHECK_FAILED: 'Its last check failed'};
   let update = {value: null, refused: '', read: false};
@@ -128,7 +126,7 @@ const Settings = (() => {
         await Data.afterOwn();
         const value = await Data.readShared('/api/research-update/automation', true);
         if (ticket === updateTicket) { update = {...update, value, refused: '', error: null}; }
-      } catch (e) { if (ticket === updateTicket) update = {...update, refused: String(e?.message || e), error: e}; }
+      } catch (e) { if (ticket === updateTicket) update = {...update, refused: String(e?.message || e), error: e, sent: false}; }
       finally { updateReading = null; repaint(); }
     })();
     return updateReading;
@@ -139,7 +137,7 @@ const Settings = (() => {
     const {operation, ...payload} = request;
     updateBusy = true; ++updateTicket; // an earlier GET cannot replace this person's answer
     try { update = {...update, value: await Data.post(Data.route(operation), payload), refused: '', error: null}; }
-    catch (e) { update = {...update, refused: String(e?.body?.failure_code || e?.message || e), error: e}; }
+    catch (e) { update = {...update, refused: String(e?.body?.failure_code || e?.message || e), error: e, sent: true}; }
     finally { updateBusy = false; repaint(); }
   }
   const rereadUpdate = () => updateReading ? updateReading.then(() => readUpdate(true)) : readUpdate(true);
@@ -157,8 +155,8 @@ const Settings = (() => {
     dailyUpdate();
     const v = update.value;
     const title = say('daily');
-    const failed = update.refused ? notRead(t('Daily research update'), update.error || update.refused, '', btn(t('Read again'), 'research-update-read', '', 'button compact')) : '';
-    if (!v) return failed || formRow({title, line: ''});
+    const refused = update.refused ? refusedRow(update.error || update.refused, {sent: update.sent, again: 'research-update-read'}) : '';
+    if (!v) return html`${formRow({title, line: ''})}${refused}`;
     // on is running (a check that failed is still on); a setting whose own strategies changed since reads off and is turned
     // on again. Only a strategy whose activation is ACTIVE runs forward.
     const forward = (v.runs_forward || []).filter((f) => f.status === 'ACTIVE'), on = ['ENABLED_SERVICE_LIFETIME', 'AUTOMATION_CHECK_FAILED'].includes(v.status);
@@ -168,7 +166,7 @@ const Settings = (() => {
     const words = forward.length ? [names, stands].filter(Boolean).join(' · ') : say('daily_held');
     // on, while a strategy it does not cover runs forward too: the Host offers `enable` for them all
     const covered = new Set(v.settings?.package_ids || []), added = on && v.next_requests?.enable ? forward.filter((f) => !covered.has(f.strategy_package_id)) : [];
-    return html`${failed}${switchRow('researchUpdate', on, title, words, {disabled: !way})}${added.length ? formRow({title: t('Also running forward'), line: added.map(nameOf).join(' · '), control: btn(t('Include them'), 'research-update-enable', '', 'button compact')}) : ''}`;
+    return html`${switchRow('researchUpdate', on, title, words, {disabled: !way})}${refused}${added.length ? formRow({title: t('Also running forward'), line: added.map(nameOf).join(' · '), control: btn(t('Include them'), 'research-update-enable', '', 'button compact')}) : ''}`;
   }
   /* A link to one row (`row=<control id>`, the preparation's refusal names the network switch): once the row
    * is drawn it is brought into view and focused, and the address lets the key go */
@@ -273,13 +271,12 @@ const Settings = (() => {
     return drawn(html`${refused}${unread}${taskRefusals}${stands(plainRow({name: impact, line: say(primary ? 'version_confirm' : 'version_kept')}), state, html`${notes}${primary}`)}${body}`);
   }
   function page() {
-    const tools = typeof ACTIONS['design-tools'] === 'function' ? formRow({title: t('Open Design tools'), action: 'design-tools'}) : '';
     const row = hashParams().get('row'), asked = ASKED[row];
     if (row && landed !== row) { landing = landed = row; if (!asked) replaceHash({row: ''}); }
     if (!row) landed = '';
     if (landing && typeof requestAnimationFrame === 'function') requestAnimationFrame(land);
     // each group is a section of the page, so an answer that arrives redraws its own and an open menu in another stays open
-    const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`, 'clock'], [say('workspace'), workspaceRow(), 'cube'], [say('look'), html`${look()}${tools}`, 'sun']].filter(Boolean);
+    const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`, 'clock'], [say('workspace'), workspaceRow(), 'cube'], [say('look'), look(), 'sun']].filter(Boolean);
     return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${rooms(groups.map(([title, rows, ic]) => plainRows(title, rows, {ic})))}`;
   }
   return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, told, updateState};

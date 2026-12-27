@@ -56,12 +56,12 @@ const LivePlugins = (() => {
   }
   const row = (p) => objectRow({state: STATE[p.state] || 'metadata', name: nameOf(p), to: {action: 'plugin-open', value: p.capability}}, {key: p.capability, word: codeWords(p.state), props: [codeWords(p.effect_mode), t(p.workspace ? 'Workspace' : 'Installed')]});
   function receipt(r) {
-    return panel(t('Receipt'), '', html`${kv([[t('Status'), codeWords(r.status)], [t('plugins.label.idempotency_key'), hashCell(r.idempotency_key)], [t('Run time'), durationText(r.wall_ms)], [t('Output'), html`<pre class="code-block">${JSON.stringify(r.output, null, 2)}</pre>`]], 'kv-columns')}${codeRef(t('plugins.label.receipt_json'), r)}`);
+    return panel(t('Receipt'), '', html`${kv([[t('Status'), codeWords(r.status)], [t('plugins.label.idempotency_key'), hashCell(r.idempotency_key)], [t('Run time'), durationText(r.wall_ms)], [t('Output'), html`<pre class="code-block">${JSON.stringify(r.output, null, 2)}</pre>`]], 'kv-columns')}`);
   }
   function page() {
     if (!pages.has(app.page)) return null;
     const id = addressed();
-    const top = html`${S.error ? notRead(t('plugins.label.not_read'), S.error, explain(String(S.error).split(':')[0]), btn(t('Read again'), 'plugins-refresh', '', 'button compact')) : ''}${S.refused ? notRead(t('plugins.label.run_refused'), S.refused, explainCode(S.refused)) : ''}`;
+    const top = html`${S.error ? notRead(t('plugins.label.not_read'), S.error, explainCode(S.error), btn(t('Read again'), 'plugins-refresh', '', 'button compact')) : ''}${S.refused ? notRead(t('plugins.label.run_refused'), S.refused, explainCode(S.refused)) : ''}`;
     if (!id) {
       const head = objectHead(t('plugins.label.title'), t('plugins.label.lede'), '');
       if (!S.body) return html`${head}${top}${S.error ? '' : skeleton('rows')}`;

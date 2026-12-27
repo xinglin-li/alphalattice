@@ -229,7 +229,7 @@ const Portfolio = (() => {
         if (e.key === 'Enter') {
           e.preventDefault();
           if (own) Inspect.openLens('observation');
-          else chartData();
+          else LiveViews.chartData();
         }
       });
       target.addEventListener('focus', () => show(own ? Inspect.observation : index));

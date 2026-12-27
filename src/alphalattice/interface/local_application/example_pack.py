@@ -15,6 +15,7 @@ import lzma
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import parse_qsl, urlsplit
@@ -104,7 +105,8 @@ def read_example(path: Path = PACK) -> ExamplePack:
 def example_site(pack: ExamplePack, built: Mapping[str, bytes]) -> dict[str, tuple[bytes, str]]:
     """Every file of the example by its relative path, with its media type: the built page
     (`workbench_assets.built_files`), its addresses made relative so that it stands in any folder,
-    and the pack's answers with the script that tells the page where each stands."""
+    and the pack's answers with the script that tells the page where each stands. Settings names
+    the release that shows the example, not the one it was recorded on."""
     addresses: dict[str, str] = json.loads(built["workbench-manifest.json"])
 
     def relative(name: str) -> str:
@@ -125,6 +127,10 @@ def example_site(pack: ExamplePack, built: Mapping[str, bytes]) -> dict[str, tup
         site[address.removeprefix("/")] = (body, TYPES[name])
     for name, body in pack.files.items():
         site[name] = (body, _HTML if name.endswith(".html") else _JSON)
+    for name in {name for key, name in pack.reads.items() if key.endswith(" /api/upgrade")}:
+        said = json.loads(pack.files[name])
+        said["installed"]["version"] = version("alphalattice")
+        site[name] = (json.dumps(said).encode(), _JSON)
     return site
 
 

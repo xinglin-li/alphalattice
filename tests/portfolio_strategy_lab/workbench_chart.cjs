@@ -19,7 +19,7 @@ function sheet(id){
 /* What the sheet beside a dot says while the dot has the focus. */
 function beside({attrs}){
   const tip={innerHTML:''},box={left:0,top:0,width:100,height:8},picture={dataset:{},style:{setProperty(){}},getBoundingClientRect:()=>box,querySelector:()=>tip,contains:()=>false};
-  Chart.focused({target:{closest:()=>({dataset:{action:attrs['data-action'],value:attrs['data-value']},closest:()=>picture,getBoundingClientRect:()=>box})}});return words(tip.innerHTML);
+  Chart.focused({target:{closest:()=>({dataset:{action:attrs['data-action'],value:attrs['data-value']},closest:(asked)=>asked==='[data-ui-style]'?null:picture,getBoundingClientRect:()=>box})}});return words(tip.innerHTML);
 }
 const level=(n,more={})=>Chart.lines('line-'+n,{label:'IC',draws:'level',days:days(n),lines:[{name:'IC',values:days(n).map((_,i)=>[0.1,0.4,0.2,0.2][i%4])}],tell:value=>value.toFixed(1),...more});
 
@@ -42,6 +42,8 @@ run('workbench_chart',async()=>{
     const markup=level(5,{calls:[{at:1,of:0,name:'0.4'}],since:{at:3,name:'01-04 below'},mark:{value:0.2,name:'mean 0.2'}});
     assert.deepEqual(called(markup),[['mean 0.2','over'],['01-04 below','before'],['0.4','over is-full'],['0.4','left is-least']]);
     assert.deepEqual(ended(markup).map(([name])=>name),['IC 0.1']);assert.equal(of(marked(markup,'plot-since')[0],'left'),'75.00%');
+    const peak=Chart.lines('peak',{label:'Price',draws:'level',days:days(31),lines:[{name:'Close',values:Array.from({length:31},(_,i)=>i===30?null:i===29?9:1)}],since:{at:30,name:'8-K/A'}});
+    assert.deepEqual(called(peak),[['8-K/A','after-foot']],'the dot a line ends in covers no letter of the day named at it');
   });
   await check('a price stands between its own lowest and highest, and stops where a day has none',async()=>{
     const markup=Chart.lines('price',{label:'Price',draws:'level',scaled:Chart.near,tell:value=>value.toFixed(1),days:days(5),lines:[{name:'Close',kind:'ours',values:[100,null,104,110,108]}]});
@@ -114,13 +116,29 @@ run('workbench_chart',async()=>{
     const twins=called(drawn([dot('a',2,1,'Alpha 2'),dot('b',2.004,1.01),dot('c',1.85,1),dot('d',2.15,1)]));assert.deepEqual(twins,[['needs 3','before'],['Alpha 2','over']],'a dot on the same spot takes no name its room');
     assert.ok(marked(drawn([dot('a',-2.1,1),dot('b',1,-0.52)]),'plot-spot').every(n=>parseFloat(of(n,'left'))>=0&&parseFloat(of(n,'top'))<=100),'none stands past an end, where the words are');
   });
-  await check('a pressed dot is drawn to the few it is near, which alone keep their names',async()=>{
-    const drawn=(c,rows)=>c.probe.Chart.points({label:'Risk',rows,x:{name:'Weight'},y:{name:'Risk'},same:'even'}),dot=(key,x,y,near={},told=key)=>({key,name:key,x,y,told,near,said:[]});
-    const rows=[dot('A',2,4,{B:0.8,C:0.5}),dot('B',1,3,{},''),dot('C',0.5,0.2,{},''),dot('D',1.9,1.9)],still=drawn(makeContext(),rows),c=makeContext({hash:'#page=overview&card=A'});c.probe.readRoute();const on=drawn(c,rows),names=markup=>[...new Set(called(markup).map(([name])=>name))].sort();
-    assert.deepEqual(names(still),['A','D']);assert.equal(marked(still,'plot-tie').length,0);
-    assert.notEqual(called(drawn(makeContext(),[dot('A',2,4),dot('Z',1.98,1.95)])).find(([name])=>name==='Z')?.[1],'right','a dot beside the line\u2019s end leaves its name free');
-    assert.deepEqual(marked(on,'plot-tie').map(n=>of(n,'--tie')).sort(),['0.5','0.8']);assert.deepEqual(names(on),['A','B','C']);
-    assert.deepEqual(marked(on,'plot-spot').filter(n=>hasClass(n,'is-faded')).map(n=>n.attrs['data-value']),['D']);
+  await check('a pressed dot says more of itself alone, and the others stand as they did',async()=>{
+    const {Chart}=makeContext().probe,said=(share,weight)=>[['Weight',weight],['Risk share',share]],dot=(key,x,y,told=key)=>({key,name:key,x,y,told,lifts:Chart.lifts(key,said(y+'%',x+'%')),said:said(y+'%',x+'%')});
+    const drawn=(rows,at='')=>{const c=makeContext(at?{hash:'#page=overview&card='+at}:{});if(at)c.probe.readRoute();return c.probe.Chart.points({label:'Risk',rows,x:{name:'Weight'},y:{name:'Risk'},same:'even'});};
+    const rows=[dot('A',2,4),dot('B',1,3,''),dot('C',0.5,0.2,''),dot('D',1.9,1.9)],still=called(drawn(rows)),spots=markup=>marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],of(n,'left'),of(n,'top')]);
+    assert.deepEqual([...new Set(still.map(([name])=>name))].sort(),['A','D']);
+    for(const key of ['A','B']) {
+      const on=drawn(rows,key),names=called(on),own=names.filter(([name])=>name.startsWith(key+' '));
+      assert.ok(own.length&&own.every(([name])=>name.includes(rows.find(x=>x.key===key).y+'%')&&name.includes(rows.find(x=>x.key===key).x+'%')),'its name with its two figures: '+JSON.stringify(names));
+      assert.deepEqual(names.filter(one=>!own.includes(one)),still.filter(([name])=>name!==key),'every other name stands where it stood');assert.deepEqual(spots(on),spots(drawn(rows)));
+      assert.ok(!String(on).includes('plot-tie')&&!marked(on,'plot-spot').some(n=>hasClass(n,'is-faded')),'no line leads to another');
+    }
+    assert.deepEqual(called(drawn([dot('A',2,4),{...dot('B',1,3),lifts:undefined}],'B')).map(([name])=>name).sort(),['A','B'],'one with nothing more to say keeps its name');
+    assert.notEqual(called(drawn([dot('A',2,4),dot('Z',1.98,1.95)])).find(([name])=>name==='Z')?.[1],'right','a dot beside the line\u2019s end leaves its name free');
+    const floor=[dot('A',2,4),dot('F',1,0.2),...[0.2,0.45].flatMap((y,j)=>[0.6,0.7,0.8,0.9,1.1,1.2,1.3,1.4].map((x,i)=>dot(`N${j}${i}`,x,y,'')))],low=called(drawn(floor,'F')).filter(([name])=>name.startsWith('F '));
+    assert.ok(low.length&&low.every(([,side])=>!side.startsWith('under')),'a name at the foot of the picture stands clear of its axis words: '+JSON.stringify(low));
+  });
+  await check('the sheet of a dot waits until its picture has its place, for a press draws it again',async()=>{
+    const {Chart}=makeContext().probe,rect=(left,top,width,height)=>()=>({left,top,width,height}),set={};
+    Chart.points({label:'Risk',rows:[{key:'A',name:'A',x:2,y:4,told:'A',said:[['Weight','2%']]}],x:{name:'Weight'},y:{name:'Risk'}});
+    const sheet={},picture={dataset:{},style:{setProperty:(name,value)=>{set[name]=value;}},getBoundingClientRect:rect(10,10,400,200),querySelector:()=>sheet,contains:()=>true};let placed=false;
+    const dot={dataset:{action:'card',value:'A'},getBoundingClientRect:rect(300,60,24,24),closest:(asked)=>asked==='[data-ui-style]'?(placed?null:picture):asked.includes('.plot-spot')?dot:picture};
+    Chart.focused({target:dot});assert.deepEqual([picture.dataset.at,set],[undefined,{}],'not measured where it does not stand yet');
+    placed=true;Chart.focused({target:dot});assert.deepEqual([picture.dataset.at,picture.dataset.side,set['--plot-at'],set['--dot-at']],['A','before','302px','62px']);assert.ok(String(sheet.innerHTML).includes('Weight'));
   });
   await check('the same story at several times has one scale, each picture as high as its own lines reach down, and its lines are named once',async()=>{
     const one=(key,ours,index,on=false)=>({key,name:key,on,days:days(3),lines:[{kind:'index',name:'S&P 500',values:index},{kind:'ours',name:'Ours',values:ours}]});

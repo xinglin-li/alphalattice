@@ -26,7 +26,7 @@ run('workbench_book_risk',async()=>{
   });
   await check('each part has its answer in its first line and its own picture under it',async()=>{
     const r=reader(),markup=await r.open(),nodes=markupNodes(markup),leads=(part,value,key,slots)=>assert.ok(card(markup,part).includes(value+' '+r.say(key,slots)),card(markup,part));
-    leads('companies','100%','companies_note',{weight:'90%'});assert.equal(nodes.filter(n=>hasClass(n,'plot-spot')&&n.attrs['data-value']).length,3,'a dot a company');
+    leads('companies','100%','companies_note',{weight:'90%'});assert.equal(nodes.filter(n=>hasClass(n,'plot-spot')&&n.attrs['data-value']).length,3,'a dot a company');assert.ok(!markup.includes(r.say('closest'))&&!markup.includes('plot-tie'),'who moves with whom is no part of this picture');
     leads('sectors','70%','sectors_note',{sector:'Technology',weight:'50%'});assert.ok(card(markup,'sectors').includes('+20.0'));
     const together=card(markup,'groups');assert.ok(together.includes('72%')&&together.includes('0.57'),together);assert.equal((together.match(/Technology/g)||[]).length,1,'a Sector with less than a fifth of a group is not named under it');assert.ok(!together.includes('0.60'),'two that move together are no group');
     const falls=card(markup,'falls');leads('falls','\u221237.8%','falls_note',{span:r.say('falls_2020')});assert.ok(falls.includes(r.say('falls_worst')),falls);assert.ok(falls.includes(r.say('falls_priced',{names:'NEW 10.0%'})),'who had no price then, with its weight: '+falls);assert.equal(nodes.filter(n=>hasClass(n,'plot-line')).length,4);

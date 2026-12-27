@@ -41,7 +41,8 @@
 :is(.at-over-right, .at-under-right) { left: calc(50% - var(--plot-spot) / 2 - var(--space-05)); }
 /* A name keeps its ground where something is drawn behind it. */
 .plot-called { text-shadow: 1px 0 var(--sheet), -1px 0 var(--sheet), 0 1px var(--sheet), 0 -1px var(--sheet); }
-:is(.plot-called, .page-axis > span).is-full, .page-axis > .is-some { display: none; }
+:is(.plot-called, .page-axis > span).is-full, .page-axis > :is(.is-some, .is-half) { display: none; }
+@container picture (width >= 420px) { .page-axis > .is-half { display: block; } }
 /* ---- the lines behind: one can hardly see them, and they stand where two scales are read together ---- */
 .plot-rules { position: absolute; inset: 0; pointer-events: none; }
 .plot-rules > * { position: absolute; }
@@ -109,15 +110,13 @@ body[data-page] .plot-bar { position: absolute; inset-block: 0; min-height: 0; p
 /* ---- a dot stands for one thing, with the card's colour round it; the rest is light, and a colour is for what to look at ---- */
 .plot-way { stroke: var(--rest-bar); }
 .plot-way.is-on { stroke: var(--line-ink); stroke-width: var(--plot-line); }
-.plot-tie { stroke: var(--line-ink); stroke-width: max(1px, calc((var(--tie) - .4) * 2 * var(--plot-end))); }
 .plot-level { stroke: var(--muted); stroke-dasharray: var(--plot-dash) var(--plot-dash); }
 body[data-page] .plot-spot { position: absolute; display: grid; place-items: center; width: var(--plot-press); height: var(--plot-press); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; overflow: visible; transform: translate(-50%, -50%); }
 .plot-spot::before { content: ""; width: var(--plot-spot); height: var(--plot-spot); border-radius: 50%; outline: var(--space-05) solid var(--sheet); background: var(--dot-ink, var(--rest-bar)); }
 .plot-spot:is(.is-lead, .is-ours, .is-line) { --dot-ink: var(--line-ink); }
 .plot-spot.is-inked > .plot-called { color: var(--text); }
-.plot-spot.is-near { --dot-ink: var(--rest-ink); }
 .plot-spot.is-watch { --dot-ink: var(--watch-ink); }
-.plot-spot:is(.is-lead, .is-watch, .is-near) { z-index: var(--layer-raised); }
+.plot-spot:is(.is-lead, .is-watch) { z-index: var(--layer-raised); }
 .plot-spot:is(.is-on, :hover, :focus-visible) { z-index: var(--layer-sticky); }
 .plot-spot:is(.is-on, :hover, :focus-visible)::before { width: var(--plot-spot-on); height: var(--plot-spot-on); }
 .is-still .plot-spot { width: var(--lane-step); height: var(--lane-step); }

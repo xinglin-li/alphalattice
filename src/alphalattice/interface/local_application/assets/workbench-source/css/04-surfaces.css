@@ -20,6 +20,8 @@
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading], .banner > .grow, .review-banner-words) > * + :is(.button, .text-btn, .flow, .ui-segments, .actions) { margin-top: var(--stack-control); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(* + :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states), :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states) + *) { margin-top: var(--stack-box); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(h2, h3, h4, .panel-head) { margin-top: var(--stack-heading); }
+/* A part that opens with a heading takes the heading's step: what is seen under its neighbour is the heading. */
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(section, div):not([data-box], [data-stack-box], .panel, .subpanel):has(> :is(h2, h3, h4, .panel-head):first-child) { margin-top: var(--stack-heading); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(h2, h3, h4) + * { margin-top: var(--stack-text); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(.group-head, .panel-head, .table-toolbar, .form-label) + * { margin-top: 0; }
 /* A figure's owner marks a caption beside a box or compound field. The marker describes
@@ -69,7 +71,7 @@ figure[data-stack-caption] { row-gap: var(--stack-box); }
   border-top: 1px solid var(--line);
 }
 .form-box > :not(.form-row) {
-  padding: var(--space-3) 0;
+  padding: var(--space-3) var(--box-side, 0);
 }
 .form-row {
   display: flex;
@@ -77,7 +79,7 @@ figure[data-stack-caption] { row-gap: var(--stack-box); }
   gap: var(--space-4);
   width: 100%;
   min-height: var(--form-row-height);
-  padding: var(--space-2) 0;
+  padding: var(--box-over, var(--space-2)) var(--box-side, 0);
   font-size: var(--style-text-size);
   line-height: var(--style-text-leading);
   color: var(--text);
@@ -594,8 +596,12 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
   overflow-wrap: anywhere;
 }
 .banner .refusal-code { color: var(--muted); }
-.refusal-more { margin-top: var(--space-1); padding: 0; border: 0; }
-.refusal-more .refusal-code { display: block; margin: var(--space-2) 0; user-select: all; }
+.refusal-more { margin-top: var(--space-1); }
+/* What a row's own control was refused, under that row and part of it: no line between the two. */
+:is(.form-box, .plain-box) > .form-refused { display: flex; align-items: flex-start; gap: var(--space-2); border-top: 0; padding: 0 var(--box-side, 0) var(--space-3); color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+.form-refused > .icon { flex: none; width: var(--icon-size); height: var(--style-text-leading); color: var(--warning); }
+.form-refused > div { min-width: 0; }
+.refusal-more .refusal-code { display: block; margin: var(--space-2) 0 var(--space-3); user-select: all; }
 .grid-2,
 .split {
   gap: var(--space-5);
@@ -982,11 +988,15 @@ body[data-page] #main [data-box] {
   border-radius: 0;
   box-shadow: none;
 }
+/* One that draws its line has room inside it, for whatever rows it holds; on the sheet, where it draws none, words start on the sheet's own. */
 body[data-page] [data-box] {
+  --box-side: var(--space-4);
+  --box-over: var(--space-3);
   background: var(--sheet);
   border: 1px solid var(--line);
   border-radius: var(--radius-block);
 }
+body[data-page] #main [data-box] { --box-side: initial; --box-over: initial; }
 body[data-page] #main .panel:not([data-box]) {
   background: transparent;
   border: 0;

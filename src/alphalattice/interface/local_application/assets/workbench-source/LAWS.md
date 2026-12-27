@@ -92,11 +92,12 @@ end, with what they came to, and three or more in one legend, where a name point
 points straight, for nothing was measured between two of them, and what is no sequence is bars, never a line. A dashed line
 has its name inside, at its right end or where the fewest marks cross it, and one that rises has it where it ends, as a line
 has. The scale at the left has the room its widest word takes, the same in two pictures over one another, and days of several
-years are said by the year. Nothing is drawn behind lines and bars; only where two scales are read together do the faintest lines stand at each step.
+years are said by the year; the words of one axis stand 8 px apart or more, so a narrow picture shows fewer. Nothing is drawn behind lines and bars; only where two scales are read together do the faintest lines stand at each step.
 A line is 2 px wide, one drawn over bars has the card's colour at its edges, a dot for one thing is 8 px with that colour round it, and no name
 covers a dot, another name or the edge: one without room is left to the pointer. What the pointer says stands on the sheet's own
 ground, so that nothing shows through it; where a mark leads somewhere, its last line is the way there in a blue word, a press on
-the mark goes there too, and it holds still while the pointer is on it.
+the mark goes there too, and it holds still while the pointer is on it. A chart answers one question: a press on a mark shows more
+of that mark, its name with its figures, and never another relation; every other mark and name stays as it stood.
 
 *Held by:* `Board.card`, `box_material_census`, `workbench_chart.cjs` (each form, where its names stand and what the pointer
 reads), `workbench_today.cjs` (each number of the day stands once).
@@ -104,11 +105,14 @@ reads), `workbench_today.cjs` (each number of the day stands once).
 **MA4. Containment depth.**
 
 *Source:* classic: Gestalt common region\
-*Adapted:* Two depths: the sheet, and what floats over it. A box that draws an edge keeps insets of at least 8 px horizontally and 4 px vertically.
+*Adapted:* Two depths: the sheet, and what floats over it.
 
-A box never contains another card, and its contents never spill or clip.
+A box never contains another card, and its contents never spill or clip. What stands in one that draws a line or a ground of its
+own, on a page, in a dialog, a pane or a menu, is 16 px off its left and right lines and 12 off the ones over and under. The
+shared rule gives that room, never the page that fills the box, and a box on the sheet that draws nothing has none. What the
+pointer says is a label, 8 and 4. A table's and a picture's edges are their own, and a row on its own ground is no box.
 
-*Held by:* `box_inset_census`, `control_spill_census`, `clip_census`,
+*Held by:* `box_inset_census` (its measure planted in `workbench_stack_census.cjs`), `control_spill_census`, `clip_census`,
 `test_workbench_readback.py::test_collection_box_census_reads_decision_ancestry_in_the_pinned_browser`
 (direct, wrapped, closed-fold and floating-reader ancestry).
 
@@ -174,7 +178,8 @@ before squeezing explanations, and short labels keep their natural measure.
 
 Headings attach to their content; no spacing classes exist. The shared stack and census
 measure visible neighbours through wrappers and grid columns; templates, scripts, styles and
-hidden children add no step. The page's own heading keeps the heading's step below a line that stands
+hidden children add no step. A part that opens with a heading takes the heading's step, as the
+heading alone would. The page's own heading keeps the heading's step below a line that stands
 under the top row, such as the strip in which the example says what it is; without one it stands close
 under the way back. A heading of the side is one of its rows and has a row's height for its room. No
 words stand over others.
@@ -597,9 +602,10 @@ substance. The row action stays in its fixed rightmost column.
 
 Headers align with columns and reveal their sort glyph on hover or when sorted. Cells hold
 words and figures, the chip of a kind, and beside a figure its bar, from one line that stands for nothing.
-A row that can be ticked shows its box in the place of its dot, and in its colour once it is.
+A row that can be ticked shows its box in the place of its dot, and in its colour once it is. A figure is never cut: its column
+takes the figure's width, and the name beside it gives way first. What is said under the rows starts where the first column's words do.
 
-*Held by:* `component.rows`, `table_census`.
+*Held by:* `component.rows`, `table_census`, `stack_census` (a figure whole, the words under the rows, the words of an axis).
 
 **FT5. Horizontal overflow.**
 

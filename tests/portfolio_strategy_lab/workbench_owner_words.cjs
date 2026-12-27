@@ -29,6 +29,10 @@ for(const [id,...values] of [['retrieval.legacy_canary_rebuild','2026-12-23','8'
   const said=forms.en.replace(/\{\w+\}/g,()=>values[i++]);w.I18N.set('zh-CN');const zh=String(w.t(said));w.I18N.set('en');assert.equal(String(w.t(said)),said);
   assert.ok(/[\u3400-\u9fff]/.test(zh)&&zh!==said,id+': '+zh);for(const value of values.filter(v=>/\d/.test(v)))assert.ok(zh.includes(value),id+' keeps '+value+': '+zh);
 }
+// Where the word that fills a place is Chinese and so is the word beside it, no space stands between them; beside a Latin word or a figure it does.
+w.I18N.set('zh-CN');
+for(const [id,slots,shown] of [['workbench.board.monthly_of',{name:'等权基准'},'等权基准为月末值'],['workbench.board.monthly_of',{name:'标普 500'},'标普 500 为月末值'],['workbench.board.monthly_alone',{name:'以 100 为起点'},'月末值，以 100 为起点'],['workbench.page.review_reviewed',{date:'18 小时前'},'18 小时前复核'],['workbench.page.review_reviewed',{date:'12-28'},'12-28 复核']])assert.equal(w.t(id,slots),shown);
+w.I18N.set('en');assert.equal(w.t('workbench.board.monthly_of',{name:'S&P 500'}),'S&P 500 at month ends');
 // A sentence whose slot holds a fragment stays a fragment: its tags compose, its own words are escaped.
 for(const locale of ['en','zh-CN']) {
   w.I18N.set(locale);

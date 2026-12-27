@@ -12,7 +12,11 @@ from collections.abc import Collection, Iterator
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
-from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.capabilities.domain_contracts.domain.errors import (
+    DomainValidationError,
+    WorkspaceSecurityError,
+)
+from alphalattice.capabilities.domain_contracts.domain.serialization import strict_json_loads
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
@@ -81,7 +85,8 @@ def is_what_it_is_called(
     """Whether the bytes captured of a file, with their digest, have the identity its name gives,
     and that what names it gives. One with another name too may be changed from there, so of those
     a backup takes only such a body: the product's own stores share it and never rewrite it. A
-    record is called by the hash of what it says beside that hash, any other body by its bytes'."""
+    record is called by the hash of what it says beside that hash, and says each thing once; any
+    other body is called by its bytes'."""
     called = blake3_from_filename(Path(path).stem)
     if called is None or (
         named is not None
@@ -91,8 +96,8 @@ def is_what_it_is_called(
     if digest == called:
         return True
     try:
-        said = json.loads(body)
-    except ValueError:
+        said = strict_json_loads(bytes(body))
+    except DomainValidationError:
         return False
     return isinstance(said, dict) and any(
         value == called

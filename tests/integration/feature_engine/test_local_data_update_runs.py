@@ -1056,6 +1056,9 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
             )
             ruled = _json(live, "/api/workspace/data-issues")
             assert all(row["settled_by_rule"] for row in ruled["recorded_decisions"])
+            for row in ruled["recorded_decisions"]:
+                assert list(row["companies"]) == list(row["subjects"].values()), "named"
+                assert row["sessions"], "the days whose prices were asked of"
             assert ruled["left_out"] == [], "a kept move changed nobody's result"
             assert ruled["issues"] == [], ruled["issues"]
             disclosed = ruled["decided_by_rule"]

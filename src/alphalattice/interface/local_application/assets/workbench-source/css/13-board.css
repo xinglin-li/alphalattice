@@ -31,7 +31,7 @@ html body[data-page] #main .page-asked { flex: 1 1 0; min-width: 0; max-width: n
 /* A strip of figures, two lines high: each its name, and under it its value with what it is held against beside it, or under it where
    the two have no room on one line; a hairline between two. Each is as wide as its words ask. */
 .page-strip { display: flex; margin: 0; padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
-.page-stat { flex: 1 1 auto; min-width: min-content; padding: var(--space-2) var(--space-4); border-left: 1px solid var(--line); }
+.page-stat { flex: 1 1 auto; min-width: min-content; padding: var(--space-3) var(--space-4); border-left: 1px solid var(--line); }
 .page-stat:first-child { padding-left: 0; border-left: 0; }
 .page-stat > dt, .page-stat-note { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .page-stat > dt { white-space: nowrap; }

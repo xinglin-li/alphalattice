@@ -107,7 +107,7 @@ const LiveViews = (() => {
     const rows = [[t('Kind'), t(row.kind)], [t('State'), codeWords(row.raw.status)], ...(row.raw.kind === 'INSTALLED_RESULT' && row.raw.strategy_package_id ? [[t('Strategy package'), coded(row.raw.strategy_package_id)]] : []), [t('Research input'), row.input ? html`${row.input} · ${cutoffText(row)}` : ''], [t('Recorded'), row.raw.recorded_at ? when(row.raw.recorded_at) : ''], [t('Holdings session'), row.holdingsSession || ''], [t('Declared interval'), row.interval || '']].filter(([, v]) => v);
     const note = row.raw.kind === 'INSTALLED_RESULT' ? t('An installed result is the replay of an installed strategy package through the Portfolio application, not an authored study: it has no declaration to continue and no candidate source. The original product reads it; the workbench keeps its reference.') : t('Metadata discovery is not artifact verification; the exact object is read through the Agent tool\'s readback.');
     const ways = html`<div class="flow">${row.raw.status === 'SUCCEEDED' && row.raw.kind.endsWith('-development') ? btn(t('Continue as a new draft'), 'research-continue', row.task_id, 'button primary') : ''}${btn(t('Copy reference'), 'history-copy', id, 'button compact')}</div>`;
-    Window.openInspector({mode: 'object', readHeader: () => { const current = Data.history().find(x => x.id === id) || row; return {title: savedName(current), kind: t('Saved object')}; }, title: name, kind: t('Saved object'), by: ['history-open', id], body: html`<section class="inspector-section">${kv(rows, 'side-props')}<p class="caption">${note}</p>${ways}${codeRef(t('Exact reference'), id, 'text')}</section>`});
+    Window.openInspector({mode: 'object', readHeader: () => { const current = Data.history().find(x => x.id === id) || row; return {title: savedName(current), kind: t('Saved object')}; }, title: name, kind: t('Saved object'), by: ['history-open', id], body: html`<section class="inspector-section">${kv(rows, 'side-props')}<p class="caption">${note}</p>${ways}</section>`});
   }
   /* Exact owner Committee context and retained collaboration references; never a recency guess. */
   function collaborationRows(...refs) {
@@ -116,16 +116,11 @@ const LiveViews = (() => {
     if (!named.length) return [{icon: 'team', label: t('Team session'), value: t('none names this object')}];
     return named.map((s) => ({icon: 'team', label: t(s.committee ? 'Committee' : 'Team session'), value: html`<span><span class="mono">${LiveTeam.sessionLabel(s.id)}</span>${(s.roles || []).length ? html` · ${s.roles.map(LiveTeam.roleName).join(', ')}` : ''}${s.committee ? html` · ${codeWords(s.committee.verdict?.outcome || s.committee.stage)}` : html` · ${countText(s.entries, '{n} exchange', '{n} exchanges')}`}</span>`, ...(s.committee ? {to: {page: 'team-committee', extra: {team: s.id, committee: s.committee.update_task_id}}} : {action: {name: 'team-open', value: s.id}}), note: s.name ? html`<span class="owner-text line-cut" data-tip="@overflow">${s.name}</span>` : ''}));
   }
-  /* The workspace chooser of the template: the workspace this service opened, and the two ways
-   * to another one -- an empty folder the product is started on (its first page prepares it),
-   * or an existing one, opened the same way. This service holds one workspace; nothing here
-   * copies, migrates or switches one behind the reader's back. Facts come from the session. */
+  /* Another workspace is the agent's to make or to open, on a service of its own: what comes of it, and the sentence that has it done. What
+   * is copied holds the command too, which a person has no use for. */
   function workspaceDialog(view = 'create') {
-    const prep = Data.preparation();
-    const unprepared = Boolean(prep) && !prep.inputs?.length;
-    const command = Data.workspaceFacts()?.workspace_serve_command;
-    const how = (kind) => formGroup(t('Start the service'), html`${command ? formRow({title: t('Command'), line: command, control: btn(t('Copy command'), 'copy-text', command, 'button compact'), cls: 'form-row-mono'}) : ''}${formRow({title: t('What happens'), line: t(kind === 'create' ? 'Choose an empty folder and start the product on it. The service writes the workspace manifest there, and its first page offers the preparation: sources are captured, a Panel is built and one input version is published, each step after your confirmation.' : 'Start the product on the folder that holds the workspace. The service verifies its manifest and opens it; nothing is migrated or rewritten.')})}${command ? formRow({title: t('Then'), line: t('host.workspace_launch.next')}) : ''}${unprepared && kind === 'create' ? formRow({title: t('This workspace itself is not prepared yet; its preparation is one page away.'), control: link(t('Prepare this workspace'), 'overview', 'button compact')}) : ''}`);
-    openDialog(t('Workspace · local'), t(view === 'create' ? 'Create a workspace' : 'Open an existing workspace'), how(view), '', false, () => workspaceDialog(view));
+    const way = view === 'create' ? 'new' : 'open', ask = t(`workbench.page.settings_${way}_ask`), command = Data.workspaceFacts()?.workspace_serve_command;
+    openDialog(t('Workspace · local'), t(view === 'create' ? 'Create a workspace' : 'Open an existing workspace'), html`<p>${t(`workbench.page.settings_${way}_does`)}</p>${toAsk(ask, [ask, command].filter(Boolean).join('\n'))}`, '', false, () => workspaceDialog(view));
   }
   /* The object language: the one name of a thing wherever it appears -- its kind and
    * its subject -- and its truth (the owners' disclaimer) beside the name, never inside it. A
@@ -525,7 +520,7 @@ const LiveViews = (() => {
       ...collaboration,
     ];
     const limits = (raw.limitations || []).length ? html`<div class="card-list">${(raw.limitations || []).map((v) => objectRow({lead: statusDot('metadata', t('Recorded limitation')), name: typeof v === 'string' ? coded(v) : html`<span class="mono">${JSON.stringify(v)}</span>`, cls: 'limit-row'}))}</div>` : '';
-    return [{title: t('Sources'), body: kv(sourceRows(rows))}, limits ? {title: t('Recorded limitations'), body: limits} : null, {title: t('This study'), body: facts}, {title: t('Sources and continuation'), body: sources}, {title: t('Documents'), body: codeRef(t('Read the exact declaration (JSON)'), doc)}].filter(Boolean); // the book's declaration as a document, as the studies' Facts carry theirs
+    return [{title: t('Sources'), body: kv(sourceRows(rows))}, limits ? {title: t('Recorded limitations'), body: limits} : null, {title: t('This study'), body: facts}, {title: t('Sources and continuation'), body: sources}].filter(Boolean);
   }
   /* Reports already attached to, and reviews already published for, this exact book. Nothing is
    * attached, refreshed or reviewed from here; absence is stated, never filled in. */

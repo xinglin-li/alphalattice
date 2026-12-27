@@ -15,6 +15,7 @@ const LiveToday = (() => {
     return I18N.zh ? [`${year} 年 `, `${month} 月 ${date} 日 ${weekday}`, ''] : [`${weekday}, `, `${at.toLocaleDateString('en-US', {month: 'short', timeZone: 'UTC'})} ${date}`, `, ${year}`];
   }
   const dayOnly = (iso) => (iso ? dayWords(String(iso).slice(0, 10))[1].replace(/ 周\S+$/, '') : ''); // the day alone, without its weekday
+  const wholeDay = (iso) => { const [year, day, after] = dayWords(String(iso).slice(0, 10)); return I18N.zh ? `${year}${day.replace(/ 周\S+$/, '')}` : day + after; }; // with its year
   /* What a day still waits for: a review nobody has begun is only pending. */
   const unfinished = (v) => say(v.review === 'COMMITTEE_OPEN' ? 'committee_open' : v.review_begun === false ? 'review_pending' : 'review_unfinished');
   /* One state for the date, the most useful one: what the day came to. A review stands for its day however many hours pass;
@@ -201,5 +202,5 @@ const LiveToday = (() => {
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };
-  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, bySector, heaviest, besideList, largest, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
+  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, bySector, heaviest, besideList, largest, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, wholeDay, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
 })();

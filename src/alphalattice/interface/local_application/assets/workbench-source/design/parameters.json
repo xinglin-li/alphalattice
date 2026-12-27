@@ -1592,7 +1592,7 @@
     "rest-ink": {
      "light": "#939393",
      "dark": "#969a99",
-     "about": "what the one series is read against, and a dot that comes near"
+     "about": "what the one series is read against"
     },
     "rest-bar": {
      "light": "#d0d0d0",
@@ -1877,6 +1877,9 @@
   }
  },
  "arguments": {
+  "box-side": "the room a box that draws its line has left and right of the rows in it; on the sheet, where it draws none, none (04-surfaces.css)",
+  "box-over": "the room a box that draws its line has over and under each row in it (04-surfaces.css)",
+  "table-edge": "how far from a table's left edge its first column's words start, where the words under its rows start too (14-table.css)",
   "move-from": "where a row's move starts on its scale (board.js)",
   "move-span": "how long a row's move is on its scale (board.js)",
   "move-was": "a weight before, on its row's scale (board.js)",
@@ -1918,7 +1921,6 @@
   "plot-slot": "how wide a bar's place is, as a share of the picture's width; nothing under a line (chart.js)",
   "plot-ends": "the room at a picture's right end, for the names that stand there (chart.js)",
   "inward": "how far a name on a dashed line stands in from its right end, as a share of the line (chart.js)",
-  "tie": "how near the pressed dot is to the one its line leads to, from 0 to 1 (chart.js)",
   "dot-at": "how high a line stands at that place, as a share of its field's height from the top (chart.js)",
   "bar-from": "where a bar starts, as a share of its field's height from the top (chart.js)",
   "bar-high": "how high it stands, as a share of the same (chart.js)",

@@ -57,6 +57,7 @@ def company_names(workspace: Path, registry: SecIssuerRegistrySnapshot | None) -
         if not item["source_memberships"]:
             continue
         symbol, label = str(item["symbol"]), str(item["source_memberships"][0]["company_name"])
+        label = re.sub(r"(?<=\w)\(", " (", label)  # a source writes "Alphabet(Class A)"
         # The registry writes a share class behind a hyphen, the universe behind a full stop.
         filing = filed.get(symbol) or filed.get(symbol.replace(".", "-"))
         stands = filing is None or same_company(label, filing)

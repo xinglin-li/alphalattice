@@ -67,8 +67,9 @@ const LiveCompany = (() => {
     {key: 'seat', word: say('seat'), say: (one) => review(SEAT[one.member]), width: 'date'}, {key: 'stance', word: say('stance'), say: (one) => Board.state(MARK[one.position] || 'none', review('did_' + String(one.position || 'stance').toLowerCase())), width: 'state'}, {key: 'point', word: say('point'), say: (one) => one.words}]}) : '';
 
   /* How a row's price went over its last days: its line, and what it came to where that is `told`; the example has no day's price,
-   * and says what it came to over 5 days and over them all (`changes`). */
+   * and says what it came to over them all, where it is told over 5 days too (`changes`). */
   function lately(x, told = false) {
+    if (x.changes?.length && !told) return toned(signedShare(x.changes.at(-1)[1]));
     if (x.changes?.length) return html`${x.changes.map(([n, came], i) => html`${i ? ' \u00b7 ' : ''}<small>${t('workbench.page.strategies_days', {n: count(n)})}</small> ${toned(signedShare(came))}`)}`;
     const close = (x.close || []).filter(Number.isFinite);
     return close.length > 1 ? html`${Chart.spark(x.close)}${told ? toned(signedShare(close.at(-1) / close[0] - 1)) : ''}` : '';

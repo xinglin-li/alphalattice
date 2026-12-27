@@ -392,13 +392,13 @@ body[data-page] .panel-arrows > .icon-btn:disabled { background: none; color: va
 /* One of its parts, in a card: a head of one height, which folds it, and what it holds under a line; a table goes to its edges. */
 .panel-section { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-block); }
 .part-head { display: flex; align-items: center; gap: var(--space-3); height: var(--part-head); }
-html body[data-page] :is(#main, #inspector) .part-head > h3 { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; margin: 0; padding-left: calc(var(--space-3) + var(--icon-size) + var(--space-2)); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
+html body[data-page] :is(#main, #inspector) .part-head > h3 { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; margin: 0; padding-left: calc(var(--space-4) + var(--icon-size) + var(--space-2)); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
 html body[data-page] :is(#main, #inspector) .part-head > h3:has(> .part-fold) { padding-left: 0; }
-.part-fold { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; padding: 0 var(--space-3); border-radius: var(--radius-block); color: var(--text); font: inherit; text-align: left; }
+.part-fold { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-block); color: var(--text); font: inherit; text-align: left; }
 .part-fold > .icon { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--muted); transition: transform var(--dur-1) var(--curve-move); }
 .part-fold[aria-expanded="false"] > .icon { transform: rotate(-90deg); }
 .part-fold:hover > .icon { color: var(--text); }
-.part-head > .page-tools { padding-right: var(--space-3); }
+.part-head > .page-tools { padding-right: var(--space-4); }
 .part-fold > span:not(.part-said) { flex: none; }
 .part-fold > .part-said { overflow: hidden; min-width: 0; margin-left: var(--space-2); color: var(--muted); font-weight: var(--weight-body); text-overflow: ellipsis; white-space: nowrap; }
 .part-fold > .part-said > b { color: var(--text); font-weight: var(--weight-strong); }

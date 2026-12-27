@@ -39,11 +39,11 @@ const Panel = (() => {
     const head = headOf(thing, key), body = beside(thing.body, thing.aside), markup = markupOf([key, head.title, head.lead, head.facts, head.tools, head.under, body]);
     if (open && markup === drawn) return;
     drawn = markup;
-    if (open && Window.openedBy('card', key)) { Window.redrawInspector(head, body); Board.markCut(); return; }
+    if (open && Window.openedBy('card', key)) { Window.redrawInspector(head, body); Board.markCut(); DataTable.fit(); return; }
     const closed = () => { drawn = ''; if (now?.page === app.page && named(at) === key) { replaceHash({[at]: '', part: ''}); patchMain(); } };
     Window.openInspector({mode: 'thing', ...head, body, by: ['card', key], onClose: closed});
     Inspect.viewed(document.querySelector('#inspector h2')?.firstChild?.textContent.trim());
-    Board.markCut();
+    Board.markCut(); DataTable.fit();
     if (from) document.querySelector(`#inspector [data-action="panel-step"][data-value="${from}"]`)?.focus({preventScroll: true});
     from = '';
   }

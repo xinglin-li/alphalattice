@@ -96,7 +96,7 @@ const LiveTries = (() => {
       {key: 'state', word: say('ended'), width: 'state', say: stateOf, by: (x) => -ORDER.indexOf(kindOf(x))},
       {key: 'excess', word: say('excess'), width: 'figures', say: Researches.excess, by: (x) => Researches.excessOf(x)?.part},
       {key: 't', word: say('t'), width: 'number', say: (x) => fmt(scoreOf(x).score, 2), by: (x) => scoreOf(x).score},
-      {key: 'fall', word: say('fall'), width: 'number', least: 1, say: (x) => share(x.deepest_fall), by: (x) => x.deepest_fall},
+      {key: 'fall', word: say('fall'), width: 'figures', least: 1, say: (x) => share(x.deepest_fall), by: (x) => x.deepest_fall},
       ...(tries && !spans ? [{key: 'span', word: say('span'), width: 'wide', least: 1, say: span, by: (x) => x.from}] : []),
       ...(!tries || tries.some(parent) ? [{key: 'from', word: say('changed'), least: 2, say: (x) => parent(x) && nameOf(parent(x)), by: (x) => parent(x) && nameOf(parent(x))}] : []),
       {key: 'at', word: say('at'), width: 'date', least: 1, off: true, say: (x) => aged(x.asked_at), by: (x) => x.asked_at},

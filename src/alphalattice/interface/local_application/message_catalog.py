@@ -1,11 +1,13 @@
 """The id catalog owns the checked English aliases used by legacy message readers."""
 
+import re
 from collections.abc import Mapping
 from functools import cache
 from typing import Any, Final, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 
+_HAN: Final = "\u3400-\u9fff"
 _READ_BY_ID: Final = ("report.", "workbench.page.", "workbench.tools.")
 """The families read by id alone: a page's short labels ("Next") and a page's name in the navigation
 ("Books") are no other reader's words, so their English is no alias and never rewords the same
@@ -42,6 +44,15 @@ def factor_named(factor: str) -> str:
     factor page's own words; a workspace's own factor, which has none, by its id."""
     keys = (f"workbench.page.factor_{part}_{factor}" for part in ("name", "says"))
     return ": ".join(catalog_words()[key]["en"] for key in keys if key in catalog_words()) or factor
+
+
+def filled(words: str, slots: Mapping[str, object]) -> str:
+    """A sentence with its places filled. What fills one keeps the sentence's space beside it, but
+    where two Chinese words meet there is none, as the Workbench's own words are filled."""
+    marked = {key: f"\0{one}\0" if isinstance(one, str) else one for key, one in slots.items()}
+    said = words.format(**marked)
+    said = re.sub(rf"([{_HAN}\u3001-\u301f\uff01-\uff60])\0 (?=[{_HAN}])", r"\1", said)
+    return re.sub(rf"([{_HAN}]) \0(?=[{_HAN}])", r"\1", said).replace("\0", "")
 
 
 @cache

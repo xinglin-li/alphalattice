@@ -150,7 +150,7 @@ run('workbench_routes', async () => {
   // The row is produced by each collection, its declared handler runs, and the resulting page is read through LiveViews.
   await check('offered Goal row',async()=>{
     const g={goal_id:ID,goal_hash:H,title:'Routing Goal',objective:'Read one exact fixture',kind:'RESEARCH',state:'OPEN',revision:1,reference_count:0,recorded_at:new Date().toISOString()};
-    const c=makeContext({hash:'#page=goals',body:endpoint=>endpoint==='/api/goals'?{goals:[g]}:goalBody()});c.probe.readRoute();await c.probe.LiveGoals.ensure();offered(c.probe.LiveViews.page(),'goal-open',ID);resetHistory(c);await press(c,'goal-open',ID);await c.probe.LiveGoals.ensure();assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('goal'),ID);assert.ok(c.records.requests.includes('/api/goals/narrative?goal_id='+ID));assert.ok(String(c.probe.LiveGoals.factsSections()[0].body).includes(H));nonempty(c.probe.LiveViews.page(),'offered Goal');counts.offered_rows++;
+    const c=makeContext({hash:'#page=goals',body:endpoint=>endpoint==='/api/goals'?{goals:[g]}:goalBody()});c.probe.readRoute();await c.probe.LiveGoals.ensure();offered(c.probe.LiveViews.page(),'goal-open',ID);resetHistory(c);await press(c,'goal-open',ID);await c.probe.LiveGoals.ensure();assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('goal'),ID);assert.ok(c.records.requests.includes('/api/goals/narrative?goal_id='+ID));assert.ok(String(c.probe.LiveGoals.factsSections()[0].body).includes(ID));nonempty(c.probe.LiveViews.page(),'offered Goal');counts.offered_rows++;
   });
   await check('offered Model row',async()=>{
     const model={model_id:'fixture-model',state:'INSTALLED',contract:{findings:[]},identity:{moves:[]}};
@@ -462,6 +462,10 @@ run('workbench_routes', async () => {
       assertLocators(markup,[modelId],lang+' Models',{row:modelId});offered(markup,'model-open',modelId);
       counts.refusal_locator_cases+=2;
     });
+    await check('Models and plugins that could not be read say so '+lang,async()=>{
+      const c=localizedContext(lang,{hash:'#page=models',body:endpoint=>{throw Error('local_web.unread_fixture:'+endpoint);}});
+      for(const [page,owner] of [['models',c.probe.LiveModels],['plugins',c.probe.LivePlugins]]){c.setRoute('#page='+page);await owner.ensure();assert.ok(String(c.probe.LiveViews.page()).includes('local_web.unread_fixture'),page+' names the read that failed');}
+    });
     await check('Each refused packet ledger locator '+lang,async()=>{
       const unit='recorded-unit-v664',group='retained-group-v664';
       const view={...reviewBody(),state:'ANALYST_PACKET_PREPARED',next_requests:{packet:{operation:'EVIDENCE_PACKET',task_id:missingTask,evidence_unit_id:unit,result_hash:H}}};
@@ -554,7 +558,7 @@ run('workbench_routes', async () => {
     await c.probe.LiveGoals.evidence('fixture-reference');assert.equal(c.probe.Window.inspectorMode(),'reference');assert.equal(q(c).get('reference'),row.reference.reference_id);assert.equal(q(c).get('goal'),H);assert.ok(!q(c).has('facts'));
     assert.equal(c.records.pushes.length,1,'one browser Back returns to the exact Goal folder');
     assert.deepEqual(c.records.requests,[goalReferencePath+'?'+new URLSearchParams({goal_hash:H,goal_reference_id:row.reference.reference_id})],'the opener reads only its exact reference, with no whole Goal verification');
-    assert.ok(String(c.probe.Window.detailPane('reference')).includes('Own referenced object')&&String(c.probe.Window.detailPane('reference')).includes(operation+' '+stage),'referenced object header and own reading');
+    assert.ok(String(c.probe.Window.detailPane('reference')).includes('Own referenced object')&&String(c.probe.Window.detailPane('reference')).includes('1.234'),'referenced object header and own reading');
     assert.ok(!String(c.probe.Window.detailPane('reference')).includes('Routing Goal'),'never the Goal Facts');
     if(operation==='REPORT')assert.ok(String(c.probe.Window.detailPane('reference')).includes('Cumulative net wealth')&&String(c.probe.Window.detailPane('reference')).includes('1.234'),'Report presents the owner readouts');
     c.setRoute('#page=goal-results&goal='+H);c.probe.Inspect.reopenFromAddress();assert.equal(c.probe.Window.inspectorMode(),null,'Back leaves the reference reader');assert.equal(q(c).get('goal'),H);

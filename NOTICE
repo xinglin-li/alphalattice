@@ -38,6 +38,30 @@ It includes the following third-party material, each under its own license:
   (https://github.com/quantopian/pyfolio, pyfolio/plotting.py), Copyright 2018 Quantopian, Inc.,
   licensed under the Apache License, Version 2.0; it is drawn by code of this product, and no code
   of pyfolio is included.
+- The form of a setting that was refused
+  (src/alphalattice/interface/local_application/assets/workbench-source: js/app/components.js and
+  css/04-surfaces.css): from DeepSeek Harness (https://github.com/deepseek-ai/deepseek-harness, at
+  its commit e018ed8, packages/client/ui-settings-general/src/client/DeveloperToolsRow.tsx),
+  Copyright (c) 2026 DeepSeek, the sentence that stands under the switch that was pressed.
+  Licensed under the MIT License, whose text follows. Changed: the row, its mark, its words and
+  every line of code are this product's own. No other part of it is included, nor its name or logo
+  as ours.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+  associated documentation files (the "Software"), to deal in the Software without restriction,
+  including without limitation the rights to use, copy, modify, merge, publish, distribute,
+  sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+  NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+  DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 - The cl100k_base token encoding
   (src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz): the cl100k_base rank file
   published by OpenAI for tiktoken (https://github.com/openai/tiktoken, MIT License), fetched from

@@ -24,7 +24,11 @@ from alphalattice.capabilities.domain_contracts.page_frame import (
     page_content,
 )
 from alphalattice.interface.local_application.labels import by_name
-from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
+from alphalattice.interface.local_application.message_catalog import (
+    catalog_words,
+    filled,
+    language_of,
+)
 
 Language = Literal["en", "zh"]
 
@@ -636,8 +640,7 @@ class _Page:
 
     @staticmethod
     def _words(key: str, chinese: bool, **slots: object) -> str:
-        words = catalog_words()[f"report.{key}"]["zh-CN" if chinese else "en"]
-        return str(words.format(**slots))
+        return filled(catalog_words()[f"report.{key}"]["zh-CN" if chinese else "en"], slots)
 
     def name(self, ticker: str) -> str:
         known, code = self.reading.companies.get(ticker), html.escape(ticker)

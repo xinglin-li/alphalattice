@@ -39,7 +39,7 @@ const Reader = (() => {
   /* What was read is remembered once it has stood on screen, and the texts it cuts show how to unfold them. */
   function note() {
     if (now?.page !== app.page || !pane()) return;
-    Board.markCut();
+    Board.markCut(); DataTable.fit();
     const x = here(), own = x && now.fresh?.(x), {read = []} = kept(now.id);
     if (own && !read.includes(own) && (asked() || beside())) keep(now.id, {read: [...read, own].slice(-KEPT)});
   }

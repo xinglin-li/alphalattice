@@ -23,7 +23,11 @@ from alphalattice.interface.local_application.cli_contract import (
     error_projection,
 )
 from alphalattice.interface.local_application.factor_page import FactorCame
-from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
+from alphalattice.interface.local_application.message_catalog import (
+    catalog_words,
+    filled,
+    language_of,
+)
 from alphalattice.interface.local_application.person_report import STYLE, Language, whole_record
 
 SHORT: Final = 8
@@ -50,8 +54,9 @@ _STOP: Final[Mapping[Language, str]] = {"en": ".", "zh": "\u3002"}
 
 def entry_word(key: str, language: Language, **slots: object) -> str:
     """The report's own words, before they are markup."""
-    words = catalog_words()[f"report.entry.{key}"]["zh-CN" if language == "zh" else "en"]
-    return str(words.format(**slots))
+    return filled(
+        catalog_words()[f"report.entry.{key}"]["zh-CN" if language == "zh" else "en"], slots
+    )
 
 
 def untold_in(line: str, language: Language) -> str:
@@ -187,8 +192,9 @@ def step_word(step: str, language: Language) -> str:
 
 def _page_word(key: str, language: Language, **slots: object) -> str:
     """The words the factor page has for the same thing."""
-    words = catalog_words()[f"workbench.page.{key}"]["zh-CN" if language == "zh" else "en"]
-    return str(words.format(**slots))
+    return filled(
+        catalog_words()[f"workbench.page.{key}"]["zh-CN" if language == "zh" else "en"], slots
+    )
 
 
 def _factor_name(factor: str, language: Language) -> str:

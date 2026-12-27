@@ -64,9 +64,8 @@ dialog.key-sheet { width: var(--width-md); }
 .menu.menu-open-up { top: auto; bottom: calc(100% + var(--popover-gap)); transform-origin: bottom right; }
 .menu.menu-align-start.menu-open-up { transform-origin: bottom left; }
 .menu.menu-at-pointer { position: fixed; inset: var(--menu-y) auto auto var(--menu-x); margin: 0; color: inherit; transform-origin: top left; }
-.menu.menu-fixed { position: fixed; inset: auto; left: var(--picker-left); top: var(--picker-top); width: var(--picker-width); min-width: 0; max-height: var(--picker-max); margin: 0; overflow: hidden; padding: var(--space-1); scrollbar-gutter: auto; transform-origin: top left; }
+.menu.menu-fixed { position: fixed; inset: auto; left: var(--picker-left); top: var(--picker-top); width: var(--picker-width); min-width: 0; max-height: var(--picker-max); margin: 0; overflow: hidden; scrollbar-gutter: auto; transform-origin: top left; }
 .menu.menu-fixed[data-side=top] { transform-origin: bottom left; }
-.menu[data-picker-kind=theme] { padding-inline: var(--space-05); }
 .menu-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-05); min-height: 0; max-height: var(--picker-max); overflow: hidden auto; overscroll-behavior: contain; }
 .menu:has(.menu-search) .menu-list { max-height: calc(var(--picker-max) - var(--control-md) - 2 * var(--space-2)); }
 .menu-search { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-2); border-bottom: 1px solid var(--line); }
@@ -186,8 +185,8 @@ body[data-page] .menu-row .menu-segments [data-control="segment"] { min-height: 
 .composer-body { font: var(--weight-body) var(--style-text-size)/var(--style-text-leading) var(--font-ui); min-height: calc(var(--composer-lines) * var(--style-text-leading)); }
 .composer-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
 .composer-more { margin-top: var(--space-2); }
-.composer-more .field { margin-top: var(--space-3); }
-.composer-stages { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
+.composer-more > :is(.field, .composer-stages) { margin-top: var(--stack-box); }
+.composer-stages { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .composer-note { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .dialog-foot-note { margin-right: auto; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .dialog-body .kv dd {
@@ -307,8 +306,6 @@ dialog.alert .dialog-foot > .button { flex: 1 1 0; min-width: 0; white-space: no
 .dialog-body * {
   scrollbar-color: var(--line-strong) transparent;
 }
-dialog.code-dialog { width: min(var(--width-xl), calc(var(--vw) - 2 * var(--viewport-inset))); }
-.code-dialog .dialog-body { padding: 0; display: flex; min-height: 0; }
 .code-document { flex: 1 1 auto; margin: 0; border: 0; border-radius: 0; background: transparent; white-space: pre; overflow: auto; max-height: var(--document-max); padding: var(--sheet-inset); }
 .dialog-tools { display: flex; align-items: center; gap: var(--space-1); flex: none; }
 :is(#inspector, .dialog-body) :is(pre, .code-block, .table-scroll, table) { max-width: 100%; overflow: auto; }
@@ -377,8 +374,8 @@ body[data-page] :is(.button,.dialog-list-btn,.comparison-candidate) {
 body:not([data-input="pointer"]) .quick-search:focus-within { border-bottom-color: var(--accent); }
 #tip { position: fixed; inset: auto; margin: 0; width: max-content; max-width: var(--width-sm); overflow-wrap: normal; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--text); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); pointer-events: none; overflow-wrap: anywhere; }
 #tip .keycap { margin-left: var(--space-1); vertical-align: middle; }
-/* The copy dialog's field when the clipboard is refused: eight editor lines. */
-.copy-field { min-height: calc(var(--copy-lines) * var(--editor-line)); }
+/* The copy dialog's field when the clipboard is refused: a box's room round its text, and eight editor lines. */
+body[data-page] .copy-field { min-height: 0; max-height: calc(var(--copy-lines) * var(--editor-line) + 2 * var(--space-3)); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); resize: none; }
 .dialog-list-btn {
   transform: none;
 }

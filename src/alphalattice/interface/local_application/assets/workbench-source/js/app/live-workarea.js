@@ -111,7 +111,7 @@ const LiveWorkArea = (() => {
     const rail=html`<section class="ui-log-rail prep-log-rail"><div><span>${t('Task Control')}</span><strong>${codeWords(s?.lifecycle || 'PENDING')}</strong></div><div><span>${t('Evidence')}</span><strong>${countText(s?.evidence_count ?? 0,'{n} reference','{n} references')}</strong></div></section>`;
     // A reference in words (its owner and kind) with a short token; the exact references fold under.
     const refWords=(ref)=>{const m=String(ref).match(/^playpen:\/\/([^/]+)\/([^/]+)\/([0-9a-f]+)$/i);return m ? html`${codeWords(m[2])} <span class="sub-cell">${codeWords(m[1])} · <span class="mono">${short(m[3], SHORT.hash)}</span></span>` : html`<span class="mono line-cut" data-tip="${String(ref)}">${String(ref)}</span>`;}; // law 88: cut by the line, whole on hover, never by a count
-    const facts=s?.evidence?.length ? html`${kv(s.evidence.map((ref,i)=>[t('Evidence {i}',{i:i+1}),html`<span data-tip="${ref}">${refWords(ref)}</span>`]))}${codeRef(t('Exact references'), s.evidence.join('\n'), 'text')}` : html`<p class="caption">${t('No evidence is recorded for this stage yet.')}</p>`;
+    const facts=s?.evidence?.length ? html`${kv(s.evidence.map((ref,i)=>[t('Evidence {i}',{i:i+1}),html`<span data-tip="${ref}">${refWords(ref)}</span>`]))}` : html`<p class="caption">${t('No evidence is recorded for this stage yet.')}</p>`;
     return factsShell(spec,{label:t('Stage record'),title:t('Stage record'),caption:t((spec.oneUnit || {})[shown] || 'This stage is one unit; its verification is the next fact.'),facts,rail});
   }
   /* The rail: the scene's stages through the one step list, as buttons that inspect a stage. */

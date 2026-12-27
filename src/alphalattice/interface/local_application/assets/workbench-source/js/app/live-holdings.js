@@ -134,7 +134,7 @@ const LiveHoldings = (() => {
     if (!value) return Board.card('risk', at, error ? Board.unread(say('risk_unread'), 'researches-again') : Board.held());
     const all = (value.rows || []).filter((row) => row.now > 0 && row.risk != null).sort((a, b) => b.risk - a.risk), few = all.slice(0, FEW), sum = (key) => percents(fmt(few.reduce((n, row) => n + row[key], 0), 1));
     if (!all.length) return why ? Board.card('risk', at, Board.none(codeWords(why))) : '';
-    const dot = (row, i) => ({key: 'held:' + row.ticker, name: row.name || row.ticker, x: row.now, y: row.risk, ...(i < FEW ? {told: row.ticker, kind: 'lead'} : {}), said: [[LiveToday.say('weight'), percents(fmt(row.now))], [say('risk_share'), percents(fmt(row.risk, 1))]]});
+    const saidOf = (row) => [[LiveToday.say('weight'), percents(fmt(row.now))], [say('risk_share'), percents(fmt(row.risk, 1))]], dot = (row, i) => ({key: 'held:' + row.ticker, lifts: Chart.lifts(row.ticker, saidOf(row)), name: row.name || row.ticker, x: row.now, y: row.risk, ...(i < FEW ? {told: row.ticker, kind: 'lead'} : {}), said: saidOf(row)});
     return Board.card('risk', {...at, value: sum('risk'), note: say('risk_few', {n: count(few.length), weight: sum('now')})}, Chart.points({label: say('risk_most'), rows: all.map(dot), x: {name: LiveToday.say('weight'), words: percents}, y: {name: say('risk_share'), words: percents}, same: say('risk_even'), lined: true, opens: say('risk_opens')}));
   }
   function pictures(v) {

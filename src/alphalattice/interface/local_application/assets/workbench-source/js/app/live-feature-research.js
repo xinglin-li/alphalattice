@@ -96,7 +96,7 @@ const LiveFeatureResearch = (() => {
     const x = S.packet;
     if (!x || keyOf(x) !== a.key) return html`${top()}${S.packetError ? '' : skeleton('head')}`;
     const [state, word] = STATE[x.state] || ['metadata', x.state];
-    return html`${top()}${objectHead(html`<span class="mono">${x.factor_id}</span>`, html`<p class="lede">${t(LEDES[x.state] || '')}</p>`, act(x, 'button'), stateLine(state, {word: t(word), next: ''}), [], {object: true, id: x.factor_id, facts: [[t('Research plan'), idCell(x.feature_plan_hash, SHORT.hash)]]})}${standingPanel(x.standing)}${declaration(x)}${contract(x)}${identity(x)}${damaged()}${trials(x)}${build(x)}${tried(x)}${activation(x)}${environment(x)}${codeRef(t('Exact review packet (JSON)'), x)}`;
+    return html`${top()}${objectHead(html`<span class="mono">${x.factor_id}</span>`, html`<p class="lede">${t(LEDES[x.state] || '')}</p>`, act(x, 'button'), stateLine(state, {word: t(word), next: ''}), [], {object: true, id: x.factor_id, facts: [[t('Research plan'), idCell(x.feature_plan_hash, SHORT.hash)]]})}${standingPanel(x.standing)}${declaration(x)}${contract(x)}${identity(x)}${damaged()}${trials(x)}${build(x)}${tried(x)}${activation(x)}${environment(x)}`;
   }
   function trialPrereq() {
     if (!S.trialPrereq) { if (typeof queueMicrotask === 'function') queueMicrotask(() => void readTrialPrereq()); return ''; }

@@ -36,10 +36,9 @@ const BookRisk = (() => {
   const sum = (rows, key) => rows.reduce((all, row) => all + row[key], 0), within = () => I18N.zh ? '\u3001' : ', ';
   const percents = (value) => value ? fmt(value, value % 1 ? 1 : 0) + '%' : '0%';
   function companies(x, called) {
-    const top = x.holdings.slice(0, 10), alike = (near) => Object.entries(near).map(([name, tie]) => `${name} ${fmt(tie, 2)}`).join(within());
-    const dot = (row, i) => { const near = x.closest?.[row.name] || {}; return {key: row.name, name: called(row.name), x: 100 * row.weight, y: 100 * row.share, kind: i < 10 ? 'lead' : '', told: i < 10 ? row.name : '', near, said: [[say('share'), share(row.share)], [say('weight'), share(row.weight)], ...(isBlank(alike(near)) ? [] : [[say('closest'), alike(near)]])]}; };
+    const top = x.holdings.slice(0, 10), dot = (row, i) => { const said = [[say('weight'), share(row.weight)], [say('share'), share(row.share)]]; return {key: row.name, name: called(row.name), x: 100 * row.weight, y: 100 * row.share, kind: i < 10 ? 'lead' : '', told: i < 10 ? row.name : '', lifts: Chart.lifts(row.name, said), said}; };
     return Board.card('companies', {name: say('companies'), lined: true, value: share(sum(top, 'share'), 0), note: say('companies_note', {weight: share(sum(top, 'weight'), 0)})},
-      Chart.points({label: say('companies'), rows: x.holdings.map(dot), x: {name: say('weight'), words: percents}, y: {name: say('share'), words: percents}, same: say('even'), lined: true}));
+      Chart.points({label: say('companies'), rows: x.holdings.map(dot), x: {name: say('weight'), words: percents}, y: {name: say('share'), words: percents}, same: say('even'), lined: true, opens: ''}));
   }
   /* A ring at a Sector's part of the money and a dot at its part of the risk; the one the sentence names has the colour. */
   function sectors(x) {

@@ -14,7 +14,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
 from alphalattice.interface.local_application.labels import label
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.person_report import Language
 
 _OPENED: Final = (
@@ -129,7 +129,7 @@ def score_word(score: str, language: Language) -> str:
 
 
 def _word(key: str, language: Language, **slots: object) -> str:
-    return worded(f"report.strategy.{key}", language).format(**slots)
+    return filled(worded(f"report.strategy.{key}", language), slots)
 
 
 def _card(one: Strategy, language: Language) -> dict[str, Any]:

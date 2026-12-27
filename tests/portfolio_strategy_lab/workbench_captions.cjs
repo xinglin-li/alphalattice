@@ -108,7 +108,7 @@ traverse(babelParse(source,'pages-settings.js',false),{
  FunctionDeclaration(p){if(p.node.id?.name!=='storageCapRow')return;
  p.traverse({CallExpression(q){if(q.node.callee.name==='t'&&q.node.arguments[0]?.type==='StringLiteral')words.add(q.node.arguments[0].value);}});
 }});
-assert.ok(words.has('Set')&&words.has('Storage cap'));
+assert.ok(words.has('Set'));
 const reader=library.words(_appDir);reader.I18N.set('zh');
 for(const key of words)assert.notEqual(reader.t(key),key,key);
 assert.deepEqual(Array.from(reader.I18N.untranslated()),[]);

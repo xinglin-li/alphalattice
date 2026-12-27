@@ -156,7 +156,7 @@ const I18N = (() => {
 
   function interpolate(text, vars) {
     if (!vars) return text;
-    return text.replace(/\{(\w+)\}/g, (match, name) => (vars[name] !== undefined ? vars[name] : match));
+    return joined(text.replace(/\{(\w+)\}/g, (match, name) => (vars[name] !== undefined ? `\u0000${vars[name]}\u0000` : match)));
   }
 
   function t(key, vars) {
@@ -247,6 +247,11 @@ const I18N = (() => {
     if (!Object.hasOwn(words, key)) return legacy(text, vars);
     return raw.match(/^\s*/)[0] +
       interpolate(words[key][locale === 'zh-CN' ? 'zh-CN' : 'en'], vars) + raw.match(/\s*$/)[0];
+  }
+  /* A sentence whose places are filled, each between two marks: what fills one keeps the sentence's space beside it, and two Chinese
+   * words that meet there have none. */
+  function joined(filled) {
+    return filled.replace(/([\u3400-\u9fff\u3001-\u301f\uff01-\uff60])\u0000 (?=[\u3400-\u9fff])/g, '$1').replace(/([\u3400-\u9fff]) \u0000(?=[\u3400-\u9fff])/g, '$1').replaceAll('\u0000', '');
   }
   /* A sentence whose slot holds a fragment (a number in its mono span) stays a fragment: the
    * sentence is translated around a mark in that slot, its words escaped and the fragment kept,

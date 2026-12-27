@@ -873,6 +873,19 @@ class WorkspaceDataIssueApplication:
         revision = self._active_revision()
         return None if revision is None else self.market.load_universe_manifest_revision(revision)
 
+    def _symbols(self, manifest: UniverseManifest) -> dict[str, str]:
+        """The ticker of each listing. A quarantined one may sit outside the admitted manifest; the
+        profile's source admission names every listing of the lineage."""
+        source = self.market.source_admission_manifest(
+            market_profile_id=manifest.profile.market_profile_id
+        )
+        return {
+            item.listing_id: item.symbol
+            for candidate in (source, manifest)
+            if candidate is not None
+            for item in candidate.listings
+        }
+
     def _continued_dispositions(self, manifest: UniverseManifest) -> list[dict[str, object]]:
         """Standing quarantines carried past a recheck, read back as a chain.
 
@@ -883,17 +896,7 @@ class WorkspaceDataIssueApplication:
         requalified by the existing owner.
         """
         chains: list[dict[str, object]] = []
-        # A quarantined listing may sit outside the admitted manifest; the
-        # profile's source admission names every listing of the lineage.
-        source = self.market.source_admission_manifest(
-            market_profile_id=manifest.profile.market_profile_id
-        )
-        symbols = {
-            item.listing_id: item.symbol
-            for candidate in (source, manifest)
-            if candidate is not None
-            for item in candidate.listings
-        }
+        symbols = self._symbols(manifest)
         for standing in self.panel.active_listing_quarantines(
             manifest.revision_sha256,
             include_profile_history=True,
@@ -1341,10 +1344,15 @@ class WorkspaceDataIssueApplication:
             )
         history = []
         if self.market.path.is_file() and self.market.readiness.load("us-current-index-research"):
+            from ..composition.company_name_display import company_names  # lazy: on use
+
+            names = company_names(self.session.workspace, None)
+            symbols = self._symbols(active_manifest) if active_manifest is not None else {}
             for document in self.panel.feature_input_case_documents(
                 None, lifecycle="RESOLVED", limit=10
             ):
                 case = FeatureInputAgentCase.read_document(document)
+                asked = {one: symbols[one] for one in case.listing_ids if one in symbols}
                 resolution = self.panel.feature_input_resolution(case.case_token)
                 history.append(
                     {
@@ -1352,6 +1360,11 @@ class WorkspaceDataIssueApplication:
                         "settled_by_rule": self._ruled(resolution, None),
                         "issue_hash": case.issue_hash,
                         "listing_ids": case.listing_ids,
+                        "subjects": asked,
+                        "companies": {s: names[s] for s in asked.values() if s in names},
+                        "sessions": sorted(
+                            {day for one in case.evidence for day in one.unexplained_sessions}
+                        ),
                         "failure_code": case.failure_code,
                         "resolution": resolution,
                         "claim_limit": "HISTORICAL_EFFECT_NOT_CURRENT_CLEARANCE",

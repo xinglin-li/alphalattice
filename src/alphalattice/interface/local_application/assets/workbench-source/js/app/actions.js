@@ -1,11 +1,10 @@
 /* Global actions and the event delegation that routes clicks, edits and keys to handlers. */
-/* The read-only actions every page shares (the product's own actions are PRODUCT_ACTIONS below). */
+/* The actions every page shares; the product's own are PRODUCT_ACTIONS below. A press is answered from the two, and the build refuses a
+ * control whose action is in neither (`scripts/build_local_web_ui.py`). */
 Object.assign(ACTIONS, {
   close: () => closeDialog(true),
   'data-reload': () => Data.reload(),
   'page-reload': () => location.reload(), // the render boundary's way on
-  'code-open': (id) => openCodeRef(id), // a document's link
-  'code-copy': () => copyText($('#dialog .code-document')?.textContent || ''),
   'quick-open': () => Inspect.openQuick(),
   'quick-pick': (v) => Inspect.commandPick(v),
   'focus-toggle': () => Inspect.toggleFocus(),
@@ -47,8 +46,6 @@ Object.assign(ACTIONS, {
 });
 
 /* Element-attribute handlers (change events on inputs named by a data attribute). */
-// One dispatch seam for clicks and automation; no design simulation in product mode.
-const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holdings-marked', 'holdings-risk', 'holding-sort', 'portfolio-tab', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
 const PRODUCT_ACTIONS = {
     'copy-text':(text)=>copyText(text),
     'copy-link':()=>copyLink(),
@@ -241,7 +238,7 @@ const PRODUCT_ACTIONS = {
     'review-finding-more':v=>LiveReview.findingMore(v),
     'review-name-risk':v=>LiveReview.nameRisk(v),
     'upgrade-acknowledge':()=>Settings.acknowledge(), 'upgrade-read':()=>Settings.readUpgrade(true), // R1: the upgrade overview, acknowledged by a person
-    'storage-cap-set':(value)=>Settings.setStorageCap(value), // the CRO's turn names a risk citing a finding's alias (contract 10.7)
+    'storage-cap-set':()=>Settings.setStorageCap(), // the CRO's turn names a risk citing a finding's alias (contract 10.7)
     'review-run-page':v=>LiveReview.runPage(v), // the evidence pages' Runs lists
     'review-runs-all':()=>LiveReview.runsAll(), // the Overview's Activity past its latest three (E1)
     'review-packet-page':v=>LiveReview.packetPage(v), // the Review page's packet groups (a wide book)
@@ -389,15 +386,30 @@ const NAVIGATION_ACTIONS = new Set([
   'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'exact',
   'research-inspect-shared', 'research-continue', 'research-portfolio-redraft',
 ]);
+/* What a press of these sends, or leads to and nothing else, changes the workspace: the actions, and the switches by their id. The example
+ * holds them all (`heldBy`). */
+const CHANGE_ACTIONS = new Set([
+  'networkAccess', 'usageReading', 'researchUpdate', 'research-update-enable', 'storage-cap-set', 'upgrade-acknowledge',
+  'goal-new', 'goal-edit', 'goal-save', 'goal-attach', 'goal-attach-save', 'goal-note', 'goal-note-save', 'goal-abandon', 'goal-abandon-commit', 'goal-first-use-stop', 'goal-first-use-stop-commit', 'goal-continue',
+  'activation-confirm', 'activation-commit', 'model-confirm', 'model-commit', 'feature-research-confirm', 'feature-research-commit', 'plugin-run', 'plugin-answer', 'question-answer',
+  'workspace-answer', 'workspace-preview', 'workspace-issue', 'workspace-delegate', 'workspace-revoke-delegation', 'workspace-continue', 'workspace-resume-cleanup', 'workspace-delete-missing', 'workspace-commit',
+  'study-curate-preview', 'study-foundation-preview', 'study-foundation-confirm', 'study-commit', 'study-alpha-draft', 'study-foundation-draft', 'study-portfolio-draft', 'study-risk-preview', 'study-risk-window-preview', 'study-promote',
+  'review-prepare', 'review-select', 'review-provider', 'review-submit-preview', 'review-commit', 'review-continue', 'review-deliver', 'review-delivery', 'review-delivery-reopen', 'day-report-export',
+  'task-cancel', 'task-close-unrecoverable', 'task-recovery', 'task-commit', 'task-remedy', 'task-remedy-commit', 'task-replan', 'task-replan-commit', 'book-plan',
+  'feature-plan', 'feature-build', 'mode', 'research-plan', 'research-confirm', 'research-run', 'research-continue', 'research-portfolio-redraft', 'research-adopt-shared', 'research-adopt-confirm', 'research-replan-shared', 'research-guide-open',
+]);
+/* What these open or give out a Host alone holds: a review's desk, and a file made when it is asked for. */
+const HOST_ACTIONS = new Set(['verdict-desk', 'day-report-parts', 'export-html', 'export-json', 'export-series', 'compare-export', 'goal-export', 'study-export', 'study-foundation-export', 'study-alpha-comparison-export', 'study-risk-export', 'portfolio-risk-export']);
 function dispatchAction(name, value) {
   try {
     if (NAVIGATION_ACTIONS.has(name) && typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
     if (Window.openedBy(name, value)) return Promise.resolve(Window.closeDetail()); // law 149: the press that opened the detail in view closes it
-    const action = PRODUCT_ACTIONS[name] || (READ_ACTIONS.has(name) ? ACTIONS[name] : null);
+    const action = PRODUCT_ACTIONS[name] || ACTIONS[name];
     // a press inside an open detail that opens another object in it keeps the level it left (LS5; Window.trailAfter)
     const mark = ['detail-back', 'panel-step'].includes(name) ? null : Window.trailMark(); // the row above or below is no level down
     if (action) return Promise.resolve(action(value)).then((r) => { if (mark) Window.trailAfter(mark); return r; }).catch((error) => notify(error.message));
-    return showInfo(t('This action is not offered here'), t('This operation is not part of the workbench; no simulated state was created.'));
+    console.error('action.unanswered: ' + name);
+    return notify(t('This action is not offered here'));
   } catch (error) { notify(error.message); }
 }
 
@@ -494,7 +506,7 @@ const Events = (() => {
     if (e.key === 'Enter' && !e.altKey && !e.ctrlKey && !e.metaKey && e.target.matches?.('[data-read]')) { e.preventDefault(); return dispatchAction('team-event', e.target.dataset.read); } // the focused exchange is read as a press reads it
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && dialog.open && dialog.classList.contains('composer-dialog')) { // the composer submits
       e.preventDefault();
-      return dialog.querySelector('.dialog-foot :is([data-action="case-save"], [data-action="goal-save"])')?.click();
+      return dialog.querySelector('.dialog-foot [data-action="goal-save"]')?.click();
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();

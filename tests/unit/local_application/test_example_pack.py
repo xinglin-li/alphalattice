@@ -5,10 +5,11 @@ import json
 import lzma
 import sys
 import threading
+from dataclasses import replace
 
 import pytest
 
-from alphalattice.interface.local_application import example_host
+from alphalattice.interface.local_application import example_host, example_pack
 from alphalattice.interface.local_application.cli_contract import client_refusal, worded
 from alphalattice.interface.local_application.example_host import (
     example_application,
@@ -133,6 +134,16 @@ def test_its_page_stands_in_any_folder():
         "url(/" not in sheet
         and site["answers/0.3.1/0.json"][0] == PACK.files["answers/0.3.1/0.json"]
     )
+
+
+@pytest.mark.proves("local_application.the_example_opens_every_page_from_files")
+def test_settings_names_the_release_that_shows_the_example(monkeypatch):
+    """A pack is kept from one release to the next, and Settings, Version said the old one."""
+    monkeypatch.setattr(example_pack, "version", {"alphalattice": "9.8.7"}.get)
+    name, recorded = "answers/0.3.1/2.json", b'{"installed": {"version": "0.3.0", "notes": null}}'
+    pack = replace(PACK, reads={"en /api/upgrade": name}, files={name: recorded})
+    said = json.loads(example_site(pack, BUILT)[name][0])
+    assert said == {"installed": {"version": "9.8.7", "notes": None}}
 
 
 def _asked(application, target):
