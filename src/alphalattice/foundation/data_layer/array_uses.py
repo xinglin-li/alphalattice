@@ -68,7 +68,7 @@ USES: Final[Mapping[str, Use]] = {
     DOCUMENT: Use("a document of the workspace", _FROM_BACKUP, False),
     UNKNOWN: Use("an array whose use was never written down", _FROM_BACKUP, False),
 }
-"""Every use, in the order a body kept for more than one is counted under."""
+"""Every use there is."""
 WRITTEN: Final = frozenset(USES) - {UNKNOWN}
 """The uses a write may name."""
 
@@ -140,9 +140,9 @@ def name_use(log: HostLog, artifact: str, use: str, workspace: str | None) -> No
 
 
 def use_of(read: Read, artifact: str) -> str:
-    """What a body is kept for: the first of `USES` it is named with, `UNKNOWN` without one."""
+    """What a body is kept for: the first of `_NAMES` it is named with, `UNKNOWN` without one."""
     named = _named(read, artifact)
-    return next((use for use in USES if use in named), UNKNOWN)
+    return next((use for use in _NAMES if use in named), UNKNOWN)
 
 
 def _named(read: Read, artifact: str) -> set[str]:
@@ -162,8 +162,13 @@ _USE: Final = (
     " WHERE t.subject_kind = 'artifact' AND t.subject_id = a.artifact_id AND t.key_id ="
     " (SELECT definition_id FROM definition_name WHERE family = 'tag' AND name = ?)), ?)"
 )
-"""`use_of` for the artifact `a` of a statement over many, as its place in USES."""
-_NAMES: Final = tuple(USES)
+"""`use_of` for the artifact `a` of a statement over many, as its place in `_NAMES`."""
+FOR_ONE_WORK: Final = frozenset({TRAINING_SET, OBSERVATION_WINDOW})
+"""The uses whose reference ends with the work they were made for: a fit, or a day's update. A
+body kept for any other use beside them is held as before."""
+_NAMES: Final = (*sorted(WRITTEN - FOR_ONE_WORK, key=[*USES].index), *sorted(FOR_ONE_WORK), UNKNOWN)
+"""The uses in the order a body kept for more than one is read by: one that lasts before one work's,
+since a backup carries that name alone, and a body it brought back as one work's would go."""
 _USE_ARGS: Final = (json.dumps(_NAMES), KEY, _NAMES.index(UNKNOWN))
 _ARRAYS: Final = (
     "a.type_id = (SELECT definition_id FROM definition_name"
@@ -180,14 +185,15 @@ following another index into it costs fifty times the scan."""
 def by_use(read: Read) -> list[dict[str, Any]]:
     """The data root's arrays by what they are kept for, in the order of `USES`: how many bodies
     stand and their bytes, and how many were let go and the bytes they took. A body kept for more
-    than one use counts under the first, so the bytes add up to the bodies' files."""
+    than one use counts under the one it is read by, so the bytes add up to the bodies' files."""
     rows = read(
         "SELECT use, sum(present), sum(present * size), sum(1 - present), sum((1 - present) * size)"
         f" FROM (SELECT {_USE} AS use, a.body_state = 'present' AS present,"
         " coalesce(a.size_bytes, 0) AS size"
-        f" FROM artifact a WHERE {_ARRAYS}) GROUP BY use ORDER BY use",
+        f" FROM artifact a WHERE {_ARRAYS}) GROUP BY use",
         _USE_ARGS,
     )
+    rows = sorted(rows, key=lambda row: [*USES].index(_NAMES[row[0]]))
     return [
         {
             "use": _NAMES[use],
@@ -240,9 +246,6 @@ def was_held(read: Read, workspace: str, artifact: str) -> bool:
 
 
 RELEASED: Final = "artifact.released"
-FOR_ONE_WORK: Final = frozenset({TRAINING_SET, OBSERVATION_WINDOW})
-"""The uses whose reference ends with the work they were made for: a fit, or a day's update. A
-body kept for any other use beside them is held as before."""
 
 
 def held_for(read: Read, workspace: str, use: str) -> dict[str, str]:

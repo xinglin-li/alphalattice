@@ -46,6 +46,18 @@
         "decided": "2026-11-17: granted: one unit function with two cases and no fixture world, which turns 11 of 11 planted alpha-max mutants red; it replaces fitted Host journeys of about 100 s each, so the suite's seconds fall while its lines rise"
       }
     },
+    "alpha_research.a_block_is_named_only_for_the_same_bits": {
+      "description": "A kept window names a frozen block only where every column that block shares with it has the same bits, and says which columns it lacks.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alpha_research.a_block_is_offered_for_its_own_sessions": {
+      "description": "A frozen snapshot offers a kept window only the block of exactly the same sessions, once, wherever that snapshot's own history begins.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.a_fold_study_records_its_sealed_mean": {
       "description": "The rank IC a fold study records is the mean its folds sealed, over the same sessions, and it counts the sessions too thin to read.",
       "owner": "alphalattice.investment.alpha_research",
@@ -93,6 +105,13 @@
     "alpha_research.a_window_is_held_by_the_heads_that_need_it": {
       "description": "A window of observations stays held while the newest head of its slot, the one before or a head named elsewhere needs it, and is let go with the marker that ends that.",
       "lower_layer": "The markers, heads and parts are the store's own files and the references the log's.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 3
+    },
+    "alpha_research.a_window_names_the_frozen_block_of_its_values": {
+      "description": "A whole window of kept observations names the frozen block that holds the same values to the bit, writes only what that block lacks, and reads back what was published.",
+      "lower_layer": "The blocks, windows and their references are the data root's own files and rows.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "integration",
       "seconds": 3

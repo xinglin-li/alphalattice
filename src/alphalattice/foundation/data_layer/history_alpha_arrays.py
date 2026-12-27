@@ -454,8 +454,9 @@ def read_alpha_part_table(
     raise DataError("the Alpha part is missing", code="data_layer.part_missing")
 
 
-def hold_alpha_part(content_hash: str, layout: str) -> bool:
-    """Hold an already-linked Alpha body for the publishing workspace without encoding it."""
+def hold_alpha_part(content_hash: str, layout: str, *, also: str | None = None) -> bool:
+    """Hold an already-linked Alpha body for the publishing workspace without encoding it, for the
+    use its layout says and for one it is named for now (`also`): the end of neither takes it."""
     with _once:
         with _held_log() as found:  # released before a held body is waited for
             current = found
@@ -465,7 +466,10 @@ def hold_alpha_part(content_hash: str, layout: str) -> bool:
         link = _alpha_part_link(log.read, content_hash, layout)
         if link is None or link[3] != "present":
             return False
-        _hold_link(log, root, workspace, link, True, layout_use(layout))
+        _hold_link(log, root, workspace, link, also is None, layout_use(layout))
+        if also is not None:
+            name_use(log, str(link[1]), also, workspace)
+            log.flush()
         return True
 
 

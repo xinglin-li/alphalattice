@@ -13,6 +13,14 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.data_layer import history, history_alpha_arrays, history_arrays
+from alphalattice.foundation.data_layer.array_uses import (
+    FROZEN_OBSERVATION,
+    OBSERVATION_WINDOW,
+    held_uses,
+)
+from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
+    FrozenPriceVolumeInputs,
+)
 from alphalattice.investment.alpha_research.publication import workspace_history
 from alphalattice.investment.alpha_research.publication.artifacts import (
     AlphaCurrentArtifactReadbackError,
@@ -445,6 +453,40 @@ def test_a_window_is_held_by_the_newest_two_heads_of_a_slot_and_by_one_named_els
     assert held(fourth) == held(fifth) == {True}
     kept = store.workspace_observation_history_retention()
     assert kept  # an older head whose parts were let go stands in nobody's way
+
+    values = _columns(21)["open"] + 5.0  # and a window that stands in a result's frozen block
+    result = FrozenPriceVolumeInputs(
+        formation_sessions=_sessions(21), ordered_listing_ids=("A", "B"),
+        sector_by_listing_id={"A": "Technology", "B": "Technology"},
+        open=values, high=values, low=values, close=values, volume=values, formula_values={},
+        market_context_values=np.ones((21, 3)), sector_trend_values=np.ones((21, 1)),
+        source_binding_hash=canonical_hash("frozen"),
+    )  # fmt: skip
+    (block,) = store.publish_frozen_observations(
+        result, disposition="SYNTHETIC_INPUT_QA"
+    ).array_blocks
+    block_body = history.alpha_part_body_digest(block, workspace_history.FROZEN_BLOCKS)
+
+    def window(moved):
+        columns = {"ohlcv::open": values + moved}
+        return _publish(store, columns, stable=21, scope="named").parts[0].block_hash
+
+    log = history.holding()
+    uses = (
+        "SELECT t.value FROM artifact a JOIN tag t ON t.subject_id = a.artifact_id"
+        " WHERE a.content_digest = ? ORDER BY t.value"
+    )
+    assert window(0) == block  # the head's own name stands beside the result's
+    assert [*map(tuple, log.read(uses, (block_body,)))] == [
+        (FROZEN_OBSERVATION,),
+        (OBSERVATION_WINDOW,),
+    ]
+    assert history_arrays.release_arrays(FROZEN_OBSERVATION, {block_body}, "result ended") == 0
+    assert history.array_held_by(block_body, recording_history)  # the head needs it yet
+    carried = held_uses(log.read, recording_history)
+    assert carried[block_body] == FROZEN_OBSERVATION  # what a backup says, so a restore keeps it
+    assert window(1) is window(2) is None  # no head needs it; the result does
+    assert history.array_held_by(block_body, recording_history)
 
 
 def test_a_split_keeps_every_part_and_lists_its_rebase_for_the_reader(tmp_path):

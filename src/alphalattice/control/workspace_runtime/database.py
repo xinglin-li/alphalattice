@@ -267,6 +267,42 @@ def _attached_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConne
     return instance.cursor()
 
 
+TABLE_LEFT_OUT: Final = "research_experiment.input_table_left_out"
+"""A frozen research input was asked for a table it was made without: `leave_out` put in its place
+a view of the same columns that raises this name, so no reader takes it for an empty table."""
+
+
+def leave_out(connection: Any, catalog: str, table: str) -> None:
+    """Replace a table of the database `catalog` names by a view that refuses every read. Each
+    column raises, and the view's one row does: the engine drops a column nobody asked for, and
+    finds no match in a constant NULL without reading it."""
+    named = '"' + table.replace('"', '""') + '"'
+    (fields,) = storage.first(
+        connection.execute(
+            "SELECT string_agg('CAST(error(said) AS ' || data_type || ') AS \"' ||"
+            " replace(column_name, '\"', '\"\"') || '\"', ', ' ORDER BY column_index)"
+            " FROM duckdb_columns()"
+            " WHERE database_name = ? AND schema_name = 'main' AND table_name = ?",
+            [catalog, table],
+        )
+    )
+    connection.execute(f"DROP TABLE {catalog}.main.{named}")
+    said = f"{TABLE_LEFT_OUT}:{table}".replace("'", "''")
+    connection.execute(
+        f"CREATE VIEW {catalog}.main.{named} AS SELECT {fields}"
+        f" FROM (SELECT '{said}' AS said) WHERE error(said) IS NULL"
+    )
+
+
+def _refuse_left_out(error: BaseException) -> None:
+    """Raise the engine's error as the product's refusal where it is a left out table's."""
+    if (found := _LEFT_OUT.search(str(error))) is not None:
+        raise ValueError(found[0]) from error
+
+
+_LEFT_OUT = re.compile(re.escape(TABLE_LEFT_OUT) + r":\w+")
+
+
 class WorkspaceConnection:
     """One connection handed out by this owner.
 
@@ -789,8 +825,9 @@ class WorkspaceConnection:
             self._arm()
             with interruptible(self._raw.interrupt):
                 result = attribute(*args, **kwargs)
-        except duckdb.Error:
+        except duckdb.Error as error:
             self._recover()
+            _refuse_left_out(error)
             raise
         finally:
             if not self._guarded:
@@ -818,8 +855,9 @@ class WorkspaceConnection:
         try:
             with interruptible(self._raw.interrupt):
                 result = getattr(relation, name)(*args, **kwargs)
-        except duckdb.Error:
+        except duckdb.Error as error:
             self._recover()
+            _refuse_left_out(error)
             raise
         if isinstance(result, duckdb.DuckDBPyRelation):
             return GuardedRelation(self, result)
@@ -838,8 +876,9 @@ class WorkspaceConnection:
         try:
             with reader, interruptible(self._raw.interrupt):
                 yield from reader
-        except (duckdb.Error, OSError):  # the reader raises DuckDB's error as Arrow's OSError
+        except (duckdb.Error, OSError) as error:  # Arrow's reader raises DuckDB's as an OSError
             self._recover()
+            _refuse_left_out(error)
             raise
 
     def _began_writing(self, kinds: set[duckdb.StatementType]) -> None:

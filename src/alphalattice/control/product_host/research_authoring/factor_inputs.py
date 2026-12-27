@@ -146,9 +146,11 @@ if TYPE_CHECKING:
     )
 
 PROFILE = "us-current-index-research"
-_NON_SELECTION_TABLES = frozenset({"onboarding_raw_stage", "onboarding_action_stage"})
-"""The pending onboarding feed is never selected. Stored feature values stay: a training read of
-the binding takes its formula rows from them (strategy_score_inputs `_rows_since`)."""
+LEFT_OUT_OF_AN_INPUT = frozenset({"onboarding_action_stage", "onboarding_raw_stage"})
+"""What an input is made without: the pending onboarding feed, which no reader of one opens and
+whoever would is refused by name (`database.leave_out`). The stored factor values stay: the
+training of a first use reads its columns from the input (strategy_score_inputs,
+`_fill_feature_values`)."""
 _PANEL_INPUT_MANIFESTS = "artifacts/feature-panel/manifests/"
 _PANEL_INPUT_INDEXES = "artifacts/feature-panel/semantic-index/"
 _PANEL_INPUT_LIFECYCLE = "artifacts/feature-panel/snapshot-lifecycle.json"
@@ -1128,7 +1130,7 @@ def _bind_factor_inputs(
                     connection,
                     market.path,
                     index,
-                    omit=_NON_SELECTION_TABLES,
+                    omit=LEFT_OUT_OF_AN_INPUT,
                     scratch=task_scratch_directory(),
                     archive=world.universe_archive_tables(market.path, connection),
                 )

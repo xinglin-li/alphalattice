@@ -5143,6 +5143,15 @@
         "zh-CN": "此备份使用旧版格式。请用创建此备份的版本恢复。"
       }
     },
+    "research_experiment.input_table_left_out.detail": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A research input was asked for a table it is made without. Nothing that reads an input opens that table, so the input leaves it out instead of answering as if it were empty. The input's other tables read as before, and the workspace itself holds the table.",
+        "zh-CN": "所请求的数据表不在这份研究输入中。读取研究输入的程序都不使用该表，因此制作时未将其收入，而不是返回空表。输入中的其他数据表可照常读取，工作区本身仍保留该表。"
+      }
+    },
     "research_experiment.input_not_in_backup.detail": {
       "owner": "alphalattice.control.product_host.research_authoring",
       "kind": "MESSAGE",

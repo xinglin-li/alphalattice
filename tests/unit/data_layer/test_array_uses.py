@@ -148,11 +148,13 @@ def test_a_copys_list_that_cannot_be_read_is_refused(tmp_path: Path, said: bytes
 
 @pytest.mark.proves("data_layer.an_array_says_what_it_is_for")
 def test_a_body_found_no_use_for_reads_by_the_use_it_is_kept_for_later() -> None:
-    """`unknown` is the last of the list, so a use named beside it is the one read; a body with no
-    name at all is unknown too."""
+    """`unknown` is read last, so a use named beside it is the one read; a body with no name at all
+    is unknown too. A use that lasts is read before one work's: a backup carries that one alone."""
 
     def named(*uses: str) -> str:
         return array_uses.use_of(lambda _sql, _args: [(use,) for use in uses], "artifact")
 
     assert named(array_uses.UNKNOWN, "score") == "score"
     assert named(array_uses.UNKNOWN) == named() == array_uses.UNKNOWN
+    assert named("observation-window", "frozen-observation") == "frozen-observation"
+    assert named("training-set", "label") == "label"
