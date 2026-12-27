@@ -79,11 +79,15 @@ Playwright browser tooling pinned in third_party/playwright/package-lock.json (A
 Version 2.0, Copyright (c) Microsoft Corporation, with code derived from the Puppeteer project,
 Apache License, Version 2.0), and these model packs, each at the revision the product pins:
 
+- hotchpotch/bekko-static-embedding-v1 (MIT License)
+- cross-encoder/ettin-reranker-17m-v1 (Apache License, Version 2.0)
+
+Earlier releases downloaded these packs. This release reads them where a store still holds them
+and downloads none:
+
 - BAAI/bge-small-en-v1.5 (MIT License)
 - sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 (Apache License, Version 2.0)
 - Qwen/Qwen3-Embedding-0.6B (Apache License, Version 2.0)
 - Qwen/Qwen3-Reranker-0.6B (Apache License, Version 2.0)
 - Xenova/ms-marco-MiniLM-L-6-v2, ONNX weights converted from
   cross-encoder/ms-marco-MiniLM-L-6-v2 (Apache License, Version 2.0)
-- hotchpotch/bekko-static-embedding-v1 (MIT License)
-- cross-encoder/ettin-reranker-17m-v1 (Apache License, Version 2.0)

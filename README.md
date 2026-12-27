@@ -262,6 +262,7 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 | **Strategies** | The return, drawdown, turnover and cost of each strategy |
 | **Holdings** and **Rebalance** | Each weight, and what is new, increased, reduced or exited. Open a company for its own history and reasons |
 | **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
+| **Risk analysis** | Which companies and Sectors carry your holdings’ risk, which move together, and what each past fall would have cost |
 | **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step |
 | **Data** | How recent and complete your prices and filings are |
 
@@ -293,7 +294,7 @@ The background service has a 10 GB memory budget. See the [release notes](docs/p
 
 - **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
 - **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns, a model and a study read today's list, and the result says so.
-- **The S&P 500 list requires about ten years of price history,** because its models learn from it. That excludes newer companies such as Palantir, CrowdStrike and Arm. The Nasdaq-100 list requires one year.
+- **The S&P 500 list requires about ten years of price history,** because its models learn from it. That excludes newer companies such as Palantir, CrowdStrike and Arm. The Nasdaq-100 list requires two years.
 - **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 20 MB are skipped. The report names the affected companies.
 - **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
 
@@ -311,7 +312,7 @@ If you are building an agent app of your own and want to see each step it takes,
 
 **0.3.1 is the current release.** A strategy your agent writes can go to work: say yes once, and it decides on its own days beside the others you run. Small questions are answered in seconds: how a stock has done, what moves with it, how far it may go. A strategy file on the Nasdaq-100 is judged on the companies the index held on each day, unless it learns, and a backup holds your prices and your own files. See the [0.3.1 release notes](docs/public-source/release-notes.md#031).
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-030) to keep using your existing data and workspaces. For earlier versions, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-030) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 
