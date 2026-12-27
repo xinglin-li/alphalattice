@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import multiprocessing
 import sqlite3
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import contextmanager, nullcontext
@@ -20,6 +21,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
+from alphalattice.capabilities.domain_contracts.spans import active_ledger
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -1625,7 +1627,14 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
         return execute(**asked)
 
     monkeypatch.setattr(adapter, "execute_stage", execute_stage)
-    monkeypatch.setattr(registry, "ending", lambda _ids: (prove(), lambda: None)[1])
+    ledgers = []
+
+    def ending(_ids: object) -> Callable[[], None]:
+        prove()
+        ledgers.append(getattr(active_ledger(), "scope", None))
+        return lambda: None
+
+    monkeypatch.setattr(registry, "ending", ending)
     try:
         completed = runner.run_next()
     finally:
@@ -1634,6 +1643,8 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
     assert large
     assert not [value for i, value in enumerate(large) if value in large[:i]], "hashed twice"
     assert len(proofs) == 1  # its end hashes nothing its last stage proved
+    # What its end reads counts as its own, never toward another Task's stage open meanwhile.
+    assert ledgers == [(str(task.task_id), "publish_result", "end")]
     assert completed is not None and completed.lifecycle is TaskLifecycle.SUCCEEDED
     assert adapter.executed == ["resolve_inputs", "publish_result"]
     # The work board is the one record of progress: no graph checkpoint store is written (W10).

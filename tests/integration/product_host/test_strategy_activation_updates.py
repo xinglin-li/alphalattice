@@ -182,10 +182,10 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         if writer == "another":
             bind_another()
         # Once the time has passed, the resume takes up the same Task from the stage it deferred
-        # in and asks the provider again, whose day is still not final, or, once the day is, whose
-        # Sector reads are rate limited: it defers again.
-        if writer == "own":
-            provider.unavailable, provider.fetch_current_sector = False, limited
+        # in and asks the provider again, whose day is final now and whose Sector reads are rate
+        # limited: it defers again. A day still missing from a source that fetches locally, as this
+        # one does, waits for a review instead.
+        provider.unavailable, provider.fetch_current_sector = False, limited
         clock[0] = datetime.fromisoformat(retry) + timedelta(minutes=1)
         code, resumed = cli(
             "request", "--from", str(deferred_at), "--action", "resume", "--wait",

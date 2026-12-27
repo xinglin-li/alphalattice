@@ -323,15 +323,15 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED,SUCCEEDED",
     ): ENDED,
     (
+        "control/product_host/composition/task_kinds.py",
+        "admission_waits_for",
+        "CANCELLED,SUCCEEDED",
+    ): FINISHED,
+    (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication.plan",
         "CANCELLED,SUCCEEDED",
     ): "an unfinished preparation is one not succeeded or cancelled",
-    (
-        "control/product_host/data_preparation/application.py",
-        "WorkspacePreparationApplication.confirm",
-        "CANCELLED,SUCCEEDED",
-    ): FINISHED,
     (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication.deferred_task",
@@ -353,25 +353,10 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,RECOVERY_REQUIRED",
     ): "a stopped build is answered, not submitted again",
     (
-        "control/product_host/data_preparation/feature_research.py",
-        "ResearchFeatureBuildApplication.admit",
-        "BLOCKED,CANCELLED,SUCCEEDED",
-    ): ENDED,
-    (
         "control/product_host/data_preparation/input_capture.py",
         "ResearchInputCaptureApplication.plan",
         "CANCELLED,SUCCEEDED",
     ): FINISHED,
-    (
-        "control/product_host/data_preparation/input_capture.py",
-        "ResearchInputCaptureApplication.admit",
-        "BLOCKED,CANCELLED,SUCCEEDED",
-    ): ENDED,
-    (
-        "control/product_host/data_preparation/model_training.py",
-        "ModelTrainingInputApplication.admit",
-        "BLOCKED,CANCELLED,SUCCEEDED",
-    ): ENDED,
     (
         "control/product_host/composition/goals.py",
         "GoalApplication._stopped_run_goal",
@@ -397,11 +382,6 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "a stopped preparation is answered, not prepared again",
     (
         "control/product_host/data_preparation/research_strategy.py",
-        "ResearchStrategyPreparation.admit",
-        "BLOCKED,CANCELLED,SUCCEEDED",
-    ): ENDED,
-    (
-        "control/product_host/data_preparation/research_strategy.py",
         "ResearchStrategyPreparation.readback",
         "BLOCKED,CANCELLED",
     ): "an ended unsuccessful preparation offers its verified durable declaration for a "
@@ -409,11 +389,6 @@ REGISTER: dict[tuple[str, str, str], str] = {
     (
         "control/product_host/maintenance/data_update.py",
         "bind_existing_data_workspace",
-        "BLOCKED,CANCELLED,SUCCEEDED",
-    ): ENDED,
-    (
-        "control/product_host/maintenance/data_update.py",
-        "WorkspaceDataUpdateApplication._admit_change.approve",
         "BLOCKED,CANCELLED,SUCCEEDED",
     ): ENDED,
     (

@@ -136,6 +136,18 @@ def test_a_company_is_kept_up_from_its_list_alone(port: StorePort) -> None:
 
 
 @pytest.mark.proves("alternative_evidence.a_company_is_kept_up_from_its_list")
+def test_a_share_that_joins_is_bound_from_what_is_held(port: StorePort) -> None:
+    """With nothing asked: it is of the company whose reports are held under that number, and of
+    none where nothing is held."""
+    joins = {str(uuid.UUID(int=2)): date(2021, 3, 4)}
+    assert not company_figures.bind_shares(port, joins, "1751008", at=READ)
+    first = company_figures.bring(port, Served(), said, SHARE, ["1751008"])
+    assert company_figures.bind_shares(port, joins, "1751008", at=READ)
+    held = "SELECT list(DISTINCT CAST(issuer_id AS VARCHAR)), count(*) FROM issuer_binding_latest"
+    assert ask(port, held) == ([first.issuer_id], 3)
+
+
+@pytest.mark.proves("alternative_evidence.a_company_is_kept_up_from_its_list")
 def test_a_company_whose_reports_give_no_notice_is_read_whole_once(
     port: StorePort, monkeypatch: pytest.MonkeyPatch
 ) -> None:

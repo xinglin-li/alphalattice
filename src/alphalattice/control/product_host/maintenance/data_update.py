@@ -68,6 +68,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 from alphalattice.control.product_host.storage.backup import (
     defer_automatic_backup,
@@ -1551,11 +1552,7 @@ class WorkspaceDataUpdateApplication:
             for task in registry.tasks():
                 if task.input == envelope and task.lifecycle is not TaskLifecycle.CANCELLED:
                     return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
-                if task.lifecycle not in {
-                    TaskLifecycle.SUCCEEDED,
-                    TaskLifecycle.BLOCKED,
-                    TaskLifecycle.CANCELLED,
-                }:
+                if admission_waits_for(task):
                     raise ValueError(
                         f"workspace_data_update.finish_or_recover_existing_task:{task.task_id}"
                     )

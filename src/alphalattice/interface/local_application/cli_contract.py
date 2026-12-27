@@ -739,6 +739,23 @@ NEEDS_A_LIST: Final = frozenset(
 """Refused because no list of companies is prepared: the way on is the first use, which does."""
 
 
+def waited_for(code: str) -> dict[str, Any]:
+    """The Task a refused admission waits for, with its read and its wait, by the code that names
+    it; empty for any other code."""
+    base, _, named = code.partition(":")
+    if not base.endswith(".finish_or_recover_existing_task"):
+        return {}
+    try:
+        task = str(UUID(named))
+    except ValueError:
+        return {}
+    read = {"operation": "STATUS", "task_id": task}
+    return {
+        "blocking_task_id": task,
+        "next_requests": {"read": read, "wait": {**read, "wait_seconds": 20}},
+    }
+
+
 def worded_refusal(
     body: dict[str, Any], *, workspace: Path | None = None, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -808,6 +825,7 @@ def worded_refusal(
         ),
     }
     offered = {"next_requests": words["next_requests"]} if "next_requests" in words else {}
+    offered |= waited_for(code)
     return {**offered, **body, **missing, **error_projection(body)}
 
 

@@ -69,6 +69,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 from alphalattice.control.product_host.maintenance.data_update import (
     DATA_UPDATE_TASK_KIND,
@@ -1576,7 +1577,7 @@ class WorkspacePreparationApplication:
 
             for t in self.session.task_control_registry.tasks():
                 if (
-                    t.lifecycle not in {TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED}
+                    admission_waits_for(t, stopped=True)
                     and t.task_id != plan.predecessor_task_id
                     and (anchor is None or not pinned_to_unready_anchor(t, anchor))
                     and str(t.task_id)

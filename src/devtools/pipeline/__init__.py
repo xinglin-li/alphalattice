@@ -1,5 +1,21 @@
 """The delivery pipeline: its one definition (config/pipeline.toml), its stages and their rows."""
 
+import sys
+
+
+def run_below_the_person() -> None:
+    """Give this process, and so all it starts later, a class below the programs of the person at
+    the machine. Each way into the checks calls it first. Windows alone: a class already lower is
+    kept, and elsewhere the work runs as it was started."""
+    if sys.platform != "win32":
+        return
+    import psutil  # lazy: Windows alone asks it
+
+    process = psutil.Process()
+    if process.nice() not in (psutil.IDLE_PRIORITY_CLASS, psutil.BELOW_NORMAL_PRIORITY_CLASS):
+        process.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+
+
 USER_SCRIPTS = frozenset(
     {
         "bind_local_web_data_workspace.py",

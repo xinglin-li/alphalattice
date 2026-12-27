@@ -132,7 +132,8 @@ class BehindCommand[Host: BehindHost]:
 
     def admit(self) -> CommandAdmission:
         """Admit the workspace's Task of this kind, or take up the one that waits. One that has
-        ended well is followed by another."""
+        ended well is followed by another, which takes the place of one its owner no longer goes
+        on with."""
         registry = self.session.task_control_registry
         found = self.task()
         if found is not None and not self.followed(found):
@@ -164,7 +165,12 @@ class BehindCommand[Host: BehindHost]:
             ),
         )
         record = registry.admit(
-            input_envelope=envelope, goal=goal, plan=plan, observed_at=self.clock()
+            input_envelope=envelope,
+            goal=goal,
+            plan=plan,
+            observed_at=self.clock(),
+            same_work=lambda _: True,  # one Task of a kind a workspace
+            supersede_owed=True,
         ).record
         return CommandAdmission(task_id=record.task_id, lifecycle=record.lifecycle.value)
 

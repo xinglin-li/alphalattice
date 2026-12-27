@@ -76,8 +76,14 @@ class Figures:
 
 
 def notices(listed: Mapping[str, Any]) -> list[Notice]:
-    """The filings of one page of the SEC's list: its first page's `recent`, or an older page."""
+    """The filings of one page of the SEC's list: its first page's `recent`, or an older page.
+
+    Raises:
+        ValueError: The page lacks a column, which is named.
+    """
     columns = ("accessionNumber", "form", "items", "reportDate", "acceptanceDateTime", "filingDate")
+    if lacks := [column for column in columns if column not in listed]:
+        raise ValueError(f"alternative_evidence.filing_list_column_absent:{','.join(lacks)}")
     return [
         Notice(
             *(accession, form, items, day(period)),

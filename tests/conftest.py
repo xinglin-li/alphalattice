@@ -44,6 +44,7 @@ from devtools.evaluation.round_trip import (
 from devtools.evaluation.round_trip import (
     plan_admission_problem as observed_plan_admission_problem,
 )
+from devtools.pipeline import run_below_the_person
 from devtools.testing import isolation, lock_order
 from devtools.testing.collection import CONTRACT as LAYER_CONTRACT
 from devtools.testing.collection import LANE_CONTRACT
@@ -58,6 +59,8 @@ except ModuleNotFoundError as missing:  # a test's own small checkout, built wit
     def declare_github(items: Iterable[Any], lane_contract: Callable[[Any], str | None]) -> None:
         """A checkout without the export's rules publishes nothing, so no test in it is GitHub's."""
 
+
+run_below_the_person()  # before a run starts its workers, which take this process's class
 
 # Initial conftests import shared fixtures before pytest_sessionstart makes this process's roots in
 # its basetemp. Until then they are named, never made, so a run stopped before its session starts

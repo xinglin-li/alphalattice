@@ -128,6 +128,17 @@ def keep_up(
     return Brought(issuer, admit_notices(port, {issuer: new}, fetched_at=at).rows, 0, (), 0)
 
 
+def bind_shares(port: Any, shares: Mapping[str, date], cik: str, *, at: datetime) -> bool:
+    """Bind shares new to a list, each from its first day, to the company that files under `cik`,
+    from what is held of it and with nothing asked; whether anything is held."""
+    if not known_reports(port, cik):
+        return False
+    names: dict[Name, date] = {("listing", one): since for one, since in shares.items()}
+    names["cik", cik.lstrip("0")] = date.max  # bound already, from its own earlier day
+    bind_issuers(port, [names], fetched_at=at)
+    return True
+
+
 def _filed(
     transport: OfficialTransport, cik: str, needed: set[str]
 ) -> tuple[list[Notice], datetime]:

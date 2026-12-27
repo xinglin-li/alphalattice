@@ -30,6 +30,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     confined,
     read_factor_bundle,
@@ -1228,11 +1229,7 @@ class ResearchStrategyPreparation:
                     and task.lifecycle is not TaskLifecycle.CANCELLED
                 ):
                     return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
-                if task.lifecycle not in {
-                    TaskLifecycle.SUCCEEDED,
-                    TaskLifecycle.CANCELLED,
-                    TaskLifecycle.BLOCKED,
-                }:
+                if admission_waits_for(task):
                     if (
                         task.lifecycle is TaskLifecycle.RUNNING
                         and task.task_id == plan.request.risk_task_id

@@ -8,7 +8,9 @@ import functools
 import importlib.util
 import io
 import json
+import re
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +25,7 @@ from alphalattice.control.product_host.composition import (
     entry,
     evidence_authority_setup,
     reported_figures_task,
+    strategy_documents,
     years_behind_task,
 )
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
@@ -136,6 +139,8 @@ class _Agent:
         patch.setattr(years_behind_task, "shipped_fund_filings", lambda _: reports)
         files = "workspace_files_transport"  # the companies' own reports, read behind the work
         patch.setattr(reported_figures_task, files, lambda *_, **__: _Filings())
+        self.holds, self.made_way = False, list[str]()
+        patch.setattr(reported_figures_task, "keep_up", self._reads(reported_figures_task.keep_up))
         patch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
         patch.setenv("CODEX_THREAD_ID", LEAD)
         self.project = root / "project"
@@ -151,6 +156,24 @@ class _Agent:
 
         patch.setattr(PortfolioResearchOperations, "execute", counted)
         history.release_history()  # this file's fixtures hold the data root, as a Host would
+
+    def _reads(self, keep_up: Callable[..., Any]) -> Callable[..., Any]:
+        """The reports' reader, which stays inside one company while it `holds`, until something
+        else waits in the queue; and what waited, by its kind."""
+
+        def inside(*company: Any) -> Any:
+            found = keep_up(*company)
+            if self.holds:
+                tasks = self.host.session.task_control_registry
+                waits.wait_until(
+                    lambda _: tasks.queued_task() or not self.holds,
+                    timeout=240,
+                    what="other work beside the reports",
+                )
+                self.made_way += [one.task_kind for one in [tasks.queued_task()] if one]
+            return found
+
+        return inside
 
     def _start(self, chosen: Path) -> Any:
         """The Host the first command starts, its sources recorded."""
@@ -257,7 +280,14 @@ class _Agent:
         for role, says in [*turns, *((m, "pass") for m in members), ("PM", "verdict:PROCEED")]:
             seat = LEAD if role == "PM" else f"seat-{role}"
             key = {"committee_role": role, "committee_key": floor.key(role)}
-            offer = self.send(about | key, seat)["next_requests"][says]
+            read = self.send(about | key, seat)
+            if (role, says) == ("CRO", "pass"):  # its words hold the message its file sends
+                words = re.search(r"write (\{.*?\}) to your message file", read["detail"])
+                assert words is not None, read
+                offer = about | key | {"operation": "COMMITTEE_SUBMIT"}
+                offer["committee_message"] = json.loads(words[1])
+            else:
+                offer = read["next_requests"][says]
             message = {**offer["committee_message"], "text": "I read the whole of it."}
             sent = self.send({**offer, "committee_message": message}, seat)
             assert sent["status"] == "COMMITTEE_MESSAGE_ACCEPTED", sent
@@ -277,7 +307,13 @@ class _Agent:
         own.write_text(text.replace("HOLD = 20", "HOLD = 5"), encoding="utf-8")
 
     def takes_the_new_list(self) -> dict[str, Any]:
-        """The change of the list, planned, and applied on the person's yes to the agent."""
+        """The change of the list, planned, and applied on the person's yes to the agent, while
+        the Host is inside a company's reports."""
+        waits.wait_until(
+            lambda _: self.tasks("reported_figures")[-1].lifecycle == "RUNNING",
+            timeout=240,
+            what="the day's reports",
+        )
         planned = self.run("data-update", "plan")
         yes = ["--asked", "Use the new list?", "--person-said", "Yes, use the new list."]
         self.run("data-update", "confirm", "--plan", planned["plan_hash"], *yes)
@@ -289,6 +325,20 @@ class _Agent:
             what="the new list",
         )
         return dict(planned["change"])
+
+    def reports_come_in(self) -> dict[str, Any]:
+        """The newest reading of the list's reports once it has ended, with every company of the
+        list as it stands."""
+        waits.wait_until(
+            lambda _: [t.lifecycle for t in self.tasks("reported_figures")[-1:]] == ["SUCCEEDED"],
+            timeout=240,
+            what="the reports of the list",
+        )
+        reading = self.tasks("reported_figures")[-1]
+        (kept,) = self.host.session.task_control_registry.work_items(reading.task_id)[0].evidence
+        read = strategy_documents.read(self.host.session.workspace, kept.content_hash)
+        listed = workspace_manifest(MarketDataRepository(self.host.session.workspace)).listings
+        return dict(read) | {"listed": {one.symbol for one in listed}}
 
     def updates(self) -> list[Any]:
         """The dated updates' Tasks, in order."""
@@ -389,6 +439,7 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             seen.reviewed, seen.handed = agent.review(agent.go_on(seen.opened))
             [first] = agent.updates()
             seen.years = agent.years_come_in()
+            agent.reports_come_in()
             seen.again = agent.first_use()
             seen.closed = agent.convene(first.task_id)
             seen.report = agent.send(seen.closed["next_requests"]["report"])
@@ -408,6 +459,7 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             agent.run("strategy", "check", EXAMPLE)
             seen.changed.append(agent.send(deploys)["failure_code"])
             agent.asked.clear()
+            agent.holds = True  # from here on the reports are being read whenever they can be
             seen.second = agent.next_day(3)
             seen.asked_after = Counter(agent.asked)
             seen.stopped = agent.next_day(4, "BLOCKED")
@@ -423,6 +475,8 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             seen.asked_of_the_index = Counter(agent.asked)
             seen.said = [agent.told(day) for day in seen.swapping]
             seen.in_two = agent.publishes_by_itself(nasdaq_100.IN_TWO)
+            agent.holds = False
+            seen.made_way, seen.reports = Counter(agent.made_way), agent.reports_come_in()
         finally:
             if agent.host is not None:
                 agent.host.stop()
@@ -449,6 +503,7 @@ def test_one_sentence_ends_in_reviewed_positions(
         "chief_risk_officer.portfolio_review": 1,
         "years_behind": 1,
         "strategy_judge": 1,
+        "reported_figures": 1,
     }
     held = {row["name"] for row in journey.first["position_rows"]}
     assert held == {one.symbol for one in nasdaq_100.LISTINGS} - {nasdaq_100.NEWEST}
@@ -571,6 +626,20 @@ def test_the_index_changes_itself_under_the_one_yes(journey: SimpleNamespace) ->
     assert (entered.joined, entered.left, entered.under.yes_at) == ((), (), None)
     assert transition.lifecycle == "SOURCE_CHANGED_ACTIVE_SET_UNCHANGED"
     assert (transition.approved_by["by"], stands) == ("RULE", "RESEARCH_READY")
+
+
+@pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_runs_the_next_day_by_itself")
+def test_the_reports_read_behind_make_way_and_go_on_over_the_new_list(
+    journey: SimpleNamespace,
+) -> None:
+    """The person's yes to the new list, the Host's own list and each day's update were all asked
+    for while the Host was inside a company's reports: each was admitted, and went first."""
+    assert journey.made_way["workspace_data_update"] >= 2, journey.made_way
+    assert journey.made_way[UPDATE] >= 1, journey.made_way
+    assert journey.reports["through"] == nasdaq_100.IN_TWO.isoformat()
+    assert journey.reports["unreadable"] == journey.reports["not_filers"] == []
+    assert journey.reports["companies"] == len(journey.reports["listed"])
+    assert nasdaq_100.JOINED.symbol in journey.reports["listed"]
 
 
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_runs_the_next_day_by_itself")

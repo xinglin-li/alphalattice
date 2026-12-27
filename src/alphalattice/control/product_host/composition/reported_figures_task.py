@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from contextlib import closing
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.data_platform.readiness import latest_settled_us_session
@@ -31,7 +31,7 @@ from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
 )
-from alphalattice.evidence.alternative_evidence.runtime.company_figures import keep_up
+from alphalattice.evidence.alternative_evidence.runtime.company_figures import bind_shares, keep_up
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     files_permitted,
     workspace_files_transport,
@@ -65,6 +65,18 @@ class _Host(behind_task.BehindHost, Protocol):
     def review(self) -> EvidenceReviewApplication | None: ...
 
 
+class _Read(NamedTuple):
+    """What the last reading of a company came to, for as long as this Host runs: one that starts
+    reads each company again, and finds again what cannot be read."""
+
+    through: date
+    """The session it was read after."""
+    shares: frozenset[str]
+    """The listings it was read for."""
+    unreadable: frozenset[str]
+    """Those of them that came to nothing."""
+
+
 class ReportedFiguresCommand(behind_task.BehindCommand[_Host]):
     """Read what the list's companies have reported since on a Task worker."""
 
@@ -84,7 +96,7 @@ class ReportedFiguresCommand(behind_task.BehindCommand[_Host]):
     def __init__(self, host: _Host) -> None:
         """Bind the Host whose list, permission and store the Task reads."""
         super().__init__(host)
-        self._read_after: dict[str, date] = {}
+        self._read: dict[str, _Read] = {}
         self.stands: tuple[int, int] | None = None
         """How many companies the run in hand has read, and of how many; None between runs."""
 
@@ -106,8 +118,10 @@ class ReportedFiguresCommand(behind_task.BehindCommand[_Host]):
         return silent or super().paused(task)
 
     def followed(self, task: TaskRecord) -> bool:
-        """Also one that stopped after an earlier session: the next session's reads what is owed."""
-        stopped = task.lifecycle is TaskLifecycle.BLOCKED and not self.paused(task)
+        """Also one that stopped after an earlier session, or was left there by an error nobody
+        foresaw: the next session's reads what is owed."""
+        failed = task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+        stopped = failed or (task.lifecycle is TaskLifecycle.BLOCKED and not self.paused(task))
         return super().followed(task) or (stopped and self.behind(task))
 
     def behind(self, task: TaskRecord) -> bool:
@@ -134,9 +148,17 @@ class ReportedFiguresCommand(behind_task.BehindCommand[_Host]):
             if days[listing]
         ]
 
+    def _read_after(self, cik: str, through: date) -> _Read:
+        """What a company's reading after a session came to; of no listing yet where none was."""
+        read = self._read.get(cik)
+        if read is None or read.through != through:
+            return _Read(through, frozenset(), frozenset())
+        return read
+
     def read(self) -> dict[str, Any]:
         """Bring each company up to the last session that closed, one that has nothing here yet
-        before one that has."""
+        before one that has. A share that joined the list since its company was read is bound to
+        what is held."""
         workspace, through = self.session.workspace, self.through()
         review = self.host.review
         try:
@@ -148,39 +170,57 @@ class ReportedFiguresCommand(behind_task.BehindCommand[_Host]):
         if (port := named_source()) is None:
             raise ValueError(STOPPED)
         points = points_reader(workspace)
-        unreadable: list[str] = []
         with closing(transport):
             try:
                 registry = registry_of(
                     workspace, None if review is None else review.registry, transport, self.clock()
                 )
                 groups, unknown = _by_number(self.companies(), registry)
-                for cik in sorted(groups, key=lambda one: one in self._read_after):
-                    if self._read_after.get(cik) == through:
+                listed = {
+                    cik: {one.listing_id: one.since for one in group}
+                    for cik, group in groups.items()
+                }
+                for cik in sorted(groups, key=lambda one: one in self._read):
+                    read, shares = self._read_after(cik, through), listed[cik]
+                    owed = {one: day for one, day in shares.items() if one not in read.shares}
+                    if not owed:
                         continue
-                    done = sum(self._read_after.get(one) == through for one in groups)
+                    done = sum(
+                        listed[one].keys() <= self._read_after(one, through).shares
+                        for one in groups
+                    )
                     self.stands = done, len(groups)
                     if reason := self.against():
                         raise behind_task.Paused(reason)
                     self.still()
-                    shares = {one.listing_id: one.since for one in groups[cik]}
+                    lost = frozenset[str]()
                     try:
-                        keep_up(port, transport, points, shares, cik)
+                        if not read.shares:
+                            keep_up(port, transport, points, shares, cik)
+                        elif not bind_shares(port, owed, cik, at=self.clock()):
+                            lost = frozenset(owed)
                     except (DataError, ValueError) as error:  # the first is a RuntimeError too
                         code = public_failure(error, STOPPED)
                         if code == CLOSED:
                             raise behind_task.Paused(NOT_PERMITTED) from error
                         if code in BUDGET_SPENT:
                             raise behind_task.Paused(NO_ANSWER) from error
-                        unreadable += [one.symbol for one in groups[cik]]
-                    self._read_after[cik] = through
+                        lost = frozenset(owed)
+                    self._read[cik] = _Read(
+                        through, read.shares | owed.keys(), read.unreadable | lost
+                    )
             except RuntimeError as error:  # the client's own tries are spent
                 raise behind_task.Paused(NO_ANSWER) from error
         self.stands = None
         return {
             "through": through.isoformat(),
             "companies": len(groups),
-            "unreadable": unreadable,
+            "unreadable": [
+                one.symbol
+                for cik, group in groups.items()
+                for one in group
+                if one.listing_id in self._read[cik].unreadable
+            ],
             "not_filers": unknown,
         }
 

@@ -1211,7 +1211,9 @@ class TaskControlRunner:
             spare_task_workers()
             stop_task_workers()
             check_task_resources()
-        task = self.registry.verify_work_item(receipt)
+        # Its own ledger: without one, what the end reads counts toward another Task's open stage.
+        with collect((str(receipt.task_id), receipt.stage_id, "end")):
+            task = self.registry.verify_work_item(receipt)
         if task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
             raise ExecutionStopped(CANCELLED)
         finish_task_resources(succeeded=task.lifecycle is TaskLifecycle.SUCCEEDED)

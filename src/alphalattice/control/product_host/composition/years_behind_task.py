@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from alphalattice.capabilities.domain_contracts.environment import offline
+from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.behind_task import (
     Behind,
     BehindCommand,
@@ -141,6 +142,13 @@ class YearsBehindCommand(BehindCommand[_Host]):
         )
         return own or super().paused(task)
 
+    def followed(self, task: TaskRecord) -> bool:
+        """Also one an error nobody foresaw left, once another session has closed since."""
+        return super().followed(task) or (
+            task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            and latest_settled_us_session(task.updated_at) < latest_settled_us_session(self.clock())
+        )
+
     def read(self) -> dict[str, Any]:
         """Read the list's reports as shipped, then each member's older prices."""
         try:
@@ -199,16 +207,14 @@ class YearsBehind(Behind[YearsBehindCommand]):
         self._host = host
 
     def keeps_host(self) -> bool:
-        """Whether the Host stays up for it: unfinished, and still permitted."""
+        """Whether the Host stays up for it: it waits to be taken up, and is still permitted. One
+        an error left is another session's work, and no reason to stay up for."""
         task = self.command.task()
-        return (
-            task is not None
-            and (self.command.paused(task) or task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED)
-            and self.command.permitted()
-        )
+        return task is not None and self.command.paused(task) and self.command.permitted()
 
     def go_on(self, task: TaskRecord | None) -> None:
-        """Begin, or take up what waits; and have the example judged once the years are in."""
+        """Begin, take up what waits, or follow one an error left; and have the example judged once
+        the years are in."""
         if task is None:
             if self._begins():
                 self._host.dispatcher.submit(self.command)
@@ -216,6 +222,9 @@ class YearsBehind(Behind[YearsBehindCommand]):
             self.take_up(task)
         elif task.lifecycle is TaskLifecycle.SUCCEEDED:
             self._ended = self._judged(task)
+        elif task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
+            if self.command.followed(task) and self.command.permitted():
+                self._host.dispatcher.submit(self.command)
         elif task.lifecycle in (TaskLifecycle.CANCELLED, TaskLifecycle.BLOCKED):
             self._ended = True
 

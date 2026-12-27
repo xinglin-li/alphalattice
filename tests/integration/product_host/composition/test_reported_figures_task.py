@@ -192,3 +192,94 @@ def test_each_session_is_read_after_once_and_the_persons_no_ends_it(reports: _Re
     second = reports.owner.command.task()
     assert first is not None and second is not None and first.task_id != second.task_id
     assert reports.asked[3:] == [("1", 1)]
+
+
+@pytest.mark.proves("product_host.a_lists_reports_come_in_behind_the_persons_work")
+def test_an_error_nobody_foresaw_costs_one_day(reports: _Reports) -> None:
+    """The reading it ended is left to its recovery that day, and the next session's takes its
+    place, the company already read last: one bad day is one day, and one Task is owed at a
+    time."""
+    reports.says("HUMAN")
+
+    def breaks(cik: str) -> None:
+        if cik == "2":
+            raise KeyError("a fault of ours")
+
+    reports.before = breaks
+    reports.owner.idle()
+    waits.wait_until(
+        lambda _: reports.stands()[0] == "RECOVERY_REQUIRED", timeout=60, what="the fault"
+    )
+    failed = reports.owner.command.task()
+    reports.before = lambda _: None
+    reports.owner.idle()
+    reports.day += timedelta(days=1)
+    reports.owner.idle()
+    reports.owner._wake.set_next_due(reports.now())
+    reports.until("SUCCEEDED")
+
+    assert failed is not None
+    registry = reports.session.task_control_registry
+    assert registry.task(failed.task_id).lifecycle == "CANCELLED"
+    assert reports.asked == [("1", 1), ("2", 2), ("3", 1), ("1", 1)]
+
+
+@pytest.mark.proves("product_host.a_lists_reports_come_in_behind_the_persons_work")
+def test_a_share_that_joins_a_company_read_that_day_is_bound_with_nothing_asked(
+    reports: _Reports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person's new list adds another share of a company while its reading makes way: taken up
+    again, the reading binds that share to what it holds and asks for the company no more."""
+    reports.says("HUMAN")
+    first = ("AAA", "BB.A", "CCC")
+    listed = [Company(one, f"listing {one}", date(2020, 1, 2)) for one in first]
+    monkeypatch.setattr(owner.ReportedFiguresCommand, "companies", lambda _: list(listed))
+    bound: list[tuple[str, list[str]]] = []
+
+    def bind(_port: Any, shares: Any, cik: str, **_: object) -> bool:
+        bound.append((cik, list(shares)))
+        return True
+
+    monkeypatch.setattr(owner, "bind_shares", bind, raising=False)
+
+    def another_waits(cik: str) -> None:
+        reports.waiting = cik == "2"
+
+    reports.before = another_waits
+    reports.owner.idle()
+    reports.until("BLOCKED", owner.GAVE_WAY)
+    listed.append(Company("BB.B", "listing BB.B", date(2020, 1, 2)))
+    reports.waiting = False
+    reports.owner.idle()
+    reports.until("SUCCEEDED")
+
+    assert reports.asked == [("1", 1), ("2", 1), ("3", 1)]
+    assert bound == [("2", ["listing BB.B"])]
+
+
+@pytest.mark.proves("product_host.a_lists_reports_come_in_behind_the_persons_work")
+def test_a_company_that_could_not_be_read_is_told_after_the_reading_made_way(
+    reports: _Reports,
+) -> None:
+    """The report of a reading taken up again names what an earlier part of it could not read."""
+    reports.says("HUMAN")
+
+    def unreadable_then_another_waits(cik: str) -> None:
+        reports.waiting = cik == "2"
+        if cik == "1":
+            raise DataError("two companies", code="alternative_evidence.issuer_names_disagree")
+
+    reports.before = unreadable_then_another_waits
+    reports.owner.idle()
+    reports.until("BLOCKED", owner.GAVE_WAY)
+    reports.waiting = False
+    reports.owner.idle()
+    reports.until("SUCCEEDED")
+
+    task = reports.owner.command.task()
+    assert task is not None
+    ((kept,),) = (
+        one.evidence for one in reports.session.task_control_registry.work_items(task.task_id)
+    )
+    read = strategy_documents.read(reports.session.workspace, kept.content_hash)
+    assert read["unreadable"] == ["AAA"]

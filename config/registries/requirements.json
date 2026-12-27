@@ -7427,6 +7427,13 @@
       "seconds": 5,
       "lower_layer": "Only the shipped workflow and dependency lock can show that the audit admits exactly the exception whose affected version is still installed."
     },
+    "pipeline.the_checks_run_below_the_persons_programs": {
+      "description": "If the commit hook, the fast guard or a test run typed in a shell kept the shell's class, every child it starts would compete with the programs of the person at the machine; a class already lower is kept.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Windows hands a parent's class to the child it starts, so only a real process begun at each class shows what an entry's children run at."
+    },
     "pipeline.the_cut_pins_the_checkout_to_its_release": {
       "description": "The cut writes the plugin, its marketplace entry and Codex's project server from the cut wheel: its exact PyPI version and its tag's two runtime files by the sha256 of the wheel's own copies, keeping Codex's tool policy.",
       "owner": "devtools.pipeline",
@@ -9486,6 +9493,13 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "Each case runs a Host loop's own thread, or the served Host itself; no unit owns the threads and the answers together."
+    },
+    "product_host.nothing_waits_for_the_work_behind": {
+      "description": "If an admission waited for what the Host reads by itself, a person's yes would be refused, and the Host's own new list would come a day late with no word.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The six owners' own admissions must each ask the one rule, which no part of it alone shows.",
+      "seconds": 5
     },
     "product_host.one_day_asked_twice_is_one_update": {
       "description": "If the daily update and an agent asking for the same day were two updates, each such morning would end with a stopped update beside a finished day.",

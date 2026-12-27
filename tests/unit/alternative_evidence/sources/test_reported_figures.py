@@ -113,6 +113,16 @@ def test_a_figure_whose_report_no_list_names_is_left_out_and_counted():
     assert not any(row.point.accession in dropped for row in read.rows)
 
 
+@pytest.mark.proves("alternative_evidence.a_reported_figure_is_public_with_its_report")
+@pytest.mark.parametrize("column", ["items", "reportDate"])
+def test_a_page_of_the_list_that_lacks_a_column_is_refused_by_its_name(column):
+    """A `ValueError`, which the reading takes for this company alone."""
+    listed = SEC_COMPANY_FILES["GOOGL"]["submissions"]["filings"]["recent"]
+    page = {name: said for name, said in listed.items() if name != column}
+    with pytest.raises(ValueError, match=f"filing_list_column_absent:{column}$"):
+        notices(page)
+
+
 @pytest.mark.proves("alternative_evidence.a_figure_is_read_under_the_first_tag_of_its_rule")
 def test_a_figure_a_company_does_not_report_is_named():
     """The cut of Alphabet holds its revenue and shares, and the other eighteen are said."""

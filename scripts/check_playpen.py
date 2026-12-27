@@ -2360,6 +2360,12 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         if isinstance(stream, TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     ensure_environment()
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.pipeline import run_below_the_person
+    finally:
+        sys.path.pop(0)
+    run_below_the_person()
     gate_started, parser = perf_counter(), _parser()
     args = parser.parse_args()
     if args.registry_update and (not args.staged or not args.registry_baseline):
