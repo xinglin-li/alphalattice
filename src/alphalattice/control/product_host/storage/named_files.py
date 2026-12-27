@@ -13,13 +13,15 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
 )
+from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
-from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.kernel.identity import blake3_from_filename
 
@@ -73,18 +75,41 @@ def unproved(workspace: Path, *, apart: Collection[str] = ()) -> list[str]:
     )
 
 
-def may_be_taken(workspace: Path, path: str, named: Named | None) -> bool:
-    """Whether a backup may take a file of the workspace. One that has another name too may be
-    changed from there, so of those it takes only a body the product's own stores share, which
-    they name by its content and never rewrite; and one the manifest names, only as an Alpha body
-    that what names it accepts."""
-    if named is not None and place(workspace, path) is None:
+def is_what_it_is_called(
+    path: str, body: bytes | bytearray, digest: str, named: Named | None
+) -> bool:
+    """Whether the bytes captured of a file, with their digest, have the identity its name gives,
+    and that what names it gives. One with another name too may be changed from there, so of those
+    a backup takes only such a body: the product's own stores share it and never rewrite it. A
+    record is called by the hash of what it says beside that hash, any other body by its bytes'."""
+    called = blake3_from_filename(Path(path).stem)
+    if called is None or (
+        named is not None
+        and (named.digest not in {None, digest} or named.authority not in {None, called})
+    ):
         return False
-    if (workspace / path).stat().st_nlink == 1:
+    if digest == called:
         return True
-    if named is None:
-        return blake3_from_filename(Path(path).stem) is not None
-    return bool(named.digest or named.authority) and _stands(workspace, named)
+    try:
+        said = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(said, dict) and any(
+        value == called
+        and called
+        == scoped_payload_digest(
+            {one: rest for one, rest in said.items() if one != name},
+            name,
+            called,
+            digest=canonical_hash,
+        )
+        for name, value in said.items()
+    )
+
+
+def leads_out(workspace: Path, path: Path) -> bool:
+    """Whether a path is itself a link, or a Windows junction, to somewhere outside."""
+    return is_link_like(path) and not path.resolve().is_relative_to(workspace.resolve())
 
 
 def place(workspace: Path, named: str) -> Path | None:

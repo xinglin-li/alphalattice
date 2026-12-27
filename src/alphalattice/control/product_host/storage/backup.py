@@ -37,6 +37,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
+from functools import cache
 from itertools import chain, pairwise
 from pathlib import Path, PureWindowsPath
 from stat import S_ISDIR
@@ -77,7 +78,8 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.composition.retrieval_pack_setup import pack_command
 from alphalattice.control.product_host.storage.named_files import (
     Named,
-    may_be_taken,
+    is_what_it_is_called,
+    leads_out,
     named_files,
     unproved,
 )
@@ -96,7 +98,7 @@ from alphalattice.control.workspace_runtime.database import (
 )
 from alphalattice.control.workspace_runtime.lock import LOCK_SUFFIX, WorkspaceLock
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate, gate_subject
-from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.storage.readiness import restored_without_panel
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
 from alphalattice.evidence.alternative_evidence.storage.world import carry_originals
@@ -516,14 +518,17 @@ def _digest_file(
     return tagged_blake3(digest)
 
 
-def _files(root: Path) -> Iterator[Path]:
+def _files(root: Path, *, links: bool = False) -> Iterator[Path]:
+    """The files under a folder in one order; with `links`, also each link that is no file."""
     if root.is_file():
         if root.suffix != LOCK_SUFFIX:
             yield root
         return
     for path in sorted(root.rglob("*")):
         passing = not _PASSING.isdisjoint(path.relative_to(root).parts)
-        if path.suffix != LOCK_SUFFIX and not passing and path.is_file():
+        if path.suffix == LOCK_SUFFIX or passing:
+            continue
+        if path.is_file() or (links and is_link_like(path)):
             yield path
 
 
@@ -608,6 +613,10 @@ class _Objects:
             replace_durably(staging, target)
             record_sealed(target, digest)
         return digest, size
+
+    def put_body(self, body: memoryview) -> tuple[str, int]:
+        """Store bytes already read, under their digest, once."""
+        return self.put_part(self.path(blake3_digest(body)).with_suffix(".partial"), body)
 
 
 def _refuse_made_here(target: Path) -> None:
@@ -825,6 +834,7 @@ class WorkspaceBackups:
             stop,
             stored,
             read_part=self.objects.put_part,
+            read_body=self.objects.put_body,
             read_market_format=True,
         )
         generation = BackupGeneration.seal(
@@ -867,6 +877,7 @@ class WorkspaceBackups:
         stored: Stored,
         *,
         read_part: Callable[[Path, memoryview], tuple[str, int]] | None,
+        read_body: Callable[[memoryview], tuple[str, int]],
         read_market_format: bool = False,
     ) -> _Captured:
         """Enumerate the same held set for publication and first-upgrade verification;
@@ -1012,15 +1023,35 @@ class WorkspaceBackups:
         held: set[str] = set()
         named_as = {one.path: one for one in named_files(self.workspace)}
 
+        @cache
+        def way_out(path: Path) -> Path | None:
+            """The first folder or file on a path that leads out of the workspace."""
+            if path == self.workspace:
+                return None
+            return way_out(path.parent) or (path if leads_out(self.workspace, path) else None)
+
         def take(path: Path, named: Named | None = None) -> None:
-            """The one way a file of the workspace reaches the store, whichever pass meets it."""
+            """The one way a file of the workspace reaches the store, whichever pass meets it. One
+            that has another name too is read once: the bytes proved are the bytes kept."""
             relative = path.relative_to(self.workspace).as_posix()
-            if relative in held:
+            if (outward := way_out(path)) is not None:
+                absent.append(outward.relative_to(self.workspace).as_posix())
                 return
-            if not may_be_taken(self.workspace, relative, named or named_as.get(relative)):
+            if relative in held or not path.is_file():
+                return
+            named = named or named_as.get(relative)
+            if named is not None and place_of(self.workspace, relative) is None:
                 absent.append(relative)
                 return
-            digest, size = read_file(path, False)
+            if path.stat().st_nlink == 1:
+                digest, size = read_file(path, False)
+            else:
+                body = bytearray()
+                captured = _digest_file(path, retained=body)
+                if not is_what_it_is_called(relative, body, captured, named):
+                    absent.append(relative)
+                    return
+                digest, size = read_body(memoryview(body))
             entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
             held.add(relative)
 
@@ -1048,7 +1079,7 @@ class WorkspaceBackups:
             if not source.exists() or (relative in OWN_FILES and not any(_files(source))):
                 absent.append(relative)
                 continue
-            for path in between(_files(source)):
+            for path in between(_files(source, links=True)):
                 take(path)
         for named in named_as.values():
             at = place_of(self.workspace, named.path)
@@ -1358,6 +1389,7 @@ class WorkspaceBackups:
                 lambda: False,
                 {},
                 read_part=_part_identity if chosen.monthly_tables is not None else None,
+                read_body=lambda body: (blake3_digest(body), body.nbytes),
             )
             if (
                 chosen.entries != tuple(found.entries)
