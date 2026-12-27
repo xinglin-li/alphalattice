@@ -4715,9 +4715,9 @@
       "key": "A folder or file of the workspace that one backup meets",
       "dependency_coverage": "Whether the path, or a folder above it, leads out of the workspace",
       "invalidation_rule": "A new backup asks again",
-      "size_bound": "one answer per path of one backup, held to that backup's own admission",
-      "bound_scope": "the paths one backup reads, gone with it",
-      "eviction": "The end of the backup that made it",
+      "size_bound": "4096 entries",
+      "bound_scope": "4096 entries of one backup, gone with it",
+      "eviction": "LRU, and the end of the backup that made it",
       "safe_to_drop": "Yes. The same backup asks the file system again.",
       "location": {
         "scope": "Process",
