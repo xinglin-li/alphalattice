@@ -94,7 +94,7 @@ attributes:
   stability: development
 - key: call_inputs
   type: string
-  brief: Local history keeps schema-typed inputs and agent SELECT statements up to 2,000 characters, with field names only for omitted and exported inputs. 本地历史记录请求架构允许的参数值和不超过 2,000 字符的智能体 SELECT 语句，省略或导出的参数只保留字段名。
+  brief: Local history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, with field names only for omitted and exported inputs. 本地历史记录请求架构允许的参数值（包括经产品模块确认的标识和名称）和不超过 2,000 字符的智能体 SELECT 语句，省略或导出的参数只保留字段名。
   stability: development
 - key: failure_code
   type: string
