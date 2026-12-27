@@ -56,6 +56,18 @@
   background: var(--sheet);
   box-shadow: var(--shadow-sheet);
 }
+/* What a reader should know of every page, as the example says what it is: a strip over the page's whole width under the
+   top row, on a ground of its own. What follows stands a heading's step below it, of which the page brings its first part. */
+.page-notice {
+  flex: none;
+  margin: var(--space-2) calc(var(--column) + var(--sheet-bar)) calc(var(--stack-heading) - var(--space-1)) var(--column);
+  padding: var(--space-3) var(--space-4);
+  background: var(--ground);
+  color: var(--text);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
+}
+.page-notice > b { font-weight: var(--weight-strong); }
 /* The page has lost its Host: one line under the top row, over all the page still shows. */
 .host-line {
   display: flex;
@@ -141,9 +153,6 @@
   align-items: center;
   gap: var(--space-1);
 }
-/* The example says on every page what it is, in a line of its own under the head, clear of the title. */
-.top-example { flex: 0 0 100%; margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
-.top-example > b { color: var(--text); font-weight: var(--weight-strong); }
 .top-info { display: inline-flex; flex: none; color: var(--muted); }
 .top-info .icon { width: var(--icon-size); height: var(--icon-size); }
 /* A Task that runs is said here for as long as it runs. */

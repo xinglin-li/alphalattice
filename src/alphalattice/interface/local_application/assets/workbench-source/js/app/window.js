@@ -147,7 +147,9 @@ const Window = (() => {
   function renderTop() {
     const top = $('#top');
     if (!top) return;
-    top.innerHTML = html`<div class="top-path"></div><span class="top-state"></span><span class="top-actions"></span>${Data.example ? html`<p class="top-example"><b>${t('workbench.example.name')} ${Data.example.days[I18N.zh ? 'zh' : 'en']}</b> ${t('workbench.example.note')}</p>` : ''}`;
+    top.innerHTML = html`<div class="top-path"></div><span class="top-state"></span><span class="top-actions"></span>`;
+    const notice = $('#pageNotice');
+    if (notice && Data.example) { notice.hidden = false; notice.innerHTML = html`<b>${t('workbench.example.name')} ${Data.example.days[I18N.zh ? 'zh' : 'en']}</b> ${t('workbench.example.note')}`; }
     S.topPainted = '';
     syncPageTop(); // a redrawn head takes the page's name and state again
   }

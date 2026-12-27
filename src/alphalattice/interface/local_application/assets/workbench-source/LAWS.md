@@ -174,11 +174,15 @@ before squeezing explanations, and short labels keep their natural measure.
 
 Headings attach to their content; no spacing classes exist. The shared stack and census
 measure visible neighbours through wrappers and grid columns; templates, scripts, styles and
-hidden children add no step.
+hidden children add no step. The page's own heading keeps the heading's step below a line that stands
+under the top row, such as the strip in which the example says what it is; without one it stands close
+under the way back. No words stand over others.
 
 *Held by:* the stack (`04-surfaces`, its steps
-`stack-*` in `component.boxes`), `stack_census` (a control 12 after anything, a form's box 16 before
-or after, on every page at the split width 900 and desktop width 1470), `scale.space`, the gate's literal ratchet,
+`stack-*` in `component.boxes`), `stack_census` (a control 12 after anything, a box 16 before
+or after, a heading 20 after anything, no two words over one another as they are seen, and a page on which it
+measured nothing is a fault, on every page at the split width 900 and desktop width 1470 and on the example's
+by its own walk, `record_example.cjs prove`), `scale.space`, the gate's literal ratchet,
 `test_workbench_readback.py::test_stack_census_reads_page_boxes_through_every_wrapper`
 (planted zero gaps, unknown wrappers, plain panels, inert templates and grid columns;
 explicit neutral carriers restore the parameter's step without adding painted boxes).
