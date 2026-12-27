@@ -66,6 +66,7 @@ _STEPS: Final = (
     f" 'study', json_extract(k.record_json, '{_PLAN}.program.kind'), 'lifecycle', k.lifecycle,"
     " 'failure', json_extract(k.record_json, '$.failure_code'), 'asked_us', q.occurred_us,"
     " 'began_us', b.occurred_us, 'ended_us', e.occurred_us,"
+    f" 'trial', json_extract(k.record_json, '{_PAYLOAD}.trial'),"
     f" 'reads', json_object({_READS})) ORDER BY k.requested_seq) FROM task k"
     " JOIN definition_lineage l ON l.definition_id = k.type_id"
     " JOIN event q ON q.seq = k.requested_seq LEFT JOIN event b ON b.seq = k.started_seq"
@@ -123,11 +124,11 @@ def steps_kept(log: HostLog, goal: str, traces: Sequence[str]) -> dict[str, list
         traces: The traces of its calls, which an answer and a question came in by.
 
     Returns:
-        `tasks`, each with what its plan says it `reads`; `tries`, the strategy files it asked for,
-        with the `chance` its agent gave each; `answers`, what each of its readers wrote, by its
-        `bundle`; `handed`, what each was handed and gave back; `asked`, the questions put to the
-        person and when they were answered; `notes`, the reviews written of it; `refused`, why each
-        refused call was; and `floors`, the committees that sat for it.
+        `tasks`, each with what its plan says it `reads` and the `trial` it judges; `tries`, the
+        strategy files it asked for, with the `chance` its agent gave each; `answers`, what each of
+        its readers wrote, by its `bundle`; `handed`, what each was handed and gave back; `asked`,
+        the questions put to the person and when they were answered; `notes`, the reviews written of
+        it; `refused`, why each refused call was; and `floors`, the committees that sat for it.
     """
     found = log.read(_STEPS, (goal, json.dumps(list(traces))))
     held: dict[str, list[Any]] = json.loads(found[0][0])

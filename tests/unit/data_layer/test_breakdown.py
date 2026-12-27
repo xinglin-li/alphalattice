@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from alphalattice.foundation.data_layer.breakdown import goal_trace
+from alphalattice.foundation.data_layer.breakdown import goal_trace, whole_calls
 from tests._support.history_fixtures import native_first_use
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/breakdown.py"
@@ -122,3 +122,23 @@ def test_a_conversations_native_records_split_its_gap_and_leave_the_remainder_un
     )
     assert (breakdown["model_seconds"], breakdown["person_seconds"]) == pytest.approx((2.3, 0.9))
     assert goal_trace(calls, [])["breakdown"]["agent_split"] == "INFERRED_FROM_CALL_TIMES"
+
+
+@pytest.mark.proves("data_layer.a_call_is_read_whole_for_the_goal_it_names")
+def test_a_call_found_by_one_of_its_rows_is_whole_and_belongs_to_one_goal() -> None:
+    """Its start alone names its goal: the call has its end, whichever row it was found by, and
+    is in no other goal its session worked for; a call that names none is the session's."""
+    rows = [
+        _row("cli.call", "c1", "started", 0, command="strategy judge", goal_id="g1"),
+        _row("cli.call", "c1", "completed", 0, 5 * S, command="strategy judge", exit_code=3),
+        _row("cli.call", "c2", "started", 6 * S, command="goal list"),
+        _row("cli.call", "c2", "completed", 6 * S, 7 * S, command="goal list", exit_code=0),
+        _row("cli.call", "c3", "completed", 8 * S, 9 * S, command="goal show"),
+    ]
+    judged, listed = rows[:2], rows[2:4]
+
+    assert whole_calls("g1", [rows[0]], rows) == judged
+    assert whole_calls("g2", [rows[1], rows[3]], rows) == listed
+
+    (call,) = goal_trace(whole_calls("g1", [rows[0]], rows), [])["calls"]
+    assert (call["ended_us"], call["exit_code"]) == (5 * S, 3)

@@ -50,9 +50,9 @@ const LiveWatch = (() => {
     const told = (of) => (row) => value ? of(row) : Board.bar(), figure = (key, word, of, rest) => ({key, word, say: told(of), width: 'number', ...rest});
     return Board.card('at_work', {name: say('at_work'), ic: 'layers'}, error ? Board.unread(say('not_read'), 'watch-again') : DataTable.render('at_work', {label: say('at_work'), rows, key: idOf, here: rows.length > 1 ? here?.runs_as : '', plain: true, ...(rows.some((row) => row.refused_day) && {under: refusedDay}),
       open: (row) => way(known.get(idOf(row)), idOf(row)),
-      columns: [{key: 'name', word: say('name'), say: (row) => nameOf(known.get(idOf(row)), idOf(row))},
-        figure('days', say('days'), (row) => row.days ? count(row.days.counted) : ''), figure('month', say('month'), (row) => share(row.last_month?.excess), {width: 'figures', under: (row) => row.last_month?.usual ? html`${say('range_word')}<br>${range(row.last_month.usual)}` : ''}), figure('range', say('range_word'), (row) => range(row.last_month?.usual), {width: 'figures', least: 2}),
-        figure('fall', say('fall'), (row) => share(row.fall?.now), {width: 'figures', under: (row) => row.fall ? say('deepest_is', {value: share(row.fall.deepest_of_history)}) : ''}), figure('deepest', say('deepest'), (row) => share(row.fall?.deepest_of_history), {least: 2}), {key: 'state', word: say('state'), say: told((row) => STATES[row.state](row))}]}));
+      columns: [{key: 'name', word: say('name'), width: 'rest', say: (row) => nameOf(known.get(idOf(row)), idOf(row))},
+        figure('days', say('days'), (row) => row.days ? count(row.days.counted) : '', {width: 'figures'}), figure('month', say('month'), (row) => share(row.last_month?.excess), {width: 'figures', under: (row) => row.last_month?.usual ? html`${say('range_word')}<br>${range(row.last_month.usual)}` : ''}), figure('range', say('range_word'), (row) => range(row.last_month?.usual), {width: 'figures', least: 2}),
+        figure('fall', say('fall'), (row) => share(row.fall?.now), {width: 'figures', under: (row) => row.fall ? say('deepest_is', {value: share(row.fall.deepest_of_history)}) : ''}), figure('deepest', say('deepest'), (row) => share(row.fall?.deepest_of_history), {width: 'figures', least: 2}), {key: 'state', word: say('state'), say: told((row) => STATES[row.state](row))}]}));
   }
 
   /* ---- the one in view: its excess in the range its history gives, and its fall beside the deepest of that history ---- */

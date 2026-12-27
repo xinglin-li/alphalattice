@@ -95,7 +95,7 @@ run('workbench_members',async()=>{
   });
   await check('its works are those of every version until one is chosen, each with the version it ran under and opened from there',async()=>{
     const r=opened('&part=works'),markup=await r.open();assert.deepEqual(listed(markup)[0],['All versions 2 studies','is-now']);
-    assert.deepEqual(rowsOf(markup,'record-under').map(row=>row.slice(0,3)),[['Momentum','13 tests, 2 passed, best annual excess +8.3%','Version 1']]);assert.ok(r.reads.some(url=>url.endsWith('/api/workbench/record?member=id-alphalattice_cro')));
+    assert.deepEqual(rowsOf(markup,'record-under').map(row=>row.slice(0,3)),[['Momentum','Passed 13 tests, 2 passed, best annual excess +8.3%','Version 1']]);assert.ok(r.reads.some(url=>url.endsWith('/api/workbench/record?member=id-alphalattice_cro')));
     assert.deepEqual(rowsOf(await r.press('member-version','1'),'record-under').map(row=>row.length),[3],'of one version its number stands over the list');assert.ok(r.reads.some(url=>url.endsWith('member=id-alphalattice_cro&version=1')));
     assert.match(words(await opened('&part=works',{works:[]}).open()),/None yet/);
     assert.equal(rowsOf(await opened('&part=works',{works:[{...WORK,versions:[1,2]}]}).open(),'record-under')[0][2],'Version 1, Version 2','one that was read for twice');

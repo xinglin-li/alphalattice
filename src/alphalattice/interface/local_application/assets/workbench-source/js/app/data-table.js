@@ -8,12 +8,13 @@
  *     columns: [{key, word,       the first is the row's own name, which opens it
  *       say: (row) => markup,     what a row says of it; nothing draws a grey dash
  *       by: (row) => value,       what it is sorted by, where it can be
- *       width: 'number' | 'count' | 'date' | 'state' | 'judged' | 'figures' | 'wide' | 'bar' | 'rest', sum: its own summary, face: a scale in its word's place, least: 1 | 2 | 'under',
+ *       width: 'number' | 'count' | 'date' | 'state' | 'judged' | 'said' (words that go on under one another, sharing the width with the name) | 'figures' | 'wide' | 'bar' | 'rest', sum: its own summary, face: a scale in its word's place, least: 1 | 2 | 'under',
  *       under: (row) => words,    small under its figure in a table under 800 px wide, in place of the column that has left,
  *       off: true}],              one that a reader brings in from the menu
  *     open: (row) => ({page, extra}) or true, where a press opens the row in the panel (Panel.follow reads it), or {act} where
  *                                          the panel follows another field than the row's own,
  *     order: [key, up], unit, find: {word, of: (row) => words, or ask: (words) => … where the Host looks}, lead: markup,
+ *     note: words,                one quiet line at the end of the controls, or under them where it does not fit,
  *     compare: action, among: (row) => whether it can stand beside others: every row, unless said,
  *     under: (row) => words,      a grey line under the name,
  *     before: (row) => markup,    the mark a row's name stands behind, where it has no dot,
@@ -75,7 +76,7 @@ const DataTable = (() => {
     const key = spec.key(row), face = cell(spec.columns[0].say(row)), way = spec.open === true ? {} : spec.open?.(row), off = hidden.has(key);
     const opener = !way ? face : way.page ? link(face, way.page, 'table-open', way.extra) : btnAttrs(face, way.act || 'card', key, 'table-open');
     const eye = spec.eye ? btnAttrs(icon(off ? 'hidden' : 'eye'), 'table-eye', `${id}:${key}`, `icon-btn compact table-act${off ? ' is-kept' : ''}`, html`aria-pressed="${off}" aria-label="${say(off ? 'show' : 'hide')}" data-tip="${say(off ? 'show' : 'hide')}"`) : '';
-    return html`<td class="${place(spec.columns[0], 0)}"><span class="table-name">${marked(spec) ? mark(id, spec, row, key, ticked.has(key)) : ''}${opener}${eye}</span>${spec.under ? html`<span class="table-under" data-tip="@overflow">${spec.under(row)}</span>` : ''}${narrow.map((said) => html`<span class="table-under is-narrow">${said}</span>`)}</td>`;
+    return html`<td class="${place(spec.columns[0], 0)}"><span class="table-name">${marked(spec) ? mark(id, spec, row, key, ticked.has(key)) : ''}${opener}${eye}</span>${isBlank(spec.under?.(row)) ? '' : html`<span class="table-under" data-tip="@overflow">${spec.under(row)}</span>`}${narrow.map((said) => html`<span class="table-under is-narrow">${said}</span>`)}</td>`;
   }
   const acts = (all) => html`<td class="is-acts">${all.map((a) => btnAttrs(icon(a.ic), a.action, a.value, 'icon-btn compact table-act', html`aria-label="${a.word}" data-tip="${a.word}"`))}</td>`;
   function line(id, s, row, columns) {
@@ -142,10 +143,10 @@ const DataTable = (() => {
    * goes on where it was. */
   const field = (id, word, words) => html`<label class="search-field table-look">${icon('search')}<span class="sr-only">${word}</span><input class="search-input" id="look-${id}" type="search" data-table-look="${id}" value="${words}" placeholder="${word}" autocomplete="off"></label>`;
   function controls(id, s) {
-    const {rows, lead = '', short, plain, find: looks} = s.spec;
+    const {rows, lead = '', note = '', short, plain, find: looks} = s.spec;
     if (short || plain) return plain && lead ? html`<div class="table-controls">${lead}</div>` : '';
     if (!lead && rows && !rows.length) return '';
-    return s.ticked.size ? chosen(id, s) : html`<div class="table-controls">${lead}${looks ? field(id, looks.word || say('look'), s.words) : ''}${display(id, s)}</div>`;
+    return s.ticked.size ? chosen(id, s) : html`<div class="table-controls">${lead}${looks ? field(id, looks.word || say('look'), s.words) : ''}${display(id, s)}${note ? html`<p class="table-said">${note}</p>` : ''}</div>`;
   }
   function render(id, spec) {
     const s = kept(id);
@@ -165,6 +166,40 @@ const DataTable = (() => {
       }
       for (const [i, wide] of held) cols[i].style.width = `${wide}px`;
       if (held.size) cols[0].style.width = 'auto';
+    }
+    hold();
+  }
+  /* What a name and what came of it say where their room is less and less: all their parts, then one fewer from the end, then the
+   * first alone; somebody's own words (`free`) are cut after a whole sentence, else after a whole word, and a figure never is. Each is
+   * asked whether it fits, and the last one given is what stands. */
+  function* shorter(text, parts, free) {
+    for (let n = parts; n > 0; n--) if (yield [n, text]) return;
+    if (!free) return;
+    const ends = (granularity) => [...new Intl.Segmenter(I18N.locale, {granularity}).segment(text)].filter((x) => granularity === 'sentence' || x.isWordLike).map((x) => x.index + x.segment.trimEnd().length);
+    const words = ends('word'), cut = (at) => [1, `${text.slice(0, at).replace(/[\s,;:\uff0c\uff1b\uff1a]+$/, '')}${I18N.zh ? '' : ' '}\u2026`];
+    let low = 0, high = words.length - 1;
+    while (low < high) { const mid = Math.ceil((low + high) / 2); if (yield cut(words[mid])) low = mid; else high = mid - 1; }
+    yield cut(ends('sentence').filter((at) => at <= words[low]).at(-1) || words[low] || text.length);
+  }
+  /* In a table whose names and answers go on under themselves each has two lines at most, at any width and text
+   * size. All are drawn, then all are measured, turn by turn. */
+  const LINES = 2, WHOLE = new WeakMap();
+  function hold() {
+    let jobs = $$('.is-sheet:has(col.is-said) :is(td.is-said > .table-cell:has(> [data-said]), .table-name .table-cell, td.is-name > .table-under:not(.is-narrow))').filter((cell) => cell.offsetParent).map((cell) => {
+      const said = [...cell.querySelectorAll(':scope > [data-said]')], parts = said.length ? said : [cell];
+      if (!WHOLE.has(parts[0])) WHOLE.set(parts[0], parts[0].textContent);
+      return {cell, parts, tries: shorter(WHOLE.get(parts[0]), parts.length, parts[0].dataset.said !== 'part'), fits: undefined, most: LINES * parseFloat(getComputedStyle(cell).lineHeight) + 1};
+    });
+    while (jobs.length) {
+      jobs = jobs.filter((job) => {
+        const {value, done} = job.tries.next(job.fits);
+        if (done) return false;
+        const [n, words] = value;
+        job.parts.forEach((part, i) => { part.hidden = i >= n; });
+        if (job.parts[0].textContent !== words) job.parts[0].textContent = words;
+        return true;
+      });
+      for (const job of jobs) job.fits = layoutRect(job.cell).height <= job.most;
     }
   }
   /* The rows alone, drawn again where they stand: a field being typed in and an open menu keep their place. */
@@ -211,5 +246,5 @@ const DataTable = (() => {
   function untick(id) { kept(id).ticked.clear(); patchMain(); }
   function eye(value) { const [id, key] = split(value), {hidden} = kept(id); if (!hidden.delete(key)) hidden.add(key); patchMain(); }
   const setOf = (name) => (id) => tables.get(id)?.[name] || new Set();
-  return {render, field, comparison: (id) => compared(kept(id)), near, has, peek, at: (id) => kept(id).at, restart, paint, fit, ticked: setOf('ticked'), hidden: setOf('hidden'), sort, column, openMenu, openPart, look, turn, tick, untick, eye};
+  return {render, field, comparison: (id) => compared(kept(id)), near, has, peek, at: (id) => kept(id).at, restart, paint, fit, shorter, ticked: setOf('ticked'), hidden: setOf('hidden'), sort, column, openMenu, openPart, look, turn, tick, untick, eye};
 })();

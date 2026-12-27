@@ -72,7 +72,7 @@ hairline second and containment last.
 **MA3. One card.**
 
 *Source:* borrowed: NOTICE names it\
-*Adapted:* `Board.card` draws every card of a page, and `Panel.section` a part of a thing opened: a line of 1 px, corner 8, 24 px at its sides, 16 over and under what it holds and 24 between two, no shadow; `Chart` draws every picture in one.\
+*Adapted:* `Board.card` draws every card of a page, and `Panel.section` a part of a thing opened: a line of 1 px, corner 8, 16 px at its sides, 12 over and under what it holds and 24 between two, no shadow; `Chart` draws every picture in one.\
 *Why:* A figure alone on a page has no place to say its name, its span and the way on (the person, 2026-12-24).
 
 A card's head is its name at 13/600; at its right stand its choices and the way to its page, a blue word. Under it stands
@@ -606,7 +606,9 @@ substance. The row action stays in its fixed rightmost column.
 Headers align with columns and reveal their sort glyph on hover or when sorted. Cells hold
 words and figures, the chip of a kind, and beside a figure its bar, from one line that stands for nothing.
 A row that can be ticked shows its box in the place of its dot, and in its colour once it is. A figure is never cut: its column
-takes the figure's width, and the name beside it gives way first. What is said under the rows starts where the first column's words do.
+takes the figure's width, and the name beside it gives way first. Names and answers that go on under themselves are held to two
+lines by their measure: what finds no room leaves from the end, a part of the record's own figures whole, somebody's own words
+after a whole sentence, else after a whole word; the opened thing has the rest. What is said under the rows starts where the first column's words do.
 
 *Held by:* `component.rows`, `table_census`, `stack_census` (a figure whole, the words under the rows, the words of an axis).
 
@@ -830,7 +832,7 @@ standing; its Report owns the sealed deliverable.
 | Models | does its ranking hold, and what does it look at | its rank IC month by month under the mean of its last six, and what each tenth of its ranking earned, read beside the list of models |
 | Data | is it fresh and whole | how much of the list each kind of data covers |
 | Settings | what runs by itself | the switches |
-| Research log | what was done, and what it came to | the person's directions, how the works stand and how much was tested, then a row a work |
+| Research log | what was asked, and what came of it | the person's directions, then a row a work: its question and its answer, wide and whole; how the works stand and how much was tested in one quiet line beside the filters |
 | Team | who does the research, and by which instructions | the members and the skills, a row each with what it does and how many works it took part in; one opened, its versions, what each changed and the works done under it |
 | Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them, joined to the one it came from; on the Overview the dots and the mark alone |
 | Compare | which of these, on the same days | their courses over the days they share |
@@ -850,16 +852,25 @@ Overview follows the strategy's answer with one row of three: the rebalance, the
 needs a yes first in it and then what is worth a look; each has the way to its page. What is held stands on Holdings. A day's whole report opens in the
 Workbench as the page its export gives, in a frame that runs no script and fills the sheet: from the top row of the day's
 pages and from its row in the research log.
-The research log lists everything done in the workspace, a row of one line a work of whatever kind, what is under way first and
-then the last moved: its name after the mark of its kind, what it came to, its steps and how many were wasted, how long it took
-and how long ago it was done. What it came to is a finding out of the record's own figures: how many of its tests passed and
-what the best earned above its benchmark, or what a day changed; one that is not finished says how it stands, and why; any
-other has the words its report closed with. At the head stand the person's standing directions in their own words with the day,
-the newest first and five before the rest; the page writes none, and with none there is no such part. Over the rows stand how many of them ended each way, how much was tested, and the steps wasted where every
-goal is on screen. The page has the head of an opened thing, since the agent's other pages will stand beside it as its tabs.
+The research log lists everything done in the workspace, a row a work of whatever kind, what is under way first and then the
+last moved: its name after the mark of its kind, what it came to, its steps with the wasted under them, and how long ago it was
+done with how long it took under that. The name and the answer share the width, and under a name stands in grey the question
+somebody asked, where it is not the name itself. Each of the three has two lines at most, at any width and text size: a table under
+420 px wide shows no column of days, and the answer has its room. A day is named by its
+day, with its strategy in grey under it, and where two of a page would bear one name each says there when it was begun. The
+answer begins with the mark the backtests are judged by: passed, failed, undetermined, or how a work without a verdict stands.
+Then it is a finding out of the record's own figures: how many of its tests passed and what the best earned above its benchmark,
+or what a day changed; one that is not finished says why; any other has the words its report closed with. At the head stand the person's standing directions in their own words with the day,
+the newest first and five before the rest; the page writes none, and with none there is no such part. One quiet line beside the filters says how many ended each way, how much was tested, and the steps wasted
+where every goal is on screen; no figure stands in a tile over the rows. The page has the head of an opened thing, since the agent's other pages will stand beside it as its tabs.
 An address with a day lists that day's alone, by the reader's own zone, and a press lets the day go. A finished day opens that
-day's own report; any other work opens on a page of its own (LS5), in one order of parts named by nouns, and the parts nobody
-wrote are named on one line; what it rests on opens on its picture. Why a work stopped is said by its kind in a person's words,
+day's own report; any other work opens on a page of its own (LS5). Where something was tested the page opens with what came of it in
+one sentence at the page's largest size, out of the record alone: how many were tried, how many passed, and by how much the best
+stayed under its threshold, as the two figures on the page stand apart; what was asked stands in grey under it. Then come the
+best test's four figures and its picture, where an excess that did not pass has no colour of a gain, and what later work takes
+from it; then the conclusion and the other parts, in one order and named by nouns. The parts nobody wrote are named on one line;
+what it rests on opens on its picture. Among its steps a test is one row with its command folded into it, and a time both share
+is said once. Why a work stopped is said by its kind in a person's words,
 never by a code, with the sentence that has it go on, by its name, its day and the end of its id. Its head gives that end, and
 its facts the whole with the way to copy it. Overview and a strategy read their days and their counts from the same list, so
 that a number is the same on every page.

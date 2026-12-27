@@ -387,8 +387,8 @@ const Window = (() => {
     line.hidden = !Data.lost;
     line.innerHTML = Data.lost ? html`${icon('info')}<span>${t('local_web.service_ended')}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', t('local_web.open_again'), 'button compact')}` : '';
   }
-  // a width or a scale moves the detail between a layer and a column
-  const syncLayout = syncFrame;
+  // a width or a scale moves the detail between a layer and a column, and changes how many of its words a table has room for
+  const syncLayout = () => { syncFrame(); DataTable.fit(); };
   /* The mounted entries follow the reader's current context: a page's in-place repaint replaces
    * sections of `#main` only, and a full render builds the side before the page records what it
    * shows, so the rows already on screen are re-addressed from the same `routeUrl` that made

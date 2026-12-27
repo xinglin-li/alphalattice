@@ -71,6 +71,24 @@ def _spans(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     return spans
 
 
+def whole_calls(
+    goal_id: str, found: Iterable[Mapping[str, Any]], rows: Iterable[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """Every row of the calls one of whose rows was `found`, out of the `rows` of their traces: a
+    call's start names its goal and its end does not. One that names another goal is that goal's."""
+    whole: dict[str, list[Mapping[str, Any]]] = {row["span_id"]: [] for row in found}
+    for row in rows:
+        if row["span_id"] in whole:
+            whole[row["span_id"]].append(row)
+    mine = {goal_id, None}
+    return [
+        row
+        for call in whole.values()
+        if {_attrs(row).get(telemetry.GOAL_ID) for row in call} <= mine
+        for row in call
+    ]
+
+
 def _covered(intervals: Iterable[tuple[int, int]], lo: int, hi: int) -> int:
     """Microseconds of [lo, hi] the intervals cover, overlaps counted once."""
     end, total = lo, 0

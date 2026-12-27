@@ -9,6 +9,9 @@
 @container table (width >= 640px) { :is(.page-column, .panel-main) > .table > .table-body { --table-edge: calc(var(--space-4) + 1px); } }
 .table-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--control-md); }
 html body[data-page] #main .table-controls > h2 { margin: 0; }
+/* What a table says of its rows in one quiet line: beside its controls where the field keeps room for its own words, else under them. */
+.table-controls:has(> .table-said) > .table-look { flex-basis: calc(2 * var(--table-look)); }
+.table-controls > .table-said { flex: 0 1 auto; margin: 0; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .table-look { flex: 1 1 var(--table-look); max-width: var(--width-sm); }
 .table-menu { position: relative; display: inline-flex; }
 .table-menu > .menu { right: auto; left: 0; }
@@ -34,6 +37,15 @@ html body[data-page] #main .table-controls > h2 { margin: 0; }
 .is-sheet col.is-judged { width: var(--table-judged); }
 .is-sheet col:is(.is-bar, .is-name.is-rest) { width: auto; }
 .is-sheet col.is-acts { width: var(--space-12); }
+/* A name and what came of it share the width, and each goes on under itself: neither is cut. A row's first lines stand on one line. */
+.is-sheet col.is-said { width: auto; }
+.is-sheet:has(col.is-said) col.is-name { width: var(--table-name-wide); }
+.is-sheet:has(col.is-said) td { vertical-align: top; }
+.is-sheet:has(col.is-said) td:is(.is-said, .is-name) .table-cell { overflow: visible; white-space: normal; }
+.is-sheet:has(col.is-said) .table-name { align-items: flex-start; }
+.is-sheet:has(col.is-said) .table-mark { height: var(--style-text-leading); }
+.is-sheet.is-marked:has(col.is-said) td.is-name > .table-under { padding-left: var(--space-6); white-space: normal; }
+.is-said > .table-cell > .state-mark { margin-right: var(--stack-text); vertical-align: top; }
 .is-sheet :is(th, td) { overflow: hidden; }
 /* On a page its words stand under the figures and the cards over it. */
 .page-card .is-sheet :is(th, td):first-child { padding-left: 0; }
@@ -133,4 +145,8 @@ html body[data-page] :is(#main, #inspector) .table :is(.table-foot, .page-none) 
   .table-name .table-cell small { margin-left: 0; } /* a ticker on its own line stands under its name */
   .is-sheet .is-number > .table-order > .icon { display: none; }
   body[data-page][data-reading] .table-controls [data-control="segment"] { padding-inline: var(--space-2); }
+}
+/* What came of it is what a row is read for: where little room is left, the day leaves before its words do. */
+@container table (width < 420px) {
+  .is-sheet:has(col.is-said) .is-date { display: none; }
 }

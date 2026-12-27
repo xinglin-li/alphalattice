@@ -77,6 +77,7 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.process_page import ProcessPage
 from alphalattice.interface.local_application.record_report import (
     STAYS,
     entry_word,
@@ -1728,6 +1729,12 @@ def test_a_work_opens_on_the_steps_it_took(worked: Bench, monkeypatch: pytest.Mo
 
     asked: Any = record.read_workbench_record(worked.host, {"id": [calm]})
     assert (answer["status"], answer["total"], asked["process"]) == ("PROCESS", 5, 5)
+    assert (asked["later"], asked["paused_seconds"], steps[0]["paused"]) == ([], 0, 0)
+    with monkeypatch.context() as patch:
+        kept = [{"step": "calm", "said": "Kept: read it, do not run it again."}]
+        patch.setattr(ProcessPage, "later", lambda _: kept)
+        taught: Any = record.read_workbench_record(worked.host, {"id": [calm]})
+        assert taught["later"] == [kept[0]["said"]]
     named = [(step["name"], step["more"], step["state"]) for step in steps]
     assert named == [
         ("Full process", "", "done"),
@@ -1754,7 +1761,7 @@ def test_a_work_opens_on_the_steps_it_took(worked: Bench, monkeypatch: pytest.Mo
     assert short["process"] is None
     dropped, day = worked.keys["Dropped"], worked.keys["day"]
     several = record.read_workbench_process(worked.host, {"of": [calm, dropped, day]})
-    none_lost = {"lost": 0, "lost_seconds": 0}
+    none_lost = {"lost": 0, "lost_seconds": 0, "paused_seconds": 0}
     assert several["works"] == {
         calm: {"steps": 5} | none_lost,
         dropped: {"steps": None} | none_lost,

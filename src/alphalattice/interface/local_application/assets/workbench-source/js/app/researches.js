@@ -113,7 +113,7 @@ const Researches = (() => {
   const plain = (part, places = 1) => part == null ? '' : fmt(100 * part, places) + '%';
   /* The excess over holding the whole list: a yearly one, or over the span itself where that is less than a year. */
   const excessOf = (x) => x.lead?.yearly === undefined ? x.lead?.over_the_span === undefined ? null : {part: x.lead.over_the_span, whole: true} : {part: x.lead.yearly, whole: false};
-  function excess(x) { const own = excessOf(x); return own && html`<span class="${Board.toneOf(share(own.part))}">${share(own.part)}</span>${own.whole ? html` <small>${say('whole')}</small>` : ''}`; }
+  function excess(x, toned = true) { const own = excessOf(x); return own && html`<span class="${toned ? Board.toneOf(share(own.part)) : ''}">${share(own.part)}</span>${own.whole ? html` <small>${say('whole')}</small>` : ''}`; }
   const years = (from, to) => `${String(from).slice(0, 4)}\u2013${String(to).slice(0, 4)}`; // where a figure has little room
   const month = (day) => String(day).slice(0, 7), months = (from, to) => `${month(from)} \u2013 ${month(to)}`;
   /* The months a try was measured over, and beside them what makes its figures look better than they were: a list of today's

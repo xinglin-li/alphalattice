@@ -265,7 +265,13 @@ def read_workbench_record(host: _Host, query: Mapping[str, list[str]]) -> dict[s
     if (work := _optional(query, "id")) is not None:
         entry = show(host, work, faced=True)
         steps = _steps_known(host, entry)
-        return entry if steps is None else entry | {"process": steps.count()}
+        if steps is None:
+            return entry
+        return entry | {
+            "process": steps.count(),
+            "paused_seconds": steps.paused_seconds(),
+            "later": [one["said"] for one in steps.later()],
+        }
     for name, known in (("kind", KINDS), ("state", STATES)):
         if asked[name] is not None and asked[name] not in known:
             raise LocalWebError(f"local_web.query_parameter_invalid:{name}")
@@ -301,8 +307,8 @@ def _under(query: Mapping[str, list[str]]) -> dict[str, set[int]] | None:
 
 def read_workbench_process(host: _Host, query: Mapping[str, list[str]]) -> dict[str, object]:
     """The page's read of how a goal's work was done: every step it took, a long text of it cut,
-    or one step whole by its key (`step`); or of several goals (`of`) how many each took and how
-    many were lost."""
+    or one step whole by its key (`step`); or of several goals (`of`) how many each took, how many
+    were lost and how long it paused."""
     if set(query) - {"goal_id", "step"} and set(query) != {"of"}:
         raise LocalWebError("workbench.query_field_unknown")
     if works := query.get("of"):
@@ -768,13 +774,18 @@ def _row(
         "state": standing,
         "reason": reason,
         "reason_code": code,
-        "word": next((one for one in _WORD_ORDER if one in came), "none"),
+        "word": _first_of(came),
         "tries": len(came),
         "passed": came.count("passed"),
         "opened_at": _moment(entry.opened_us),
         "moved_at": _moment(entry.moved_us),
         "finished_at": ended,
     }
+
+
+def _first_of(came: Sequence[str]) -> str:
+    """The one word of several tests: the first of theirs in the order they lead in."""
+    return next((one for one in _WORD_ORDER if one in came), "none")
 
 
 def _of_the_host(entry: Entry) -> bool:
@@ -812,6 +823,8 @@ def _by_itself(
     if asked:
         said["asked"] = ("\uff1b" if language == "zh" else "; ").join(asked)
         said["conclusion"] = came_said(asked.values(), language)
+        came = [one.state for one in asked.values()]
+        said |= {"word": _first_of(came), "passed": came.count("passed")}
         said["lesson"] = next(iter(_lessons(entry)), None)
     return said
 

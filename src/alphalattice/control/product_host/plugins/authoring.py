@@ -627,7 +627,7 @@ def library_question(
     words = {**entries["plugin_library.question"]["words"]}
     if source.library.sends_by == "native":
         native = entries["plugin_library.native"]["words"]
-        words = {language: said + native[language] for language, said in words.items()}
+        words = {"en": f"{words['en']} {native['en']}", "zh-CN": words["zh-CN"] + native["zh-CN"]}
     if (size := _bytes(packages)) is None:
         words = {
             language: words[language].replace(told, unsaid)

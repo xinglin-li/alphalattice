@@ -128,6 +128,7 @@ SESSION = "00000000-0000-4000-8000-0000000000f1"
 OTHER_SESSION = "00000000-0000-4000-8000-0000000000f2"
 ELSEWHERE = ("1" * 32, "2" * 16)  # a call the same session made in another workspace
 PLANTED = ("3" * 32, "4" * 16)  # its next call there, after the planted gap
+JUDGED = ("e" * 32, "e" * 16, None)
 PLANTED_GAP_US = 5_000_000
 PASSED = ("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331")
 """A caller's own trace and span, passed as its TRACEPARENT."""
@@ -397,10 +398,19 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
             conversation=SESSION,
             ended=(resumed + 1, 0),
         )
+        # a session the goal does not list: its call's start names the goal, and its end does not
+        judging, who = (
+            {"command": "strategy judge"},
+            {"caller": ("agent", "b"), "conversation": "b"},
+        )
+        history.call(JUDGED, now, judging | {"goal_id": opened["goal_id"]}, **who)
+        history.call(JUDGED, now, judging, **who, ended=(now + 1, 0))
     goal = history.goal_trace(opened["goal_id"], [SESSION])  # the session that worked for it
     assert not {ELSEWHERE[1], PLANTED[1]} & {call["span_id"] for call in goal["calls"]}
     native = native_first_use(SESSION, now + 1, resumed)  # the spike's records over that gap
     split = history.goal_trace(opened["goal_id"], [SESSION], native, workspace=elsewhere)
+    ends = {call["span_id"]: call["ended_us"] for call in split["calls"]}
+    assert ends[JUDGED[1]] == now + 1
     _assert_each_command_is_one_call(log, before, goal)
     first = split["agent"][0]
     assert (first["started_us"], first["ended_us"]) == (now + 1, resumed)

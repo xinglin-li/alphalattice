@@ -871,6 +871,9 @@
     "table-name": {
      "base": "28%"
     },
+    "table-name-wide": {
+     "base": "38%"
+    },
     "table-name-narrow": {
      "base": "36%"
     },

@@ -56,6 +56,7 @@ from alphalattice.capabilities.domain_contracts.environment import offline
 from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, StatementReader
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
+from alphalattice.foundation.data_layer.breakdown import whole_calls
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     _committed_guard,
@@ -2263,7 +2264,8 @@ def goal_trace(
 ) -> dict[str, Any] | None:
     """A goal's waterfall and time breakdown, read from the log: each CLI call `workspace` (else
     the Host's) recorded naming the goal or made by one of `sessions` (those that worked for it),
-    and the steps under each call, its agents' gaps split by their conversations' `native` records
+    each whole, its end as its start, and one that names another goal is that goal's alone; and the
+    steps under each call, its agents' gaps split by their conversations' `native` records
     where there are any (`breakdown.goal_trace`). A session working in another workspace on the
     same log adds nothing. None outside a Host."""
     log = _open.get("log")
@@ -2286,19 +2288,20 @@ def goal_trace(
         )
     ]
     traces = sorted({row["trace_id"] for row in calls})
-    steps: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for at in range(0, len(traces), 500):
         chunk = traces[at : at + 500]
         marks = ", ".join("?" * len(chunk))
-        steps += map(
+        rows += map(
             dict,
             log.read(
                 f"SELECT {columns} FROM event WHERE workspace_id = ?"
-                f" AND trace_id IN ({marks}) AND phase IS NOT NULL"
-                f" AND type <> '{telemetry.SPAN_CLI_CALL}' ORDER BY seq",
+                f" AND trace_id IN ({marks}) AND phase IS NOT NULL ORDER BY seq",
                 (where, *chunk),
             ),
         )
+    steps = [row for row in rows if row["type"] != telemetry.SPAN_CLI_CALL]
+    calls = whole_calls(goal_id, calls, rows)
     return traced_goal(calls, steps, native=native)
 
 

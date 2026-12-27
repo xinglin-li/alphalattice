@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from operator import itemgetter
 from typing import Any, Final, NamedTuple
 
 from alphalattice.interface.local_application.cli_contract import EXIT_CODES
@@ -203,6 +204,8 @@ _ENDED: Final[Mapping[str, str]] = {"SUCCEEDED": "done", "CANCELLED": "failed", 
 _CRO: Final = "alphalattice_cro"
 _HANDS_OUT: Final = frozenset({"road run", "review continue", "bundle prepare"})
 """The calls that bring a reader what it has to read."""
+_PAUSE_US: Final = 30 * 60 * 1_000_000
+"""The longest stretch with no record in it that is still work."""
 _RULINGS: Final = frozenset({"ADOPT", "REJECT", "FOR_THE_PERSON", "PERSON_ANSWER"})
 _WAYS: Final[Mapping[str, str]] = {"ADVERSE": "bad", "MIXED": "mid", "MITIGATING": "good"}
 
@@ -334,7 +337,48 @@ class ProcessPage:
         self.calls: Sequence[Mapping[str, Any]] = () if trace is None else trace["calls"]
         self.lost = lost_steps(self.calls)
         self.at: dict[str, _Step] = {}
+        self.tried = self._tried()
+        self.judges: dict[str, list[Mapping[str, Any]]] = {one["trial"]: [] for one in self.tried}
+        self.own_tasks: list[Mapping[str, Any]] = []
+        for task in kept["tasks"]:
+            self.judges.get(task["trial"], self.own_tasks).append(task)
+        self.pauses = self._paused()
         self.root = self._whole()
+
+    # ---- its time ----
+
+    def _paused(self) -> list[tuple[int, int]]:
+        """When it stood still: each stretch of more than half an hour with no record in it while
+        no call, no Task and no file ran, as when its agent's app had used up its allowance. What
+        has no end on record may be running still, so none is found after it began."""
+        kept, ended = self.kept, self.work.ended_us
+        ran = [(one["started_us"], one["ended_us"]) for one in self.calls]
+        ran += [
+            (one["began_us"] or one["asked_us"], one["ended_us"])
+            for one in (*kept["tasks"], *kept["tries"])
+        ]
+        said = [one["at_us"] for name in ("handed", "asked", "notes") for one in kept[name]]
+        said += [_said_at(line) for line in self.told.said]
+        records = [*ran, *((at, at) for at in said)]
+        if ended is not None:
+            records.append((ended, ended))
+        pauses, until = [], self.work.opened_us
+        for at, end in sorted(records, key=itemgetter(0)):
+            if at - until > _PAUSE_US:
+                pauses.append((until, at))
+            if end is None:
+                break
+            until = max(until, end)
+        return pauses
+
+    def _seconds(self, began: int, ended: int) -> tuple[float, float]:
+        """The seconds worked from one time to another, and those of the pauses between them."""
+        paused = sum(max(0, min(ended, end) - max(began, at)) for at, end in self.pauses)
+        return (ended - began - paused) / 1e6, paused / 1e6
+
+    def paused_seconds(self) -> float:
+        """The seconds of its pauses, which no figure of its time holds."""
+        return sum(end - at for at, end in self.pauses) / 1e6
 
     # ---- the steps ----
 
@@ -394,7 +438,7 @@ class ProcessPage:
             for call in self.calls
         ]
         named = [(call, step) for call, step in does if step is not None]
-        tasks, tries = self._homes(named, self.kept["tasks"]), self._homes(named, self._tried())
+        tasks, tries = self._homes(named, self.own_tasks), self._homes(named, self.tried)
         groups: list[tuple[str, list[Mapping[str, Any]]]] = []
         for call, step in named:
             if step in _BARE and not tasks[call["span_id"]] and call["span_id"] not in again:
@@ -516,9 +560,14 @@ class ProcessPage:
         return step
 
     def _try(self, one: Mapping[str, Any]) -> _Step:
-        """A strategy file judged: what was changed and how sure its agent was, and its result."""
-        began = one["began_us"] or one["asked_us"]
-        step = _Step(one["trial"], one["name"], "backtest", began, one["ended_us"])
+        """A strategy file judged: what was changed and how sure its agent was, and its result. The
+        Task that judged it stands in it and gives it its time."""
+        began, ended = one["began_us"] or one["asked_us"], one["ended_us"]
+        ran = [self._task(task) for task in self.judges[one["trial"]]]
+        if ran:
+            began, ended = ran[0].began, ran[-1].ended
+        step = _Step(one["trial"], one["name"], "backtest", began, ended)
+        step.under = ran
         facts = []
         if one["change"]:
             step.takes.append(self._said(one["change"], self._word("agent")))
@@ -534,7 +583,7 @@ class ProcessPage:
             step.gives.append({"facts": [result]})
         if one["left"]:
             step.gives.append(self._said(one["left"], None))
-        if one["state"] == "failed":
+        if one["state"] == "failed" or (ran and ran[-1].state == "failed"):
             step.state = "failed"
         return step
 
@@ -748,10 +797,15 @@ class ProcessPage:
         return taken if taken >= FEWEST else None
 
     def tally(self) -> dict[str, Any]:
-        """How many steps it took, and how many operations were refused before they were taken,
-        with the seconds that went by until they were."""
+        """How many steps it took, the seconds of its pauses, and how many operations were refused
+        before they were taken, with the seconds that went by until they were."""
         lost = sum(one.seconds for one in self.lost)
-        return {"steps": self.count(), "lost": len(self.lost), "lost_seconds": lost}
+        return {
+            "steps": self.count(),
+            "lost": len(self.lost),
+            "lost_seconds": lost,
+            "paused_seconds": self.paused_seconds(),
+        }
 
     def answer(self) -> dict[str, Any]:
         """The steps, the first of them the whole, what was lost and what the next work should
@@ -764,7 +818,7 @@ class ProcessPage:
             "total": self.count(),
             "more": len(every) - len(shown),
             "busy": self._busy(),
-            "steps": [_shown(step, parent) for step, parent in shown],
+            "steps": [self._shown(step, parent) for step, parent in shown],
             "lost": [
                 {
                     "step": self.at[one.refused[0]["span_id"]].key,
@@ -773,22 +827,41 @@ class ProcessPage:
                 }
                 for one in self.lost
             ],
-            "next": self._next(),
+            "next": self.later(),
         }
 
     def _busy(self) -> float:
         """The seconds in which any of its steps ran, those side by side counted once."""
-        spent, until = 0, 0
+        spent, until = 0.0, 0
         for step in self.root.under:  # in the order they began
             ended = step.ended or step.began
-            spent += max(0, ended - max(until, step.began))
-            until = max(until, ended)
-        return spent / 1e6
+            if ended > until:
+                spent += self._seconds(max(until, step.began), ended)[0]
+                until = ended
+        return spent
 
     def whole(self, key: str) -> dict[str, Any] | None:
         """One step by its key, its texts whole; None where the work has no such step."""
         found = next(((one, parent) for one, parent in self.steps() if one.key == key), None)
-        return None if found is None else _shown(*found, cut=False)
+        return None if found is None else self._shown(*found, cut=False)
+
+    def _shown(self, step: _Step, parent: str | None, *, cut: bool = True) -> dict[str, Any]:
+        ended = step.ended
+        worked, paused = (None, 0.0) if ended is None else self._seconds(step.began, ended)
+        return {
+            "key": step.key,
+            "parent": parent,
+            "kind": step.kind,
+            "name": step.name,
+            "began": _moment(step.began),
+            "ended": None if ended is None else _moment(ended),
+            "seconds": worked,
+            "paused": paused,
+            "state": step.state,
+            "more": step.more,
+            "takes": [_part(one, cut) for one in step.takes],
+            "gives": [_part(one, cut) for one in step.gives],
+        }
 
     def _lost(self, lost: Lost) -> str:
         step, n = self.at[lost.refused[0]["span_id"]], len(lost.refused)
@@ -797,7 +870,7 @@ class ProcessPage:
         key = why.pop() if len(why) == 1 else "plain"
         return self._word(f"lost.{key}", step=step.name, nth=n + 1)
 
-    def _next(self) -> list[dict[str, str]]:
+    def later(self) -> list[dict[str, str]]:
         """At most three lines the next agent reads before it begins: what was refused more than
         once, what this computer keeps by now, and what a ruling took up or the tries came to."""
         lines = []
@@ -859,23 +932,6 @@ def _cut(text: str, at: int) -> tuple[str, bool]:
     if len(text) <= at:
         return text, False
     return text[:at].rsplit(" ", 1)[0].rstrip(" ,.;:\uff0c\u3002\uff1b") + "\u2026", True
-
-
-def _shown(step: _Step, parent: str | None, *, cut: bool = True) -> dict[str, Any]:
-    ended = step.ended
-    return {
-        "key": step.key,
-        "parent": parent,
-        "kind": step.kind,
-        "name": step.name,
-        "began": _moment(step.began),
-        "ended": None if ended is None else _moment(ended),
-        "seconds": None if ended is None else (ended - step.began) / 1e6,
-        "state": step.state,
-        "more": step.more,
-        "takes": [_part(one, cut) for one in step.takes],
-        "gives": [_part(one, cut) for one in step.gives],
-    }
 
 
 def _part(part: Mapping[str, Any], cut: bool) -> dict[str, Any]:

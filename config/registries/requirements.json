@@ -1656,6 +1656,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_call_is_read_whole_for_the_goal_it_names": {
+      "description": "If a call's end were read apart from its start, a finished command would stand as one still running, and the time it took would be another goal's.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_carried_binding_names_its_market_selection": {
       "description": "A carried research input derives the market selection its document names only from its own sealed files, refusing another binding's document or files lacking its index or panel.",
       "owner": "alphalattice.foundation.data_layer",

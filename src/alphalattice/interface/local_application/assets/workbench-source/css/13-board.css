@@ -71,7 +71,7 @@ html body[data-page] :is(#main, #inspector) .card-head > h2 { display: flex; ali
 /* A page's one answer: no frame, its name in the quiet ink, and its figure the largest type there is. */
 .page-card.is-answer { padding: 0; border: 0; border-radius: 0; }
 html body[data-page] #main .is-answer > .card-head > h2 { color: var(--muted); font-weight: var(--weight-body); }
-html body[data-page] #main .is-answer > .card-led { max-width: none; }
+html body[data-page] #main .is-answer > .card-led { max-width: none; row-gap: var(--stack-text); }
 .is-answer > .card-led > .num { font-size: var(--style-page-size); line-height: var(--style-page-leading); }
 /* One that is folded stands on one line, and any place of it unfolds it. */
 .page-card.is-folded { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block: var(--space-2); }

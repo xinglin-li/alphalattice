@@ -416,6 +416,7 @@ function patchPage() {
   Inspect.hoverAgain();
   if (!changed) return;
   Window.syncFrame(); // the frame follows what arrived: the Workroom's room comes by a patch after the first paint, and the console is decided by its columns (2026-09-22)
+  Board.markCut(); DataTable.fit(); // a replaced table fits its columns and its words again, as after a render
   markScrollEdges(main); // a replaced scroller says its hidden edges again (2026-09-22: a patch dropped them until the next render)
   Portfolio.bindCharts(); // a replaced chart keeps its readers and its navigator
   Controls.sync();

@@ -360,7 +360,7 @@ body[data-page] .panel-group > h3 { margin: 0 0 var(--space-1); font-size: var(-
 .panel-facts .run-ref > .icon-btn { opacity: 1; margin-block: calc(-1 * var(--space-05)); }
 /* A thing opened. Its head: the arrows, its kind, its name and its state on one line, and its measures under a line, each its word over its figure. */
 .inspector[data-mode="thing"] > .detail-head { padding: 0; gap: 0; }
-.inspector[data-mode="thing"] .detail-head-row { flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
+.inspector[data-mode="thing"] .detail-head-row { flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); min-height: var(--space-12); }
 .inspector[data-mode="thing"] .detail-head-row > div { flex: 0 1 auto; }
 .inspector[data-mode="thing"] .detail-head-row > [data-action="inspector-close"] { margin-left: auto; }
 .inspector[data-mode="thing"] .detail-head-row > :nth-last-child(2):not(div, .panel-state) { margin-left: auto; }

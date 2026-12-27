@@ -42,7 +42,7 @@ def task(
 ) -> dict[str, Any]:
     own = {"id": f"task {began}", "kind": kind, "study": None, "lifecycle": "SUCCEEDED"}
     times = {"asked_us": began * S, "began_us": began * S, "ended_us": ended * S}
-    return own | times | {"failure": None, "reads": READS} | more
+    return own | times | {"failure": None, "trial": None, "reads": READS} | more
 
 
 def tried(name: str, began: int, ended: int, lead: float | None = 0.05) -> list[dict[str, Any]]:
@@ -123,6 +123,64 @@ def test_calls_that_do_one_thing_are_one_step_with_what_ran_under_them() -> None
         "First data download: 1 min. The result is retained and can be reused.",
         "Variants tested: 2, passed: 1. Refer to these results before adding a variant.",
     ]
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_try_holds_the_task_that_judged_it_and_has_its_time(failed: bool) -> None:
+    """The command is in the try, not beside it, and one that failed is not hidden by it."""
+    ran = {"lifecycle": "BLOCKED"} if failed else {}
+    judge = task(101, 141, "strategy_judge", trial="20 names", **ran)
+
+    shown = page(
+        [call("strategy judge", 100, 150)], tries=[tried("20 names", 102, 140)], tasks=[judge]
+    ).answer()
+
+    assert tree(shown)[2:] == [
+        (1, "Backtests", 50.0, ""),
+        (2, "20 names", 40.0, "annual excess +5.0%"),
+        (3, "Assessing the strategy", 40.0, ""),
+    ]
+    assert [step["state"] for step in shown["steps"][3:]] == ["failed" if failed else "done"] * 2
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_a_pause_of_more_than_half_an_hour_is_in_no_figure_of_time() -> None:
+    """A usage limit stopped the agent at 20 for three hours; a long download and half an hour in
+    which its app only thought are the work's own time."""
+    calls = [
+        call("strategy judge", 10, 20),
+        call("strategy judge", 10_820, 10_850),
+        call("first-use prepare", 10_860, 10_870),
+        call("goal submit", 16_860, 16_870),
+    ]
+    shown = page(calls, tasks=[task(10_861, 15_060)], ended=16_880)
+
+    assert shown.tally()["paused_seconds"] == shown.paused_seconds() == 10_800
+    answer = shown.answer()
+    assert [(step["seconds"], step["paused"]) for step in answer["steps"]] == [
+        (6_080, 10_800),
+        (0, 0),
+        (40, 10_800),
+        (4_200, 0),
+        (4_199, 0),
+        (10, 0),
+    ]
+    assert answer["busy"] == 4_250
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+@pytest.mark.parametrize("ended", [None, 9_000], ids=["under way", "ended"])
+def test_what_has_no_end_on_record_is_no_pause(ended: int | None) -> None:
+    """A download still running for forty minutes when the next record comes is work; the pause
+    before it began is one still."""
+    download = task(4_010, 4_010) | {"ended_us": None, "lifecycle": "RUNNING"}
+    calls = [call("strategy judge", 10, 20), call("goal note", 6_410, 6_411)]
+
+    assert page(calls, tasks=[download], ended=ended).paused_seconds() == 3_990
+
+    stopped = [call("strategy judge", 10, 20), call("first-use prepare", 30, None)]
+    assert page([*stopped, call("goal note", 6_410, 6_411)], ended=ended).paused_seconds() == 0
 
 
 AGAIN = [call("goal submit", 10, 12, 2), call("goal submit", 13, 15, 1)]
