@@ -464,7 +464,7 @@ run('workbench_routes', async () => {
     });
     await check('Models and plugins that could not be read say so '+lang,async()=>{
       const c=localizedContext(lang,{hash:'#page=models',body:endpoint=>{throw Error('local_web.unread_fixture:'+endpoint);}});
-      for(const [page,owner] of [['models',c.probe.LiveModels],['plugins',c.probe.LivePlugins]]){c.setRoute('#page='+page);await owner.ensure();assert.ok(String(c.probe.LiveViews.page()).includes('local_web.unread_fixture'),page+' names the read that failed');}
+      for(const page of ['models','plugins']){c.setRoute('#page='+page);c.probe.LiveModels.ensure();c.probe.LiveViews.page();await settle();assert.ok(String(c.probe.LiveViews.page()).includes('local_web.unread_fixture'),page+' names the read that failed');}
     });
     await check('Each refused packet ledger locator '+lang,async()=>{
       const unit='recorded-unit-v664',group='retained-group-v664';

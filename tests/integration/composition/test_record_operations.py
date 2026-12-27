@@ -285,9 +285,10 @@ def bench(recording_history: str, tmp_path: Path) -> Iterator[Bench]:
         goals=SimpleNamespace(store=store, read=read, exported=exported, record=recorded),
         goal_ends=GoalEnds(store),
         judge_task=SimpleNamespace(
+            under_way=lambda *_: None,  # no Task judges a try here
             answer=lambda _trial, standing: (
                 SCORECARD | ({"failed": FAULT} if standing.lead is None else {})
-            )
+            ),
         ),
         review_page=lambda _publication, _language: {"filings": {}},
         today=lambda _day, _language, update: (

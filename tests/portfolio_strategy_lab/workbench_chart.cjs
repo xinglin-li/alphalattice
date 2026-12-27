@@ -129,6 +129,16 @@ run('workbench_chart',async()=>{
     }
     assert.deepEqual(called(drawn([dot('A',2,4),{...dot('B',1,3),lifts:undefined}],'B')).map(([name])=>name).sort(),['A','B'],'one with nothing more to say keeps its name');
     assert.notEqual(called(drawn([dot('A',2,4),dot('Z',1.98,1.95)])).find(([name])=>name==='Z')?.[1],'right','a dot beside the line\u2019s end leaves its name free');
+    // Beside rows it is as high as they are. The names are set for the height the picture states: a pressed name that the dots drive
+    // toward another, wherever its own dot stands, never reaches it.
+    const under={over:-26,under:6},apart=[],around=(y,by,all)=>all.map(x=>dot(`N${by}${x}`,2+x,y+by,''));
+    for(let y=3.2;y<=5.4;y+=0.05){
+      const c=makeContext({hash:'#page=overview&card=H'});c.probe.readRoute();
+      const on=String(c.probe.Chart.points({label:'Risk',lined:true,rows:[dot('P',2,3),dot('H',2,y,''),...around(3,0,[-0.15,0.15]),...around(y,0,[-0.4,0.4]),...around(y,0.5,[-0.6,-0.45,-0.3,-0.15,0,0.15,0.3,0.45,0.6]),dot('T',0.1,6,'')],x:{name:'Weight'},y:{name:'Risk'}}));
+      const high=parseFloat(/--plot-high:([\d.]+)px/.exec(on)[1])-20,tops=Object.fromEntries(marked(on,'plot-spot').map(n=>[n.attrs['data-value'],parseFloat(of(n,'top'))*high/100]));
+      for(const width of ['is-full','is-least']){const [mine,its]=['H ','P'].map(key=>{const side=called(on).find(([name,at])=>`${name} `.startsWith(key)&&(at.endsWith(width)||!at.includes(' ')))[1];return tops[key.trim()]+under[side.split(/[- ]/)[0]];});if(Number.isFinite(mine-its))apart.push(Math.abs(mine-its));}
+    }
+    assert.ok(apart.length>20&&Math.min(...apart)>=20,'a line of words between them: '+Math.min(...apart)+' of '+apart.length);
     const floor=[dot('A',2,4),dot('F',1,0.2),...[0.2,0.45].flatMap((y,j)=>[0.6,0.7,0.8,0.9,1.1,1.2,1.3,1.4].map((x,i)=>dot(`N${j}${i}`,x,y,'')))],low=called(drawn(floor,'F')).filter(([name])=>name.startsWith('F '));
     assert.ok(low.length&&low.every(([,side])=>!side.startsWith('under')),'a name at the foot of the picture stands clear of its axis words: '+JSON.stringify(low));
   });

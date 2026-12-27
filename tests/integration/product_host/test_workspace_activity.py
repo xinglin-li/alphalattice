@@ -1586,6 +1586,17 @@ def test_a_sessions_task_listing_reads_each_artifact_from_its_owner_a_page_at_a_
     )
     assert json.loads(body)["failure_code"] == "tasks.cursor_moved_reload"
 
+    # A request by hand has no session: the goal it names still holds the Task, and so its tries.
+    spec = tmp_path / "by-hand.yaml"
+    spec.write_text("top_k: 40\n", encoding="utf-8")
+    ran = _cli(live, "--goal", *opened, "strategy-book", "run", "--file", str(spec))[1]["data"]
+    assert ran["disposition"] == "ADMITTED", ran
+    dispatcher = live.dispatcher
+    assert dispatcher is not None
+    dispatcher.drain_for_tests()
+    shown = _cli(live, "task", "show", ran["task_id"])[1]["data"]
+    assert shown["submitted_by"] == {"vendor": None, "session": None, "goal_id": min(opened)}
+
     # An artifact its owner cannot open now is unavailable, with the owner's code.
     def unreadable(_result_hash: str) -> None:
         raise ValueError("portfolio_ledger.result_unreadable")

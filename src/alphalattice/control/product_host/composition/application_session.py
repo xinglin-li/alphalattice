@@ -942,9 +942,10 @@ def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> Non
 
 
 def _submitting_agent() -> SubmittingAgent | None:
-    """The agent session of the request being admitted, as the Host's boundary read it."""
+    """The agent session of the request being admitted, as the Host's boundary read it, and the
+    goal it works for: a request by hand names a goal and no session."""
     provenance = REQUEST_PROVENANCE.get()
-    if provenance is None or (provenance.vendor is None and provenance.session is None):
+    if provenance is None or not (provenance.vendor or provenance.session or provenance.goal_id):
         return None
     return SubmittingAgent(
         vendor=provenance.vendor, session=provenance.session, goal_id=provenance.goal_id
