@@ -113,6 +113,23 @@ class _RecordedRLock:
     def __exit__(self, *_exc: object) -> None:
         self.release()
 
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    # What a `Condition` on this lock asks of it: whose it is, and to let it go while it waits.
+    def _is_owned(self) -> bool:
+        return self._lock._is_owned()
+
+    def _release_save(self) -> Any:
+        held = self._lock._release_save()
+        self._recorder.released(self._name)
+        return held
+
+    def _acquire_restore(self, held: Any) -> None:
+        self._recorder.taking(self._name)
+        self._lock._acquire_restore(held)
+        self._recorder.took(self._name)
+
 
 @contextmanager
 def record_lock_order(monkeypatch: pytest.MonkeyPatch) -> Iterator[LockOrder]:

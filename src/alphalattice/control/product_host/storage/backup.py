@@ -11,7 +11,9 @@ through the owner's shared database instance and reads Tasks from the machine's 
 onto its log. The Evidence and CRO records, the research programs and evidence, the Host's cases
 and records and the manifest are copied as they are; the research inputs and the installed
 authority packages are listed by digest only, the first being the size of the store and the
-second rebuilt by its installation. Everything else (the Feature values, the Panels, the
+second rebuilt by its installation; but each file the workspace's manifest names, and each that
+one names, is held wherever it stands (`named_files`), since the workspace opens with them.
+Everything else (the Feature values, the Panels, the
 outcomes, the index, the model copy, the projections) is rebuilt from these.
 
 A generation is a manifest of digests over a content-addressed store outside the workspace,
@@ -64,6 +66,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     seal_payload_digest,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.capabilities.knowledge import model_store
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
@@ -71,6 +74,9 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.retrieval_pack_setup import pack_command
+from alphalattice.control.product_host.storage.named_files import named_files, unproved
+from alphalattice.control.product_host.storage.named_files import place as place_of
 from alphalattice.control.task_control.registry import TASK_CONTROL_DATABASE_FILENAME
 from alphalattice.control.task_control.upgrade import (
     create_0_2_7_store,
@@ -104,7 +110,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     declare_market_store,
     market_format,
 )
-from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     carry_risk_covariance,
@@ -288,6 +294,17 @@ NO_PRICES_HELD: Final = (
     " of them on an earlier day is not in it."
 )
 """What a restore says of the prices, by whether the generation holds them."""
+FILES_MISSING: Final = (
+    "The workspace does not open yet: its manifest names files that this backup does not hold, or"
+    " holds with other bytes. Copy each file or folder in missing_files from the same path in the"
+    " old workspace into the restored one, then start it."
+)
+"""What a restore says of a workspace that lacks a file its own manifest names."""
+MODELS_MISSING: Final = (
+    "This computer has no retrieval models yet, and this workspace starts with them: run the"
+    " command once, with a network, then start the workspace."
+)
+"""What a restore says on a computer that lacks what every review searches with."""
 GENERATIONS_KEPT: Final = 7
 """How many generations a backup keeps unless a request keeps another count."""
 PRUNED: Final = "workspace.backups_pruned"
@@ -512,6 +529,22 @@ def _made_to_hold_own(chosen: BackupGeneration) -> bool:
         return True
     folders = tuple(f"{own}/" for own in OWN_FILES)
     return any(entry.kind == "FILE" and entry.path.startswith(folders) for entry in chosen.entries)
+
+
+def _retrieval_models(target: Path) -> dict[str, object]:
+    """What a restored workspace with an installed review needs once of a computer that has no
+    retrieval models; nothing where they are."""
+    try:
+        if read_research_workspace_manifest(target).evidence_review is None:
+            return {}
+    except (ResearchWorkspaceError, OSError, ValueError):
+        return {}  # one that cannot be read is told by its own start
+    store = model_store.default_store_root()
+    packs = model_store.RETRIEVAL_STORE_PACKS
+    if all(model_store.pack_directory(store, pack).is_dir() for pack in packs):
+        return {}
+    command = join(pack_command("--install", model_store.RETRIEVAL_STORE, "--network"), shell())
+    return {"retrieval_models": {"detail": MODELS_MISSING, "command": command}}
 
 
 class _Objects:
@@ -1009,12 +1042,21 @@ class WorkspaceBackups:
                         size=size,
                     )
                 )
+        held = {entry.path for entry in entries}
+        for named in named_files(self.workspace):
+            at = place_of(self.workspace, named.path)
+            if named.path in held or at is None or not at.is_file():
+                continue
+            ask()
+            digest, size = read_file(at, False)
+            entries.append(BackupEntry(kind="FILE", path=named.path, digest=digest, size=size))
+            held.add(named.path)
         for relative in LISTED:
             source = self.workspace / relative
             if not source.exists():
                 absent.append(relative)
                 continue
-            entries.extend(self._listed(source, between))
+            entries.extend(self._listed(source, between, held))
         return _Captured(entries, absent, monthly_tables, market_store_format, prices)
 
     def _capture_prices(
@@ -1051,11 +1093,18 @@ class WorkspaceBackups:
             raise WorkspaceBackupError("workspace_backup.root_unwritable") from error
 
     def _listed(
-        self, source: Path, between: Callable[[Iterable[Path]], Iterator[Path]]
+        self,
+        source: Path,
+        between: Callable[[Iterable[Path]], Iterator[Path]],
+        held: set[str],
     ) -> Iterator[BackupEntry]:
         """A listed directory's entries by digest: a content-addressed child by its name. Its
-        files are taken through `between`, which asks for a stop before each."""
+        files are taken through `between`, which asks for a stop before each. One all of whose
+        files the backup has `held` is not listed."""
         for child in sorted(source.iterdir()):
+            names = [path.relative_to(self.workspace).as_posix() for path in _files(child)]
+            if names and held.issuperset(names):
+                continue
             named = blake3_from_filename(child.name) if child.is_dir() else None
             size, digest = 0, integrity_blake3()
             for path in between(_files(child)):
@@ -1432,8 +1481,18 @@ class WorkspaceBackups:
         (target / "held-state" / "generation.json").write_text(
             chosen.model_dump_json(indent=1), encoding="utf-8"
         )
+        listed = {entry.path for entry in chosen.entries if entry.kind == "LISTED"}
+        # A file of a listed folder is told as the folder: what a lacking one names is not known.
+        missing = sorted(
+            {
+                next((one for one in listed if path.startswith(f"{one}/")), path)
+                for path in unproved(target, apart=listed)
+            }
+        )
         return {
-            "status": "RESTORED",
+            "status": "RESTORED_WITH_FILES_MISSING" if missing else "RESTORED",
+            **({"detail": FILES_MISSING, "missing_files": missing} if missing else {}),
+            **_retrieval_models(target),
             "generation_hash": chosen.generation_hash,
             "created_at": chosen.created_at.isoformat(),
             "files": len(files),

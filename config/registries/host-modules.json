@@ -202,6 +202,7 @@
     "src/alphalattice/control/product_host/storage/__init__.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/backup.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/contracts.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/storage/named_files.py": {"kind": "COMPOSITION", "description": "Follows the files a workspace's manifest names, for the backup that holds them and the restore that checks them."},
     "src/alphalattice/control/product_host/storage/input_references.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/inventory.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/plan_previews.py": "COMPOSITION",

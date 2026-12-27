@@ -7966,6 +7966,13 @@
       "seconds": 10,
       "lower_layer": "The HTTP reply, admission count, cooperative drain, and release of the real workspace writer lease are only observable together through a live Host."
     },
+    "product_host.a_manifest_names_a_file_by_one_name": {
+      "description": "If a contract gave a file's place under another name, no backup would find the file, and a restored workspace would not open.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The names are those of the contracts the product host composes, which no unit test may import."
+    },
     "product_host.a_missing_workspace_keeps_all_until_the_person_says": {
       "description": "A workspace whose folder is gone keeps its results and backups however long, is offered to the person after thirty days, and loses them, with a receipt, on their word alone.",
       "lower_layer": "The absence, the word and both removals are a real data root's log, stored bodies and backup root on disk; only together do they show what stands.",
@@ -8141,6 +8148,13 @@
       "layer": "integration",
       "seconds": 15,
       "lower_layer": "The rows cross a real catalog, a backup's objects, a restored folder and a second data root."
+    },
+    "product_host.a_restored_workspace_has_what_its_manifest_names": {
+      "description": "If a restore gave back a workspace without a file its manifest names and said it was whole, the workspace would not open on a new computer, and the old one may be gone.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "What is given back is what a backup's objects hold, written by its owner and read from the restored folder."
     },
     "product_host.a_resumed_update_follows_every_bind_of_its_own_data_stage": {
       "description": "If an update resumed after a provider's rate limit read its own data stage's later bind as another writer's, its finished data would strand it: its resume and the replan its answer offers would both be refused.",
