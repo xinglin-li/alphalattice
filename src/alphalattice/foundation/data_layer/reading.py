@@ -408,6 +408,7 @@ def _read(session: Any, _root: Path, name: str, filters: dict[str, Any]) -> Any:
 
 def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
     """An agent's statement, one's whole table, what one may read, or that the views stand open."""
+    sql_read.bring(session, root, filters.pop("brought", None))
     if name == "sql":
         return sql_read.answer(session, root=root, **filters)
     if name == "take":

@@ -74,12 +74,10 @@ def read_resumed(
     current["next_requests"] = {
         name: offer
         for name, offer in offered_requests(current).items()
-        if not name.startswith("analyst_bundle")
+        if not _is_packet(name, offer)
         or (isinstance(offer, dict) and offer.get("task_id") == prepared.get("task_id"))
     }
-    if prepared.get("units_failed") and not any(
-        name.startswith("analyst_bundle") for name in current["next_requests"]
-    ):
+    if prepared.get("units_failed") and not analyst_bundle_requests(current):
         return current, chain.stop("evidence", prepared)
     return current, None
 
@@ -145,12 +143,38 @@ def analyst_dispatch_invocation(vendor: str | None) -> str | None:
     return call and call.replace("{role}", "alphalattice_evidence_analyst")
 
 
-def analyst_bundle_requests(evidence: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The unanswered Analyst bundle offers in the review the Host just read."""
+def review_bundle_request(role: str, binding: dict[str, Any]) -> dict[str, Any]:
+    """Build the road or client command from an exact packet or dossier binding."""
+    from dataclasses import fields  # lazy: field names are read when preparing a bundle
+
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (  # lazy: book
+        BookSelector,
+    )
+
+    names = {item.name for item in fields(BookSelector)} | {"task_id", "evidence_unit_id"}
+    if role == "ANALYST":
+        names.add("tryout_ranking_hash")
     return {
-        name: request
+        "operation": "AGENT_BUNDLE_PREPARE",
+        "agent_role": role,
+        **{key: value for key, value in binding.items() if key in names},
+    }
+
+
+def _is_packet(name: str, request: Any) -> bool:
+    return (
+        (name == "packet" or name.startswith("packet_"))
+        and isinstance(request, dict)
+        and request.get("operation") == "EVIDENCE_PACKET"
+    )
+
+
+def analyst_bundle_requests(evidence: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The internal bundle commands for the review's unanswered packet reads."""
+    return {
+        "analyst_bundle" + name.removeprefix("packet"): review_bundle_request("ANALYST", request)
         for name, request in offered_requests(evidence).items()
-        if name.startswith("analyst_bundle") and isinstance(request, dict)
+        if _is_packet(name, request)
     }
 
 

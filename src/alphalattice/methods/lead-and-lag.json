@@ -2,12 +2,12 @@
  "id": "lead-and-lag",
  "version": 1,
  "name": {
-  "en": "Which moves first",
-  "zh": "领先滞后检验"
+  "en": "Lead–lag test",
+  "zh": "领先与滞后检验"
  },
  "question": {
-  "en": "Which of them moves first?",
-  "zh": "哪一只先动？"
+  "en": "Does one stock tend to move before another?",
+  "zh": "一只股票的走势是否领先另一只？"
  },
  "asks": {
   "en": [
@@ -22,12 +22,12 @@
   ]
  },
  "gives": {
-  "en": "Whether one's day says anything of another's next.",
-  "zh": "一只股票的走势是否领先另一只。"
+  "en": "Whether one stock’s daily return helps explain the other stock’s next-day return.",
+  "zh": "一只股票的当日收益率能否解释另一只股票下一交易日的收益率。"
  },
  "how": {
-  "en": "For each ordered pair, the slope of the second's next session on the first's day, with the second's own day and the market's beside it. The errors allow for days of unequal swing, and the bar is of every pair.",
-  "zh": "对每一有序配对，以前者当日收益解释后者次日收益，并控制后者及大盘当日收益；采用异方差稳健标准误，门槛计入全部配对。"
+  "en": "For each ordered pair, regress the second stock’s next-session return on the first stock’s current return. Control for the current returns of the second stock and the market. Use heteroskedasticity-robust standard errors and a cutoff that accounts for all pairs.",
+  "zh": "逐一检验每个有序股票对。用第一只股票的当日收益率解释第二只股票下一交易日的收益率，同时控制第二只股票和大盘的当日收益率。采用异方差稳健标准误，计算临界值时计入全部配对。"
  },
  "numbers": {
   "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
@@ -36,34 +36,34 @@
   "white80"
  ],
  "why": {
-  "en": "Without the market beside it, every share seems to lead the slow ones.",
-  "zh": "若不控制大盘，多数股票都会显得领先于反应较慢的股票。"
+  "en": "Without a market control, stocks often appear to lead others that respond more slowly to market moves.",
+  "zh": "不同股票对大盘变化的反应速度不同。若不控制大盘收益率，可能误以为一只股票的走势领先另一只。"
  },
  "aside": {
-  "en": "A correlation at a lag.",
-  "zh": "滞后相关系数。"
+  "en": "Lagged correlation alone.",
+  "zh": "只计算滞后相关系数。"
  },
  "assumes": {
-  "en": "Their closes are at the same moment.",
-  "zh": "收盘时间一致。"
+  "en": "Both stocks close at the same time.",
+  "zh": "两只股票的收盘时间一致。"
  },
  "fails": {
   "when": {
-   "en": "A share that trades seldom.",
-   "zh": "成交稀少的股票。"
+   "en": "Infrequent trading can create an apparent lag.",
+   "zh": "成交稀少的股票可能表现出滞后。"
   },
   "seen": {
-   "en": "It seems to follow everything.",
-   "zh": "显得滞后于所有股票。"
+   "en": "The same stock appears to lag every other stock.",
+   "zh": "该股的走势似乎总是落后于其他股票。"
   },
   "then": {
-   "en": "Leave it out and ask again.",
-   "zh": "剔除后重新检验。"
+   "en": "Exclude that stock and rerun the test.",
+   "zh": "剔除该股后重新检验。"
   }
  },
  "needs": {
-  "en": "{judged} sessions they share.",
-  "zh": "共同交易日至少 {judged} 个。"
+  "en": "At least {judged} common sessions are required.",
+  "zh": "至少需要 {judged} 个共同交易日。"
  },
  "parts": [
   "bar-for-tries"
@@ -71,15 +71,15 @@
  "checked": [
   {
    "against": {
-    "en": "The errors by hand.",
-    "zh": "手工核对标准误。"
+    "en": "A manual calculation checks the standard errors.",
+    "zh": "手工复算标准误。"
    },
    "test": "tests/unit/tools/table/test_work.py::test_market_and_exchange_day_both_matter_to_who_moves_first"
   },
   {
    "against": {
-    "en": "A leader hidden among pairs is found.",
-    "zh": "可识别预设的领先者。"
+    "en": "The test identifies a stock given a lead in the example data.",
+    "zh": "用样例数据核对能否识别预设的领先股票。"
    },
    "test": "tests/unit/tools/table/test_work.py::test_of_a_few_shares_the_one_that_moves_first_is_found_against_every_pair"
   }

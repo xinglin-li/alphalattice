@@ -2,12 +2,12 @@
  "id": "correlation-groups",
  "version": 1,
  "name": {
-  "en": "Holdings that move together (average linkage)",
-  "zh": "同步波动的持仓分组（层次聚类）"
+  "en": "Clustering holdings by correlation (average linkage)",
+  "zh": "持仓相关性分组（平均连接法）"
  },
  "question": {
-  "en": "Which holdings are really one bet?",
-  "zh": "哪些持仓其实是同一个风险？"
+  "en": "Which holdings tend to move together?",
+  "zh": "哪些持仓经常同步涨跌？"
  },
  "asks": {
   "en": [
@@ -22,12 +22,12 @@
   ]
  },
  "gives": {
-  "en": "Which holdings are really one.",
-  "zh": "哪些持仓实为同一风险来源。"
+  "en": "Groups of holdings with similar daily return patterns.",
+  "zh": "按日收益率联动程度划分的持仓组。"
  },
  "how": {
-  "en": "Starting from each name alone, the two groups with the highest mean correlation over the last {year} sessions become one while that mean is {alike} or more.",
-  "zh": "以每只股票为起点，逐步合并最近 {year} 个交易日平均相关系数最高的两组，直至该均值低于 {alike}。"
+  "en": "Start with one group per stock. For each pair of groups, average the correlations between stocks in different groups over the last {year} sessions. Merge the two groups with the highest average. Repeat until that average falls below {alike}.",
+  "zh": "先将每只股票单独分组。用最近 {year} 个交易日的数据，计算任意两组之间所有跨组股票对的平均相关系数。每次合并平均相关系数最高的两组，直到最高值低于 {alike}。"
  },
  "numbers": {
   "year": "alphalattice.tools.book_risk.work:YEAR",
@@ -38,41 +38,41 @@
   "mantegna"
  ],
  "ours": {
-  "en": "The paper groups shares by their correlations; the linkage by the mean and the limit are ours.",
-  "zh": "文献提出按相关性对股票分层，平均连接法与界限为自定。"
+  "en": "The paper groups stocks by correlation. AlphaLattice uses average linkage and sets the cutoff.",
+  "zh": "文献按相关性对股票分层。平均连接法和合并界限由 AlphaLattice 选定。"
  },
  "library": [
   "scipy.cluster.hierarchy.linkage"
  ],
  "why": {
-  "en": "It finds groups that Sector names miss.",
-  "zh": "可识别行业分类未能反映的分组。"
+  "en": "Correlations can reveal patterns across sectors.",
+  "zh": "收益率的联动可能跨越行业分类。"
  },
  "aside": {
-  "en": "The Sectors alone.",
-  "zh": "仅按行业分类。"
+  "en": "Grouping by sector alone.",
+  "zh": "只按行业分组。"
  },
  "assumes": {
-  "en": "One year of correlation holds next month.",
-  "zh": "过去一年的相关性在近期延续。"
+  "en": "Correlations over the last year remain representative over the next month.",
+  "zh": "假定过去一年的相关性在下个月仍有代表性。"
  },
  "fails": {
   "when": {
-   "en": "A tie of one season.",
-   "zh": "阶段性的联动。"
+   "en": "Holdings may move together only briefly.",
+   "zh": "持仓之间的联动可能只持续一段时间。"
   },
   "seen": {
-   "en": "The group's mean correlation is close to the limit.",
-   "zh": "组内平均相关系数接近界限。"
+   "en": "The average correlation within a group is close to the cutoff.",
+   "zh": "组内平均相关系数接近合并界限。"
   },
   "then": {
-   "en": "Look at the pair in Correlation over a longer span.",
-   "zh": "在相关性分析中以更长区间复核。"
+   "en": "Recheck pairwise correlations over a longer period.",
+   "zh": "延长区间，复核组内股票之间的相关性。"
   }
  },
  "needs": {
-  "en": "More than {month} sessions; a name with a gap in its prices is in no group.",
-  "zh": "超过 {month} 个交易日；价格有缺失的持仓不参与分组。"
+  "en": "The calculation requires more than {month} sessions. It excludes holdings with gaps in their price history.",
+  "zh": "需要超过 {month} 个交易日的记录。价格不全的持仓不参与分组。"
  },
  "parts": [
   "daily-correlation"
@@ -80,15 +80,15 @@
  "checked": [
   {
    "against": {
-    "en": "SciPy's average linkage, cut at the same place: the same groups in 100 made-up books.",
-    "zh": "与 SciPy 平均连接法在相同界限处的结果对照：100 组模拟持仓全部一致。"
+    "en": "The groups matched SciPy’s average linkage at the same cutoff in all 100 simulated portfolios.",
+    "zh": "采用相同的合并界限，100 组模拟持仓的分组结果均与 SciPy 平均连接法一致。"
    },
    "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"
   },
   {
    "against": {
-    "en": "Two made-up paths found as two groups.",
-    "zh": "以两条构造路径核对分组。"
+    "en": "Two simulated paths form two distinct groups.",
+    "zh": "核对两条模拟路径能否分成两组。"
    },
    "test": "tests/unit/tools/book_risk/test_work.py::test_holdings_that_moved_together_are_told_as_a_group"
   }

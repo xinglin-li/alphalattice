@@ -59,7 +59,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement_task
     ADVANCEMENT_TASK_KIND,
 )
 from alphalattice.kernel.door.decisions import question_key
+from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from alphalattice.protocols.actor_execution.bundles import bundle_directory_key
+from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
 from tests.alternative_evidence_desk.review_dossiers import _submission, answer_body
 from tests.alternative_evidence_desk.review_http_support import (
@@ -198,12 +200,21 @@ def _each_issuer_files(get: Any) -> Any:
 
 
 def _review_and_close(
-    service: Any, workspace: Path, goal_id: str, task: UUID, status: dict[str, Any], limit: int
+    service: Any,
+    workspace: Path,
+    goal_id: str,
+    task: UUID,
+    status: dict[str, Any],
+    ranking_hash: str,
+    limit: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """A prepared trial's one brief, one committee pass and closed goal: its floor and counts."""
     from alphalattice.control.product_host.composition import committee
 
-    offer, operations = status["next_requests"]["analyst_bundle"], service.session.operations
+    operations = service.session.operations
+    offer = status["next_requests"]["analyst_bundle"]
+    assert offer["tryout_ranking_hash"] == ranking_hash
+    assert offer["task_id"] == str(task)
     tasks = operations.workspace_session.task_control_registry
     request = validate_request_document(offer).to_operation_request()
     issued = operations.execute(request, caller="EXTERNAL_AUTOMATION")
@@ -431,7 +442,8 @@ def test_a_trial_goes_from_an_empty_folder_to_its_report(
     record_property: Any,
 ) -> None:
     """From an empty folder and the person's sentence alone, the agent takes a trial to its report
-    by the steps the Host offers, and what the sentence opened closes with it."""
+    by the steps the Host offers, and what the sentence opened closes with it.
+    The standalone trial has no review road, so STATUS offers its one bound Analyst preparation."""
     from alphalattice.control.product_host.composition.evidence_source_ways import install_offer
     from alphalattice.control.product_host.composition.research_workspace import (
         select_tryout_workspace,
@@ -519,7 +531,9 @@ def test_a_trial_goes_from_an_empty_folder_to_its_report(
         status = _execute(service, "STATUS", task_id=task)
         assert status["lifecycle"] == "SUCCEEDED", status
         phase("evidence")
-        closed, _counts = _review_and_close(service, workspace, goal_id, task, status, 3)
+        closed, _counts = _review_and_close(
+            service, workspace, goal_id, task, status, evidence["tryout_ranking_hash"], 3
+        )
         phase("report")
         assert closed["coverage"].startswith("Review scope: 8 holdings.")
         done = "the prices of 101 stocks and the SEC filings found for the 8 it reviewed"
@@ -820,9 +834,6 @@ def test_a_tryout_reads_one_ranked_unit_and_closes_one_committee_pass(
         kept = _execute(service, "EVIDENCE_PREPARE", **changed)
         assert kept["task_id"] == str(task), kept
         assert kept["next_requests"]["task"]["task_id"] == str(task)
-        offer = status["next_requests"]["analyst_bundle"]
-        assert offer["tryout_ranking_hash"] == select["tryout_ranking_hash"]
-        assert offer["evidence_unit_id"] == "u01", status
         packet, _, scope = service.review.tryout_packet(
             TryoutSelector(select["tryout_ranking_hash"]), task_id=task, unit_id="u01"
         )
@@ -840,7 +851,9 @@ def test_a_tryout_reads_one_ranked_unit_and_closes_one_committee_pass(
                 assert (
                     sum(doc.entity_id == entity for doc in packet.document_set.documents) == limit
                 )
-        closed, counts = _review_and_close(service, workspace, goal["goal_id"], task, status, limit)
+        closed, counts = _review_and_close(
+            service, workspace, goal["goal_id"], task, status, select["tryout_ranking_hash"], limit
+        )
         coverage = "Review scope: 8 holdings. Not reviewed: " + ", ".join(reversed(names[:22]))
         source_limit = (
             "Cut to 2 documents per issuer." if official else "Up to 3 documents per issuer."
@@ -3469,13 +3482,14 @@ class _ScriptedHost:
             case "EVIDENCE_PREPARE":
                 subject = self._subject(request)
                 left = self._left(kind := next(iter(subject)))
-                bundle = {"operation": "AGENT_BUNDLE_PREPARE", "agent_role": "ANALYST", **subject}
+                task = self._prepared(kind, left)
+                packet = {"operation": "EVIDENCE_PACKET", "task_id": str(UUID(int=1)), **subject}
                 return {
                     "status": "EVIDENCE_PREPARED",
-                    "task_id": self._prepared(kind, left),
+                    "task_id": task,
                     "evidence_as_of": "2026-12-07T21:00:00+00:00",
                     "next_requests": {
-                        f"analyst_bundle_{issuer.lower()}": {**bundle, "evidence_unit_id": issuer}
+                        f"packet_{issuer.lower()}": {**packet, "evidence_unit_id": issuer}
                         for issuer in left
                     },
                 }
@@ -3514,10 +3528,12 @@ class _ScriptedHost:
                 dossier = {"operation": "CRO_REVIEW_DOSSIER", **self._subject(request)}
                 return {"status": "EVIDENCE_CRO", "next_requests": {"dossier": dossier}}
             case "CRO_REVIEW_DOSSIER":
-                cro = {"operation": "AGENT_BUNDLE_PREPARE", "agent_role": "CRO"}
                 return {
                     "status": "DOSSIER",
-                    "next_requests": {"cro_bundle": {**cro, **self._subject(request)}},
+                    "submission_template": {
+                        "operation": "CRO_REVIEW_SUBMIT",
+                        **self._subject(request),
+                    },
                 }
             case "CONTROLS":
                 activation = {"status": "ACTIVE", "book_task_id": self.book}
@@ -3645,6 +3661,154 @@ def scripted(tmp_path: Path, walks: _Walks) -> Iterator[Any]:
     ):
         yield start
     drain()  # a walk that raised fails its case
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize(
+    ("row", "offer"),
+    [
+        ("nothing-prepared", "start"),
+        ("prepared", "start"),
+        ("unit-answered", "start"),
+        ("open-road", "resume"),
+        ("published", None),
+        ("older-review-carried", "start"),
+        ("no-book", None),
+        ("active-book", "start"),
+        ("result", None),
+        ("handoff", None),
+        ("experiment", None),
+        ("older-publication", None),
+        ("another-basis", None),
+    ],
+)
+def test_the_evidence_offer_names_only_the_road_that_can_review_this_book(
+    scripted: Any, row: str, offer: str | None
+) -> None:
+    """Each printed road command reaches the checkpoint with its default folder."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+    )
+    from alphalattice.control.product_host.composition.portfolio_research_operations import (
+        PortfolioResearchOperations,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+        ADVANCEMENT_TASK_KIND,
+    )
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
+
+    host, roads = scripted({"u01", "u02"}, {"u01", "u02"})
+    host.states[host.update] = "SUCCEEDED"
+    if row == "unit-answered":
+        host.read.add("u01")
+    registry = SimpleNamespace(task=lambda _: SimpleNamespace(task_kind=ADVANCEMENT_TASK_KIND))
+    host.roads = roads
+    selector = BookSelector(**{**host.dated, "update_task_id": UUID(host.update)})
+    subject = SimpleNamespace(
+        update_task_id=UUID(host.update),
+        update_publication_hash=host.dated["update_publication_hash"],
+        position_basis=host.dated["position_basis"],
+        strategy_package_id="BAL",
+    )
+    result = "blake3:" + "a" * 64
+    if row in {"active-book", "result"}:
+        selector = BookSelector(result_hash=result)
+        subject = None
+    elif row == "no-book":
+        selector = None
+    elif row == "handoff":
+        selector = BookSelector(handoff_hash=result)
+    elif row == "experiment":
+        selector = BookSelector(
+            experiment_task_id=UUID(host.update),
+            experiment_receipt_hash=result,
+            portfolio_session="2026-12-07",
+        )
+    if row == "another-basis":
+        selector = dataclasses.replace(selector, position_basis="OBSERVED_RESEARCH_ENTRY")
+    app = SimpleNamespace(
+        default_selector=lambda named: named,
+        has_evidence_authority=True,
+        session=SimpleNamespace(task_control_registry=registry),
+        opened=lambda named: (
+            None
+            if named.position_basis == "OBSERVED_RESEARCH_ENTRY"
+            else SimpleNamespace(update_subject=subject)
+        ),
+        _newest_book=lambda _: {
+            "publication_is_previous": False,
+            "publication": {
+                "publication_hash": result
+                if row == "older-publication"
+                else host.dated["update_publication_hash"]
+            },
+        },
+        active_review_book=lambda _: ("BAL", host.book) if row == "active-book" else None,
+        _review_days=lambda _: None,
+        _book_publications=lambda *_: [object()] if row == "published" else [],
+        open_review_road=lambda *args: PortfolioResearchOperations._open_review_road(host, *args),
+    )
+
+    def send(document: dict[str, Any]) -> dict[str, Any]:
+        request = validate_request_document(document).to_operation_request()
+        return roads.run(
+            road=request.road,
+            given=request.road_inputs,
+            road_id=request.road_id,
+            decision=None,
+            checkpoint=None,
+            wake=None,
+            wait_seconds=1 if row == "active-book" else 20,
+            caller="EXTERNAL_AUTOMATION",
+        )
+
+    assert roads.ledger.unended() == []
+    if row in {"prepared", "unit-answered"}:
+        selector_fields = selector.request_fields()
+        packet = host.execute(
+            validate_request_document(
+                {"operation": "EVIDENCE_PREPARE", **selector_fields}
+            ).to_operation_request()
+        )
+        assert packet["next_requests"]["packet_u02"]["operation"] == "EVIDENCE_PACKET"
+    if row == "open-road":
+        previous = send(
+            {
+                "operation": "ROAD_RUN",
+                "road": "evidence-review",
+                "road_inputs": {"strategy_package_id": "BAL", "update_task_id": host.update},
+            }
+        )
+        assert previous["status"] == "JUDGEMENT", json.dumps(previous)
+    before = list(roads.ledger.unended())
+    requests = EvidenceReviewApplication.review_offer(app, selector)
+    assert roads.ledger.unended() == before
+    if offer is None:
+        assert requests == {}
+        return
+    request = requests["review"]
+    if offer == "resume":
+        assert request == {"operation": "ROAD_RUN", "road_id": previous["road_id"]}
+    else:
+        expected = (
+            {"book_task_id": host.book} if row == "active-book" else {"update_task_id": host.update}
+        )
+        assert request == {
+            "operation": "ROAD_RUN",
+            "road": "evidence-review",
+            "road_inputs": {"strategy_package_id": "BAL", **expected},
+        }
+    walked = send(request)
+    road_id = walked["road_id"]
+    state = roads.ledger.read(road_id)
+    assert Path(state.inputs["bundle_directory"]).parent.name == "reviews", state.inputs
+    if row == "active-book":
+        assert walked["status"] == "STILL_RUNNING", walked
+        assert roads.given(road_id, {"update_task_id": host.update}) is None
+        walked = _ran(roads, road_id, None)
+    assert walked["status"] == "JUDGEMENT" and walked["step"] == "briefs", json.dumps(walked)
+    if offer == "resume":
+        assert walked["road_id"] == previous["road_id"]
 
 
 def _read_and_send(
@@ -4773,6 +4937,141 @@ def test_a_road_records_its_folders_inside_its_workspace_and_reads_them_where_it
 _UPDATE: Final = str(UUID(int=11))
 
 
+@pytest.fixture
+def dated_evidence_readback(
+    tmp_path: Path,
+) -> tuple[Any, BookSelector, dict[str, Any], list[tuple[UUID, str | None]]]:
+    """An exact sealed dated book and a counted update read port for Evidence."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+    )
+    from tests._support.committee_fixtures import committee_readback
+
+    task = UUID(_UPDATE)
+    newest = committee_readback(str(task), _NOW) | {"publication_is_previous": False}
+    current = BookSelector(**(newest["review_selector"] | {"update_task_id": task}))
+    reads: list[tuple[UUID, str | None]] = []
+
+    def read_update(task_id: UUID, publication_hash: str | None) -> dict[str, object]:
+        reads.append((task_id, publication_hash))
+        return newest
+
+    app: Any = EvidenceReviewApplication.__new__(EvidenceReviewApplication)
+    app.workspace = tmp_path
+    app.ledger = None
+    app.registry = object()
+    app.listing_authority = object()
+    app.session = SimpleNamespace(
+        task_control_registry=SimpleNamespace(
+            task=lambda _: SimpleNamespace(task_kind=ADVANCEMENT_TASK_KIND)
+        )
+    )
+    app.open_review_road = lambda *_: None
+    app.read_update = read_update
+    app.review_publications = SimpleNamespace(store=SimpleNamespace(values=lambda *_: ()))
+    return app, current, newest, reads
+
+
+@pytest.mark.proves("product_host.dated_evidence_preview_shares_its_latest_read")
+def test_a_dated_preview_reads_the_latest_update_once(
+    dated_evidence_readback: tuple[
+        Any, BookSelector, dict[str, Any], list[tuple[UUID, str | None]]
+    ],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public preview shares the owner's update read between the offer and its wording."""
+    from alphalattice.control.product_host.composition import evidence_review_application as owner
+    from alphalattice.control.product_host.composition import review_operations
+
+    app, current, newest, reads = dated_evidence_readback
+    monkeypatch.setattr(
+        owner, "adapter_absent", lambda *_: {"status": "EVIDENCE_PREREQUISITES_MISSING"}
+    )
+    host = SimpleNamespace(review=app, workspace_manifest=SimpleNamespace(purpose="RESEARCH"))
+    request = validate_request_document(
+        {"operation": "EVIDENCE_PREVIEW", **current.request_fields()}
+    ).to_operation_request()
+    answer = review_operations.execute(
+        host,
+        request,
+        caller="EXTERNAL_AUTOMATION",
+        read_files=None,
+        agent_run=None,
+        accepted_bundle=None,
+    )
+    assert answer["next_requests"] == {
+        "review": {
+            "operation": "ROAD_RUN",
+            "road": "evidence-review",
+            "road_inputs": {
+                "update_task_id": _UPDATE,
+                "strategy_package_id": newest["strategy_package_id"],
+            },
+        },
+    }
+    assert [task for task, publication in reads if publication is None] == [UUID(_UPDATE)]
+
+
+@pytest.mark.proves("product_host.replaced_evidence_preparation_offers_the_current_review")
+@pytest.mark.parametrize("reviewed", [False, True])
+def test_a_replaced_preparation_offers_only_an_unreviewed_current_book(
+    dated_evidence_readback: tuple[
+        Any, BookSelector, dict[str, Any], list[tuple[UUID, str | None]]
+    ],
+    reviewed: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A standalone resend checks the exact replacement's review before naming a road."""
+    from alphalattice.control.product_host.composition import evidence_review_application as owner
+
+    app, current, newest, reads = dated_evidence_readback
+    replaced = current.request_fields() | {
+        "update_publication_hash": fixture_digest("replaced research day")
+    }
+    newest["update"] = {
+        "entry_session": "2026-12-28",
+        "replaced": [{"entry_session": "2026-12-24", "review_selector": replaced}],
+    }
+    book = app.opened(current)
+    matching_review = SimpleNamespace(
+        book_authority=book.authority,
+        update_subject=book.update_subject,
+        experiment_subject=None,
+        report_hash=None,
+    )
+    reads.clear()
+    run = SimpleNamespace(evidence_as_of=_NOW)
+    app.evidence_task_adapter = SimpleNamespace(
+        runtime=SimpleNamespace(
+            days_of=lambda *_: SimpleNamespace(by_day=lambda _: (("review",),) if reviewed else ())
+        )
+    )
+    app.review_publications.store.load = lambda *_: matching_review
+    app.evidence_policy = SimpleNamespace(run_request=lambda _: {})
+    app.resolve_coverage = lambda *_, **__: SimpleNamespace(run=run)
+    claimed = fixture_digest("replaced preparation binding")
+    monkeypatch.setattr(owner, "coverage_intent_hash", lambda *_, **__: claimed)
+
+    preview = {"operation": "EVIDENCE_PREVIEW", **current.request_fields()}
+    answer = app._run_binding_refusal(claimed, current, run=run, preview=preview)
+    assert answer.failure_code == owner.REPLACED_DAY
+    assert answer.next_requests == (
+        {"preview": preview}
+        if reviewed
+        else {
+            "review": {
+                "operation": "ROAD_RUN",
+                "road": "evidence-review",
+                "road_inputs": {
+                    "update_task_id": _UPDATE,
+                    "strategy_package_id": newest["strategy_package_id"],
+                },
+            },
+        }
+    )
+    assert reads == [(UUID(_UPDATE), None)]
+
+
 @pytest.mark.proves("product_host.an_update_review_publishes_only_through_its_road")
 @pytest.mark.parametrize(
     "row",
@@ -4834,7 +5133,9 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
                 ledger.ended(road, "ENDED", {"status": "REVIEW_PUBLISHED"})
         operations = SimpleNamespace(roads=SimpleNamespace(ledger=ledger))
         review = SimpleNamespace(
-            update_held=lambda task: PortfolioResearchOperations._update_held(operations, task)
+            update_held=lambda task: PortfolioResearchOperations._update_held(operations, task),
+            review_offer=lambda _: {"review": start},
+            _selector_for_dossier=lambda _: object(),
         )
         review.road_refusal = lambda dossier: EvidenceReviewApplication.road_refusal(
             review, dossier

@@ -2,12 +2,12 @@
  "id": "coverage-of-past-ranges",
  "version": 1,
  "name": {
-  "en": "How often such ranges held",
-  "zh": "区间历史命中率"
+  "en": "Historical coverage of forecast ranges",
+  "zh": "预测区间的历史命中率"
  },
  "question": {
-  "en": "How often did such ranges hold?",
-  "zh": "这样的区间过去命中过多少次？"
+  "en": "How often did returns fall within the forecast range?",
+  "zh": "实际收益率有多大比例落在预测区间内？"
  },
  "asks": {
   "en": [
@@ -23,63 +23,63 @@
   ]
  },
  "gives": {
-  "en": "The part of earlier ranges that the return ended inside.",
-  "zh": "收益实际落在区间内的比例。"
+  "en": "The proportion of ranges that contained the realized return.",
+  "zh": "实际收益率落在预测区间内的比例。"
  },
  "how": {
-  "en": "Two counts. One makes the range anew at the start of each earlier span over up to {window:,} sessions, from the days before it alone, no two spans sharing a day. The other takes the ranges said here and marks each once its day has come.",
-  "zh": "分两种统计：其一，在过去最多 {window:,} 个交易日内，于每个互不重叠的区间起点仅用此前数据重新计算并核对；其二，对此前给出的区间，在到期后逐一核对。"
+  "en": "The backtest uses up to {window:,} trading sessions. At the start of each nonoverlapping period, estimate the range from earlier data and compare it with the realized return. Separately, check each previously issued range as it matures.",
+  "zh": "回测最多覆盖 {window:,} 个交易日。划分互不重叠的区间，在每个区间起点只用此前数据估计范围，再核对实际收益率。此前已发布的预测区间另行统计，到期后逐一核对。"
  },
  "numbers": {
   "window": "alphalattice.tools.foretell.work:WINDOW",
   "fewest": "alphalattice.tools.foretell.work:FEWEST"
  },
  "ours": {
-  "en": "A count of what came; no test of it is claimed.",
-  "zh": "对实际结果的计数，不作检验结论。"
+  "en": "This is an observed frequency. It carries no statistical verdict.",
+  "zh": "只统计实际命中频率，不作显著性判定。"
  },
  "why": {
-  "en": "A range is only worth what it held.",
-  "zh": "区间是否可用，取决于命中率。"
+  "en": "Coverage measures how often a range captured the outcome.",
+  "zh": "命中率反映区间在历史上覆盖实际结果的频率。"
  },
  "aside": {
-  "en": "Marking on the days the range was made from.",
-  "zh": "以估计区间所用的数据来检验。"
+  "en": "Checking ranges on the same observations used to estimate them.",
+  "zh": "用估计区间时的同一批数据验证区间。"
  },
  "assumes": {
-  "en": "The years looked back on are like those to come.",
-  "zh": "回测年份能代表未来。"
+  "en": "The backtest years are representative of future conditions.",
+  "zh": "假定回测年份能代表未来的市场环境。"
  },
  "fails": {
   "when": {
-   "en": "Few spans of a month: one more or fewer moves it by points.",
-   "zh": "月度样本较少：多一次或少一次即变动数个百分点。"
+   "en": "With few monthly observations, one outcome can move coverage by several percentage points.",
+   "zh": "月度样本较少时，一次命中与否就能使命中率相差数个百分点。"
   },
   "seen": {
-   "en": "The number of spans and the error stand beside it.",
-   "zh": "旁列样本数与标准误。"
+   "en": "Check the sample size and standard error.",
+   "zh": "核对样本数和标准误。"
   },
   "then": {
-   "en": "Read the count of a day.",
-   "zh": "参考单日区间的命中率。"
+   "en": "Compare coverage for one-day ranges.",
+   "zh": "同时查看单日区间的命中率。"
   }
  },
  "needs": {
-  "en": "{fewest} spans to look back on.",
-  "zh": "至少 {fewest} 个可回测区间。"
+  "en": "The backtest requires at least {fewest} eligible periods.",
+  "zh": "至少需要 {fewest} 个可回测区间。"
  },
  "checked": [
   {
    "against": {
-    "en": "A large day placed at the end fails its own range alone.",
-    "zh": "在末尾加入一次剧烈波动，仅影响其对应的区间。"
+    "en": "An extreme return added at the end affects only the final range’s outcome.",
+    "zh": "在序列末尾加入一次极端涨跌，只影响最后一个区间的命中结果。"
    },
    "test": "tests/unit/tools/foretell/test_work.py::test_how_ranges_held_is_replayed_on_days_none_of_them_knew"
   },
   {
    "against": {
-    "en": "What was said is marked by the closes that came.",
-    "zh": "已给出的区间按实际收盘价核对。"
+    "en": "Previously issued ranges are checked against actual closing prices.",
+    "zh": "用实际收盘价核对已发布的区间。"
    },
    "test": "tests/unit/tools/foretell/test_work.py::test_what_was_said_is_marked_by_the_closes_that_came"
   }

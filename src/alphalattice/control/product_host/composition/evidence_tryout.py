@@ -19,6 +19,7 @@ from alphalattice.evidence.alternative_evidence.runtime.coverage import (
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import coverage_unit
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.questions import ANALYST_SESSION_BYTES
+from alphalattice.interface.local_application.review_evidence import review_bundle_request
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     PortfolioEvidenceReviewError,
@@ -60,16 +61,16 @@ class TryoutSelector:
         """The subject in a filled Host request."""
         return {"tryout_ranking_hash": self.tryout_ranking_hash}
 
-    def analyst_request(self, workspace: Path, task_id: UUID) -> dict[str, str]:
-        """The only Analyst bundle directory issued for this preparation."""
-        return {
-            "operation": "AGENT_BUNDLE_PREPARE",
-            "agent_role": "ANALYST",
-            "task_id": str(task_id),
-            "evidence_unit_id": "u01",
-            "bundle_directory": str(workspace / "output" / "tryout" / str(task_id) / "analyst"),
-            **self.request_fields(),
-        }
+    def analyst_directory(self, workspace: Path, task_id: UUID) -> Path:
+        """The directory bound to this trial preparation."""
+        return workspace / "output" / "tryout" / str(task_id) / "analyst"
+
+    def analyst_request(self, workspace: Path, task_id: UUID) -> dict[str, Any]:
+        """Fill the shared Analyst request for this trial's prepared unit."""
+        return review_bundle_request(
+            "ANALYST",
+            {**self.request_fields(), "task_id": str(task_id), "evidence_unit_id": "u01"},
+        ) | {"bundle_directory": str(self.analyst_directory(workspace, task_id))}
 
 
 @dataclass(frozen=True, slots=True)

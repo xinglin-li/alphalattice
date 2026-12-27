@@ -2,12 +2,12 @@
  "id": "lead-between-two",
  "version": 1,
  "name": {
-  "en": "Lead of one over another",
-  "zh": "两者收益差的检验"
+  "en": "Test for a difference in returns",
+  "zh": "收益率差异检验"
  },
  "question": {
-  "en": "Which did better, and is the difference real?",
-  "zh": "哪个更好，差异是真的吗？"
+  "en": "Which performed better, and was the difference significant?",
+  "zh": "哪一方的收益率更高？差异是否显著？"
  },
  "asks": {
   "en": [
@@ -22,12 +22,12 @@
   ]
  },
  "gives": {
-  "en": "Which did better, and whether luck alone could make the difference.",
-  "zh": "谁表现更好，差异是否可能源于偶然。"
+  "en": "The direction of the lead and whether chance could explain it.",
+  "zh": "收益率较高的一方，以及差异能否用偶然因素解释。"
  },
  "how": {
-  "en": "The mean of the daily differences, times the sessions of a year, held against its block error and the bar of every pair asked for, read both ways. From the same figures comes how many more years would tell them apart.",
-  "zh": "取每日收益差的均值并年化，以区块标准误及全部比较对的门槛做双向检验；并据此推算还需多少年方可区分。"
+  "en": "Annualize the average daily return difference. Use its block standard error and a two-sided cutoff adjusted for all pairs in the comparison. If the difference is inconclusive, estimate how many more years of similar data would be needed to distinguish the two.",
+  "zh": "先将日收益率之差的均值年化。用区块标准误做双侧检验，临界值按本次成对比较的总次数调整。若差异不显著，再根据同一组数据估计还需多少年才能区分两者。"
  },
  "numbers": {
   "least": "alphalattice.protocols.plugin_contract.readers:LEAST",
@@ -35,38 +35,38 @@
   "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM"
  },
  "ours": {
-  "en": "Made of the block error and the bar for tries.",
-  "zh": "由区块标准误与多次尝试校正组合而成。"
+  "en": "This combines a block standard error with a multiple-testing correction.",
+  "zh": "结合区块标准误与多重检验校正。"
  },
  "why": {
-  "en": "On the days they share, what moves both falls out of the difference.",
-  "zh": "同一时期内，共同因素在差值中相互抵消。"
+  "en": "Comparing the same days cancels effects shared equally by both series.",
+  "zh": "比较同一交易日的收益率，能抵消对两者影响相同的因素。"
  },
  "aside": {
-  "en": "Two yearly returns side by side.",
-  "zh": "直接比较两个年化收益率。"
+  "en": "Comparing two annualized returns without measuring uncertainty.",
+  "zh": "直接比较两个年化收益率，不考虑估计误差。"
  },
  "assumes": {
-  "en": "Neither was picked because it had risen.",
-  "zh": "比较对象并非因此前上涨而选入。"
+  "en": "Neither subject was selected because of past gains.",
+  "zh": "选择比较对象时，没有按此前涨幅筛选。"
  },
  "fails": {
   "when": {
-   "en": "A share asked about because it rose.",
-   "zh": "因已经上涨才被关注的股票。"
+   "en": "Selecting a stock because its price rose introduces selection bias.",
+   "zh": "根据已发生的上涨选择股票，会引入选择偏差。"
   },
   "seen": {
-   "en": "The question itself names a past winner.",
-   "zh": "提问对象本身即为历史赢家。"
+   "en": "Check whether past performance prompted the comparison.",
+   "zh": "核对选入这只股票的原因是否为过去表现好。"
   },
   "then": {
-   "en": "Compare from a day after it was noticed.",
-   "zh": "从开始关注之后的日期起比较。"
+   "en": "Start the comparison after the date you first identified the stock.",
+   "zh": "从选定这只股票之后的交易日开始比较。"
   }
  },
  "needs": {
-  "en": "{least} sessions they share; {year} for a yearly rate and {spoken} for a word.",
-  "zh": "共同交易日至少 {least} 个；{year} 个方可年化，{spoken} 个方可下结论。"
+  "en": "The comparison requires {least} common sessions. Annualization requires {year}, and a verdict requires {spoken}.",
+  "zh": "比较至少需要 {least} 个共同交易日。达到 {year} 个交易日才报告年化结果，达到 {spoken} 个交易日才给出判定。"
  },
  "parts": [
   "block-error",
@@ -75,8 +75,8 @@
  "checked": [
   {
    "against": {
-    "en": "More names ask each for a larger lead.",
-    "zh": "比较对象越多，所需领先越大。"
+    "en": "The lead required for significance increases with the number of comparisons.",
+    "zh": "比较对象越多，达到显著水平所需的收益率差越大。"
    },
    "test": "tests/unit/tools/compare/test_work.py::test_the_more_are_compared_the_larger_a_lead_each_needs"
   }

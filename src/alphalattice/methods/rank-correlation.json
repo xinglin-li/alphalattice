@@ -2,12 +2,12 @@
  "id": "rank-correlation",
  "version": 1,
  "name": {
-  "en": "Rank correlation with what came (rank IC)",
+  "en": "Rank information coefficient (rank IC)",
   "zh": "秩相关系数（Rank IC）"
  },
  "question": {
-  "en": "Does a higher score come before a higher return?",
-  "zh": "得分越高，此后收益越高吗？"
+  "en": "Do higher scores tend to precede higher returns?",
+  "zh": "得分越高，后续收益率通常越高吗？"
  },
  "asks": {
   "en": [
@@ -24,12 +24,12 @@
   ]
  },
  "gives": {
-  "en": "Whether a higher score was followed by a higher return.",
-  "zh": "得分越高，此后收益是否越高。"
+  "en": "The strength and direction of the association between scores and subsequent returns.",
+  "zh": "得分排名与后续收益率排名的相关程度和方向。"
  },
  "how": {
-  "en": "On each day, the correlation of the names' ranks by the score with their ranks by the return that followed, equal values sharing their mean rank; then the mean over the days.",
-  "zh": "每个交易日计算得分排名与此后收益排名的相关系数（并列取平均秩），再对各日取均值。"
+  "en": "On each trading day, rank stocks by score and separately by subsequent return. Assign tied values their average rank. Compute the correlation between the two rankings, then average the daily correlations.",
+  "zh": "每个交易日分别按得分和后续收益率给股票排序，相同值取平均秩。计算两组排名的相关系数，再对各日相关系数取均值。"
  },
  "numbers": {
   "names": "alphalattice.foundation.factor_research.evaluation:MINIMUM_CROSS_SECTION_OBSERVATIONS"
@@ -48,39 +48,39 @@
   "address": "https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_spearmanr.html#spearman-correlation-coefficient"
  },
  "why": {
-  "en": "One wild return cannot make it.",
-  "zh": "不受个别极端收益主导。"
+  "en": "An extreme return affects the calculation through its rank alone.",
+  "zh": "极端收益率只按排名计入，数值大小不会主导结果。"
  },
  "aside": {
-  "en": "Pearson's correlation of the values.",
-  "zh": "直接以数值计算皮尔逊相关系数。"
+  "en": "Pearson correlation of the original values.",
+  "zh": "直接用原始数值计算皮尔逊相关系数。"
  },
  "assumes": {
-  "en": "The order matters, not the size.",
-  "zh": "关注排序，不关注幅度。"
+  "en": "The ordering of returns is what matters.",
+  "zh": "关注收益率的高低顺序，无需比较涨跌幅度。"
  },
  "fails": {
   "when": {
-   "en": "A signal that works only at one end.",
-   "zh": "信号仅在一端有效。"
+   "en": "The signal may work only at one end of the ranking.",
+   "zh": "信号可能只在排名的一端有效。"
   },
   "seen": {
-   "en": "The groups' means do not rise in step.",
-   "zh": "各分组平均收益并非逐级上升。"
+   "en": "Average returns do not increase consistently from one group to the next.",
+   "zh": "分组平均收益率未随得分逐组上升。"
   },
   "then": {
-   "en": "Sort into groups.",
-   "zh": "改用分组检验。"
+   "en": "Compare returns across groups sorted by score.",
+   "zh": "按得分分组，比较各组收益率。"
   }
  },
  "needs": {
-  "en": "{names} names on a day, in the factor test.",
-  "zh": "因子检验中，每日至少 {names} 只股票。"
+  "en": "The factor test requires at least {names} stocks per session.",
+  "zh": "因子检验要求每个交易日至少有 {names} 只股票。"
  },
  "example": {
   "given": {
-   "en": "Five names by their score, and what each earned after.",
-   "zh": "五只股票的得分与此后收益。"
+   "en": "Compare five stocks’ scores with their subsequent returns.",
+   "zh": "比较五只股票的得分和后续收益率。"
   },
   "run": [
    "from scipy.stats import spearmanr",
@@ -93,22 +93,22 @@
    "0.8"
   ],
   "means": {
-   "en": "The rank correlation is 0.8. The one return of 0.30 counts as a first place and no more.",
-   "zh": "秩相关系数为 0.8。0.30 的极端收益仅按第一名计入。"
+   "en": "The rank correlation is 0.8. The extreme return of 0.30 counts only as the highest rank.",
+   "zh": "秩相关系数为 0.8。极端收益率 0.30 仅按最高排名计入。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "SciPy's own, with ties: equal to rounding.",
-    "zh": "与 SciPy 结果对照（含并列值）：在舍入误差内一致。"
+    "en": "Results agree with SciPy up to rounding, including ties.",
+    "zh": "含相同值的样本与 SciPy 的计算结果在舍入误差范围内一致。"
    },
    "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"
   },
   {
    "against": {
-    "en": "One working for one factor and for many, bit for bit.",
-    "zh": "单因子与多因子实现逐位一致。"
+    "en": "Single-factor and multi-factor calculations agree bit for bit.",
+    "zh": "单因子和多因子的计算结果逐位一致。"
    },
    "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_session_major_oos_evidence_is_the_one_factor_statistic_bit_for_bit"
   }

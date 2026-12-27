@@ -431,7 +431,9 @@ def _sources(
             yield {
                 "id": entry.capability,
                 "name": entry.capability,
-                "says": _word(f"own_source_{own.serves}", language, hosts=", ".join(own.reach)),
+                "says": _word(
+                    f"own_source_{own.serves}", language, hosts=", ".join(own.reach) or own.whose
+                ),
                 "glyph": "prices",
                 "own": True,
                 "capability": True,

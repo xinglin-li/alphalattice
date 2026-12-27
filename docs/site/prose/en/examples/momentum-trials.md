@@ -1,42 +1,44 @@
 # Eight momentum trials
 
-Do the previous year’s winners among large US companies outperform equal weights? The study varied one condition at a time.
+Among large US companies, did the stocks with the biggest gains over the previous year beat an equal allocation to the full list? The study kept the original strategy and varied one condition at a time.
 
 Website study 831f325e · 2,010 sessions · Dec 22, 2017 to Dec 22, 2025
 {: .note }
 
-## Compare eight variants {#result-table}
+## Compare the eight versions {#result-table}
+
+Each bar shows one version’s t statistic. Select **At each test** to see the cutoff at the time of each try. Select **All eight** to compare every version against the same final cutoff.
 
 <figure class="interactive" data-chart="trials" markdown="1">
 <figcaption>None of the eight versions cleared the cutoff</figcaption>
 
-| Version | t | Cutoff then | Cutoff after eight |
+| Version | t | Cutoff at the time | Cutoff after eight tries |
 | --- | ---: | ---: | ---: |
-| The first version | 1.08 | 1.66 | 2.54 |
-| 20 names | 1.21 | 1.98 | 2.54 |
-| 50 names | 0.87 | 2.15 | 2.54 |
-| Traded every day | 1.17 | 2.27 | 2.54 |
-| Traded over a month | 0.95 | 2.36 | 2.54 |
-| A 10% cap on a name | 1.08 | 2.43 | 2.54 |
-| Always invested | 1.66 | 2.49 | 2.54 |
+| Original strategy | 1.08 | 1.66 | 2.54 |
+| 20 stocks | 1.21 | 1.98 | 2.54 |
+| 50 stocks | 0.87 | 2.15 | 2.54 |
+| Rebalance all at once | 1.17 | 2.27 | 2.54 |
+| Rotate 21 tranches | 0.95 | 2.36 | 2.54 |
+| 10% cap per stock | 1.08 | 2.43 | 2.54 |
+| No volatility target | 1.66 | 2.49 | 2.54 |
 | Six-month momentum | 1.06 | 2.54 | 2.54 |
 
 </figure>
 
-| Version | Change | t | Original cutoff |
+| Condition | Strategy setting | t | Cutoff at the time |
 | --- | --- | --- | --- |
-|  | Rank by the previous year’s change | 1.08 | 1.66 |
-|  | Hold 20 stocks | 1.21 | 1.98 |
-|  | Hold 50 stocks | 0.87 | 2.15 |
-|  | Rebalance the entire book | 1.17 | 2.27 |
-|  | Rotate 21 tranches | 0.95 | 2.36 |
-|  | Raise the position cap from 6% to 10% | 1.08 | 2.43 |
-|  | Remove volatility targeting | 1.66 | 2.49 |
-|  | Shorten lookback to six months | 1.06 | 2.54 |
+| Original version | Rank stocks by their gains over the previous year | 1.08 | 1.66 |
+| Number of holdings | 20 stocks | 1.21 | 1.98 |
+| Number of holdings | 50 stocks | 0.87 | 2.15 |
+| Rebalancing | Rebalance the entire portfolio at once | 1.17 | 2.27 |
+| Rebalancing | Rotate 21 tranches | 0.95 | 2.36 |
+| Weight limit per stock | Raise from 6% to 10% | 1.08 | 2.43 |
+| Volatility targeting | Remove the target | 1.66 | 2.49 |
+| Lookback period | Shorten from one year to six months | 1.06 | 2.54 |
 
 ## Reproduce the final cutoff {#case-code}
 
-Insert 2,010 sessions and eight trials into the [threshold formula](https://alphalattice.dev/docs/reference/methods/strategy-lead.md#notes). The largest t value is 1.66, below the final cutoff.
+Use 2,010 sessions and eight tries in the [cutoff formula](https://alphalattice.dev/docs/reference/methods/strategy-lead.md#notes). Then compare the highest t statistic, 1.66, with the final cutoff.
 
 ```python docs-example
 from scipy.special import stdtrit
@@ -52,6 +54,8 @@ print(round(cutoff, 5), bool(1.66 > cutoff))
 
 ## What the study shows {#case-limit}
 
-None of the eight variants passed. This study looks back using current constituents and omits earlier exits. Even a result above the cutoff would require a membership and cost review.
+The highest t statistic fell below the final cutoff. None of the eight versions passed.
 
-Open [the original replay](https://alphalattice.dev/). The order follows the Chinese replay.
+The backtest used today’s list, omitting companies that had left it. Even if a version cleared the cutoff, you would still need to check the list’s historical membership and trading costs.
+
+The versions appear in the order used in the Chinese edition of [the original replay](https://alphalattice.dev/).

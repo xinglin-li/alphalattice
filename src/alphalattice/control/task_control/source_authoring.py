@@ -22,7 +22,6 @@ from alphalattice.control.task_control.source_rows import (
     asking,
     bring,
     declaration,
-    market_calendar,
     person_key,
 )
 from alphalattice.control.task_control.source_run import (
@@ -50,6 +49,7 @@ _DECLARED: Final[dict[str, Any]] = {
     "terms": {"page": "https://example.com/terms", "may_keep": True},
     "answers": "application/json",
     "no_value": ["."],
+    "unit": "percent",
 }
 _ENTRY_TEXT: Final = '''"""{name}: a source of data. plugin.json declares it; this file only asks.
 
@@ -241,8 +241,9 @@ def checks(
     """Yield each of a source's own checks as it passes, or raise `Unsound`; `splits` is left out
     where the recording holds none.
 
-    That a row was asked for, that a value is public on or after its day, and that a refusal is
-    never an empty table are held in every run, here and live (`_checked`, `source_run`).
+    That a row was asked for and that a refusal is never an empty table are held in every run, here
+    and live (`source_rows`, `source_run`). A live run leaves out a row its form refuses and says
+    so; here one that is the source's own fault ends the check.
     """
     source = declaration(verified)
     if not first.table.num_rows:
@@ -252,6 +253,8 @@ def checks(
             "the recording gives no row at all, so nothing is shown of the source",
             f"name something it holds in {ASK}, then `plugin record` again",
         )
+    if faults := first.filled.faults():
+        raise _refused_by_its_form(source, faults[0])
     yield "rows"
     _refuses_a_changed_form(verified, params, answers)
     yield "changed_form"
@@ -266,7 +269,6 @@ def checks(
     yield "address"
     if source.market is None:
         return
-    _on_its_markets_days(source, first)
     yield "market"
     if _splits_told(source, first):
         yield "splits"
@@ -302,21 +304,23 @@ def _refuses_a_changed_form(
     )
 
 
-def _on_its_markets_days(source: DataSource, first: Brought) -> None:
-    import numpy as np  # lazy: a priced source's days
-
-    assert source.market is not None
-    calendar = market_calendar(source)
-    days = np.unique(first.table.column("day").to_numpy())
-    sessions = calendar.sessions.to_numpy().astype(days.dtype)
-    known = (days >= sessions[0]) & (days <= sessions[-1])
-    if (closed := days[known & ~np.isin(days, sessions)]).size:
-        raise Unsound(
+def _refused_by_its_form(source: DataSource, fault: dict[str, Any]) -> Unsound:
+    """The first row its form does not take, as the check it fails."""
+    where = f"{fault['name']} on {fault['day']}"
+    if fault["why"] == "no_session" and source.market is not None:
+        return Unsound(
             "market",
             "plugin_verify.market_closed",
-            f"it has prices of {closed[0]}, when {source.market.calendar} was closed",
+            f"it has prices of {where}, when {source.market.calendar} was closed",
             "name the market these prices are made in, and give each day as that market counts it",
         )
+    held = ", ".join(f"{name} {value}" for name, value in fault["held"].items())
+    return Unsound(
+        "rows",
+        "task_control.source_rows_invalid",
+        f"{where}{held and ' holds '}{held}: {fault['says']}",
+        "correct what `fetch` hands over, or which column `columns` says is which",
+    )
 
 
 def _splits_told(source: DataSource, first: Brought) -> bool:

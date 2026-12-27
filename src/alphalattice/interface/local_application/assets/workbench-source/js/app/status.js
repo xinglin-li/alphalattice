@@ -42,7 +42,7 @@ const STATES = {
   metadata: {word: 'Metadata discovered', tone: TONE.rest, line: 'Identity found; contents not yet verified.'},
   no_book_to_review: {word: 'No book to review', tone: TONE.rest, line: 'No sealed book is selected; nothing is inferred.'},
   evidence_authority_not_admitted: {word: 'Evidence authority not admitted', tone: TONE.attention, line: 'No issuer registry and listing authority are admitted for this workspace; coverage cannot be computed and nothing is invented.'},
-  model_authority_not_admitted: {word: 'Answered by an agent', tone: TONE.rest, line: 'The product runs no model of its own: an agent answers the Analyst\'s packet and the CRO\'s dossier through its bundle. Sources are prepared locally, and published work stays readable.'},
+  model_authority_not_admitted: {word: 'Answered by an agent', tone: TONE.rest, line: 'evidence_review.model_authority_local_sources.detail'},
   evidence_refresh_in_progress: {word: 'Evidence work in progress', tone: TONE.active, line: 'A Task is preparing or validating evidence for this book; its stages are in the work area. Nothing is inferred from it until it publishes.', moving: true},
   analyst_packet_prepared: {word: 'Sources prepared', tone: TONE.rest, line: 'The prepared sources are ready for the Analyst; preparation is not analysis.'},
   evidence_selection_ambiguous: {word: 'Choose the analysis to review against', tone: TONE.attention, line: 'More than one current analysis is eligible; the workspace authority must select the exact one. Another refresh does not resolve this.', next: 'choose the exact analysis', held: true},

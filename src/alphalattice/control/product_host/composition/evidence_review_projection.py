@@ -86,7 +86,6 @@ from .evidence_review_application import (
     ReviewOutcome,
     _CurrentEvidenceSelection,
     _PreparedAnalystWork,
-    with_analyst_bundles,
 )
 from .evidence_review_delivery import EvidenceReviewDelivery
 from .evidence_source_ways import source_ways
@@ -147,25 +146,14 @@ class EvidenceCroProjector:
     """The one typed state of the section, over the application it reads."""
 
     @staticmethod
-    def book_summary(selector: BookSelector, package: str | None = None) -> dict[str, object]:
-        """Discover an exact book without opening its evidence or claiming current standing.
-
-        Args:
-            selector: The book identity already checked by its metadata owner.
-            package: The strategy an update's book belongs to, which its review road starts on.
-
-        Returns:
-            Metadata-only standing and the exact full read that verifies descendants: a study
-            book's review, or an update's review road and its Evidence and CRO read.
-        """
-        from .research_experiment_plan import review_requests  # lazy: the offers' one owner
-
-        offered = review_requests(selector.request_fields(), package)
-        offered.pop("evidence_preview")
+    def book_summary(selector: BookSelector) -> dict[str, object]:
+        """Offer the exact evidence read from the book's metadata."""
         return {
             "verification": "METADATA_ONLY_SELECTED_READBACK_VERIFIES_DESCENDANTS",
             "state": "NOT_READ",
-            "next_requests": offered,
+            "next_requests": {
+                "evidence_state": {"operation": "EVIDENCE_CRO", **selector.request_fields()}
+            },
         }
 
     def __init__(
@@ -219,8 +207,8 @@ class EvidenceCroProjector:
         ) -> EvidenceCroProjection:
             if managed and refresh:
                 next_requests["refresh"] = bound("EVIDENCE_REFRESH")
-            if managed and review:
-                next_requests["review"] = bound("CRO_REVIEW")
+            if refresh or review or projection.state == "EVIDENCE_REFRESH_IN_PROGRESS":
+                next_requests.update(self.app.review_offer(chosen, book=resolved.book))
             explanation = projection.explanation
             if not managed and (refresh or review):
                 explanation = explanation + " " + MANAGED_WORK_NOTE
@@ -848,7 +836,7 @@ class EvidenceCroProjector:
             }
             return finish(
                 projection,
-                next_requests=with_analyst_bundles(requests) if current else requests,
+                next_requests=requests,
                 refresh=True,
             )
         if "EXPIRED" in dispositions or "SUPERSEDED" in dispositions:

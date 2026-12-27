@@ -3073,6 +3073,7 @@ def _assert_update_road_answer(
                 selector = {key: requests["evidence_preview"][key] for key in selector}
             app.review = SimpleNamespace(
                 refresh_evidence=lambda **_: ReviewOutcome("ADMITTED", "The source was admitted."),
+                review_offer=lambda chosen: {"review": run},
                 said_of_its_day=_newest_day,
             )
             result = review_operations.execute(
@@ -3088,7 +3089,7 @@ def _assert_update_road_answer(
         if road_state == "OPEN" and not inside:
             assert result.get("status") == "REFUSED", result
             assert result["failure_code"] == "road.update_held"
-            assert result["next_requests"] == {"holding_road": run}
+            assert result["next_requests"] == {"review": run}
         else:
             assert result["disposition"] == "ADMITTED"
         return

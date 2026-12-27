@@ -2,12 +2,12 @@
  "id": "traded-value-range",
  "version": 1,
  "name": {
-  "en": "Range of the money traded",
-  "zh": "成交额区间预测"
+  "en": "Forecast range for daily traded value",
+  "zh": "日均成交额预测区间"
  },
  "question": {
-  "en": "How much money may be traded in it tomorrow?",
-  "zh": "明天可能成交多少？"
+  "en": "How much might trade in the next session?",
+  "zh": "下一个交易日的成交额可能是多少？"
  },
  "asks": {
   "en": [
@@ -20,12 +20,12 @@
   ]
  },
  "gives": {
-  "en": "How much money will likely be traded in it a day.",
-  "zh": "未来每日成交额的可能区间。"
+  "en": "An estimated range for average daily traded value over the forecast period.",
+  "zh": "预测期内日均成交额的估计区间。"
  },
  "how": {
-  "en": "A fading mean of the log of each day's money, with the volatility's own decay of {decay}; the {low:.0%}, middle and {high:.0%} of how far the last {tail} spans came from that mean set the three figures.",
-  "zh": "对每日成交额的对数做指数加权平均，衰减系数 {decay}；以最近 {tail} 个区间的实际值与该均值之差的 {low:.0%}、中位与 {high:.0%} 分位数确定三个数值。"
+  "en": "Compute an exponentially weighted mean of log daily traded value with decay {decay}. For the last {tail} periods, subtract the prior log estimate from the log of each period’s daily average. Add the {low:.0%} quantile, median and {high:.0%} quantile of these errors to the current log estimate and convert back to monetary units.",
+  "zh": "对每日成交额取对数，按衰减系数 {decay} 计算指数加权均值。取最近 {tail} 个区间，计算各区间日均成交额的对数与期初估计值之差。将差值的 {low:.0%} 分位数、中位数和 {high:.0%} 分位数分别加到当前估计值上，再换算为成交额。"
  },
  "numbers": {
   "decay": "alphalattice.investment.risk_research.contracts:DEFAULT_EWMA_DECAY",
@@ -34,44 +34,44 @@
   "high": "alphalattice.tools.foretell.work:ENDS.1"
  },
  "ours": {
-  "en": "The same way as the range of a return, on the log of the money.",
-  "zh": "与收益区间方法相同，应用于成交额的对数。"
+  "en": "A method like the return range’s is applied to the log of traded value.",
+  "zh": "用与收益率区间相似的方法估计成交额的对数区间。"
  },
  "why": {
-  "en": "Money traded is lopsided, and its log is not.",
+  "en": "Taking logs reduces the skew in traded values.",
   "zh": "成交额分布偏斜，取对数后较为对称。"
  },
  "aside": {
-  "en": "A mean of the last month, which gives no range.",
-  "zh": "近月均值：无法给出区间。"
+  "en": "Last month’s average alone gives no range.",
+  "zh": "近月均值无法给出区间。"
  },
  "assumes": {
-  "en": "Its days are alike but for their level.",
-  "zh": "各日成交额除水平外分布相近。"
+  "en": "The distribution of traded value is stable after adjusting for changes in its level.",
+  "zh": "假定扣除水平变化后，成交额的分布相近。"
  },
  "fails": {
   "when": {
-   "en": "A report, an index change or a holiday.",
-   "zh": "财报、指数调整或节假日前后。"
+   "en": "Earnings announcements, index changes and holidays can affect volume.",
+   "zh": "财报发布、指数调整和节假日前后，成交额可能出现异常。"
   },
   "seen": {
-   "en": "The day lies far outside.",
-   "zh": "当日成交额远超区间。"
+   "en": "Actual traded value falls well outside the range.",
+   "zh": "实际成交额远超预测区间。"
   },
   "then": {
-   "en": "Read the calendar beside it.",
-   "zh": "同时查看日历。"
+   "en": "Check the event calendar for the same dates.",
+   "zh": "核对同期事件日历。"
   }
  },
  "needs": {
-  "en": "As the range of a day.",
-  "zh": "同单日区间。"
+  "en": "The data requirements match those for the one-day range.",
+  "zh": "所需数据与单日区间相同。"
  },
  "checked": [
   {
    "against": {
-    "en": "Not yet held against what came.",
-    "zh": "尚未与实际结果核对。"
+    "en": "The forecast has yet to be checked against realized values.",
+    "zh": "尚未用实际成交额核对预测区间。"
    },
    "test": null
   }

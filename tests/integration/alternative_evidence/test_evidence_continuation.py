@@ -598,6 +598,7 @@ def test_a_cumulative_allowance_is_honest_and_a_continuation_survives_restart_an
         ("windows_exhausted", 3, MAXIMUM_ISSUED_MATTER_WINDOWS + 2, True),
         ("sessions_exhausted", 2, 320, True),
     ),
+    ids=("undeclared", "pending", "unexhausted", "windows-exhausted", "sessions-exhausted"),
 )
 def test_next_actions_settle_resumable_evidence_before_cro_and_keep_budget_stops_bounded(
     tmp_path: Path,
@@ -694,27 +695,25 @@ def test_next_actions_settle_resumable_evidence_before_cro_and_keep_budget_stops
                 "operation": "CRO_REVIEW_DOSSIER",
                 **selected,
             }
-            assert set(section["next_requests"]) == {"dossier", "refresh", "review"}
+            assert set(section["next_requests"]) == {"dossier", "refresh"}
             assert section["next_requests"]["refresh"] == {
                 "operation": "EVIDENCE_REFRESH",
                 **selected,
             }
-            assert section["next_requests"]["review"] == {
-                "operation": "CRO_REVIEW",
-                **selected,
-            }
+            assert "review" not in section["next_requests"]
             assert "cro_bundle" not in section["next_requests"]
             dossier = _operation(service, section["next_requests"]["dossier"])
             assert dossier["status"] == "CRO_DOSSIER_READY", dossier
-            assert dossier["next_requests"]["cro_bundle"] == {
-                "operation": "AGENT_BUNDLE_PREPARE",
-                "agent_role": "CRO",
-                **selected,
-            }
+            assert "cro_bundle" not in dossier["next_requests"]
             directory = str(tmp_path / "cro-bundle")
             bundle = _operation(
                 service,
-                {**dossier["next_requests"]["cro_bundle"], "bundle_directory": directory},
+                {
+                    "operation": "AGENT_BUNDLE_PREPARE",
+                    "agent_role": "CRO",
+                    **selected,
+                    "bundle_directory": directory,
+                },
             )
             assert bundle["status"] == "AGENT_BUNDLE_READY", bundle
             assert bundle["agent_role"] == "CRO"

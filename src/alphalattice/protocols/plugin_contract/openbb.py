@@ -15,6 +15,8 @@ from alphalattice.protocols.plugin_contract.data_source import ASKS_LIBRARY, Ask
 
 PRICES: Final = ("open", "high", "low", "close", "volume")
 _NOTHING_HELD: Final = ("EmptyDataError",)
+_RATIO: Final = ("split_ratio", "numerator", "denominator")
+_PAID: Final = ("ex_dividend_date", "amount")
 
 
 def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
@@ -25,19 +27,23 @@ def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
     asked = source.library.openbb
     if ask.part != "actions":
         return [
-            {"name": name, "day": one["date"], **_values(source, name, one)}
+            _row(source, name, one)
             for name, one in _rows(ask, get, asked.provider, asked.model, asked.asks)
         ]
     splits = [
-        (name, one["date"], _split(one), None)
+        _beside(one, "date", *_RATIO) | {"name": name, "day": one["date"], "split": _split(one)}
         for name, one in _rows(ask, get, asked.provider, "HistoricalSplits", {}, days=False)
         if str(ask.first_day) <= str(one["date"])[:10] <= str(ask.last_day)
     ]
     dividends = [
-        (name, one["ex_dividend_date"], None, one["amount"])
+        _beside(one, *_PAID) | {"name": name, "day": one[_PAID[0]], "dividend": one[_PAID[1]]}
         for name, one in _rows(ask, get, asked.provider, "HistoricalDividends", {})
     ]
-    return _together([*splits, *dividends])
+    held: dict[Any, dict[str, Any]] = {}
+    for one in [*splits, *dividends]:  # one row for a name's day, though a vendor tells them apart
+        row = held.setdefault((one["name"], one["day"]), {"split": None, "dividend": None})
+        row |= {k if row.get(k) in (None, v) else f"next_{k}": v for k, v in one.items()}
+    return list(held.values())
 
 
 def _values(source: DataSource, name: str, one: Mapping[str, Any]) -> dict[str, Any]:
@@ -46,6 +52,16 @@ def _values(source: DataSource, name: str, one: Mapping[str, Any]) -> dict[str, 
     split = None if one.get("split_ratio") is None else _split(one)
     acted = {"split": split, "dividend": one.get("dividend")}
     return {name: one[name] for name in PRICES} | (acted if source.actions == "with" else {})
+
+
+def _row(source: DataSource, name: str, one: Mapping[str, Any]) -> dict[str, Any]:
+    """A row by our names, with what the vendor tells beside it under its own."""
+    own = {"name": name, "day": one["date"], **_values(source, name, one)}
+    return _beside(one, "date", name, *(_RATIO if "split" in own else ())) | own
+
+
+def _beside(one: Mapping[str, Any], *said: str) -> dict[str, Any]:
+    return {k: v for k, v in one.items() if k not in ("symbol", *said) and v is not None}
 
 
 def _split(one: Mapping[str, Any]) -> float:
@@ -74,22 +90,9 @@ def _rows(
         "each": list(ask.names),
         "absent": _NOTHING_HELD,
     }
-    found = get(ASKS_LIBRARY, call=json.dumps(call))
     return [
         (name, one)
-        for name, answer in found.items()
+        for name, answer in get(ASKS_LIBRARY, call=json.dumps(call)).items()
         if answer is not None
         for one in (answer["result"] if isinstance(answer, dict) else answer)
     ]
-
-
-def _together(acted: list[tuple[str, str, float | None, float | None]]) -> list[dict[str, Any]]:
-    """One row for a name's day, whose split and dividend a vendor tells apart."""
-    held: dict[tuple[str, str], dict[str, Any]] = {}
-    for name, day, split, dividend in acted:
-        row = held.setdefault(
-            (name, day), {"name": name, "day": day, "split": None, "dividend": None}
-        )
-        row["split"] = split if row["split"] is None else row["split"]
-        row["dividend"] = dividend if row["dividend"] is None else row["dividend"]
-    return list(held.values())

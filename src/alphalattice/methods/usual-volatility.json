@@ -2,12 +2,12 @@
  "id": "usual-volatility",
  "version": 1,
  "name": {
-  "en": "This month beside its earlier months",
-  "zh": "近月波动的历史分位"
+  "en": "Recent volatility relative to its history",
+  "zh": "近月波动率的历史分位"
  },
  "question": {
-  "en": "Is it wilder than usual?",
-  "zh": "最近的波动比平时大吗？"
+  "en": "Is recent volatility higher than usual?",
+  "zh": "最近一个月的波动率高于往常吗？"
  },
  "asks": {
   "en": [
@@ -22,53 +22,53 @@
   ]
  },
  "gives": {
-  "en": "Whether it swings more now than it used to.",
-  "zh": "近期波动是否高于平时。"
+  "en": "Recent volatility relative to the stock’s historical range.",
+  "zh": "近月波动率在该股历史分布中的位置。"
  },
  "how": {
-  "en": "The volatility of the last {month} sessions beside that of each earlier whole block of {month}, none sharing a day: the middle of those, the quarter points, the ratio, and its place among them where enough lie on each side.",
-  "zh": "将最近 {month} 个交易日的波动率与此前各个互不重叠的 {month} 日区块比较，给出中位数、四分位数及比值；两侧区块足够时，另给出分位。"
+  "en": "Compare volatility over the latest {month} sessions with earlier nonoverlapping blocks of {month} sessions. Report the historical median and quartiles, and the ratio of recent volatility to the median when the median is positive. Report a percentile only if enough blocks fall on either side of the recent value.",
+  "zh": "将最近 {month} 个交易日的波动率与此前互不重叠的 {month} 日区块比较。列出历史中位数和上下四分位数。中位数为正时，计算近月波动率与中位数的比值。高于和低于近月波动率的区块都足够多时，才报告历史分位。"
  },
  "numbers": {
   "month": "alphalattice.tools.look.work:MONTH",
   "blocks": "alphalattice.tools.look.work:MONTHS"
  },
  "ours": {
-  "en": "Set beside its own past, block by block.",
-  "zh": "与自身历史逐区块比较。"
+  "en": "Each block is compared with the stock’s own history.",
+  "zh": "比较使用同一只股票在不同区块的波动率。"
  },
  "library": [
   "scipy.stats.percentileofscore"
  ],
  "why": {
-  "en": "What is wild for one share is quiet for another.",
-  "zh": "同样的波动，对不同股票含义不同。"
+  "en": "The same volatility can be high for one stock and low for another.",
+  "zh": "同一波动率对某只股票偏高，对另一只则可能偏低。"
  },
  "aside": {
-  "en": "Overlapping months, which count each day many times.",
-  "zh": "重叠窗口：同一交易日被反复计入。"
+  "en": "Overlapping windows count the same sessions repeatedly.",
+  "zh": "窗口重叠会重复计入同一交易日。"
  },
  "assumes": {
-  "en": "Its earlier months are a fair measure of it.",
-  "zh": "此前各月能代表其常态。"
+  "en": "Earlier months represent typical volatility.",
+  "zh": "此前各月的波动率能代表通常水平。"
  },
  "fails": {
   "when": {
-   "en": "A company that has changed, or a short history.",
-   "zh": "公司业务已发生变化，或历史较短。"
+   "en": "A change in the company’s business or a short history can make earlier months less informative.",
+   "zh": "公司业务发生变化或上市时间较短时，历史数据的参考价值有限。"
   },
   "seen": {
-   "en": "The number of blocks stands beside it.",
-   "zh": "旁列区块数量。"
+   "en": "Check how many complete blocks the comparison uses.",
+   "zh": "查看纳入比较的完整区块数。"
   },
   "then": {
-   "en": "Compare it with its Sector.",
-   "zh": "与所属行业对比。"
+   "en": "Compare the stock’s volatility with its sector’s.",
+   "zh": "与所属行业的波动率比较。"
   }
  },
  "needs": {
-  "en": "{blocks} earlier blocks with a price on every session.",
-  "zh": "此前至少 {blocks} 个价格完整的区块。"
+  "en": "The comparison requires at least {blocks} earlier blocks with prices for every session.",
+  "zh": "至少需要 {blocks} 个此前的完整区块，每个交易日都要有价格。"
  },
  "parts": [
   "annualized-volatility"
@@ -76,8 +76,8 @@
  "checked": [
   {
    "against": {
-    "en": "Earlier blocks that do not overlap, in the exchange's order.",
-    "zh": "核对区块互不重叠且按交易日顺序排列。"
+    "en": "The check verifies that blocks follow the trading calendar without overlapping.",
+    "zh": "核对各区块是否按交易日顺序排列且互不重叠。"
    },
    "test": "tests/unit/tools/look/test_work.py::test_latest_swing_uses_earlier_nonoverlapping_windows_in_exchange_order"
   }

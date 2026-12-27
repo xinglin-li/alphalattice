@@ -377,14 +377,19 @@ WORLD: Final[dict[str, WorldTable]] = {
 """Each world table by its name: what its admission, its reads and its backup ask, and no row does.
 Built once here, and again only by `declare`."""
 SURFACE: Final[dict[str, Any]] = json.loads(schema_text("surface.json"))
-"""The register of what a statement may read, by its two parts, `market` and `history`: each view
+"""The register of what a statement may read, by its three parts, `market`, `sources` (what the
+person's own sources brought) and `history`: each view
 with a line, its columns with a line each, the names it is also asked for by (`also`), the columns
 its span begins and ends by (`days`), what its columns carry into a table (`marks`) and questions
 put to it with their statements (`asks`). A declared table's view stands beside the market's."""
-MARKS: Final = {name: marks_of(view) for name, view in SURFACE["market"].items()}
+MARKS: Final = {
+    name: marks_of(view) for part in ("market", "sources") for name, view in SURFACE[part].items()
+}
 """Each column of a market view as the register marks it, by the view: known by the close of its
 row's day unless it stands under `unsaid`, with what misleads in it."""
-VIEWS: Final[Mapping[str, dict[str, Any]]] = ChainMap(SURFACE["history"], SURFACE["market"])
+VIEWS: Final[Mapping[str, dict[str, Any]]] = ChainMap(
+    SURFACE["history"], SURFACE["sources"], SURFACE["market"]
+)
 """Every registered view by its name, the market's first."""
 
 

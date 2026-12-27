@@ -2,12 +2,12 @@
  "id": "diversification-ratio",
  "version": 1,
  "name": {
-  "en": "How many separate holdings it is worth",
+  "en": "Effective number of independent holdings",
   "zh": "等效独立持仓数"
  },
  "question": {
-  "en": "How many separate holdings is this book worth?",
-  "zh": "这个组合相当于几只独立的股票？"
+  "en": "How many independent holdings would give the same diversification?",
+  "zh": "组合的分散程度相当于多少只独立持仓？"
  },
  "asks": {
   "en": [
@@ -22,23 +22,23 @@
   ]
  },
  "gives": {
-  "en": "How many holdings that moved each on its own would spread the risk as far.",
-  "zh": "达到相同分散效果所需的相互独立持仓数量。"
+  "en": "The number of independent holdings that would provide the same degree of risk diversification.",
+  "zh": "达到相同风险分散程度所需的独立持仓数。"
  },
  "how": {
-  "en": "The weighted mean of the holdings' own volatilities over the book's, squared.",
-  "zh": "持仓个股波动率的加权平均除以组合波动率，再取平方。"
+  "en": "Multiply each holding’s volatility by the absolute value of its weight. Sum these products, divide by portfolio volatility and square the result.",
+  "zh": "将每只股票的波动率乘以其持仓权重的绝对值。求和后除以组合波动率，再将比值平方。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Effective holdings",
-    "zh": "有效持仓数"
+    "en": "Effective number of independent holdings",
+    "zh": "等效独立持仓数"
    },
    "tex": "N = \\left( \\frac{\\sum_i |w_i| \\sigma_i}{\\sigma_p} \\right)^2",
    "where": {
-    "en": "wᵢ is a holding's weight, σᵢ its own volatility and σₚ the book's.",
-    "zh": "wᵢ 为持仓权重，σᵢ 为个股波动率，σₚ 为组合波动率。"
+    "en": "wᵢ is the weight of holding i, σᵢ is its volatility and σₚ is portfolio volatility.",
+    "zh": "wᵢ 为第 i 只股票的持仓权重，σᵢ 为该股波动率，σₚ 为组合波动率。"
    }
   }
  ],
@@ -47,39 +47,39 @@
   "choueifaty"
  ],
  "why": {
-  "en": "The number of names says nothing when they move together.",
-  "zh": "持仓同步波动时，数量并无意义。"
+  "en": "Counting holdings can overstate diversification when returns move together.",
+  "zh": "持仓同步涨跌时，直接计数可能高估分散程度。"
  },
  "aside": {
-  "en": "Counting names.",
+  "en": "Counting holdings.",
   "zh": "直接统计持仓数量。"
  },
  "assumes": {
-  "en": "The risk model's ties are right.",
-  "zh": "风险模型对相关性的刻画准确。"
+  "en": "The risk model estimates correlations accurately.",
+  "zh": "风险模型能准确估计持仓间的相关性。"
  },
  "fails": {
   "when": {
-   "en": "Ties that tighten in a crash.",
-   "zh": "市场急跌时相关性上升。"
+   "en": "Correlations can rise sharply in a market crash.",
+   "zh": "市场急跌时，持仓间的相关性可能上升。"
   },
   "seen": {
-   "en": "The past falls are deeper than the figure suggests.",
-   "zh": "历史下跌情景的亏损大于该指标所示。"
+   "en": "Check whether holdings moved together more closely during historical stress periods.",
+   "zh": "查看历史压力情景下持仓之间的联动是否增强。"
   },
   "then": {
-   "en": "Read the past falls.",
-   "zh": "参考历史下跌情景。"
+   "en": "Compare the estimate with historical decline scenarios.",
+   "zh": "结合历史下跌情景判断风险。"
   }
  },
  "needs": {
-  "en": "As the risk model it rests on.",
-  "zh": "同所依据的风险模型。"
+  "en": "The underlying risk model determines the data requirements.",
+  "zh": "所需数据与所用风险模型相同。"
  },
  "example": {
   "given": {
-   "en": "Two holdings of 50% each swing by 20% a year, and their correlation is 0.5.",
-   "zh": "两只持仓各占 50%，年化波动率均为 20%，相关系数为 0.5。"
+   "en": "Two holdings each have a weight of 50% and annualized volatility of 20%. Their correlation is 0.5.",
+   "zh": "两只股票各占 50%，年化波动率均为 20%，相关系数为 0.5。"
   },
   "run": [
    "import numpy as np",
@@ -95,8 +95,8 @@
    "1.33"
   ],
   "means": {
-   "en": "The book swings by 17.3%, and is worth 1.33 holdings that move each on its own.",
-   "zh": "组合波动率为 17.3%，相当于 1.33 只相互独立的持仓。"
+   "en": "Portfolio volatility is 17.3%. The diversification is equivalent to 1.33 independent holdings.",
+   "zh": "组合波动率为 17.3%，分散程度相当于 1.33 只独立持仓。"
   }
  },
  "parts": [
@@ -105,8 +105,8 @@
  "checked": [
   {
    "against": {
-    "en": "The model's own case.",
-    "zh": "由风险模型的用例核对。"
+    "en": "The risk model’s test case checks this calculation.",
+    "zh": "用风险模型的测试样例核对结果。"
    },
    "test": "tests/unit/tools/book_risk/test_work.py::test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it"
   }

@@ -672,6 +672,30 @@ class _PortfolioOperationsCore:
         road = self.roads.ledger.update_road(task)
         return road is not None and road.ended is None
 
+    def _active_review_book(self, result_hash: str) -> tuple[str, str] | None:
+        owner = self.activations
+        return owner.active_review_book(result_hash) if owner is not None else None
+
+    def _open_review_road(
+        self, package: str, update: str | None, book_task: str | None
+    ) -> str | None:
+        ledger = self.roads.ledger
+        if update is not None:
+            held = ledger.update_road(update)
+            return held.road_id if held is not None and held.ended is None else None
+        spec = self.roads.specs["evidence-review"]
+        return next(
+            (
+                road_id
+                for road_id in ledger.unended()
+                if (state := ledger.read(road_id)) is not None
+                and (state.road, state.version) == (spec.name, spec.version)
+                and state.inputs.get("strategy_package_id") == package
+                and state.inputs.get("book_task_id") == book_task
+            ),
+            None,
+        )
+
     def _configure_review(self, review: EvidenceReviewApplication) -> None:
         review.read_experiment = lambda task_id, session: self.experiments.readback(
             task_id, session
@@ -681,6 +705,8 @@ class _PortfolioOperationsCore:
         )
         review.install_delegation = self._install_delegation
         review.update_held = self._update_held
+        review.active_review_book = self._active_review_book
+        review.open_review_road = self._open_review_road
         if self.application is not None:
             review.read_update = self._read_review_update
             review.installed_packages = self.application.resolver.installed_packages

@@ -2,12 +2,12 @@
  "id": "decile-spread",
  "version": 1,
  "name": {
-  "en": "Highest tenth less the lowest (decile spread)",
-  "zh": "多空收益差（十分位）"
+  "en": "Top-minus-bottom decile spread",
+  "zh": "最高与最低十分位组的收益差"
  },
  "question": {
-  "en": "How much more did the top tenth earn than the bottom one?",
-  "zh": "最高十分之一比最低十分之一多赚多少？"
+  "en": "How much did the top decile earn relative to the bottom decile?",
+  "zh": "排名最高和最低的两个十分位组，收益率相差多少？"
  },
  "asks": {
   "en": [
@@ -22,54 +22,54 @@
   ]
  },
  "gives": {
-  "en": "How much more the names a factor puts first earned than those it puts last.",
-  "zh": "因子排名最高组与最低组此后的收益差。"
+  "en": "The difference in subsequent returns between the highest and lowest factor groups.",
+  "zh": "因子排名最高组与最低组的后续收益率之差。"
  },
  "how": {
-  "en": "On each day the names are ranked by the factor, equal values sharing their mean rank. The mean simple return ahead of the highest tenth, less that of the lowest; then the mean over the days.",
-  "zh": "每个交易日按因子值排名（并列取平均秩），计算最高十分之一与最低十分之一股票此后的平均简单收益之差，再对各日取均值。"
+  "en": "Rank stocks by factor value each day, assigning ties their average rank. Subtract the bottom decile’s mean forward simple return from the top decile’s. Average these daily spreads.",
+  "zh": "每个交易日按因子值给股票排序，相同值取平均秩。用最高十分位组的平均后续简单收益率减去最低十分位组的对应值，再对各日收益差取均值。"
  },
  "numbers": {
   "names": "alphalattice.foundation.factor_research.evaluation:MINIMUM_CROSS_SECTION_OBSERVATIONS"
  },
  "ours": {
-  "en": "Sorting into tenths is standard; no paper is claimed.",
-  "zh": "十分位分组属通行做法，不引用论文。"
+  "en": "Grouping by decile is standard practice. No specific paper is cited.",
+  "zh": "按十分位分组是通行做法，未引用特定论文。"
  },
  "why": {
-  "en": "It says what the order was worth, where a rank correlation says only that there is one.",
-  "zh": "说明排序带来多少收益；秩相关仅说明排序是否有效。"
+  "en": "The spread measures the return difference associated with the ranking. Rank correlation alone gives no return magnitude.",
+  "zh": "收益差反映排序对应的收益幅度。仅凭秩相关系数无法读出这一幅度。"
  },
  "aside": {
-  "en": "A spread of thirds, which mixes in names the factor hardly tells apart.",
-  "zh": "按三分位计算：会混入因子难以区分的股票。"
+  "en": "Grouping stocks into thirds includes more stocks that the factor barely distinguishes.",
+  "zh": "按三分位分组会纳入更多因子难以区分的股票。"
  },
  "assumes": {
-  "en": "Both ends could be traded at those prices.",
-  "zh": "两端股票均可按该价格成交。"
+  "en": "Stocks at both ends could trade at the recorded prices.",
+  "zh": "两端的股票均可按记录的价格成交。"
  },
  "fails": {
   "when": {
-   "en": "The two ends are a few small companies.",
-   "zh": "两端集中于少数小公司。"
+   "en": "A few small companies can dominate the two extreme groups.",
+   "zh": "两端可能集中在少数小公司。"
   },
   "seen": {
-   "en": "The names of the end groups turn over from day to day.",
-   "zh": "两端股票逐日频繁更换。"
+   "en": "Check for high daily turnover in the extreme groups.",
+   "zh": "核对两端分组的日换手率是否偏高。"
   },
   "then": {
-   "en": "Read it after costs, in a strategy's test.",
-   "zh": "在策略检验中查看扣除成本后的结果。"
+   "en": "Check the strategy test for results after costs.",
+   "zh": "查看策略检验中扣除成本后的结果。"
   }
  },
  "needs": {
-  "en": "{names} names on a day.",
-  "zh": "每日至少 {names} 只股票。"
+  "en": "At least {names} stocks per trading session.",
+  "zh": "每个交易日至少需要 {names} 只股票。"
  },
  "example": {
   "given": {
-   "en": "Twenty names in the order of a factor, each earning a little more than the one before it.",
-   "zh": "二十只股票按因子排序，收益逐只略增。"
+   "en": "Rank twenty stocks by factor value. Returns increase slightly with each step in rank.",
+   "zh": "将二十只股票按因子值排序，收益率随因子值逐只上升。"
   },
   "run": [
    "import numpy as np",
@@ -82,15 +82,15 @@
    "3.60%"
   ],
   "means": {
-   "en": "The two highest earned 3.60% more than the two lowest.",
-   "zh": "最高两只比最低两只平均多赚 3.60%。"
+   "en": "The average return spread between the two highest and two lowest stocks is 3.60%.",
+   "zh": "排名最高的两只股票与最低的两只股票之间，平均收益率之差为 3.60%。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "One working for one factor and for many, bit for bit.",
-    "zh": "单因子与多因子实现逐位一致。"
+    "en": "Single-factor and multi-factor calculations agree bit for bit.",
+    "zh": "单因子和多因子的计算结果逐位一致。"
    },
    "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_session_major_oos_evidence_is_the_one_factor_statistic_bit_for_bit"
   }

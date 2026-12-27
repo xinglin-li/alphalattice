@@ -5,13 +5,14 @@ description: An open-source quant research lab for AI agents. Ask in Claude Code
 
 # What is AlphaLattice?
 
-A study starts with a question. The agent fetches the data, writes the strategy and backtests each version. AlphaLattice judges the results by how many versions were tried, and keeps every step. The Workbench opens in the browser beside your conversation, so you can see which version passed and which one was only lucky.
+You’ve backtested several versions of a strategy. Is the best result statistically significant?
 
-![The conversation on the left, AlphaLattice on the right. All eight versions beat equal weights, and none passed the test.](assets/cover-en-dark.webp){ .shot data-light="assets/cover-en-light.webp" }
+Your agent fetches the data, writes the strategy and backtests each version. AlphaLattice records each step and adjusts the cutoff for the number of tries. The Workbench opens in the browser beside your conversation and shows each version's verdict and the evidence behind it.
 
+![The conversation is on the left and the test results are on the right. All eight versions beat the equally weighted list, yet none passed the test.](assets/cover-en-dark.webp){ .shot data-light="assets/cover-en-light.webp" }
 
 ## Start a study {#start}
 
-- [Test a strategy’s lead](guide/strategy-lead.md) and read its verdict with its trial count and span.
-- [Check what it adds](guide/spanning.md) beyond the earlier files.
-- [Follow eight momentum trials](examples/momentum-trials.md) from the question to the recorded verdict.
+- [Test a strategy’s lead](guide/strategy-lead.md) — How do the number of tries and the length of the backtest affect the verdict?
+- [Measure what a strategy adds](guide/spanning.md) — Can a mix of earlier strategies explain the lead?
+- [Follow eight momentum trials](examples/momentum-trials.md) — Compare the versions and reproduce the final cutoff.

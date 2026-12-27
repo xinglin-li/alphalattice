@@ -263,9 +263,7 @@ class HistoryEntry:
 
             value["book"] = {k: v for k, v in value["book"].items() if v is not None}
             assert self.book is not None
-            value["book_summary"] = EvidenceCroProjector.book_summary(
-                self.book, self.strategy_package_id
-            )
+            value["book_summary"] = EvidenceCroProjector.book_summary(self.book)
         value["next_requests"] = self.requests()
         return value
 

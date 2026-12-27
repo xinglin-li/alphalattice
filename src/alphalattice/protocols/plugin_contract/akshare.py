@@ -13,6 +13,7 @@ from typing import Any
 from alphalattice.protocols.plugin_contract.data_source import ASKS_LIBRARY, Ask
 
 PRICES = ("open", "high", "low", "close", "volume")
+_GIVEN = ("送股", "转增", "派息", "除权除息日")
 
 
 def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
@@ -22,6 +23,7 @@ def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
         told = _asked(ask, get, "stock_zh_a_hist_tx", **days, adjust="")
         return [
             {"name": name, "day": one["date"], **{price: one[price] for price in PRICES}}
+            | {more: value for more, value in one.items() if more not in ("date", *PRICES)}
             for name, one in told
         ]
     given: dict[tuple[str, str], dict[str, Any]] = {}
@@ -29,11 +31,13 @@ def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
         day = str(one["除权除息日"])[:10]  # "None" until the company has set it
         if not str(ask.first_day) <= day <= str(ask.last_day):
             continue
-        row = given.setdefault((name, day), {"shares": 0.0, "cash": 0.0})
+        row = given.setdefault((name, day), {"shares": 0.0, "cash": 0.0, "beside": {}})
         row["shares"] += (one["送股"] or 0) + (one["转增"] or 0)
         row["cash"] += one["派息"] or 0
+        row["beside"] |= {more: value for more, value in one.items() if more not in _GIVEN}
     return [  # each is told for ten shares held
         {
+            **row["beside"],
             "name": name,
             "day": day,
             "split": 1 + row["shares"] / 10 if row["shares"] else None,

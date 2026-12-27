@@ -334,10 +334,7 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
         prepared = service.post("/api/evidence/prepare", _http(preview["next_requests"]["prepare"]))
         assert prepared["disposition"] == "ADMITTED", prepared
         task_id = UUID(prepared["task_id"])
-        # Each packet comes with its Analyst bundle request (V295).
-        assert set(prepared["next_requests"]) == {
-            f"{kind}_{unit}" for unit in ids for kind in ("packet", "analyst_bundle")
-        }
+        assert set(prepared["next_requests"]) == {f"packet_{unit}" for unit in ids}
         assert service.evidence_cro()["state"] == "EVIDENCE_REFRESH_IN_PROGRESS"
         service.drain()
         task = service.registry.task(task_id)
@@ -454,8 +451,8 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
                 offers = partial["next_requests"]
                 assert "dossier" not in offers
                 assert [packet["evidence_unit_id"] for packet in packets.values()] == ids
-                assert [key for key in offers if key.startswith("analyst_bundle_")] == [
-                    f"analyst_bundle_{unit}" for unit in waiting
+                assert [key for key in offers if key.startswith("packet_")] == [
+                    f"packet_{unit}" for unit in waiting
                 ]
                 unfinished = service.get("/api/cro/dossier?" + urllib.parse.urlencode(selected))
                 assert "cro_bundle" not in unfinished.get("next_requests", {})
@@ -717,13 +714,11 @@ def test_one_unit_failure_is_recorded_and_the_rest_of_the_book_goes_on(
             "operation": "STATUS",
             "task_id": str(task_id),
         }
-        bundles = {
-            k: v
-            for k, v in preview_again["next_requests"].items()
-            if k.startswith("analyst_bundle_")
+        resumed_packets = {
+            k: v for k, v in preview_again["next_requests"].items() if k.startswith("packet_")
         }
-        assert len(bundles) == SMALL_UNITS - 1
-        assert all(v["task_id"] == str(task_id) for v in bundles.values())
+        assert len(resumed_packets) == SMALL_UNITS - 1
+        assert all(v["task_id"] == str(task_id) for v in resumed_packets.values())
         for _ in range(2):
             status = run_one(service, {"operation": "STATUS", "task_id": task_id})
             assert (

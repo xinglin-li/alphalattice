@@ -926,6 +926,9 @@ class DataSurfaceAnswer(_Answer):
     """The prices, companies, index lists and filings by the view's name: its line, its columns'
     lines, how many rows it holds, the first and last day they are of, and questions put to it,
     each with its statement."""
+    sources: dict[str, dict[str, Any]]
+    """What the person's own sources brought, in the same form: prices, series, and the rows no form
+    describes."""
     history: dict[str, dict[str, Any]]
     """The history's views by name, each with its line and its columns' names."""
     notes: list[str]

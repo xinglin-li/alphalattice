@@ -484,7 +484,9 @@ def record_plugin(
         _check_input(verified, sample)
 
         source = verified.source
-        if _network_open(workspace):
+        if source.file is not None:
+            say(f"{name} reads {source.file} here and sends nothing")
+        elif _network_open(workspace):
             say(
                 f"{name} asks {', '.join(source.reach)}: at most {source.limits.requests} "
                 f"requests, {source.pace:g} a second"

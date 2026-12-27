@@ -75,6 +75,7 @@ from alphalattice.foundation.data_layer.panel_storage import (
     legacy_panel_retirement_targets,
     panel_manifest_hashes,
 )
+from alphalattice.foundation.data_layer.source_tables import FOLDER as SOURCE_ROWS
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.research_foundation.runtime.delta import VerifiedPreResearchHead
@@ -754,9 +755,8 @@ class ResearchInputStorage:
         from alphalattice.control.task_control.source_authoring import (  # lazy: a source's files
             recording_of,
         )
-        from alphalattice.control.task_control.source_rows import KEPT  # lazy: as above
 
-        held, inside = history.kept_file_workspace(self.workspace), f"{KEPT}/{source}"
+        held, inside = history.kept_file_workspace(self.workspace), f"{SOURCE_ROWS}/{source}"
         files, bodies = (0, {}) if held is None else history.workspace_files_alone(held, inside)
         recording, sample = recording_of(self.workspace, source), None
         if recording.is_file():

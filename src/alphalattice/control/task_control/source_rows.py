@@ -1,9 +1,10 @@
 """One run of a data source, and the rows it brings.
 
 A run is the same on every road: the guarded child calls `fetch(ask, get)`, this Host answers each
-`get` (`source_run.SourceRun`), and the rows are checked against what was asked before anything
-takes them. What a run brings is one of the workspace's kept files, which names its source, the
-source's fingerprint, what was asked and when.
+`get` (`source_run.SourceRun`), and rows nobody asked for end it before anything takes them. Then
+they fill the form of their kind (`source_forms`), whose check is the only one. Each form a run
+fills is one of the workspace's kept files, which names its source, the source's fingerprint, what
+was asked and when; a kind no form describes is kept in its own columns.
 """
 
 from __future__ import annotations
@@ -23,13 +24,25 @@ from alphalattice.control.task_control.plugin_staging import (
     check_plugin_input,
     staging_folder,
 )
+from alphalattice.control.task_control.source_forms import (
+    DIVIDEND,
+    PRICE,
+    SERIES,
+    SPLIT,
+    Filled,
+    filled,
+    fills_a_form,
+)
 from alphalattice.control.task_control.source_run import (
     Answers,
     Live,
+    OwnFile,
     SourceRun,
     Spent,
     refused,
 )
+from alphalattice.foundation.data_layer.source_tables import FOLDER as KEPT
+from alphalattice.foundation.data_layer.source_tables import META, account
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import SentKey
@@ -53,9 +66,16 @@ if TYPE_CHECKING:
 
     from alphalattice.control.task_control.plugin_child import GuardedRun
 
-KEPT: Final = "source-rows"
-"""The folder of the workspace's kept files that a source's rows are under."""
-_META: Final = b"alphalattice.source"
+_OWN: Final = "own"
+"""What a kept file is named by in place of a form, where its rows fill none."""
+KINDS: Final = {
+    PRICE: "prices",
+    SPLIT: "actions",
+    DIVIDEND: "actions",
+    SERIES: "series",
+    _OWN: "own",
+}
+"""The kind of rows each kept form holds, in the order a page lists them."""
 
 
 class SourcePlugin(Protocol):
@@ -113,6 +133,9 @@ class Brought:
     """One run's checked rows."""
 
     table: pa.Table
+    """Its rows as the source gave them, under our names."""
+    filled: Filled
+    """The same in the forms of their kind, and what no form took."""
     absent: tuple[str, ...]
     """The names asked for that the source gave no row of."""
     run: SourceRun
@@ -164,6 +187,8 @@ def bring(
         spent = Spent(source.limits)
         if answers is not None:
             answering = answers(key)
+        elif source.file is not None:
+            answering = OwnFile(source.file)
         elif source.library is not None:
             answering = _library(verified.spec.plugin_id, source, folder, allowed, spent, key)
         else:
@@ -185,11 +210,17 @@ def bring(
         finally:
             answering.close()
         table, staged = _staged_rows(staging, guarded.staged, source)
-    checked = _checked(table, source, ask, now())
+    _require_asked(table, ask)
+    calendar = None if source.market is None else market_calendar(source)
+    found = filled(
+        source, verified.spec.plugin_id, table, calendar, read_at=now(), run=str(invocation_id)
+    )
+    if not fills_a_form(source):
+        table = _as_it_came(table, source)
     asked = pa.array(ask.names)
-    there = pc.is_in(asked, value_set=pc.unique(checked.column("name")))
+    there = pc.is_in(asked, value_set=pc.unique(table.column("name")))
     absent = tuple(asked.filter(pc.invert(there)).to_numpy(zero_copy_only=False))
-    return Brought(checked, absent, run, guarded, staged)
+    return Brought(table, found, absent, run, guarded, staged)
 
 
 def _library(
@@ -266,14 +297,11 @@ def _staged_rows(
     import pyarrow as pa  # lazy: a run's rows
 
     from alphalattice.control.task_control.source_child import (  # lazy: a run's rows
-        TYPES,
         read_rows,
+        staged_schema,
     )
 
-    columns = source.columns(source.serves)
-    if source.actions == "apart":
-        columns |= source.columns("actions")
-    schema = pa.schema([(name, TYPES[kind]) for name, kind in columns.items()])
+    schema = staged_schema(source)
     path = staging / ROWS
     entries = {entry.name for entry in staging.iterdir()}
     if entries != {ROWS} or path.is_symlink() or not path.is_file() or path.lstat().st_nlink > 1:
@@ -295,9 +323,8 @@ def _invalid(what: str) -> StagingRefused:
     return StagingRefused(code, f"{what}; {NEXT[code]}")
 
 
-def _checked(table: pa.Table, source: DataSource, ask: Ask, now: datetime) -> pa.Table:
-    """The rows with the two columns the Host adds, `public` and `unfinished`; a row that was not
-    asked for, one given twice, or a value public before its day is refused by name."""
+def _require_asked(table: pa.Table, ask: Ask) -> None:
+    """Refuse a run that brings a row nobody asked for, by its name and day."""
     import pyarrow as pa  # lazy: a run's rows
     import pyarrow.compute as pc  # lazy: a run's rows
 
@@ -309,29 +336,30 @@ def _checked(table: pa.Table, source: DataSource, ask: Ask, now: datetime) -> pa
     if (wrong := table.filter(outside)).num_rows:
         name, day = wrong.column("name")[0].as_py(), wrong.column("day")[0].as_py()
         raise refused("task_control.source_row_not_asked", f"{name} on {day}")
+
+
+def _as_it_came(table: pa.Table, source: DataSource) -> pa.Table:
+    """A series no form describes, with the day each value was public; one given twice, or public
+    before its day, is refused by name."""
+    import pyarrow as pa  # lazy: a run's rows
+    import pyarrow.compute as pc  # lazy: a run's rows
+
+    days = table.column("day")
     if source.public_on == "field":
-        public = table.column("public")
-        early = pc.or_kleene(pc.is_null(public), pc.less(public, days))
-        if (wrong := table.filter(early)).num_rows:
+        said = pc.utf8_slice_codeunits(table.column("public"), 0, 10).cast(pa.date32())
+        table = table.set_column(table.column_names.index("public"), "public", said)
+        if (wrong := table.filter(pc.less(said, days))).num_rows:
             name, day = wrong.column("name")[0].as_py(), wrong.column("day")[0].as_py()
-            raise _invalid(f"{name}'s value of {day} is public before that day, or on none")
+            raise _invalid(f"{name}'s value of {day} is public before that day")
     else:
-        after = 0 if source.public_on == "close" else source.public_on
-        public = pc.add(days.cast(pa.int32()), pa.scalar(after, pa.int32())).cast(pa.date32())
-        table = table.append_column("public", public)
-    keys = ["name", "day", *(["public"] if source.public_on == "field" else [])]
-    counts = table.group_by(keys).aggregate([([], "count_all")])
+        assert isinstance(source.public_on, int)
+        public = pc.add(days.cast(pa.int32()), pa.scalar(source.public_on, pa.int32()))
+        table = table.append_column("public", public.cast(pa.date32()))
+    counts = table.group_by(["name", "day", "public"]).aggregate([([], "count_all")])
     if (twice := counts.filter(pc.greater(counts.column("count_all"), 1))).num_rows:
         name, day = twice.column("name")[0].as_py(), twice.column("day")[0].as_py()
         raise _invalid(f"{name} on {day} is given twice")
-    unfinished = pa.nulls(table.num_rows, pa.bool_()).fill_null(False)
-    if source.market is not None:
-        calendar = market_calendar(source)
-        ahead = calendar.closes.index[calendar.closes > now].to_numpy().astype("datetime64[D]")
-        unfinished = pc.or_(
-            pc.greater(days, pa.scalar(now.date())), pc.is_in(days, value_set=pa.array(ahead))
-        )
-    return table.append_column("unfinished", unfinished)
+    return table
 
 
 def market_calendar(source: DataSource) -> Any:
@@ -369,9 +397,12 @@ def run_source(
         allowed: Whether the network is open, asked as each request leaves.
 
     Returns:
-        The kept file and how many rows it has, the first few by column, the names it held none
-        of, the source and its fingerprint, and, for prices with no splits told, what that means.
+        Each kept table: its kind, its file, how many rows it has and the SELECT that reads it;
+        the first few rows by column, the rows no form took and why, the names it held none of,
+        the source and its fingerprint, and, for prices with no splits told, what that means.
     """
+    import pyarrow.compute as pc  # lazy: a source's run
+
     from alphalattice.foundation.data_layer import arrays, history  # lazy: a source's run
 
     source, name, now = declaration(verified), verified.spec.plugin_id, utc_now()
@@ -385,32 +416,87 @@ def run_source(
     fingerprint = verified.spec.code_role_hash
     told = {"source": name, "fingerprint": fingerprint, "brought_at": now.isoformat()}
     about = told | {"asked": _params(invocation), "declared": source.model_dump(mode="json")}
-    table = brought.table.replace_schema_metadata({_META: json.dumps(about)})
-    file = f"{KEPT}/{name}/{blake3_hex(fingerprint)}/{now:%Y-%m-%d}.{uuid7()}.parquet"
-    body = arrays.parquet_bytes(table)
-    with execution_publication():  # a run stopped since its child ended keeps nothing
-        history.keep_workspace_file(held, file, body)
-    few = table.slice(0, 3)
+    tables = brought.filled.tables if fills_a_form(source) else {"": brought.table}
+    folder, kept, bodies = f"{KEPT}/{name}/{blake3_hex(fingerprint)}", [], {}
+    for form, table in tables.items():
+        last = str(pc.max(table.column("date" if form else "day")))
+        meta = json.dumps(about | {"form": form, "whose": source.whose})
+        file = f"{folder}/{now:%Y-%m-%d}.{uuid7()}.{form or _OWN}.{last}.parquet"
+        bodies[file] = arrays.parquet_bytes(table.replace_schema_metadata({META: meta}))
+        read = f"SELECT * FROM {READ_BY[form]} WHERE source = '{name}'"
+        kept.append({"kind": form or None, "file": file, "rows": table.num_rows, "ask": read})
+    with execution_publication():  # a run stopped since its child ended keeps nothing of it
+        history.keep_workspace_files(held, bodies)
+    few = brought.table.slice(0, 3)
     first = {
         name: [None if one != one else one for one in few.column(name).to_numpy().tolist()]
         for name in few.column_names  # NaN alone is not equal to itself
+        if not name.startswith("beside")
     }
     answer = {
-        "file": file,
-        "rows": table.num_rows,
+        "kept": kept,
+        "rows": brought.table.num_rows,
+        **brought.filled.left_out(),
         "first": json.loads(json.dumps(first, default=str)),
         "absent": list(brought.absent),
         "requests": brought.run.requests,
         "bytes": brought.run.received,
         **told,
     }
+    if not fills_a_form(source):
+        answer["in_its_own_columns"] = _OWN_COLUMNS
     return answer | ({"for_looking_only": _LOOKING_ONLY} if source.looking_only else {})
 
 
+READ_BY: Final = {
+    PRICE: "source_price",
+    SPLIT: "source_price",
+    DIVIDEND: "source_price",
+    SERIES: "source_value",
+    "": "source_row",
+}
+"""The view a question reads each kept form by, and the rows that filled none."""
+_OWN_COLUMNS: Final = (
+    "no form describes these rows as they are declared, so they stand in the source's own columns; "
+    "declare what they count in `unit` and they stand beside every other series"
+)
 _LOOKING_ONLY: Final = (
     "this source tells no splits or dividends, so a split in these prices reads as a fall: look "
     "at them, and compute no return from them"
 )
+
+
+def kept_tables(held: str) -> list[dict[str, str | None]]:
+    """Each kind of rows each source has brought, by kind.
+
+    Args:
+        held: The workspace's id.
+
+    Returns:
+        One entry a kind and source: the `source`, its `kind`, `whose` the rows are and the last
+        day they go to (`through`); the two are None for rows kept before a file said them.
+    """
+    from alphalattice.foundation.data_layer import history  # lazy: a listing
+
+    ends: dict[tuple[str, str], str] = {}
+    newest: dict[str, str] = {}
+    for file in history.kept_files_held(held):
+        folder, _, rest = file.partition("/")
+        if folder == KEPT:
+            name, _, run = rest.split("/")
+            said = run.split(".")
+            kind, end = (KINDS.get(said[2], "own"), said[3]) if len(said) > 3 else ("own", "")
+            ends[kind, name] = max(end, ends.get((kind, name), ""))
+            newest[name] = file
+    whose = {}
+    for name, file in newest.items():
+        body = history.read_kept_file(held, file)
+        whose[name] = None if body is None else account(body).get("whose")
+    order = [*dict.fromkeys(KINDS.values())]
+    return [
+        {"source": name, "kind": kind, "whose": whose[name], "through": end or None}
+        for (kind, name), end in sorted(ends.items(), key=lambda one: (order.index(one[0][0]), one))
+    ]
 
 
 def kept_rows(

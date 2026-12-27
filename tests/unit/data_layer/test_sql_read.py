@@ -25,6 +25,7 @@ def con(monkeypatch):
     names = SimpleNamespace(column=lambda _at: SimpleNamespace(to_numpy=lambda **_: ["abs"]))
     monkeypatch.setattr(sql_read, "take_with_tree", taken)
     told = {"SELECT max(day)::VARCHAR FROM price": "2026-12-21"}
+    told["SELECT count(*) FROM duckdb_views() WHERE view_name = 'price'"] = "1"
     monkeypatch.setattr(sql_read.storage, "first", lambda asked: (told[asked],))
     return SimpleNamespace(
         sql=lambda _sql: SimpleNamespace(to_arrow_table=lambda: names),
@@ -53,7 +54,8 @@ def test_a_form_that_does_not_say_its_columns_leaves_every_one_unsaid(con, tmp_p
 @pytest.mark.proves("data_layer.a_table_is_told_what_is_known_of_every_column")
 def test_the_register_marks_only_columns_its_views_have():
     """A misspelt one would leave a column known, or its warning unsaid."""
-    for name, view in world_tables.SURFACE["market"].items():
+    ours = world_tables.SURFACE["market"] | world_tables.SURFACE["sources"]
+    for name, view in ours.items():
         own = view["marks"]
         named = {*own.get("unsaid", ()), *own.get("hides", {}), own.get("day", "symbol")}
         assert named <= set(view["columns"]), name

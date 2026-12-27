@@ -2,12 +2,12 @@
  "id": "market-beta",
  "version": 1,
  "name": {
-  "en": "Beta to the index",
-  "zh": "贝塔系数"
+  "en": "Portfolio beta relative to the index",
+  "zh": "组合贝塔系数"
  },
  "question": {
-  "en": "How far does the book move when the market moves?",
-  "zh": "大盘涨跌时，组合会跟着动多少？"
+  "en": "How sensitive is the portfolio to index movements?",
+  "zh": "指数涨跌时，组合通常变动多少？"
  },
  "asks": {
   "en": [
@@ -22,12 +22,12 @@
   ]
  },
  "gives": {
-  "en": "How far the whole book moves when the index moves by one.",
-  "zh": "指数变动 1% 时，组合平均变动的幅度。"
+  "en": "The estimated change in portfolio return for a one percentage point change in index return.",
+  "zh": "指数收益率变动 1% 时，组合收益率的平均变动幅度。"
  },
  "how": {
-  "en": "The covariance of the book's daily returns with the index's over the index's variance, over the last {year} sessions, its cash counted as still.",
-  "zh": "最近 {year} 个交易日内，组合日收益与指数日收益的协方差除以指数方差；现金按零收益计入。"
+  "en": "Over the last {year} trading sessions, divide the covariance of daily portfolio and index returns by the variance of daily index returns. Cash earns zero.",
+  "zh": "取最近 {year} 个交易日的数据，用组合与指数日收益率的协方差除以指数日收益率的方差。现金收益按零计。"
  },
  "formulas": [
   {
@@ -37,8 +37,8 @@
    },
    "tex": "\\beta = \\frac{\\mathrm{cov}(r_p, r_m)}{\\mathrm{var}(r_m)}",
    "where": {
-    "en": "rₚ is the book's daily return and rₘ the index's, over the last {year} sessions.",
-    "zh": "rₚ 为组合日收益，rₘ 为指数日收益，取最近 {year} 个交易日。"
+    "en": "Over the last {year} sessions, rₚ denotes the portfolio’s daily return and rₘ denotes the index’s daily return.",
+    "zh": "取最近 {year} 个交易日的数据。rₚ 为组合日收益率，rₘ 为指数日收益率。"
    }
   }
  ],
@@ -50,39 +50,39 @@
   "sharpe"
  ],
  "why": {
-  "en": "It says how much of a fall of the market reaches the book.",
-  "zh": "衡量大盘下跌对组合的传导。"
+  "en": "Beta measures how far the portfolio moves with the market.",
+  "zh": "衡量组合随市场涨跌的幅度。"
  },
  "aside": {
-  "en": "The strategy's own past returns, which came from other holdings.",
-  "zh": "策略历史收益：对应的持仓不同于当前。"
+  "en": "Historical strategy returns reflect the holdings at the time, which may differ from today’s.",
+  "zh": "策略历史收益率对应当时的持仓，可能与当前持仓不同。"
  },
  "assumes": {
-  "en": "Today's holdings are read through the year as they stand now.",
+  "en": "The calculation applies today’s holdings to the past year.",
   "zh": "以当前持仓回溯过去一年。"
  },
  "fails": {
   "when": {
-   "en": "A book that has just changed its kind.",
-   "zh": "组合风格近期发生变化。"
+   "en": "A recent change in investment style can limit the comparison.",
+   "zh": "组合风格近期发生变化时，历史比较的参考价值有限。"
   },
   "seen": {
-   "en": "Its lean to the Sectors has moved.",
-   "zh": "行业分布明显变化。"
+   "en": "Check for large shifts in sector weights.",
+   "zh": "查看行业权重是否明显变化。"
   },
   "then": {
-   "en": "Read the risk model's own shares.",
-   "zh": "参考风险模型的行业贡献。"
+   "en": "Check sector contributions in the risk model.",
+   "zh": "同时查看风险模型中的行业贡献。"
   }
  },
  "needs": {
-  "en": "More than {month} sessions with a price.",
-  "zh": "超过 {month} 个有价格的交易日。"
+  "en": "More than {month} trading sessions with prices are required.",
+  "zh": "有价格的交易日须超过 {month} 个。"
  },
  "example": {
   "given": {
-   "en": "Four days of the index and of a book that holds half its money in cash.",
-   "zh": "指数与一个半仓组合四个交易日的收益。"
+   "en": "Compare four days of index returns with returns on a portfolio that holds half its value in cash.",
+   "zh": "比较指数与现金占一半的组合在四个交易日的收益率。"
   },
   "run": [
    "import numpy as np",
@@ -96,15 +96,15 @@
    "0.55"
   ],
   "means": {
-   "en": "The beta is 0.55: when the index moves by 1%, the book moves by about 0.55%.",
-   "zh": "贝塔为 0.55：指数变动 1% 时，组合约变动 0.55%。"
+   "en": "The estimated beta is 0.55. A 1% move in the index corresponds to a move of about 0.55% in the portfolio.",
+   "zh": "贝塔系数为 0.55。指数变动 1% 时，组合平均变动约 0.55%。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "Worked by hand with cash and a missing price.",
-    "zh": "以含现金及缺失价格的样例手工核对。"
+    "en": "A manual check covers cash and a missing price.",
+    "zh": "用含现金和缺失价格的样例手工核对。"
    },
    "test": "tests/unit/tools/book_risk/test_work.py::test_a_book_beside_the_index_holds_its_cash_and_skips_a_day_without_a_price"
   }

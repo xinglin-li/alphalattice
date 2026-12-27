@@ -28,6 +28,7 @@ PREFIXES = {"en": "docs/", "zh": "docs/zh/"}
 TITLES = {
     "en": {
         "use": "In AlphaLattice",
+        "when": " ({})",
         "calculation": "The calculation",
         "parameters": "Parameters",
         "returns": "Returns",
@@ -48,6 +49,7 @@ TITLES = {
     },
     "zh": {
         "use": "在 AlphaLattice 中使用",
+        "when": "\uff08{}\uff09",  # full width, as Chinese sets them
         "calculation": "计算方法",
         "parameters": "参数",
         "returns": "返回值",
@@ -173,7 +175,7 @@ def method(
         command = commands.get(use.command)
         shown = link(use.command, route, command) if command else f"`{use.command}`"
         fields = ", ".join(f"`{name}`" for name in use.fields)
-        when = f" ({getattr(use.when, language)})" if use.when else ""
+        when = words["when"].format(getattr(use.when, language).rstrip("。")) if use.when else ""
         applications.append(f"- {shown} — {fields}{when}")
     section(sections, words["use"], "in-alphalattice", "\n".join(applications))
     if key == "strategy-lead" and "strategy judge" in commands:

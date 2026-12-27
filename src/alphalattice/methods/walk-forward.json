@@ -2,12 +2,12 @@
  "id": "walk-forward",
  "version": 1,
  "name": {
-  "en": "Walk-forward with a gap and a year kept shut",
-  "zh": "滚动样本外检验（含隔离期）"
+  "en": "Walk-forward validation with a gap and a holdout",
+  "zh": "滚动样本外检验（含隔离期和预留样本）"
  },
  "question": {
-  "en": "Does it hold on days it has not seen?",
-  "zh": "在没见过的数据上还有效吗？"
+  "en": "Does the factor still work on data outside the training period?",
+  "zh": "因子在训练期之后仍然有效吗？"
  },
  "asks": {
   "en": [
@@ -26,12 +26,12 @@
   ]
  },
  "gives": {
-  "en": "Whether it holds on days it has not seen.",
-  "zh": "在未见过的数据上是否仍然有效。"
+  "en": "Evidence of factor performance on data outside the training sample.",
+  "zh": "因子在训练样本之外的表现。"
  },
  "how": {
-  "en": "Its direction is set on {train} sessions and judged on the next {judged}, {folds} times or more, stepping on by {step}. Days whose outcome reaches into the next part are left out, and the last {shut} sessions stay unread.",
-  "zh": "以 {train} 个交易日确定方向，在随后 {judged} 个交易日检验，每次前移 {step} 日，至少 {folds} 轮；剔除结果跨入下一段的交易日，最后 {shut} 个交易日封存不读。"
+  "en": "Determine the factor’s direction from {train} training sessions. Test it over the next {judged} validation sessions. Advance by {step} sessions and repeat for at least {folds} folds. Exclude observations whose outcomes overlap the next period. Reserve the final {shut} sessions and leave them out of development.",
+  "zh": "用 {train} 个交易日确定因子方向，在随后 {judged} 个交易日检验。窗口每次前移 {step} 个交易日，至少完成 {folds} 轮。剔除收益期跨入下一段的观测，最后 {shut} 个交易日留作封存样本，开发期间不读取。"
  },
  "numbers": {
   "train": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.train_sessions",
@@ -41,8 +41,8 @@
   "shut": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.sealed_holdout_sessions"
  },
  "ours": {
-  "en": "Walk-forward tests with a gap are standard; the spans are ours.",
-  "zh": "含隔离期的滚动检验属通行做法，各段长度为自定。"
+  "en": "Walk-forward validation with a gap is standard practice. AlphaLattice sets the window lengths.",
+  "zh": "带隔离期的滚动检验是通行做法。各段长度由 AlphaLattice 设定。"
  },
  "guide": {
   "distribution": "scikit-learn",
@@ -52,47 +52,47 @@
   "address": "https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split"
  },
  "why": {
-  "en": "A rule chosen on the days it is judged by always looks good.",
-  "zh": "以选择规则所用的数据来检验，结果必然偏好。"
+  "en": "Testing a rule on the same data used to select it often overstates its performance.",
+  "zh": "用同一批数据筛选和检验规则，可能高估规则的实际表现。"
  },
  "aside": {
-  "en": "Shuffled folds, which let later days teach earlier ones.",
-  "zh": "随机划分：会以未来数据训练过去。"
+  "en": "Random splits can put future observations in the training sample for an earlier test.",
+  "zh": "随机划分样本可能让训练集包含检验期之后的数据。"
  },
  "assumes": {
-  "en": "What worked for the years it learned on has a chance in the next.",
-  "zh": "训练期内的规律在随后一段仍可能成立。"
+  "en": "Patterns observed during training can persist into the next period.",
+  "zh": "训练期内的规律可能延续到下一段。"
  },
  "fails": {
   "when": {
-   "en": "The market changed between the parts.",
-   "zh": "两段之间市场环境发生变化。"
+   "en": "Market conditions can change between training and validation.",
+   "zh": "训练期与检验期的市场环境可能不同。"
   },
   "seen": {
-   "en": "One fold carries the mean.",
-   "zh": "均值主要来自某一轮。"
+   "en": "One fold accounts for most of the average result.",
+   "zh": "总体均值主要由某一轮的结果决定。"
   },
   "then": {
-   "en": "Read the folds one by one.",
-   "zh": "逐轮查看结果。"
+   "en": "Inspect each fold separately.",
+   "zh": "逐轮核对检验结果。"
   }
  },
  "needs": {
-  "en": "{folds} folds, and the {shut} sessions kept shut.",
-  "zh": "至少 {folds} 轮，另加封存的 {shut} 个交易日。"
+  "en": "At least {folds} complete folds and a separate holdout of {shut} sessions are required.",
+  "zh": "至少需要 {folds} 个完整的检验轮次，另留 {shut} 个交易日作为封存样本。"
  },
  "checked": [
   {
    "against": {
-    "en": "Outcomes that reach over are left out.",
-    "zh": "核对跨段样本已剔除。"
+    "en": "The check verifies that observations with overlapping outcomes are excluded.",
+    "zh": "核对跨段观测是否已剔除。"
    },
    "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_factor_walk_forward_purges_labels_and_adjusts_the_full_family"
   },
   {
    "against": {
-    "en": "The direction comes from the training days alone.",
-    "zh": "核对方向仅由训练期确定。"
+    "en": "The check verifies that only the training period determines direction.",
+    "zh": "核对因子方向是否仅由训练期数据确定。"
    },
    "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_oos_evidence_freezes_training_orientation_and_uses_full_by_family"
   }

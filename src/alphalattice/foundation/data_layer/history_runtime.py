@@ -86,6 +86,7 @@ from alphalattice.foundation.data_layer.root import (
     require_catalog_attachment,
     write_carried,
 )
+from alphalattice.foundation.data_layer.source_tables import FOLDER as SOURCE_ROWS
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now, wall_time_ns
 from alphalattice.kernel.config import Change, process_override
@@ -1046,6 +1047,14 @@ def keep_workspace_file(
     return digest
 
 
+def keep_workspace_files(workspace_id: str, files: Mapping[str, bytes | memoryview]) -> None:
+    """Keep several files of the workspace as one change, all of them or none
+    (`kept_files.keep_set`)."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    kept_files.keep_set(Path(_open["root"]), _kept_file_log(), workspace_id, files)
+
+
 def remove_workspace_file(workspace_id: str, name: str) -> None:
     """Remove the workspace's kept file `name` on the log its kept files are read from."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
@@ -1962,6 +1971,16 @@ def read_experience_brief(
     )
 
 
+def _source_files(log: HostLog, workspace: str) -> tuple[tuple[str, str, str], ...]:
+    """What the workspace's own data sources brought, for the process that reads it."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    found: tuple[tuple[str, str, str], ...] = kept_files.bodies(
+        Path(_open["root"]), log.read, workspace, SOURCE_ROWS
+    )
+    return found
+
+
 def _told(log: HostLog, waits: Callable[[], str | None]) -> str | None:
     """What `waits` says, with all it wrote committed for the process that reads next."""
     said = waits()
@@ -1986,6 +2005,8 @@ def _search_memory(
     reading, log, workspace = opened
     if asking:
         filters["waits"] = partial(_told, log, filters["waits"])
+        if workspace is not None and ("source_" in filters.get("statement", "source_").lower()):
+            filters["brought"] = _source_files(log, workspace)
     else:
         log.flush()
     if experience_peers is not None and workspace is not None:

@@ -1197,15 +1197,16 @@
       ]
     },
     "source-rows": {
-      "summary": "the checked rows a workspace's own data source brought, a file a run, each naming the source, its fingerprint, what was asked and when",
+      "summary": "the checked rows a workspace's own data source brought, a file a run and form, each naming the source, its fingerprint, what was asked and when",
       "class": "external-observation",
       "tier": 3,
-      "home": "the workspace's kept files on the held log, source-rows/<source>/<fingerprint>/<day>.<run>.parquet; kept when its source changes or goes, and then told as not kept up",
+      "home": "the workspace's kept files on the held log, source-rows/<source>/<fingerprint>/<day>.<run>.<form>.<last day>.parquet; kept when its source changes or goes, and then told as not kept up",
       "location": "workspace-runtime",
       "bytes": null,
       "store_step": "task_control.source_rows.run_source hands the checked table to the data layer's kept files",
       "writers": [],
       "readers": [
+        "data_layer.source_tables",
         "task_control.source_rows"
       ]
     },

@@ -41,6 +41,11 @@ PRICE = {
     "source_id": "AAPL",
     "date": "2026-07-23",
     "currency": "USD",
+    "unit": "currency_per_share",
+    "bar": "1d",
+    "closed_at": "2026-07-23T20:00:00Z",
+    "prices_are": "raw",
+    "volume_unit": "shares",
     "market": "US",
     "public_at": "2026-07-23T16:00:00-04:00",
     "public_basis": "source_timestamp",
@@ -54,148 +59,72 @@ PRICE = {
     "close": 321.66,
     "volume": 40840778,
 }
-PRICE_MAP = "unit: currency_per_share\ncolumns:\n" + "".join(
-    f"  {name}: {name}\n" for name in PRICE
-)
-US_JULY_23 = observation_forms.MarketSessions("US", frozenset({date(2026, 7, 23)}))
+US_JULY_23 = observation_forms.MarketSessions("US", [date(2026, 7, 23)])
 
 
-@pytest.mark.proves("data_layer.proposed_observations_map_without_admission")
+def _checked(*rows: dict[str, Any], sessions: Any = US_JULY_23) -> tuple[Any, list[Any]]:
+    with storage.memory() as connection:
+        taken, refused = observation_forms.checked_rows(
+            connection, "external_price", pa.Table.from_pylist([*rows]), sessions=sessions
+        )
+    return taken, refused
+
+
+@pytest.mark.proves("data_layer.an_observation_stands_only_in_its_kinds_form")
 @pytest.mark.parametrize(
-    ("changes", "reason"),
+    ("changes", "reason", "reads"),
     [
-        ({}, None),
-        ({"unit": None}, "no_unit"),
-        ({"currency": None}, "needs_currency"),
-        ({"date": "2026-07-25"}, "no_session"),
-        ({"public_at": "2026-07-23T16:00:00"}, "time_zone_missing"),
-        ({"low": -1}, "price_range"),
-        ({"split_ratio": 2, "prev_close": 321.66}, "split_unexplained"),
-        ({"split_ratio": 2, "prev_close": 643.32}, None),
-        ({"twice": True}, "key_twice"),
+        ({}, None, ()),
+        ({"unit": None}, "no_unit", ("unit",)),
+        ({"currency": None}, "needs_currency", ("unit", "currency")),
+        ({"currency": "GBp"}, "needs_currency", ("unit", "currency")),
+        ({"date": "2026-07-25"}, "no_session", ("date",)),
+        ({"market": "CA"}, "market_mismatch", ("market",)),
+        ({"date": "July 23"}, "value_invalid", ("date",)),
+        ({"low": -1}, "price_range", ("unit", "low", "open", "close", "high", "volume")),
+        ({"bar": "1h"}, "bar_not_a_day", ("bar",)),
+        ({"prices_are": "backwards"}, "adjustment_unknown", ("prices_are",)),
+        (
+            {"split_ratio": 2, "prev_close": 321.66},
+            "split_unexplained",
+            ("split_ratio", "prev_close", "close"),
+        ),
+        ({"split_ratio": 2, "prev_close": 643.32}, None, ()),
     ],
-    ids=[
-        "valid-price",
-        "missing-unit",
-        "missing-currency",
-        "no-session",
-        "missing-time-zone",
-        "out-of-range",
-        "split-unexplained",
-        "split-explained",
-        "duplicate-key",
-    ],
+    ids=lambda value: value if isinstance(value, str) else None,
 )
-def test_a_price_form_checks_the_mapped_facts_without_storing_them(changes, reason) -> None:
-    """The accepted bar round trips and each rejected row is counted by its rule."""
-    row = PRICE | changes
-    mapping = PRICE_MAP + "".join(
-        f"  {name}: {name}\n" for name in ("unit", "prev_close", "split_ratio") if name in changes
-    )
-    rows = [row, row] if changes.get("twice") else [row]
-    with storage.memory() as connection:
-        accepted, counts = observation_forms.mapped_rows(
-            connection, "external_price", mapping, rows, sessions=US_JULY_23
-        )
+def test_a_price_form_checks_the_facts_and_names_the_row_and_what_the_rule_reads(
+    changes: dict[str, Any], reason: str | None, reads: tuple[str, ...]
+) -> None:
+    """The accepted bar round trips; a refused one says which row it was and which columns."""
+    other = PRICE | {"subject_id": str(uuid.UUID(int=9))}
+    taken, refused = _checked(other | dict.fromkeys(changes), PRICE | changes)
     if reason:
-        assert accepted.num_rows == 0 and counts == {reason: len(rows)}
+        assert [one[1:] for one in refused if one.row == 1] == [(reason, reads)]
+        assert taken.num_rows <= 1
     else:
-        assert counts == {}
-        assert accepted["close"].to_pylist() == [PRICE["close"]]
-        assert accepted["public_at"].to_pylist() == [datetime(2026, 7, 23, 20, tzinfo=UTC)]
+        assert not [one for one in refused if one.row == 1]
+        assert taken["close"].to_pylist()[-1] == PRICE["close"]
+        assert taken["public_at"].to_pylist()[-1] == datetime(2026, 7, 23, 20, tzinfo=UTC)
+        assert taken["split_ratio"].to_pylist()[-1] == changes.get("split_ratio")
 
 
-@pytest.mark.proves("data_layer.proposed_observations_map_without_admission")
-def test_a_named_source_column_must_be_present_in_the_batch_and_each_row() -> None:
-    """A typo cannot admit an unexplained split, while a supplied null is still a value."""
-    bar = PRICE | {"prev_close": 321.66, "split_ratio": 2}
-    mapping = PRICE_MAP + "  prev_close: prev_close\n  split_ratio: split_rato\n"
-    seen = bar | {"split_rato": None}
-    missing = "mapped_column_missing:'split_rato':split_ratio"
-    with storage.memory() as connection:
-        with pytest.raises(ValueError, match=missing):
-            observation_forms.mapped_rows(
-                connection, "external_price", mapping, [bar], sessions=US_JULY_23
-            )
-        accepted, refused = observation_forms.mapped_rows(
-            connection, "external_price", mapping, [bar, seen], sessions=US_JULY_23
-        )
-    assert refused == {missing: 1}
-    assert accepted["split_ratio"].to_pylist() == [None]
+@pytest.mark.proves("data_layer.an_observation_stands_only_in_its_kinds_form")
+def test_a_key_given_twice_in_one_reading_is_no_row_and_two_readings_are_two() -> None:
+    """Nobody can say which of the two is meant; a later version is told apart by its own word."""
+    later = PRICE | {"close": 321.8, "revision": "2026-07-25"}
+    assert [one.why for one in _checked(PRICE, PRICE)[1]] == ["key_twice", "key_twice"]
+    taken, refused = _checked(PRICE, later)
+    assert not refused and taken["close"].to_pylist() == [PRICE["close"], 321.8]
 
 
-@pytest.mark.proves("data_layer.proposed_observations_map_without_admission")
-def test_a_session_in_canada_does_not_open_the_us_market() -> None:
-    """The Canadian holiday calendar cannot admit a bar from the closed US market."""
-    july_third = date(2026, 7, 3)
-    canada = PRICE | {
-        "market": "CA",
-        "date": july_third,
-        "public_at": "2026-07-03T16:00:00-04:00",
-        "fetched_at": "2026-07-03T21:00:00Z",
-        "source_id": "SHOP:CA",
-    }
-    us = canada | {"market": "US", "source_id": "AAPL:US", "subject_id": str(uuid.UUID(int=2))}
-    with storage.memory() as connection:
-        accepted, refused = observation_forms.mapped_rows(
-            connection,
-            "external_price",
-            PRICE_MAP,
-            [canada, us],
-            sessions=observation_forms.MarketSessions("CA", frozenset({july_third})),
-        )
-        closed, us_refused = observation_forms.mapped_rows(
-            connection,
-            "external_price",
-            PRICE_MAP,
-            [canada, us],
-            sessions=observation_forms.MarketSessions("US", frozenset({date(2026, 7, 2)})),
-        )
-    assert refused == {"market_mismatch:US:CA": 1}
-    assert accepted["source_id"].to_pylist() == ["SHOP:CA"]
-    assert not closed.num_rows and us_refused == {"market_mismatch:CA:US": 1, "no_session": 1}
-
-
-@pytest.mark.proves("data_layer.proposed_observations_map_without_admission")
-def test_date_only_availability_keeps_distinct_revisions_and_canonical_values() -> None:
-    """A date-only observation does not enter the day early or erase its earlier version."""
-    price = PRICE | {"public_basis": "source_date", "public_at": "2026-07-23"}
-    altered = price | {
-        "close": 321.8,
-        "revision": "2026-07-25",
-        "fetched_at": "2026-07-25T14:00:00Z",
-    }
-    alias = {f"source_{column}": value for column, value in price.items()} | {
-        "source_provider": "second source",
-        "source_source_id": "AAPL:US",
-    }
-    mapping = "zone: America/New_York\n" + PRICE_MAP
-    altered_map = "zone: America/New_York\nunit: currency_per_share\ncolumns:\n" + "".join(
-        f"  {column}: source_{column}\n" for column in price
-    )
-    with storage.memory() as connection:
-        rows, refused = observation_forms.mapped_rows(
-            connection, "external_price", mapping, [price, altered], sessions=US_JULY_23
-        )
-        other, other_refused = observation_forms.mapped_rows(
-            connection, "external_price", altered_map, [alias], sessions=US_JULY_23
-        )
-        early = price | {"fetched_at": "2026-07-23T17:00:00-04:00"}
-        seen, early_refused = observation_forms.mapped_rows(
-            connection, "external_price", mapping, [early], sessions=US_JULY_23
-        )
-    assert refused == other_refused == {}
-    assert rows["close"].to_pylist() == [321.66, 321.8]
-    assert rows["revision"].to_pylist() == ["2026-07-24", "2026-07-25"]
-    assert rows["public_at"].to_pylist()[0] == datetime(2026, 7, 24, 4, tzinfo=UTC)
-    assert rows["public_basis"].to_pylist() == ["source_date", "source_date"]
-    assert early_refused == {}
-    assert seen["public_at"].to_pylist() == [datetime(2026, 7, 23, 21, tzinfo=UTC)]
-    assert seen["public_basis"].to_pylist() == ["first_seen"]
-    declared = world_tables.proposed("external_price").declared
-    assert declared is not None
-    shared = [name for name, column in declared.columns.items() if column.compared]
-    assert rows.select(shared).slice(0, 1).equals(other.select(shared))
+@pytest.mark.proves("data_layer.an_observation_stands_only_in_its_kinds_form")
+def test_a_form_takes_no_column_it_does_not_have_and_no_days_it_was_not_given() -> None:
+    """A slip in a name is a fault of whoever hands the rows, never a value lost in silence."""
+    with pytest.raises(ValueError, match="external_price has no column clse"):
+        _checked(PRICE | {"clse": 1.0})
+    with pytest.raises(ValueError, match="market_sessions_required"):
+        _checked(PRICE, sessions=None)
 
 
 def _at(day: int, hour: int = 12) -> datetime:

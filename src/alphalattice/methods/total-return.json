@@ -6,8 +6,8 @@
   "zh": "总收益率"
  },
  "question": {
-  "en": "What did a dollar put in come to?",
-  "zh": "投入一元，现在值多少？"
+  "en": "How much did a dollar grow or decline over the period?",
+  "zh": "期初投入一元，到期末增值或减少了多少？"
  },
  "asks": {
   "en": [
@@ -23,52 +23,52 @@
   ]
  },
  "gives": {
-  "en": "What a dollar put in came to, less the dollar.",
-  "zh": "期初投入一元，期末的增值比例。"
+  "en": "The percentage change in value over the holding period, including dividends.",
+  "zh": "计入分红后，持有期内价值变动的比例。"
  },
  "how": {
-  "en": "The last value over the first, less one. Each dividend is put back in on the day it was paid, and splits are taken out. Beside it the same by the price alone.",
-  "zh": "期末价值除以期初价值再减一；分红于除息日再投资，并剔除拆股影响。另列仅按价格计算的结果。"
+  "en": "Divide the ending value by the starting value and subtract one. The calculation reinvests dividends on the ex-dividend date and adjusts for stock splits. The price return is shown separately.",
+  "zh": "期末价值除以期初价值再减一。分红在除息日再投资，计算时剔除拆股影响。另列仅按价格计算的收益率。"
  },
  "numbers": {},
  "ours": {
-  "en": "Plain arithmetic; no paper is claimed.",
-  "zh": "基础算术，不引用论文。"
+  "en": "The calculation uses basic arithmetic. No specific paper is cited.",
+  "zh": "采用基本算术公式，未引用特定论文。"
  },
  "why": {
-  "en": "It is what a holder really had.",
-  "zh": "反映持有人的实际所得。"
+  "en": "It counts dividends as well as price, before taxes and costs.",
+  "zh": "同时计入分红与价格变动，未扣税费。"
  },
  "aside": {
-  "en": "The price alone, which leaves dividends out.",
-  "zh": "仅看价格，会遗漏分红。"
+  "en": "Price return alone excludes dividends.",
+  "zh": "只看价格收益率会漏掉分红。"
  },
  "assumes": {
-  "en": "Dividends could be put back in at that day's price, at no cost and no tax.",
-  "zh": "分红可按当日价格再投资，不计税费。"
+  "en": "Dividends can be reinvested at that day’s price without taxes or fees.",
+  "zh": "假定分红可按当日价格再投资，不计税费。"
  },
  "fails": {
   "when": {
-   "en": "A strategy's return beside a share's: only one of them has paid its costs.",
-   "zh": "将策略收益与个股收益直接对比：只有前者扣除了交易成本。"
+   "en": "A direct comparison with a stock can mislead because only the strategy return includes trading costs.",
+   "zh": "直接比较策略和个股的收益率时，只有策略收益率扣除了交易成本。"
   },
   "seen": {
-   "en": "The answer names the costs a strategy bears.",
-   "zh": "回答中会注明策略所承担的成本。"
+   "en": "Check the trading costs listed for the strategy.",
+   "zh": "查看结果列出的策略交易成本。"
   },
   "then": {
-   "en": "Compare two strategies at the same costs.",
-   "zh": "在相同成本下比较两个策略。"
+   "en": "Compare strategies under the same cost assumptions.",
+   "zh": "在相同的成本假设下比较两个策略。"
   }
  },
  "needs": {
-  "en": "Two sessions with a price.",
-  "zh": "两个有价格的交易日。"
+  "en": "Prices for at least two trading sessions.",
+  "zh": "至少需要两个交易日的价格。"
  },
  "example": {
   "given": {
-   "en": "A share goes from 100 to 104 and pays a dividend of 1 on the way.",
-   "zh": "某股票从 100 涨到 104，其间派息 1。"
+   "en": "A stock rises from 100 to 104 and pays a dividend of 1 during the period.",
+   "zh": "某只股票的价格从 100 涨到 104，期间每股分红 1。"
   },
   "run": [
    "price, dividend = [100, 102, 104], [0, 1, 0]",
@@ -83,15 +83,15 @@
    "4.00%"
   ],
   "means": {
-   "en": "A dollar put in returned 5.02%; the price alone says 4.00%.",
-   "zh": "投入资金的总收益率为 5.02%；仅看价格为 4.00%。"
+   "en": "Total return was 5.02% with dividends reinvested. The price return was 4.00%.",
+   "zh": "分红再投资后的总收益率为 5.02%，价格收益率为 4.00%。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "Worked by hand on a made-up path.",
-    "zh": "以构造的价格序列手工核对。"
+    "en": "A manual calculation on a simulated price path checks the result.",
+    "zh": "用模拟价格序列手工复算。"
    },
    "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
   }

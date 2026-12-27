@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from threading import Event, Lock, Thread, get_ident
 from types import SimpleNamespace
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
+from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -1607,6 +1609,23 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
     monkeypatch.setattr(
         contracts, "canonical_hash", lambda value: hashed.append(value) or canonical_hash(value)
     )
+    proofs, execute = [], adapter.execute_stage
+
+    def prove() -> None:
+        """The last stage seals a document that the end of its Task reads again."""
+        scoped_payload_digest({"rows": [1]}, "content_hash", "", digest=counted)
+
+    def counted(value: object) -> str:
+        proofs.append(value)
+        return canonical_hash(value)
+
+    def execute_stage(**asked: Any) -> StageExecutionResult:
+        if asked["work_item"].stage_id == "publish_result":
+            prove()
+        return execute(**asked)
+
+    monkeypatch.setattr(adapter, "execute_stage", execute_stage)
+    monkeypatch.setattr(registry, "ending", lambda _ids: (prove(), lambda: None)[1])
     try:
         completed = runner.run_next()
     finally:
@@ -1614,6 +1633,7 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
     large = [value for value in hashed if len(json.dumps(value)) > 32_768]
     assert large
     assert not [value for i, value in enumerate(large) if value in large[:i]], "hashed twice"
+    assert len(proofs) == 1  # its end hashes nothing its last stage proved
     assert completed is not None and completed.lifecycle is TaskLifecycle.SUCCEEDED
     assert adapter.executed == ["resolve_inputs", "publish_result"]
     # The work board is the one record of progress: no graph checkpoint store is written (W10).

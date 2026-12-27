@@ -129,17 +129,13 @@ def execute(
             if isinstance(selector, TryoutSelector):
                 if request.task_id is None:
                     return refused("agent_bundle.analyst_task_required")
-                offered = selector.analyst_request(
+                directory = selector.analyst_directory(
                     operations.workspace_session.workspace, request.task_id
                 )
-                directory = offered["bundle_directory"]
                 if bundle_directory_key(request.bundle_directory) != bundle_directory_key(
-                    directory
+                    str(directory)
                 ):
-                    return {
-                        **refused("tryout.analyst_directory_not_offered"),
-                        "next_requests": {"analyst_bundle": offered},
-                    }
+                    return refused("tryout.analyst_directory_not_offered")
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
@@ -333,7 +329,7 @@ def execute(
                 if holder is not None:
                     return {
                         **refused("road.update_held"),
-                        "next_requests": {"holding_road": holder.run_request()},
+                        "next_requests": operations.review.review_offer(selector),
                     }
             outcome = operations.review.refresh_evidence(
                 dispatcher=operations.dispatcher,
@@ -363,12 +359,14 @@ def execute(
                 body["next_requests"] = {
                     **(outcome.next_requests or {}),
                     **(packets or carried),
+                    **operations.review.review_offer(chosen),
                 }
             return _of_its_day(operations, book, body)
         case "EVIDENCE_PREVIEW":
             try:
-                preview = operations.review.preview_evidence(selector, caller=caller)
-                return _of_its_day(operations, book, preview)
+                return operations.review.preview_evidence(
+                    selector, caller=caller, name_day=ROAD_STEP.get() is None
+                )
             except DataError as error:
                 if error.failure.code != "data_layer.knowledge_snapshot_missing":
                     raise

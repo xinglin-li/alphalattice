@@ -240,11 +240,14 @@ def test_a_source_runs_in_its_child_and_each_wrong_reach_ends_it_by_name(
         monkeypatch.setattr(httpx, "HTTPTransport", lambda **_: transport)
         brought = bring()
         rows = brought.table.to_pylist()
-        assert [(row["day"], row["close"], row["unfinished"]) for row in rows] == [
-            (date(2024, 1, 4), 100.0, False),
-            (date(2024, 1, 5), 50.5, True),
+        assert [(row["day"], row["close"]) for row in rows] == [
+            (date(2024, 1, 4), 100.0),
+            (date(2024, 1, 5), 50.5),
         ]
-        assert rows[0]["public"] == date(2024, 1, 4)
+        [bar] = brought.filled.tables["external_price"].to_pylist()
+        assert (bar["date"], bar["public_at"]) == (date(2024, 1, 4), NOW.replace(day=4, hour=21))
+        assert {one["why"] for one in brought.filled.refused} == {"public_after_read"}
+        assert not brought.filled.faults()  # a day still open is no fault of the source's
         assert brought.run.requests == (3 if names == ["TOGETHER"] else 1)
         assert KEY not in json.dumps(kept)
     assert not any((tmp_path / "staging/plugin-runs").iterdir())
@@ -391,7 +394,8 @@ def test_a_new_source_is_verified_recorded_enabled_and_run(
     assert len(checked) == 1 and checked[0][0].idempotency_key == receipt.idempotency_key
     held = history.kept_file_workspace(workspace)
     assert held is not None
-    body = history.read_kept_file(held, brought["file"])
+    [table] = brought["kept"]
+    body = history.read_kept_file(held, table["file"])
     assert body is not None
     rows = source_child.read_rows(body).to_pylist()
     [kept] = registry.brought()
@@ -405,10 +409,14 @@ def test_a_new_source_is_verified_recorded_enabled_and_run(
         (5.33, None, 5.31),
     )
     assert "for_looking_only" not in brought
-    assert [(row["value"], row["public"]) for row in rows[:2]] == [
-        (5.33, date(2024, 2, 1)),
-        (None, date(2024, 3, 1)),
+    assert (table["kind"], brought["without_value"]) == ("macro_release", 1)
+    assert [(row["actual"], row["unit"], row["public_at"]) for row in rows] == [
+        (5.33, "percent", datetime(2024, 2, 2, 12, tzinfo=UTC)),  # its day over everywhere
+        (5.31, "percent", datetime(2024, 4, 2, 12, tzinfo=UTC)),
     ]
+    [listed] = registry.kept_tables()
+    whose = {"kind": "series", "source": "rates", "whose": "api.example.com"}
+    assert listed == whose | {"through": "2024-03-01"}
     assert (kept["fingerprint"], kept["files"], kept["kept_up"]) == (fingerprint, 1, True)
     assert stale["last_brought"] == brought["brought_at"][:10]
     assert stale["not_kept_up_since"] >= stale["last_brought"]

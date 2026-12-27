@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date
@@ -12,12 +13,25 @@ from typing import Any
 import httpx
 import pytest
 
+from alphalattice.control.task_control import source_run
 from alphalattice.control.task_control.plugin_staging import StagingRefused
 from alphalattice.control.task_control.source_child import Get, RowsInvalid, rows_table
-from alphalattice.control.task_control.source_run import Answered, Live, Recorded, SourceRun, Spent
+from alphalattice.control.task_control.source_run import (
+    Answered,
+    Live,
+    OwnFile,
+    Recorded,
+    SourceRun,
+    Spent,
+)
 from alphalattice.kernel.config import Secret
 from alphalattice.kernel.egress import SentKey
-from alphalattice.protocols.plugin_contract.data_source import ASKS_LIBRARY, DataSource, Limits
+from alphalattice.protocols.plugin_contract.data_source import (
+    ASKS_FILE,
+    ASKS_LIBRARY,
+    DataSource,
+    Limits,
+)
 
 TEST_SOURCE = "src/alphalattice/control/task_control/source_run.py"
 KEY = "s3cret/key+1"
@@ -287,7 +301,7 @@ def test_every_page_is_asked_once_and_counted(tmp_path: Path, pages: dict[str, A
         ({"close": float("inf")}, "no number"),
         ({"day": "2024-02-30"}, "no day"),
         ({"name": ""}, "no name"),
-        ({"adjusted": 1.0}, "adjusted"),
+        ({"vwap": 9.5}, None),
         (None, "not a list of rows"),
     ],
     ids=[
@@ -298,7 +312,7 @@ def test_every_page_is_asked_once_and_counted(tmp_path: Path, pages: dict[str, A
         "infinite",
         "no-such-day",
         "no-name",
-        "another-column",
+        "one-beside",
         "no-rows",
     ],
 )
@@ -317,7 +331,8 @@ def test_rows_are_typed_and_none_is_changed(
         return
     [read] = rows_table(given, source, "prices").to_pylist()
     assert (read["day"], read["close"], read["split"]) == (date(2024, 1, 2), 10.25, None)
-    assert read["volume"] == (None if change else 10.25)
+    assert read["volume"] == (None if "volume" in (change or {}) else 10.25)
+    assert read["beside"] == ('{"vwap": 9.5}' if "vwap" in (change or {}) else None)
 
 
 @pytest.mark.proves("task_control.a_library_spends_the_runs_own_count")
@@ -362,3 +377,34 @@ def test_a_librarys_call_costs_the_run_what_its_gate_counted(tmp_path: Path) -> 
     run = SourceRun(source, tmp_path, _Asked(spent), spent=spent)
     assert run.answer({"url": ASKS_LIBRARY, "query": {"call": "{}"}})["file"]
     assert (run.requests, run.received) == (1, 20)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows signs in to a share by its name")
+@pytest.mark.proves("task_control.a_source_is_ended_by_name_at_its_own_limits")
+@pytest.mark.parametrize(
+    "way",
+    [
+        r"\\server\share\mine.csv",
+        "//server/share/mine.csv",
+        r"\\?\UNC\server\share\mine.csv",
+        r"Z:\mine.csv",
+        r"D:\linked\mine.csv",
+    ],
+    ids=["a-share", "with-slashes", "its-long-name", "a-drive-that-is-one", "a-link-to-one"],
+)
+def test_a_file_whose_way_leaves_this_machine_is_refused_and_never_opened(
+    monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    """A folder of this machine's own that is a link is followed by its name alone."""
+    linked = Path(r"D:\linked")
+    looked: list[Path] = []
+    monkeypatch.setattr(source_run, "drive_kind", lambda drive: 4 if drive == "Z:" else 3)
+    monkeypatch.setattr(Path, "is_symlink", lambda one: looked.append(one) or one == linked)
+    monkeypatch.setattr(Path, "is_junction", lambda _: False)
+    monkeypatch.setattr(Path, "readlink", lambda _: Path(r"\\?\UNC\server\share"))
+    monkeypatch.setattr(Path, "open", lambda *_: pytest.fail("the file was opened"))
+
+    with pytest.raises(StagingRefused, match="another machine"), OwnFile(way).ask(ASKS_FILE):
+        pass
+
+    assert not any("server" in str(one) for one in looked)

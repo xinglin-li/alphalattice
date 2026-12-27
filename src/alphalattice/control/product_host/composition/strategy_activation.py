@@ -2054,6 +2054,19 @@ class StrategyActivation:
             else self.read_review(UUID(str(task))),
         }
 
+    def active_review_book(self, result_hash: str) -> tuple[str, str] | None:
+        """The ACTIVE strategy and exact book Task the review road can take."""
+        for package in self.running():
+            state = self._state(package)
+            task = state.get("book_task_id")
+            if (
+                state["status"] == "ACTIVE"
+                and isinstance(task, str)
+                and self.book_result_hash(UUID(task)) == result_hash
+            ):
+                return package, task
+        return None
+
     def activated_before(self, package_id: str) -> bool:
         """Whether an activation of one of the package's books reached its bind, stopped since or
         not. Its checkpoint is published just before the bind, so one that could not write its

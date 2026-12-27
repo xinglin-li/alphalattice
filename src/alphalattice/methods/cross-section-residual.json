@@ -2,12 +2,12 @@
  "id": "cross-section-residual",
  "version": 1,
  "name": {
-  "en": "With an industry or a measure taken out",
-  "zh": "横截面中性化"
+  "en": "Cross-sectional residuals",
+  "zh": "截面中性化"
  },
  "question": {
-  "en": "What is left once the industry is taken out?",
-  "zh": "剔除行业之后还剩什么？"
+  "en": "How much of the score remains after accounting for industry?",
+  "zh": "剔除行业影响后，得分还剩多少？"
  },
  "asks": {
   "en": [
@@ -22,56 +22,56 @@
   ]
  },
  "gives": {
-  "en": "What is left of a score once an obvious cause is taken out.",
-  "zh": "剔除行业等明显因素后剩余的部分。"
+  "en": "The part of each score that the specified variables do not explain.",
+  "zh": "各项得分中无法由指定变量解释的部分。"
  },
  "how": {
-  "en": "On each day by itself, least squares of the column on the groups and the numbers named; what is left takes its place.",
-  "zh": "每个交易日单独做横截面回归，剔除指定的分组与数值变量，保留残差。"
+  "en": "Fit a separate least-squares regression across stocks each day. Use the specified groups and numerical variables as predictors and keep the residuals.",
+  "zh": "每天在股票截面上单独做最小二乘回归。用指定的分组和数值变量解释得分，保留残差。"
  },
  "numbers": {},
  "ours": {
-  "en": "A regression a day; no test is made of it, so no paper is claimed.",
-  "zh": "逐日回归，不作检验，不引用论文。"
+  "en": "AlphaLattice fits one regression per day without testing significance. No specific paper is cited.",
+  "zh": "逐日回归，不做显著性检验，未引用特定论文。"
  },
  "library": [
   "numpy.linalg.lstsq"
  ],
  "why": {
-  "en": "It leaves the part its obvious cause does not give.",
-  "zh": "保留明显因素无法解释的部分。"
+  "en": "The residual isolates variation outside the fitted effects.",
+  "zh": "残差保留模型无法解释的差异。"
  },
  "aside": {
-  "en": "One regression over all days.",
-  "zh": "对全部交易日合并回归。"
+  "en": "A single regression pooling all sessions.",
+  "zh": "合并全部交易日做一次回归。"
  },
  "assumes": {
-  "en": "The cause works by a straight line on that day.",
-  "zh": "该因素在当日以线性方式起作用。"
+  "en": "The specified effects enter linearly within each day.",
+  "zh": "假定当日得分与各解释变量之间为线性关系。"
  },
  "fails": {
   "when": {
-   "en": "Few names in a group.",
-   "zh": "某一分组中的股票较少。"
+   "en": "Some groups contain few stocks.",
+   "zh": "部分分组的股票较少。"
   },
   "seen": {
-   "en": "Days without a value.",
-   "zh": "部分交易日无结果。"
+   "en": "Some dates have no residuals.",
+   "zh": "部分交易日没有残差结果。"
   },
   "then": {
-   "en": "Sort inside each industry.",
-   "zh": "改在行业内分组。"
+   "en": "Try sorting stocks within each industry.",
+   "zh": "改在各行业内分别对股票分组。"
   }
  },
  "needs": {
-  "en": "Twice as many names as causes on each day.",
-  "zh": "每日股票数不少于变量数的两倍。"
+  "en": "Each session needs at least twice as many stocks as columns in the regression design matrix.",
+  "zh": "每个交易日的有效股票数至少为回归设计矩阵列数的两倍。"
  },
  "checked": [
   {
    "against": {
-    "en": "Nothing of what was taken out is left.",
-    "zh": "核对已剔除因素无残留。"
+    "en": "The check verifies that the fitted component has been removed.",
+    "zh": "核对拟合部分是否已从得分中剔除。"
    },
    "test": "tests/unit/tools/table/test_blocks.py::test_what_is_left_of_a_signal_holds_none_of_what_was_taken_out"
   }

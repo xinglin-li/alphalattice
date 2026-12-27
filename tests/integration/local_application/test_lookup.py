@@ -12,6 +12,7 @@ from uuid import UUID
 
 import pytest
 
+from alphalattice.capabilities.knowledge.methods import method_told
 from alphalattice.interface.local_application import cli, client, example_host, lookup
 from alphalattice.interface.local_application.cli_contract import command_table, flag
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
@@ -719,7 +720,7 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
     api = lookup.answer("What does scipy.stats.spearmanr measure?", cli.needs)["found"][0]
     assert api["method"] == "rank-correlation"
     assert api["assumes"]
-    assert api["needs"].endswith(" names on a day, in the factor test.")
+    assert api["needs"] == method_told("rank-correlation")["needs"]
     assert api["library_reference"]["kind"] == "installed_api"
     assert api["library_reference"]["name"] == "scipy.stats.spearmanr"
     assert api["library_reference"]["excerpt"]
@@ -729,12 +730,9 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
     assert shared["method"] == "cross-section-residual"
     assert shared["library_reference"]["name"] == "numpy.linalg.lstsq"
     assert shared["library_reference"]["excerpt"]
-    assert shared["fails"] == {
-        "when": "Few names in a group.",
-        "seen": "Days without a value.",
-        "then": "Sort inside each industry.",
-    }
-    assert shared["needs"] == "Twice as many names as causes on each day."
+    declared = method_told("cross-section-residual")
+    assert declared["fails"].keys() == {"when", "seen", "then"} and all(declared["fails"].values())
+    assert (shared["fails"], shared["needs"]) == (declared["fails"], declared["needs"])
 
     def read(asked: str) -> list[list[dict[str, Any]]]:
         return [

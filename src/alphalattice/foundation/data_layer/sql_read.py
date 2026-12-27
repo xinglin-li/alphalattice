@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import sql_known, sql_slips
+from alphalattice.foundation.data_layer import source_tables, sql_known, sql_slips
 from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.world_tables import MARKS, SURFACE, VIEWS, declared_views
 from alphalattice.kernel import storage
@@ -49,6 +49,8 @@ _GENERATORS: Final = frozenset({"range", "generate_series", "unnest"})
 """Table functions besides the views' macros a statement may read: they make rows, read none."""
 _ENGINE_READS: Final = ("current_setting", "getvariable", "duckdb_", "pragma_")
 """Scalar functions, by name or prefix, that read the engine's settings or catalog."""
+_BROUGHT: Final[dict[int, list[source_tables.KeptRows]]] = {}
+"""The files of the person's own sources that the session of this process holds."""
 NO_MARKET: Final = "no prices stand here yet; prepare the market's data first, then ask again"
 """What a question to the market is told before any was prepared."""
 _MISSING: Final = re.compile(
@@ -59,7 +61,8 @@ the name is taken, and only when the statement itself holds it."""
 
 
 def lock(session: Any, root: Path, taken: Path | None = None) -> Any:
-    """Turn `session`'s file and network reads off and lock its configuration, once `root`'s log
+    """Make the tables of the person's own sources in `session`, empty until a statement names one
+    (`bring`), turn its file and network reads off and lock its configuration, once `root`'s log
     and catalog are attached; returns it. The catalog's own rows lie in files under `root`'s data
     folder, so that folder stays open to the engine, and the two `take` writes to: `taken` and the
     store's own staging, for a table an agent's blocks begin from. No statement names a file in
@@ -67,9 +70,19 @@ def lock(session: Any, root: Path, taken: Path | None = None) -> Any:
     folders = (root / "data", root / "staging", *(() if taken is None else (taken,)))
     allowed = ", ".join(f"'{sql_path(folder)}/'" for folder in folders)
     session.execute(f"SET allowed_directories = [{allowed}]").complete()
-    for statement in _LOCKED:
-        session.execute(statement).complete()
+    session.execute(";\n".join((*source_tables.made(), *_LOCKED))).complete()
     return session
+
+
+def bring(con: Any, root: Path, kept: Iterable[tuple[str, str, str]] | None) -> None:
+    """Have the tables of the person's own sources hold `kept`, their files now
+    (`source_tables.fill`); None leaves them as they are, for a statement that names none."""
+    if kept is None:
+        return
+    files = [source_tables.KeptRows(*one) for one in kept]
+    source_tables.fill(con, root, files, _BROUGHT.get(id(con), []))
+    _BROUGHT.clear()  # this process has one session at a time
+    _BROUGHT[id(con)] = files
 
 
 def answer(
@@ -98,7 +111,7 @@ def answer(
         "columns": columns,
         "rows": table,
         "truncated": len(found) > rows,
-        "notes": _notes(con, named, waits) + _not_here(con, tree, named),
+        "notes": _notes(con, tree, named, waits) + _not_here(con, tree, named),
     }
 
 
@@ -188,6 +201,8 @@ def take_with_tree(
                     f"No price stands here in these days for {len(missing)} of the companies"
                     f" asked, so the table lacks them: {', '.join(missing)}."
                 )
+            if not rows and not _has_market(con):
+                raise DataError("it would hold no row", code="data_take.empty")
             if not rows:
                 began, ended = storage.first(con.execute("SELECT min(day), max(day) FROM price"))
                 detail = (
@@ -196,7 +211,7 @@ def take_with_tree(
                 )
                 said = "".join(f". {one[:-1]}" for one in lacks)
                 raise DataError(detail + said, code="data_take.empty")
-            notes = _notes(con, named, waits) + lacks
+            notes = _notes(con, tree, named, waits) + lacks
     except duckdb.IOException:
         free = shutil.disk_usage(file.parent).free if file.parent.is_dir() else 0
         raise DataError(
@@ -247,7 +262,9 @@ def table(
             {"name": name, "known": 0 if one.said else None, "hides": list(one.hides)}
             for name, one in zip(told["columns"], marked, strict=True)
         ],
-        "through": storage.first(con.execute("SELECT max(day)::VARCHAR FROM price"))[0],
+        "through": storage.first(con.execute("SELECT max(day)::VARCHAR FROM price"))[0]
+        if _has_market(con)
+        else None,
         "notes": told["notes"],
     }
 
@@ -330,10 +347,99 @@ def _unread(con: Any, statement: str, error: Exception) -> DataError:
     return DataError(said, code="experience.sql_unreadable")
 
 
-def _notes(con: Any, named: Iterable[str], waits: str | None) -> list[str]:
+def _set_apart(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]:
+    """What prices of the person's own sources must be read with: that they are adjusted in two
+    ways or stand in two currencies, or that one source's adjusted prices come from readings that
+    differ, among the sources and symbols the statement asks for by name, or all."""
+    if "source_price" not in named:
+        return []
+    readings = _narrowed(tree)
+    where = " OR ".join(
+        "(" + " AND ".join(f"(len(?) = 0 OR {one} IN (SELECT unnest(?)))" for one in _NARROWS) + ")"
+        for _ in readings
+    )
+    read = con.sql(
+        "SELECT source, prices_are AS way, currency AS money,"
+        " bool_or(corrected AND prices_are <> 'raw') AS moved"
+        f" FROM source_price WHERE prices_are IS NOT NULL AND ({where}) GROUP BY ALL ORDER BY ALL",
+        params=[
+            said for one in readings for column in _NARROWS for said in (one[column], one[column])
+        ],
+    ).to_arrow_table()
+    names = read["source"].to_numpy(zero_copy_only=False).tolist()
+    told = []
+    for column, what in (
+        ("way", "are adjusted differently, and a level or a return of one is not the other's"),
+        ("money", "stand in different currencies"),
+    ):
+        ways: dict[str, list[str]] = {}
+        for way, name in zip(read[column].to_numpy(zero_copy_only=False), names, strict=True):
+            ways.setdefault(str(way), []).append(name)
+        if len(ways) > 1:
+            each = "; ".join(f"{way}: {', '.join(dict.fromkeys(of))}" for way, of in ways.items())
+            told.append(f"These prices {what}: {each}.")
+    if moved := [one for one, did in zip(names, read["moved"].to_numpy(), strict=True) if did]:
+        told.append(
+            f"{', '.join(dict.fromkeys(moved))} changed adjusted prices, a split or a dividend it"
+            " had given before, so its"
+            " days read at different times may not join: run it once for the whole span."
+        )
+    return told
+
+
+_NARROWS: Final = ("source", "symbol")
+
+
+def _narrowed(tree: dict[str, Any]) -> list[dict[str, list[str]]]:
+    """The sources and symbols each reading of `source_price` in a statement is held to: what every
+    row it takes must equal, by that reading's own WHERE. One reading that is held to nothing, or
+    whose rows stand beside another table's, is held to nothing here either."""
+    found, readings = [], 0
+    for node, _ in _scoped(tree, frozenset()):
+        readings += node["type"] == "BASE_TABLE" and node["table_name"].lower() == "source_price"
+        read = node.get("from_table") if node["type"] == "SELECT_NODE" else None
+        if not read or read["type"] != "BASE_TABLE" or read["table_name"].lower() != "source_price":
+            continue
+        name = (read["alias"] or "source_price").lower()
+        must, held = [node["where_clause"]], []
+        while must:
+            one = must.pop()
+            if one and one["type"] == "CONJUNCTION_AND":
+                must += one["children"]
+            elif one:
+                held.append(one)
+        found.append(
+            {
+                column: next(filter(None, (_equals(m, column, name) for m in held)), [])
+                for column in _NARROWS
+            }
+        )
+    everything: dict[str, list[str]] = {column: [] for column in _NARROWS}
+    return found if len(found) == readings else [everything]
+
+
+def _equals(node: Mapping[str, Any], column: str, relation: str) -> list[str]:
+    """The texts one of which a relation's column must be for this condition to hold: `column =`
+    a text or `column IN` texts alone; empty for any other condition."""
+    if node["type"] == "COMPARE_EQUAL":
+        sides = sorted((node["left"], node["right"]), key=lambda one: one["type"] != "COLUMN_REF")
+    else:
+        sides = node["children"] if node["type"] == "COMPARE_IN" else [{}]
+    its = [one.lower() for one in sides[0].get("column_names", ())]
+    texts = [one.get("literal") or {} for one in sides[1:]]
+    if its not in ([column], [relation, column]) or any(
+        one.get("kind") != "STRING" for one in texts
+    ):
+        return []
+    return [one["text"] for one in texts]
+
+
+def _notes(con: Any, tree: dict[str, Any], named: Iterable[str], waits: str | None) -> list[str]:
     """What an answer over `named` must say of itself: that a list is today's, that a newer name or
-    list `waits` to be recorded, and how many rows a day before their correction misses."""
-    waiting = [waits] if waits and not SURFACE["market"].keys().isdisjoint(named) else []
+    list `waits` to be recorded, how many rows a day before their correction misses, and what sets
+    two sources' prices apart."""
+    waiting = _set_apart(con, tree, named)
+    waiting += [waits] if waits and not SURFACE["market"].keys().isdisjoint(named) else []
     declared = {view.name: name for name, view in declared_views().items() if view.name in named}
     if declared:
         corrected = " UNION ALL ".join(
@@ -380,7 +486,7 @@ def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]
 
 
 def _compared(node: Mapping[str, Any]) -> Iterator[str]:
-    """The texts a node of the parse tree compares a column `symbol` with, by `=` or `IN`."""
+    """The texts a node of the parse tree compares a `symbol` with, by `=` or `IN`."""
     if node["type"] == "COMPARE_EQUAL":
         sides = [node.get("left"), node.get("right")]
     elif node["type"] == "COMPARE_IN":
@@ -406,21 +512,20 @@ def described(con: Any, *, waits: str | None = None) -> dict[str, Any]:
     """The register as it stands on this data: each market view with its line, its columns' lines,
     its questions, how many rows it holds and the first and last day they are of; each view of the
     history with its line and the names of its columns."""
-    market = SURFACE["market"]
-    spans = {name: (0, None, None) for name in market}
-    if _has_market(con):
-        with storage.transaction(con):
-            read = con.sql(
-                " UNION ALL ".join(
-                    f"SELECT '{name}', count(*), min({view['days'][0]})::VARCHAR,"
-                    f" max({view['days'][1]})::VARCHAR FROM {name}"
-                    for name, view in market.items()
-                )
-            ).to_arrow_table()
-        names, *held = (column.to_numpy(zero_copy_only=False) for column in read.columns)
-        spans = dict(zip(names, zip(*held, strict=True), strict=True))
+    here = SURFACE["sources"] | (SURFACE["market"] if _has_market(con) else {})
+    with storage.transaction(con):
+        read = con.sql(
+            " UNION ALL ".join(
+                f"SELECT '{name}', count(*), min({view['days'][0]})::VARCHAR,"
+                f" max({view['days'][1]})::VARCHAR FROM {name}"
+                for name, view in here.items()
+            )
+        ).to_arrow_table()
+    names, *held = (column.to_numpy(zero_copy_only=False) for column in read.columns)
+    spans = dict.fromkeys(SURFACE["market"], (0, None, None))
+    spans |= dict(zip(names, zip(*held, strict=True), strict=True))
     return {
-        "market": {
+        part: {
             name: {
                 "line": view["line"],
                 "columns": dict(view["columns"]),
@@ -429,8 +534,10 @@ def described(con: Any, *, waits: str | None = None) -> dict[str, Any]:
                 "last_day": spans[name][2],
                 "asks": [{"question": asked, "statement": said} for asked, said in view["asks"]],
             }
-            for name, view in market.items()
-        },
+            for name, view in SURFACE[part].items()
+        }
+        for part in ("market", "sources")
+    } | {
         "history": {
             name: {"line": view["line"], "columns": ", ".join(view["columns"])}
             for name, view in SURFACE["history"].items()

@@ -670,13 +670,13 @@ def test_history_book_discovery_offers_exact_reads_without_a_full_projection(fie
     EvidenceBookSummary.model_validate(summary)
     assert summary["state"] == "NOT_READ"
     assert summary["verification"] == "METADATA_ONLY_SELECTED_READBACK_VERIFIES_DESCENDANTS"
-    # A date's row names no strategy, so its book offers the Evidence and CRO read, not a review.
-    read = "evidence_state" if book.update_task_id is not None else "review"
-    assert summary["next_requests"][read] == {
+    # The metadata offers the exact book's Evidence and CRO read.
+    assert summary["next_requests"]["evidence_state"] == {
         "operation": "EVIDENCE_CRO",
         **book.request_fields(),
     }
-    assert summary["next_requests"][read] == row["next_requests"][read]
+    row_read = "evidence_state" if book.update_task_id is not None else "review"
+    assert summary["next_requests"]["evidence_state"] == row["next_requests"][row_read]
     assert "evidence_as_of" not in summary and "review_standing" not in summary
 
 

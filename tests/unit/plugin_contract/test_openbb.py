@@ -76,7 +76,7 @@ def test_every_vendor_of_a_standard_model_becomes_the_same_rows() -> None:
     asked = _ask("prices", "KO", "GONE")
     [first], [second] = openbb.fetch(asked, listed), openbb.fetch(asked, under)
     assert first == {"name": "KO", "day": "2026-08-03", **BAR}
-    assert second | {"day": second["day"][:10]} == first
+    assert second | {"day": second["day"][:10]} == first | {"change": 1}
     [call] = under.calls
     given = call["steps"][1]["with"]
     assert given["credentials"] == {"mine_token": "$KEY"} and call["each"] == ["KO", "GONE"]
@@ -103,10 +103,12 @@ def test_a_split_is_one_number_however_a_vendor_tells_it(told: dict[str, Any]) -
     """It stands beside that day's dividend; one outside the days asked is left, and a price that
     tells its own actions reads them the same way."""
     day, long_ago = {"date": "2026-08-04", **told}, {"date": "2001-01-02", **told}
-    paid = {"ex_dividend_date": "2026-08-04", "amount": 0.5}
-    held = {"HistoricalSplits": {"KO": [long_ago, day]}, "HistoricalDividends": {"KO": [paid]}}
+    paid = {"ex_dividend_date": "2026-08-04", "amount": 0.5, "record_date": "2026-08-05"}
+    split = day | {"record_date": "2026-08-03"}
+    held = {"HistoricalSplits": {"KO": [long_ago, split]}, "HistoricalDividends": {"KO": [paid]}}
     row = {"name": "KO", "day": "2026-08-04", "split": 1.5, "dividend": 0.5}
-    assert openbb.fetch(_ask("actions", "KO"), _Library(_model(held))) == [row]
+    beside = {"record_date": "2026-08-03", "next_record_date": "2026-08-05"}
+    assert openbb.fetch(_ask("actions", "KO"), _Library(_model(held))) == [row | beside]
     if "split_ratio" in told:
         bars = [{**day, **BAR, "dividend": 0.5}, {"date": "2026-08-03", **BAR}]
         within = _Library(_model({"EquityHistorical": {"KO": bars}}), actions="with")
@@ -134,17 +136,17 @@ def test_a_shanghai_stocks_ten_for_ten_and_its_cash_are_told_for_one_share() -> 
     """akshare tells a gift for ten shares held; two gifts of one day are one row, and one with no
     day yet, or outside the days asked, is left."""
     bar = {"date": "2026-08-03", **BAR, "turnover": 0.1, "amount": 9.0}
-    gift = {"送股": 2.0, "转增": 3.0, "派息": 10.0, "除权除息日": "2026-08-04"}
+    gift = {"送股": 2.0, "转增": 3.0, "派息": 10.0, "除权除息日": "2026-08-04", "进度": "实施"}
     cash = {"送股": None, "转增": 0.0, "派息": 5.0, "除权除息日": "2026-08-04"}
     gifts = [gift, cash, gift | {"除权除息日": None}, gift | {"除权除息日": "2001-01-02"}]
     held = {"stock_zh_a_hist_tx": {"600519": [bar]}, "stock_history_dividend_detail": {}}
     held["stock_history_dividend_detail"]["600519"] = gifts
     library = _Library(lambda call: held[call["steps"][0]["name"]])
     assert akshare.fetch(_ask("prices", "600519"), library) == [
-        {"name": "600519", "day": "2026-08-03", **BAR}
+        {"name": "600519", "day": "2026-08-03", **BAR, "turnover": 0.1, "amount": 9.0}
     ]
     assert akshare.fetch(_ask("actions", "600519"), library) == [
-        {"name": "600519", "day": "2026-08-04", "split": 1.5, "dividend": 1.5}
+        {"name": "600519", "day": "2026-08-04", "split": 1.5, "dividend": 1.5, "进度": "实施"}
     ]
     asked = library.calls[0]["steps"][0]["with"]
     assert asked == {

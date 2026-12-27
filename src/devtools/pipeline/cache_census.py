@@ -90,6 +90,9 @@ MODULE_STATE = {
     ),
     "src/alphalattice/foundation/data_layer/arrays.py::_unplaced": "bodies awaiting their batch",
     "src/alphalattice/foundation/data_layer/history_runtime.py::_calls": "live CLI calls",
+    "src/alphalattice/foundation/data_layer/sql_read.py::_BROUGHT": (
+        "the kept files the one SQL session of its process holds"
+    ),
     "src/alphalattice/foundation/data_layer/history_runtime.py::_conversations": "last calls",
     "src/alphalattice/foundation/data_layer/history_runtime.py::_open": "the open data root's log",
     "src/alphalattice/foundation/data_layer/history_runtime.py::_catalog_surfaces": (

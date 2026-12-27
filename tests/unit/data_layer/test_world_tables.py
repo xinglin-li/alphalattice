@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -31,48 +32,40 @@ def _refused(*moves: Move) -> str:
     return str(told.value)
 
 
+READ = datetime(2026, 7, 24, 16, tzinfo=UTC)
+NEW_YORK = ZoneInfo("America/New_York")
+
+
 @pytest.mark.parametrize(
-    ("basis", "value", "expected"),
+    ("said", "zone", "expected"),
     [
-        ("source_timestamp", "2026-07-23T16:00:00-04:00", "2026-07-23T20:00:00+00:00"),
-        ("first_seen", None, "2026-07-24T16:00:00+00:00"),
-        ("source_date", "2026-07-23", "time_zone_missing"),
-        ("source_timestamp", "2026-07-23", "time_invalid"),
+        ("2026-07-23T16:00:00-04:00", None, ("2026-07-23T20:00:00+00:00", "source_timestamp")),
+        ("2026-07-23", NEW_YORK, ("2026-07-24T04:00:00+00:00", "source_date")),
+        ("2026-07-23", None, ("2026-07-24T12:00:00+00:00", "source_date")),
+        ("2026-07-24", NEW_YORK, ("2026-07-24T16:00:00+00:00", "first_seen")),
+        ("2026-07-23T16:00:00", None, "time_zone_missing"),
+        ("2026-11-01T01:30", NEW_YORK, ("2026-11-01T06:30:00+00:00", "source_timestamp")),
+        ("2026-03-08T02:30", NEW_YORK, "time_invalid"),
     ],
+    ids=["a-time", "a-day", "no-zone", "not-over", "a-bare-time", "an-hour-twice", "no-such-hour"],
 )
-def test_a_mapped_time_uses_only_its_declared_basis(basis, value, expected) -> None:
-    """An absent clock or zone cannot make an observation public early."""
-    row = {
-        "fetched_at": "2026-07-24T16:00:00Z",
-        "public_at": value,
-        "public_basis": basis,
-    }
-    if expected.startswith("time_"):
+def test_a_value_is_public_no_earlier_than_its_source_proves(
+    said: str, zone: ZoneInfo | None, expected: object
+) -> None:
+    """A day with no zone has ended once it has ended everywhere; an hour with none is refused,
+    and one that a clock's change gives twice is the later."""
+    if isinstance(expected, str):
         with pytest.raises(ValueError, match=expected):
-            observation_forms._public(row, None)
-    else:
-        observation_forms._public(row, None)
-        assert row["public_at"] == expected
+            observation_forms.public_from(said, READ, zone)
+        return
+    at, basis = observation_forms.public_from(said, READ, zone)
+    assert (at.isoformat(), basis) == expected
 
 
-def test_a_source_time_at_a_clock_change_never_uses_an_earlier_or_missing_hour() -> None:
-    """The described time survives fall-back ambiguity and refuses a spring-forward gap."""
-    zone = ZoneInfo("America/New_York")
-    assert observation_forms._moment("2026-11-01T01:30", zone) == "2026-11-01T06:30:00+00:00"
-    with pytest.raises(ValueError, match="time_invalid"):
-        observation_forms._moment("2026-03-08T02:30", zone)
-
-
-def test_a_map_names_columns_and_defaults_but_cannot_give_itself_a_source() -> None:
-    """A source cannot add an output column or supply an extra transformation."""
-    declared = read("tides.yaml", TIDES).declared
-    assert declared is not None
-    mapping = "columns: {port: PORT}\nunit: metres\n"
-    assert observation_forms._map(mapping, declared) == ({"port": "PORT"}, "metres", None)
-    with pytest.raises(ValueError, match="only its columns"):
-        observation_forms._map(mapping + "source: SEA\n", declared)
-    with pytest.raises(ValueError, match="the form's columns"):
-        observation_forms._map("columns: {country: COUNTRY}", declared)
+def test_a_name_two_markets_share_is_two_subjects() -> None:
+    """The same name of one market is one subject, whichever source gives it."""
+    ids = [observation_forms.subject_of(market, "ABC") for market in ("XNYS", "XLON", "XNYS")]
+    assert ids[0] == ids[2] != ids[1]
 
 
 def _held(text: str = TIDES) -> dict[str, tuple[str, bool]]:

@@ -2,12 +2,12 @@
  "id": "maximum-drawdown",
  "version": 1,
  "name": {
-  "en": "Deepest fall (maximum drawdown)",
+  "en": "Maximum drawdown",
   "zh": "最大回撤"
  },
  "question": {
-  "en": "What was its deepest fall?",
-  "zh": "最多跌过多少？"
+  "en": "How far did the value fall from its peak?",
+  "zh": "从高点到随后的低点，最大跌幅是多少？"
  },
  "asks": {
   "en": [
@@ -23,65 +23,65 @@
   ]
  },
  "gives": {
-  "en": "The largest loss from a high to a later low in those days.",
+  "en": "The largest decline from a peak to a later low during the period.",
   "zh": "区间内从高点到其后低点的最大跌幅。"
  },
  "how": {
-  "en": "Each day's value over the highest value until then, less one; the lowest of these.",
-  "zh": "每日价值除以此前最高价值再减一，取其中最低值。"
+  "en": "Divide each day’s value by the highest value reached so far and subtract one. Take the lowest result.",
+  "zh": "用每天的价值除以截至当天的最高值，再减一。取各日结果中的最小值。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Deepest fall",
+    "en": "Maximum drawdown",
     "zh": "最大回撤"
    },
    "tex": "\\min_t \\left( \\frac{V_t}{\\max_{s \\le t} V_s} - 1 \\right)",
    "where": {
-    "en": "Vₜ is what a dollar put in at the start is worth on day t.",
+    "en": "Vₜ is the value on day t of one dollar invested at the start.",
     "zh": "Vₜ 为期初投入一元在第 t 日的价值。"
    }
   }
  ],
  "numbers": {},
  "ours": {
-  "en": "A standard measure; no paper is claimed.",
-  "zh": "通用指标，不引用论文。"
+  "en": "This is a standard measure. No specific paper is cited.",
+  "zh": "采用通用指标，未引用特定论文。"
  },
  "why": {
-  "en": "It is the loss a holder would have sat through.",
-  "zh": "反映持有期间可能承受的最大账面亏损。"
+  "en": "Drawdown measures the largest decline a holder experienced during the period.",
+  "zh": "衡量持有期内从高点算起的最大账面损失。"
  },
  "aside": {
-  "en": "The volatility, which counts a rise as much as a fall.",
-  "zh": "波动率：上涨与下跌同等计入。"
+  "en": "Volatility gives equal weight to upward and downward moves.",
+  "zh": "波动率同等计入上涨和下跌。"
  },
  "assumes": {
-  "en": "The days read hold a bad time.",
-  "zh": "所选区间包含市场下跌阶段。"
+  "en": "The period includes a market decline.",
+  "zh": "样本期包含市场下跌阶段。"
  },
  "fails": {
   "when": {
-   "en": "A short or a calm span: the worst so far is not the worst there is.",
-   "zh": "区间较短或行情平稳：已发生的最大回撤并非上限。"
+   "en": "A short or calm period can understate risk. Future drawdowns may be larger.",
+   "zh": "区间过短或行情平稳时，历史最大回撤可能低估风险。今后的回撤可能更大。"
   },
   "seen": {
-   "en": "The days it was read over stand beside it.",
-   "zh": "旁列其统计区间。"
+   "en": "Check the dates covered by the calculation.",
+   "zh": "核对计算所覆盖的日期。"
   },
   "then": {
-   "en": "The past falls of the whole book, in Risk analysis.",
-   "zh": "参考风险分析中的历史下跌情景。"
+   "en": "Review the portfolio’s historical decline scenarios in the risk analysis.",
+   "zh": "查看组合风险分析中的历史下跌情景。"
   }
  },
  "needs": {
-  "en": "Two sessions with a price.",
-  "zh": "两个有价格的交易日。"
+  "en": "Prices for at least two trading sessions.",
+  "zh": "至少需要两个交易日的价格。"
  },
  "example": {
   "given": {
-   "en": "A dollar comes to 1.00, 1.20, 0.90, 1.10 and 1.30.",
-   "zh": "一元投入依次变为 1.00、1.20、0.90、1.10、1.30。"
+   "en": "A dollar invested at the start takes successive values of 1.00, 1.20, 0.90, 1.10 and 1.30.",
+   "zh": "期初投入一元，价值依次为 1.00、1.20、0.90、1.10 和 1.30。"
   },
   "run": [
    "import numpy as np",
@@ -94,15 +94,15 @@
    "-25.0%"
   ],
   "means": {
-   "en": "The deepest fall is -25.0%, from 1.20 to 0.90, although the span ended higher.",
-   "zh": "最大回撤为 -25.0%，即从 1.20 到 0.90，尽管期末创出新高。"
+   "en": "The decline from 1.20 to 0.90 gives a maximum drawdown of -25.0%. The final value still reaches a new high.",
+   "zh": "从 1.20 跌至 0.90，最大回撤为 -25.0%。期末价值仍创出新高。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "Worked by hand on a made-up path.",
-    "zh": "以构造的价格序列手工核对。"
+    "en": "A manual calculation on a simulated price path checks the result.",
+    "zh": "用模拟价格序列手工复算。"
    },
    "test": "tests/unit/tools/compare/test_work.py::test_a_session_one_has_no_price_on_leaves_its_return_and_its_fall_of_the_others"
   }

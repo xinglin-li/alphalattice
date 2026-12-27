@@ -1174,6 +1174,9 @@ class TaskControlRunner:
                 digests,
                 run=self._verified_run,
             )
+            if final and context.digests is not None:
+                # The Task's end reads back what its last stage proved, and hashes none of it again.
+                context.digests.update(digests)
         finally:
             digests.close()
         if isinstance(verified, StageExecutionResult) and (

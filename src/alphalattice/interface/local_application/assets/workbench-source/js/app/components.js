@@ -2405,7 +2405,7 @@ const CODE_LINES = {
     'REQUIRED_BASELINE_MISSING':'evidence.baseline_missing.explained',
     'alternative_evidence.sec_response_too_large':'evidence.oversize.explained',
     'alternative_evidence.task_failed':'The preparation Task failed and its owner recorded the code; Tasks holds the recovery actions.',
-    'REFUSED_MODEL_AUTHORITY_NOT_ADMITTED':'The product runs no model of its own: an agent answers the Analyst\'s packet and the CRO\'s dossier through its bundle. Saved evidence and reviews stay readable.', // no model of the product's own since AG2
+    'REFUSED_MODEL_AUTHORITY_NOT_ADMITTED':'evidence_review.model_authority_general.detail', // no model of the product's own since AG2
     'REFUSED_NO_ADMITTED_EVIDENCE_RUNTIME':'No evidence runtime is admitted, so there is nothing to prepare sources with.',
     'alternative_evidence.external_analysis_binding_changed':'The answer was bound to a different packet: the prepared Task or its packet changed since the answer was written. Read the packet again and answer that one; nothing was recorded.',
     'unknown_span_reference':'A cited span handle is not among the packet\'s admitted passages. Only listed span handles may be cited; nothing was recorded.',

@@ -1,21 +1,35 @@
-"""Map and check rows against a proposed form without admitting or storing them."""
+"""Check what a source brought against the one form of its kind, without admitting it to the lake.
+
+A form is a declaration (`schema/tables/proposed`): its columns, its key and what a row must
+satisfy. Whoever brings the rows hands them under the form's column names; here each is typed, held
+to those rules and either stands or is refused by its row, its rule and the columns the rule reads.
+"""
 
 from __future__ import annotations
 
-import json
-from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any
-from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from uuid import NAMESPACE_URL, UUID, uuid5
+from zoneinfo import ZoneInfo
 
 from alphalattice.foundation.data_layer.world_tables import Declared, WorldTable, proposed
-from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
 if TYPE_CHECKING:
     import pyarrow as pa
+
+SUBJECTS: Final = uuid5(NAMESPACE_URL, "alphalattice:observation:subject")
+"""The namespace of the ids a form's subjects have here."""
+_EVERYWHERE: Final = "Etc/GMT+12"
+"""The last place on earth where a day ends: what a day with no zone is taken to end by."""
+
+
+def subject_of(where: str, name: str) -> UUID:
+    """The id of what a source calls `name`: the same for every source of one market (`where`),
+    another for the same name in another market, or in a source with no market."""
+    return uuid5(SUBJECTS, f"{where}/{name}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,7 +37,15 @@ class MarketSessions:
     """The authoritative sessions of one named market."""
 
     market: str
-    days: frozenset[date]
+    days: Collection[date]
+
+
+class Refused(NamedTuple):
+    """A row that may not stand: its place among those handed in, the rule and what it reads."""
+
+    row: int
+    why: str
+    columns: tuple[str, ...]
 
 
 def _in_zone(value: datetime, zone: ZoneInfo | None) -> datetime:
@@ -39,168 +61,134 @@ def _in_zone(value: datetime, zone: ZoneInfo | None) -> datetime:
     return max(valid)
 
 
-def _moment(value: str | None, zone: ZoneInfo | None) -> str:
-    """Read an ISO timestamp with its own zone or the mapping's."""
-    if value is None or ("T" not in value and " " not in value):
-        raise ValueError("time_invalid")
-    try:
-        moment = datetime.fromisoformat(value)
-    except ValueError:
-        raise ValueError("time_invalid") from None
-    return _in_zone(moment, zone).isoformat()
+def public_from(said: str, read_at: datetime, zone: ZoneInfo | None) -> tuple[datetime, str]:
+    """When a value was public, by what its source says of it, and what that rests on.
+
+    Args:
+        said: A day, public once it has ended, or a time.
+        read_at: When it was read: a day that had not ended by then was public at that read.
+        zone: Where the day or the time is. A day with none ends when it has ended everywhere.
+
+    Raises:
+        ValueError: `time_zone_missing` for a time with no zone of its own or given, and
+            `time_invalid` for one that never was.
+    """
+    if len(said) > len("2026-01-01"):
+        return _in_zone(datetime.fromisoformat(said), zone), "source_timestamp"
+    ends = datetime.combine(date.fromisoformat(said) + timedelta(days=1), time())
+    boundary = _in_zone(ends, zone or ZoneInfo(_EVERYWHERE))
+    return (read_at, "first_seen") if read_at < boundary else (boundary, "source_date")
 
 
-def _public(row: dict[str, str | None], zone: ZoneInfo | None) -> None:
-    """Use the date boundary unless the read already proves earlier availability."""
-    fetched = _moment(row["fetched_at"], zone)
-    row["fetched_at"] = fetched
-    value = row["public_at"]
-    match row["public_basis"]:
-        case "first_seen" if value is None:
-            row["public_at"] = row["fetched_at"]
-        case "source_date":
-            try:
-                following = date.fromisoformat(value or "") + timedelta(days=1)
-            except (ValueError, OverflowError):
-                raise ValueError("time_invalid") from None
-            boundary = _in_zone(datetime.combine(following, time()), zone)
-            if datetime.fromisoformat(fetched) < boundary:
-                row["public_at"], row["public_basis"] = fetched, "first_seen"
-            else:
-                row["public_at"] = boundary.isoformat()
-        case "source_timestamp" | "first_seen":
-            row["public_at"] = _moment(value, zone)
-
-
-def _map(text: str, declared: Declared) -> tuple[dict[str, str], str | None, ZoneInfo | None]:
-    """Read column correspondences and their only two optional defaults."""
-    document = load_safe_yaml_document(text)
-    if not isinstance(document, dict) or document.keys() - {"columns", "unit", "zone"}:
-        raise ValueError("A form mapping says only its columns, unit and zone.")
-    columns, unit, zone = document.get("columns"), document.get("unit"), document.get("zone")
-    if (
-        not isinstance(columns, dict)
-        or not columns
-        or columns.keys() - declared.columns.keys()
-        or any(not isinstance(name, str) or not name.strip() for name in columns.values())
-    ):
-        raise ValueError("A form mapping names the form's columns and their source names.")
-    if unit is not None and (not isinstance(unit, str) or not unit.strip()):
-        raise ValueError("A form mapping's unit must be a name.")
-    if zone is not None and not isinstance(zone, str):
-        raise ValueError("A form mapping's zone must be an IANA time zone.")
-    try:
-        return columns, unit, None if zone is None else ZoneInfo(zone)
-    except (ValueError, ZoneInfoNotFoundError):
-        raise ValueError(f"A form mapping's zone is unknown: {zone!r}.") from None
-
-
-def _scalar(value: object) -> str | None:
-    """Keep supplied scalars as text for the declared column's cast."""
-    if value is None:
-        return None
-    if not isinstance(value, (str, int, float, date, UUID)):
-        raise ValueError("value_invalid")
-    return str(value)
-
-
-def _require_columns(available: Collection[str], columns: Mapping[str, str]) -> None:
-    """Name a missing source column and its declared field."""
-    for field, column in columns.items():
-        if column not in available:
-            raise ValueError(f"mapped_column_missing:{column!r}:{field}")
-
-
-def _statement(table: WorldTable, declared: Declared) -> str:
-    """Type the mapped values and apply the same named checks used by declared tables."""
-    names = ", ".join(declared.columns)
-    keys = ", ".join(table.key)
-    raw = ", ".join(
-        f"json_extract_string(value, '$.{name}') AS _{name}" for name in declared.columns
-    )
+def _statements(table: WorldTable, declared: Declared, given: Collection[str]) -> tuple[str, str]:
+    """The typed rows of `supplied`, as they came, and each row that breaks a rule with the first
+    it breaks, its market's first: a row of another market or of a day it was closed is wrong in all
+    the rest."""
+    kinds = {name: column.kind for name, column in declared.columns.items()}
     typed = ", ".join(
-        f"try_cast(_{name} AS {column.kind}) AS {name}" for name, column in declared.columns.items()
+        f"try_cast(g.{name} AS {kind}) AS {name}" if name in given else f"NULL::{kind} AS {name}"
+        for name, kind in kinds.items()
     )
-    invalid = " OR ".join(f"_{name} IS NOT NULL AND {name} IS NULL" for name in declared.columns)
+    invalid = ", ".join(
+        f"CASE WHEN g.{name} IS NOT NULL AND try_cast(g.{name} AS {kinds[name]}) IS NULL"
+        f" THEN '{name}' END"
+        for name in given
+    )
+    day = declared.session_date
+    traded = (
+        "WHEN market IS DISTINCT FROM $market THEN 'market_mismatch'"
+        f" WHEN list_contains($days::DATE[], {day}) IS NOT TRUE THEN 'no_session'"
+        if day
+        else ""
+    )
     refused = " ".join(
         f"WHEN ({condition}) IS NOT TRUE THEN '{word}'"
         for word, condition in declared.words().items()
     )
-    traded = (
-        f"WHEN list_contains(?::DATE[], {declared.session_date}) IS NOT TRUE THEN 'no_session'"
-        if declared.session_date
-        else ""
+    key = (*table.key, "revision")
+    of_key = ", ".join(
+        f"try_cast(g.{name} AS {kinds[name]}) AS {name}" if name in given else f"NULL AS {name}"
+        for name in key
     )
-    return f"""
-        WITH supplied AS (
-            SELECT key::BIGINT AS ordinal, {raw} FROM json_each(?::JSON)
-        ), typed AS (
-            SELECT *, {typed} FROM supplied
+    return (
+        f"SELECT {typed} FROM supplied g",
+        f"""
+        WITH typed AS (
+            SELECT {typed}, row_number() OVER () - 1 AS _row, coalesce({invalid}) AS _wrong
+            FROM supplied g
+        ), judged AS (
+            SELECT _row, _wrong,
+                CASE WHEN _wrong IS NOT NULL THEN 'value_invalid' {traded} {refused} END AS _why
+            FROM typed
+        ), twice AS (
+            SELECT unnest(list(_row)) AS _row
+            FROM (SELECT {of_key}, row_number() OVER () - 1 AS _row FROM supplied g)
+            GROUP BY {", ".join(key)} HAVING count(*) > 1
         )
-        SELECT {names},
-            CASE WHEN {invalid} THEN 'value_invalid'
-                 {refused}
-                 {traded}
-                 WHEN count(*) OVER (PARTITION BY {keys}, revision) > 1 THEN 'key_twice'
-            END AS _refusal
-        FROM typed ORDER BY ordinal
+        SELECT _row, coalesce(_why, 'key_twice') AS _why, _wrong
+        FROM judged LEFT JOIN twice AS t USING (_row)
+        WHERE _why IS NOT NULL OR t._row IS NOT NULL ORDER BY _row
+        """,
+    )
+
+
+def checked_rows(
+    connection: Any, name: str, supplied: pa.Table, *, sessions: MarketSessions | None = None
+) -> tuple[pa.Table, list[Refused]]:
+    """The rows of `supplied` that the form `name` takes, typed and with every column it has, and
+    each one it refuses.
+
+    Args:
+        connection: A DuckDB connection of this process, which only reads the rows.
+        name: The form.
+        supplied: The rows under the form's column names. One the form has and these lack is empty.
+        sessions: The market whose days a form of trading days is held to.
+
+    Raises:
+        ValueError: A column the form does not have, or no sessions for a form that needs them.
     """
-
-
-def mapped_rows(
-    connection: Any,
-    name: str,
-    mapping: str,
-    rows: Iterable[Mapping[str, object]],
-    *,
-    sessions: MarketSessions | None = None,
-) -> tuple[pa.Table, dict[str, int]]:
-    """Return accepted typed rows and counts of refused rows by reason, using a read-only query.
-
-    Source identifiers and dates come from the mapping. A session form takes one market's
-    authoritative days and compares the market on each row before checking its date.
-    Nothing is put in a workspace or a store.
-    """
-    import pyarrow.compute as pc  # lazy: the mapping returns columnar results
+    import pyarrow as pa  # lazy: a run's rows
+    import pyarrow.compute as pc  # lazy: as above
 
     table = proposed(name)
     declared = table.declared
     assert declared is not None
-    columns, unit, zone = _map(mapping, declared)
-    batch = tuple(rows)
-    _require_columns({column for source in batch for column in source}, columns)
-    market = None
-    days = []
+    if unknown := sorted(set(supplied.column_names) - declared.columns.keys()):
+        raise ValueError(f"the form {name} has no column {', '.join(unknown)}")
+    asked: dict[str, Any] = {}
     if declared.session_date:
-        if not isinstance(sessions, MarketSessions) or not sessions.market.strip():
+        if sessions is None:
             raise ValueError("market_sessions_required")
-        market, days = sessions.market, sorted(sessions.days)
-    selected, refused = [], Counter[str]()
-    for source in batch:
-        try:
-            _require_columns(source, columns)
-            row = dict.fromkeys(declared.columns, None) | {
-                field: _scalar(source[column]) for field, column in columns.items()
-            }
-            if "unit" not in columns:
-                row["unit"] = unit
-            if market is not None:
-                supplied_market = row["market"]
-                if not supplied_market or not supplied_market.strip():
-                    raise ValueError("market_missing")
-                if supplied_market != market:
-                    raise ValueError(f"market_mismatch:{supplied_market}:{market}")
-            _public(row, zone)
-        except ValueError as error:
-            refused[str(error)] += 1
-        else:
-            selected.append(row)
-    inputs = [json.dumps(selected)]
-    parameters = [*inputs, days] if declared.session_date else inputs
-    checked = connection.sql(_statement(table, declared), params=parameters).to_arrow_table()
-    reasons = checked["_refusal"]
-    counts = pc.value_counts(reasons)
-    words = counts.field("values").to_numpy(zero_copy_only=False)
-    totals = counts.field("counts").to_numpy()
-    refused.update({word: int(count) for word, count in zip(words, totals, strict=True) if word})
-    return checked.filter(pc.is_null(reasons)).drop_columns(["_refusal"]), dict(refused)
+        asked = {"market": sessions.market, "days": list(sessions.days)}
+    connection.register("supplied", supplied)
+    try:
+        typed, judged = _statements(table, declared, supplied.column_names)
+        wrong = connection.sql(judged, params=asked).to_arrow_table()
+        stands = connection.sql(typed).to_arrow_table()
+    finally:
+        connection.unregister("supplied")
+    rules = declared.words() | {
+        "key_twice": " ".join(table.key),
+        "no_session": declared.session_date or "",
+        "market_mismatch": "market",
+    }
+    refused = [
+        Refused(row, why, (bad,) if bad else _read_by(rules[why], declared))
+        for row, why, bad in zip(
+            *(one.to_numpy(zero_copy_only=False).tolist() for one in wrong.columns), strict=True
+        )
+    ]
+    if refused:
+        out = pc.is_in(pa.arange(0, stands.num_rows), value_set=wrong["_row"].combine_chunks())
+        stands = stands.filter(pc.invert(out))
+    return stands, refused
+
+
+def _read_by(rule: str, declared: Declared) -> tuple[str, ...]:
+    """The form's columns that a rule reads."""
+    return tuple(
+        name for name in dict.fromkeys(re.findall(r"\w+", rule)) if name in declared.columns
+    )
+
+
+__all__ = ["MarketSessions", "Refused", "checked_rows", "public_from", "subject_of"]

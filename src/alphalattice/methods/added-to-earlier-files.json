@@ -2,12 +2,12 @@
  "id": "added-to-earlier-files",
  "version": 1,
  "name": {
-  "en": "What a file adds to earlier ones (spanning test)",
-  "zh": "相对此前各文件的增量（张成检验）"
+  "en": "Incremental lead (spanning test)",
+  "zh": "策略增量（张成检验）"
  },
  "question": {
-  "en": "Is this new, or a mix of what I tried before?",
-  "zh": "这是新的收益来源，还是此前策略的组合？"
+  "en": "Can a fixed mix of earlier strategies explain the new strategy’s lead?",
+  "zh": "此前策略的固定权重组合能解释新策略的超额收益吗？"
  },
  "asks": {
   "en": [
@@ -22,23 +22,23 @@
   ]
  },
  "gives": {
-  "en": "What a file earns a year that no fixed mix of the files judged before it would have earned.",
-  "zh": "该文件的收益中，此前各文件的任何固定组合都无法得到的部分（年化）。"
+  "en": "The part of the strategy’s lead that a fixed mix of earlier strategies cannot explain.",
+  "zh": "此前策略的固定权重组合无法解释的超额收益。"
  },
  "how": {
-  "en": "The file's daily lead is set against those of the files judged before it on the same list, by least squares; the mean of what is left is what it adds, and nothing where what is left does not move from day to day: the file is then a mix of them. Where there are more than one file for every {each} sessions, only the most alike are asked. The error is the block error of what is left, made wider for each file it was set against.",
-  "zh": "以最小二乘法将该文件的日超额收益对同一股票池上此前各文件的日超额收益回归，残差均值即为增量，残差逐日没有波动时视为此前各文件的组合，增量为零；此前文件多于每 {each} 个交易日一个时，仅取最相似者。标准误为残差的区块标准误，并随纳入的文件数放大。"
+  "en": "Use daily leads on the same list. Include at most one earlier strategy per {each} sessions, starting with the strongest correlations in absolute value. Center each series and fit the weights by least squares. Apply those weights to the original daily leads and subtract the result from the new strategy’s lead. The mean difference is the daily contribution. A difference that is constant within rounding error counts as zero contribution. The adjustment to the block standard error grows with the number of strategies included.",
+  "zh": "在同一股票池上，先计算新策略与此前各策略日超额收益的相关系数。按相关系数的绝对值从高到低选取策略，每 {each} 个交易日最多纳入一个。各序列减去各自的均值后，用最小二乘法估计组合权重。将权重用于原始序列，算出组合的日超额收益，再从新策略的日超额收益中扣除。差值的均值就是日均增量。若差值在舍入误差范围内保持不变，增量记为零。纳入的策略越多，区块标准误的上调幅度越大。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "What it adds a day",
+    "en": "Average daily contribution",
     "zh": "日均增量"
    },
    "tex": "a = \\begin{cases} \\bar{d} - \\sum_j \\beta_j \\bar{d}_j & \\lVert e - \\bar{e} \\rVert > \\varepsilon \\lVert d - \\bar{d} \\rVert \\\\ 0 & \\lVert e - \\bar{e} \\rVert \\le \\varepsilon \\lVert d - \\bar{d} \\rVert \\end{cases} \\qquad \\mathrm{se}(a) = \\mathrm{se}_b(e) \\sqrt{\\frac{n}{n - k}}",
    "where": {
-    "en": "d is the file's daily lead and dⱼ that of an earlier file; β comes from least squares over n sessions, e is what is left, the error of e is its block error, and k earlier files were asked. Under ε = {same:g} of the file's own movement, what is left is rounding: the file is a mix of the earlier ones, with or without a fixed amount beside it, and it adds nothing, with no error.",
-    "zh": "d 为该文件的日超额收益，dⱼ 为此前第 j 个文件的日超额收益；β 由 n 个交易日的最小二乘估计得到，e 为残差，其标准误为区块标准误，k 为纳入的此前文件数。残差波动不超过该文件自身波动的 ε = {same:g} 时仅为舍入误差：该文件即此前各文件的组合（可另加固定值），增量与标准误均为零。"
+    "en": "d is the new strategy’s daily lead and dⱼ is the daily lead of earlier strategy j. The fit uses n sessions and k earlier strategies. β gives the least-squares weights. Subtracting the weighted sum of earlier leads from d gives the difference e. The formula uses its block standard error. If the variation in e is at most ε = {same:g} times the variation in d, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.",
+    "zh": "d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收益。用 n 个交易日的数据和 k 个此前的策略，按最小二乘法估计权重 β。e 为新策略与该组合的日超额收益之差，采用区块法估计标准误。若 e 的波动不超过 d 的波动的 ε 倍（ε = {same:g}），则按舍入误差处理。此时两条序列至多相差一个常数，增量和标准误都记为零。"
    }
   }
  ],
@@ -51,46 +51,46 @@
   "harvey21"
  ],
  "ours": {
-  "en": "The error by blocks of days, and that an earlier file counts as nothing on days it does not know.",
-  "zh": "采用区块标准误；此前文件无数据的交易日按零计入。"
+  "en": "AlphaLattice estimates the standard error in blocks of trading days. If an earlier strategy has no data for a day, its lead for that day counts as zero.",
+  "zh": "按交易日区块估计标准误。此前的策略在某个交易日缺少数据时，当日超额收益按零计。"
  },
  "library": [
   "numpy.linalg.lstsq"
  ],
  "why": {
-  "en": "A file joined from the best of many leads by the luck they were chosen for, and by far more errors than a bar for their number asks.",
-  "zh": "由众多尝试中的最优者拼合而成的文件，其领先来自挑选时的偶然，且远超按次数设定的门槛。"
+  "en": "A mix of strategies selected for their past performance can inherit a lead due to chance. Its t statistic can far exceed the cutoff for the number of tries.",
+  "zh": "从多次检验中挑出表现最好的策略再组合，可能保留挑选时的偶然优势。即使领先纯属偶然，组合的 t 值也可能远高于按检验次数调整的临界值。"
  },
  "aside": {
-  "en": "A higher bar for the number of tries, which such a file still passes.",
-  "zh": "进一步提高按次数设定的门槛：此类文件仍会通过。"
+  "en": "Raising the cutoff for the number of tries alone still lets such combinations pass.",
+  "zh": "即使按检验次数提高临界值，这类组合仍能通过检验。"
  },
  "assumes": {
-  "en": "The mix of earlier files is a fixed one over the whole span.",
-  "zh": "此前各文件的组合权重在整个样本期内固定。"
+  "en": "The weights of the earlier strategies stay fixed throughout the sample.",
+  "zh": "整个样本期内，组合中各策略的权重固定。"
  },
  "fails": {
   "when": {
-   "en": "Files tried elsewhere, which it does not know.",
-   "zh": "在其他地方尝试、未被记录的文件。"
+   "en": "The comparison excludes strategies tested elsewhere that have no record here.",
+   "zh": "在其他地方检验过、此处没有记录的策略不会纳入比较。"
   },
   "seen": {
-   "en": "It cannot be seen in the figures.",
-   "zh": "无法从数据中看出。"
+   "en": "The figures alone cannot reveal which strategies are missing.",
+   "zh": "仅凭结果无法判断哪些策略未计入。"
   },
   "then": {
-   "en": "Judge on days that came after the choice.",
-   "zh": "以选定之后的新数据检验。"
+   "en": "Test the strategy on data collected after you chose it.",
+   "zh": "用选定策略之后的新数据再次检验。"
   }
  },
  "needs": {
-  "en": "One file judged before it on the same list, and {each} sessions for each such file.",
-  "zh": "同一股票池上至少有一个此前检验过的文件，且每个文件对应 {each} 个交易日。"
+  "en": "The comparison requires at least one earlier strategy tested on the same list and {each} sessions per strategy included.",
+  "zh": "同一股票池上至少要有一个此前检验过的策略。每纳入一个策略，至少需要 {each} 个交易日。"
  },
  "example": {
   "given": {
-   "en": "A file's daily lead is half of an earlier file's, and a little of its own beside it.",
-   "zh": "某文件的日超额收益为此前某文件的一半，另有少量自身收益。"
+   "en": "The new strategy’s daily lead equals half the daily lead of an earlier strategy plus a small additional amount.",
+   "zh": "新策略每天的超额收益等于原策略当天超额收益的一半，再加上一个较小的数。"
   },
   "run": [
    "import numpy as np",
@@ -104,8 +104,8 @@
    "0.51 0.07 0.02"
   ],
   "means": {
-   "en": "It led by 0.07 points a day, of which 0.02 are its own; the rest the earlier file had shown.",
-   "zh": "日均超额收益为 0.07 个百分点，其中 0.02 为自身增量，其余为此前文件已体现的部分。"
+   "en": "The new strategy led by 0.07 percentage points per day on average. After accounting for the earlier strategy, 0.02 percentage points remained.",
+   "zh": "新策略日均超额收益为 0.07 个百分点。扣除此前策略能解释的部分，日均增量为 0.02 个百分点。"
   }
  },
  "parts": [
@@ -114,15 +114,15 @@
  "checked": [
   {
    "against": {
-    "en": "A file made of lucky ones is not called better, and one with a true edge still is.",
-    "zh": "由偶然领先者拼合的文件不判为领先，具有真实优势的文件仍判为领先。"
+    "en": "The simulation compares pass rates for combinations selected by chance and strategies with a genuine lead.",
+    "zh": "模拟比较偶然领先的策略组合与具有真实优势的策略各自的通过率。"
    },
    "test": "tests/unit/validation/test_spanning.py::test_a_file_made_of_lucky_ones_is_not_better_and_a_true_one_still_is"
   },
   {
    "against": {
-    "en": "An equal mix of three files is found to be theirs, part by part.",
-    "zh": "三个文件的等权组合可逐项还原。"
+    "en": "The test recovers the contribution of each strategy in an equal mix of three.",
+    "zh": "将三个策略等权组合后，检验能还原各自的贡献。"
    },
    "test": "tests/unit/validation/test_spanning.py::test_an_equal_mix_of_three_is_theirs_part_by_part"
   }

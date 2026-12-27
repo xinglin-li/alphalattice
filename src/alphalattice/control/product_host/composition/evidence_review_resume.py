@@ -434,8 +434,7 @@ def resume_offers(
     return {
         name: offer
         for name, offer in app.packet_requests(selector, task_id=resumable[0].task_id).items()
-        if name.startswith("analyst_bundle")
-        and offer.get("evidence_unit_id")
+        if offer.get("evidence_unit_id")
         and states[offer["evidence_unit_id"]]["state"] == "PREPARED"
     }
 

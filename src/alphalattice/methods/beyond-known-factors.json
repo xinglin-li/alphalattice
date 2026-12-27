@@ -2,12 +2,12 @@
  "id": "beyond-known-factors",
  "version": 1,
  "name": {
-  "en": "What it says beyond the factors we have",
+  "en": "What a signal adds beyond known factors",
   "zh": "剔除已知因子后的增量"
  },
  "question": {
-  "en": "Is this signal new, or one we already have?",
-  "zh": "这个信号是新的，还是已有因子的变形？"
+  "en": "Does the score contain information beyond the factors already in the analysis?",
+  "zh": "扣除已有因子能解释的部分后，得分还包含新信息吗？"
  },
  "asks": {
   "en": [
@@ -22,49 +22,49 @@
   ]
  },
  "gives": {
-  "en": "Whether a score is new, or a factor held here by another name.",
-  "zh": "得分是否为新信息，还是已有因子的变形。"
+  "en": "An indication of whether the score adds information or repeats a known factor.",
+  "zh": "判断得分包含新信息，还是重复了已有因子的信息。"
  },
  "how": {
-  "en": "On one day a month, the score's ranks less what a line through all our factors' ranks says of them; what is left is correlated with the return ahead.",
-  "zh": "每月取一个交易日，从得分排名中剔除全部已有因子可解释的部分，再计算剩余部分与此后收益的秩相关。"
+  "en": "On one trading day each month, center the ranks across stocks. Fit score ranks to factor ranks with a small ridge penalty. Take the dot product of the residuals and forward return ranks, then divide by the product of the original centered score and return rank norms.",
+  "zh": "每月选一个交易日，用已有因子排名拟合得分排名。将未解释的部分与后续收益排名相乘求和，按原得分排名和收益排名的尺度归一化。各排名先减去截面均值。"
  },
  "numbers": {
   "months": "alphalattice.tools.table.blocks:MONTHS"
  },
  "ours": {
-  "en": "A partial rank correlation with a very small ridge, so that near copies among our factors do no harm.",
-  "zh": "偏秩相关，加入极小的岭项以避免近似重复因子的影响。"
+  "en": "This measures the part of the score’s rank correlation with subsequent returns that known factors do not explain. A small ridge penalty stabilizes the fit when factors are nearly identical.",
+  "zh": "结果衡量得分与后续收益的秩相关中，有多少无法由已有因子解释。加入很小的岭项，可在因子高度相似时保持拟合稳定。"
  },
  "why": {
-  "en": "Most new scores are old ones by another name.",
-  "zh": "多数新得分只是已有因子的变形。"
+  "en": "Different scores can reflect the same factors.",
+  "zh": "不同的得分可能反映相同的因子。"
  },
  "aside": {
-  "en": "The score's own rank correlation.",
-  "zh": "得分自身的秩相关。"
+  "en": "The rank correlation between the original score and subsequent returns.",
+  "zh": "原始得分与后续收益率的秩相关。"
  },
  "assumes": {
-  "en": "Our factors enter by a straight line.",
-  "zh": "已有因子以线性方式进入。"
+  "en": "The model uses a linear combination of known factor ranks to explain the score’s rank.",
+  "zh": "模型假定已有因子的排名通过线性组合解释得分排名。"
  },
  "fails": {
   "when": {
-   "en": "Our factors say nearly all of it.",
-   "zh": "已有因子几乎可完全解释该得分。"
+   "en": "Known factors explain nearly all the variation in the score’s rank.",
+   "zh": "已有因子几乎能解释得分排名的全部差异。"
   },
   "seen": {
-   "en": "The answer says how much they say, and gives no word.",
-   "zh": "回答中会注明已解释的比例，且不下结论。"
+   "en": "The result reports the share explained by those factors and gives no verdict.",
+   "zh": "结果会列出已有因子能解释的比例，不作判定。"
   },
   "then": {
-   "en": "Name the factor it repeats.",
-   "zh": "指出其所对应的已有因子。"
+   "en": "Identify which known factor the score duplicates.",
+   "zh": "核对得分与哪个已有因子重复。"
   }
  },
  "needs": {
-  "en": "{months} months, and twice as many names as factors on each day.",
-  "zh": "至少 {months} 个月，且每日股票数不少于因子数的两倍。"
+  "en": "The test requires at least {months} months of data. On each date used, the number of stocks must be at least twice the number of factors.",
+  "zh": "检验至少需要 {months} 个月的数据。每个纳入检验的交易日，股票数至少为因子数的两倍。"
  },
  "parts": [
   "rank-correlation",
@@ -74,8 +74,8 @@
  "checked": [
   {
    "against": {
-    "en": "A signal the factors say leaves nothing.",
-    "zh": "可被已有因子解释的信号，剔除后无剩余。"
+    "en": "A signal fully explained by known factors leaves no additional information.",
+    "zh": "已有因子能完全解释信号时，剔除这些因子后没有增量信息。"
    },
    "test": "tests/unit/tools/table/test_work.py::test_a_signal_the_factors_already_say_leaves_nothing_beyond_them"
   }

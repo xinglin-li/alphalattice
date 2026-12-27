@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from datetime import date
 from typing import Annotated, Any, Final, Literal
+from zoneinfo import available_timezones
 
 from pydantic import Field, PositiveInt, StringConstraints
 
@@ -18,6 +19,8 @@ from alphalattice.capabilities.domain_contracts.domain.base import DomainModel
 
 ASKS_LIBRARY: Final = "library:"
 """What `get` is given in place of an address by a source whose `library` asks."""
+ASKS_FILE: Final = "file:"
+"""What `get` is given in place of an address by a source that reads the person's own `file`."""
 KIND: Final = "data"
 """The manifest's `kind`."""
 ROWS: Final = "rows.parquet"
@@ -35,6 +38,7 @@ _Host = Annotated[
 `key_variable`."""
 _Field = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.\[\]$-]{1,64}$")]
 _Path = Annotated[str, StringConstraints(max_length=128)]
+_Column = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 _Said = Annotated[str, StringConstraints(min_length=1, max_length=400)]
 _Mime = Annotated[str, StringConstraints(pattern=r"^[a-z]+/[a-z0-9.+-]+$")]
 _Name = Annotated[str, StringConstraints(min_length=1, max_length=64)]
@@ -145,11 +149,16 @@ class DataSource(DomainModel):
     alone, on the row's own `public` day."""
     may_change: Literal["never", "versions"]
     """Whether a value already given may be given otherwise later."""
-    reach: Annotated[tuple[_Host, ...], Field(min_length=1, max_length=8)]
+    columns: dict[_Name, _Column | None] = Field(default_factory=dict)
+    """Which of its columns is which of ours, ours first: `{"close": "Adj Close"}`. One left out
+    goes by our own name, and `volume` may be null where it has none."""
+    file: Annotated[str, StringConstraints(max_length=1024)] | None = None
+    """The person's own CSV, by its whole path, in place of an address."""
+    reach: Annotated[tuple[_Host, ...], Field(max_length=8)] = ()
     """The exact hosts it is asked at, over HTTPS."""
-    pace: Annotated[float, Field(ge=0.01, le=50)]
+    pace: Annotated[float, Field(ge=0.01, le=50)] = 1
     """The most requests a second. A host is held to the slowest of the sources that ask it."""
-    terms: Terms
+    terms: Terms | None = None
     answers: _Mime = "application/json"
     """The type of every answer; another is no answer."""
     absent: tuple[Annotated[int, Field(ge=400, le=499)], ...] = (404,)
@@ -168,6 +177,12 @@ class DataSource(DomainModel):
     volume_is: Literal["shares", "lots", "coins", "money"] | None = None
     actions: Literal["with", "apart", "none"] | None = None
     """Whether splits and dividends come with the prices, are asked apart, or do not come."""
+    unit: Annotated[str, StringConstraints(pattern=r"^[a-z_]{2,32}$")] | None = None
+    """What a series counts, where no column of it says so."""
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3,8}$")] | None = None
+    """The currency of a series of money, where no column of it says so."""
+    zone: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_+/-]{1,64}$")] | None = None
+    """The IANA zone a series' public days and times are in. Prices take their market's."""
 
     def model_post_init(self, _: object) -> None:
         """Refuse a declaration that leaves out or adds what its kind of rows says."""
@@ -176,6 +191,16 @@ class DataSource(DomainModel):
             raise ValueError(f"prices also declare {', '.join(missing)}")
         if self.serves != "prices" and (extra := [n for n, v in prices.items() if v is not None]):
             raise ValueError(f"only prices declare {', '.join(extra)}")
+        if self.serves == "prices" and (self.unit or self.currency or self.zone):
+            raise ValueError("only a series declares unit, currency or zone")
+        if self.zone is not None and not _is_zone(self.zone):
+            raise ValueError(f"zone is an IANA time zone, not {self.zone}")
+        self._check_where_it_asks()
+        known = self.row() | {name: "" for part in self.parts() for name in self.row(part)}
+        if other := sorted(self.columns.keys() - known.keys()):
+            raise ValueError(f"columns names ours first, {', '.join(known)}, not {other[0]}")
+        if none := [name for name, its in self.columns.items() if its is None and name != "volume"]:
+            raise ValueError(f"every row has its {none[0]}: only volume may be null in columns")
         if self.serves == "prices" and self.public_on == "field":
             raise ValueError(
                 "prices are public at their close, or a number of days after their day"
@@ -198,6 +223,28 @@ class DataSource(DomainModel):
             if self.key.location == "query" and self.key.name in {*asked, self.pages.cursor_param}:
                 raise ValueError("the key and a page have the same name")
 
+    def _check_where_it_asks(self) -> None:
+        """Hold a source to addresses and their owner's terms, or to one file and no address."""
+        if self.file is None:
+            if not self.reach or self.terms is None:
+                raise ValueError("a source that asks an address declares reach and terms")
+            return
+        if self.reach or self.key or self.library or self.pages.type != "single_page":
+            raise ValueError("a file is read here: it has no reach, key, library or pages")
+        if self.answers != "text/csv":
+            raise ValueError("a file's answers are text/csv")
+
+    @property
+    def whose(self) -> str:
+        """Whose the rows are, as a person knows it: a file's name, a library's or a host's."""
+        if self.file is not None:
+            return re.split(r"[\\/]", self.file)[-1]
+        if self.library is None:
+            return self.reach[0]
+        openbb = self.library.openbb
+        package = self.library.packages[0].partition("==")[0]
+        return package if openbb is None else f"{openbb.provider} (OpenBB)"
+
     @property
     def key_host(self) -> str | None:
         """The one host the key goes to; None where there is no key, or none is named of many."""
@@ -214,8 +261,11 @@ class DataSource(DomainModel):
         """What `fetch` is asked for, one call each."""
         return ("prices", "actions") if self.actions == "apart" else (self.serves,)
 
-    def columns(self, part: str) -> dict[str, str]:
-        """The columns of a part's rows and what each holds: a name, a day or a number."""
+    def row(self, part: str | None = None) -> dict[str, str]:
+        """The columns every row of a part has and what each holds: a name, a day, a moment or a
+        number; with no part, the words a row may say of itself beside them."""
+        if part is None:
+            return {"currency": "word", _OF_ITS_OWN[self.serves]: "word"}
         if part == "actions":
             return dict(_ACTIONS)
         if self.serves == "prices":
@@ -223,7 +273,12 @@ class DataSource(DomainModel):
                 **_PRICES,
                 **({k: _ACTIONS[k] for k in _ACTED} if self.actions == "with" else {}),
             }
-        return {**_SERIES, **({"public": "day"} if self.public_on == "field" else {})}
+        return {**_SERIES, **({"public": "moment"} if self.public_on == "field" else {})}
+
+
+def _is_zone(name: str) -> bool:
+    """Whether a name is one of the IANA time zones this machine knows."""
+    return name in available_timezones()
 
 
 def key_variable(host: str) -> str:
@@ -235,6 +290,8 @@ def key_variable(host: str) -> str:
 _NO_ABSENCE: Final = frozenset({401, 403, 407, 429})
 _PRICES_SAY: Final = ("market", "prices_are", "volume_is", "actions")
 _ACTED: Final = ("split", "dividend")
+_OF_ITS_OWN: Final = {"prices": "bar", "series": "unit"}
+"""What a row may say beside its currency: how long its bar is (`1d`), or what its value counts."""
 _PRICES: Final = {
     "name": "name",
     "day": "day",

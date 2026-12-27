@@ -2,12 +2,12 @@
  "id": "regime-difference",
  "version": 1,
  "name": {
-  "en": "In one market state beside the other",
+  "en": "Test for differences across market regimes",
   "zh": "市场状态差异检验"
  },
  "question": {
-  "en": "Does it work in one market and not in the other?",
-  "zh": "它是否只在某种市场状态下有效？"
+  "en": "Does the signal’s performance depend on the market regime?",
+  "zh": "信号的效果是否随市场状态变化？"
  },
  "asks": {
   "en": [
@@ -22,12 +22,12 @@
   ]
  },
  "gives": {
-  "en": "Whether a signal works in one state of the market and not in the other.",
-  "zh": "信号在不同市场状态下的效果是否不同。"
+  "en": "The difference between the two regimes’ mean return spreads.",
+  "zh": "两种市场状态下分组收益差的均值之差。"
  },
  "how": {
-  "en": "The daily spread of a sort on a mark of the state, with errors that allow for {lags} sessions or more that follow each other, the empty ones counted, and the bar of every look.",
-  "zh": "将分组收益差对市场状态虚拟变量回归；标准误至少考虑 {lags} 个交易日的序列相关（空缺交易日计入），并采用全部查看次数的门槛。"
+  "en": "Regress the daily return spread between groups on a market regime indicator. Use robust standard errors with at least {lags} lags, keeping missing sessions in their calendar positions. Adjust the cutoff for all tests.",
+  "zh": "将每日分组收益差对市场状态指示变量做回归。稳健标准误至少考虑 {lags} 个交易日的滞后，缺失观测保留原交易日位置。临界值按全部检验次数调整。"
  },
  "numbers": {
   "lags": "alphalattice.capabilities.validation.chance:TOGETHER",
@@ -40,34 +40,34 @@
   "statsmodels.stats.sandwich_covariance.cov_hac"
  ],
  "why": {
-  "en": "States last for months, so days inside one say the same thing.",
-  "zh": "市场状态持续数月，同一状态内的样本并不独立。"
+  "en": "A regime may persist for months, so observations within it can be dependent.",
+  "zh": "一种市场状态可能持续数月，期间的观测值可能相关。"
  },
  "aside": {
-  "en": "Two separate tests, one a state.",
-  "zh": "对两种状态分别检验。"
+  "en": "Testing each regime separately.",
+  "zh": "分别检验两种市场状态。"
  },
  "assumes": {
-  "en": "The state was known at the close.",
-  "zh": "状态在当日收盘时已知。"
+  "en": "The regime was known at the close on each date.",
+  "zh": "当日收盘时已知市场状态。"
  },
  "fails": {
   "when": {
-   "en": "A state that came once or twice.",
-   "zh": "某一状态仅出现一两次。"
+   "en": "A regime may occur in only one or two separate periods.",
+   "zh": "某种市场状态可能只出现一两段。"
   },
   "seen": {
-   "en": "The number of stretches stands beside it.",
-   "zh": "旁列各状态出现的段数。"
+   "en": "Check the number of distinct periods in each regime.",
+   "zh": "查看各状态分别出现了多少段。"
   },
   "then": {
-   "en": "Say that it cannot be told.",
-   "zh": "应注明无法判断。"
+   "en": "Report the result as inconclusive.",
+   "zh": "注明现有数据无法判断。"
   }
  },
  "needs": {
-  "en": "{months} months, with enough months and stretches of each state.",
-  "zh": "至少 {months} 个月，且两种状态均有足够的月数与段数。"
+  "en": "At least {months} months are required. Both regimes must span enough months and separate periods.",
+  "zh": "样本至少覆盖 {months} 个月。两种状态都要覆盖足够多的月份，且各自出现足够多次。"
  },
  "parts": [
   "sorted-groups",
@@ -76,8 +76,8 @@
  "checked": [
   {
    "against": {
-    "en": "The error by hand on one daily spread.",
-    "zh": "手工核对标准误。"
+    "en": "A manual calculation checks the standard error of a daily spread.",
+    "zh": "用一组每日收益差手工复算标准误。"
    },
    "test": "tests/unit/tools/table/test_blocks.py::test_regime_difference_and_bartlett_error_are_of_one_daily_spread"
   }

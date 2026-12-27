@@ -2,12 +2,12 @@
  "id": "risk-model-check",
  "version": 1,
  "name": {
-  "en": "The model beside what came",
+  "en": "Risk model backtest",
   "zh": "风险模型事后检验"
  },
  "question": {
-  "en": "Has the risk model been right?",
-  "zh": "风险模型预测得准吗？"
+  "en": "How closely did realized risk match the model’s estimates?",
+  "zh": "风险模型的估计与实际结果相差多少？"
  },
  "asks": {
   "en": [
@@ -22,47 +22,47 @@
   ]
  },
  "gives": {
-  "en": "Whether the model was right.",
-  "zh": "模型预测是否准确。"
+  "en": "A comparison of predicted and realized portfolio risk.",
+  "zh": "组合预期风险与实际风险的对照结果。"
  },
  "how": {
-  "en": "The volatility it expected of the study's own book beside the one that came, and the days that lost more than its one day in twenty beside the number expected, over two spans.",
-  "zh": "在两个区间内，对照研究组合的预期波动率与实际波动率，以及亏损超过单日风险价值的实际天数与预期天数。"
+  "en": "Compare expected and realized annualized volatility for the study portfolio over two periods. For each period, also compare the actual and expected counts of days when losses exceeded one-day value at risk.",
+  "zh": "分别在两个区间内比较研究组合的预期年化波动率和实际年化波动率。再统计各区间内亏损超出单日风险价值的天数，与预期天数比较。"
  },
  "numbers": {},
  "ours": {
-  "en": "A count set beside its expectation; no test is claimed.",
-  "zh": "将计数与预期对照，不作检验结论。"
+  "en": "The comparison reports counts without a statistical verdict.",
+  "zh": "只比较实际天数和预期天数，不作显著性判定。"
  },
  "why": {
-  "en": "Nobody should trust a model that was never held to what came.",
-  "zh": "未经事后检验的模型不宜采信。"
+  "en": "Realized returns provide a check on model estimates.",
+  "zh": "用实际收益率核对模型估计是否可靠。"
  },
  "aside": {
-  "en": "A test of the count, which has little power over so few days.",
-  "zh": "对超出天数做统计检验：样本较少时效力不足。"
+  "en": "A statistical test of exceedance counts has little power with few observations.",
+  "zh": "样本较少时，超出天数的统计检验效力有限。"
  },
  "assumes": {
-  "en": "The study's book is of the same kind as this one.",
-  "zh": "研究组合与当前持仓性质相近。"
+  "en": "The study portfolio resembles the current holdings.",
+  "zh": "研究组合与当前持仓的特征相近。"
  },
  "fails": {
   "when": {
-   "en": "A calm span, in which every model looks right.",
-   "zh": "平稳时期：各类模型均显得准确。"
+   "en": "A calm period can make different models look equally accurate.",
+   "zh": "市场平稳时，不同模型看起来可能同样准确。"
   },
   "seen": {
-   "en": "No day went past the loss.",
-   "zh": "没有任何一天超出。"
+   "en": "No daily loss exceeded the estimate.",
+   "zh": "没有一天的亏损超过单日风险价值。"
   },
   "then": {
-   "en": "Read the longer span.",
-   "zh": "参考较长区间。"
+   "en": "Examine the longer period as well.",
+   "zh": "同时核对较长区间的结果。"
   }
  },
  "needs": {
-  "en": "The record of the study the book goes on from.",
-  "zh": "需有该持仓所依据研究的历史记录。"
+  "en": "The underlying study’s portfolio history is required.",
+  "zh": "需要当前持仓所依据的研究组合历史记录。"
  },
  "parts": [
   "value-at-risk"
@@ -70,8 +70,8 @@
  "checked": [
   {
    "against": {
-    "en": "The days are counted on a made-up record.",
-    "zh": "以构造的记录核对天数。"
+    "en": "The check counts exceedances in a simulated record.",
+    "zh": "用模拟记录核对超出界限的天数。"
    },
    "test": "tests/unit/tools/book_risk/test_work.py::test_a_models_record_counts_the_days_past_its_loss"
   }

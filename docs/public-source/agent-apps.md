@@ -98,10 +98,10 @@ Every field and its type is in
 
 Three specialists review what others wrote. In OpenCode their cards refuse every command but these:
 
-| Specialist | Commands |
+| Specialist | Commands of `alphalattice` |
 |---|---|
-| Evidence Analyst, CRO | `alphalattice bundle submit`, `alphalattice session bind`, `alphalattice session unbind` |
-| Committee CRO | `alphalattice committee submit`, `alphalattice committee wait` |
+| Evidence Analyst, CRO | `bundle submit`, `session bind`, `session unbind` |
+| Committee CRO | `committee submit`, `committee wait` |
 
 A line that adds a second command is refused whole. PowerShell's call sign `&` before a command, and
 quotes around the program's path, make no difference. A command may send its own output to a file, and

@@ -12,7 +12,7 @@ once its upgrade family has moved them; the files it wrote before stay where the
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -75,6 +75,19 @@ def held(query: Read, workspace_id: str) -> dict[str, str]:
     return _newest(query, workspace_id, "")
 
 
+def bodies(
+    root: Path, query: Read, workspace_id: str, folder: str
+) -> tuple[tuple[str, str, str], ...]:
+    """Each file kept under `folder`, however deep: its name, the digest of its newest bytes and
+    the artifact that holds them, for a process that reads them where they lie."""
+    found = []
+    for name, digest in _newest(query, workspace_id, f"{folder}/").items():
+        known = arrays.profile(query, digest)
+        if known is not None and arrays.in_place(root, query, known["artifact_id"], digest):
+            found.append((name, digest, str(known["artifact_id"])))
+    return tuple(found)
+
+
 def known(query: Read, workspace_id: str) -> set[str]:
     """The names the log has any event for under the workspace, removed ones included."""
     prefix = subject(workspace_id, "")
@@ -121,6 +134,20 @@ def keep(
     )
     index(log, workspace_id, name, digest, rewrite=rewrite)
     return digest
+
+
+def keep_set(
+    root: Path, log: HostLog, workspace_id: str, files: Mapping[str, bytes | memoryview]
+) -> None:
+    """Keep several files as one change: every body first, then all their names in one unit of the
+    log, so a reader finds each of them or none."""
+    digests = {
+        name: arrays.keep_packed(root, log, data, use=DOCUMENT, workspace=workspace_id)
+        for name, data in files.items()
+    }
+    with log.unit():
+        for name, digest in digests.items():
+            index(log, workspace_id, name, digest)
 
 
 def index(

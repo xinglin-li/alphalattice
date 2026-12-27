@@ -207,7 +207,7 @@ def test_a_folder_set_up_for_an_app_holds_every_helper_in_its_form(
             assert [row for row in rows if row[2] == "allow"] == [
                 ("shell", place, "allow") for place in allowed
             ]
-            told = {f"`alphalattice {' '.join(words.split()[-2:])}`" for words in commands}
+            told = {f"`{' '.join(words.split()[-2:])}`" for words in commands}
             assert not {one for one in told if one not in PAGE.read_text(encoding="utf-8")}
             refused = partial(_decided, [("*", "*", "allow"), ("shell", "*", "deny"), *rows])
             assert {refused("shell", place) for place in allowed} <= {"allow"}, "as the page says"

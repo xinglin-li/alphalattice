@@ -5,20 +5,26 @@ description: Find out whether choosing and weighting holdings added value over e
 
 # Testing a strategy’s lead
 
-Start with one question you can write down before running the study. Compare the strategy and its control over the same sessions and deduct costs from both. This is the [lead over holding the same list](https://alphalattice.dev/docs/reference/methods/strategy-lead.md).
+Write down your hypothesis before running the backtest. For example, does the strategy’s choice of stocks and weights beat an equal allocation to the same list after costs?
 
-## Run or read the test {#run}
+Deduct costs from both portfolios. For each trading day, subtract the equally weighted portfolio’s return from the strategy’s return. Annualize the average daily difference to get the strategy’s [lead over holding the same list](https://alphalattice.dev/docs/reference/methods/strategy-lead.md).
 
-Check the file in a workspace with data, then use [strategy judge](https://alphalattice.dev/docs/reference/commands/strategy-judge.md). On a repeat of the same file without declarations, the command reads the latest scorecard. The scorecard names the span and shows what the result meant at the time and with the trials recorded today.
+## Run the test or read the latest scorecard {#run}
 
-## Read the verdict first {#verdict}
+Check the strategy file in a workspace that has the data. Once the file passes the check, run [strategy judge](https://alphalattice.dev/docs/reference/commands/strategy-judge.md).
 
-Read the verdict, trial count and span together. A positive lead can still fall within what chance could explain. The cutoff rises with the number of files tried. With the standard 21-session blocks the test needs at least 504 paired sessions, and a positive verdict needs the list as it was known on each date. Today's list alone doesn't provide that evidence.
+To read the latest scorecard after the test, run the command again on the unchanged file. Omit the declaration arguments.
+
+## Why the scorecard shows two verdicts {#verdict}
+
+The scorecard shows the backtest period and two verdicts. The first uses the number of tries recorded at the time of the test. The second uses the total so far. More tries give you more chances to find a positive lead by luck, so the cutoff rises.
+
+With the default 21-session blocks, the test needs at least 504 sessions with returns for both portfolios. To establish a lead, you also need the list as it was known on each date. Today’s list alone cannot establish that.
 
 ## Compare with earlier strategies {#earlier-files}
 
-A result that beats equal-weight holdings can repeat what earlier files already found. The [spanning test](spanning.md) asks what the file added beyond those earlier results.
+Even if a strategy beats the equally weighted list, a fixed mix of earlier strategies may explain its lead. The [spanning test](spanning.md) measures how much of the lead remains.
 
-## Follow the worked case {#case}
+## A momentum example {#case}
 
-In [eight momentum trials](../examples/momentum-trials.md), the strongest variant fell below the cutoff for the eight recorded trials over 2,010 sessions. Its scorecard could not tell the result from luck.
+The [momentum study](../examples/momentum-trials.md) covered 2,010 sessions. Even the highest t statistic fell below the cutoff for eight tries. Chance could still explain the lead.

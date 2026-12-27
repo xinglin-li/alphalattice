@@ -2,12 +2,12 @@
  "id": "block-error",
  "version": 1,
  "name": {
-  "en": "Block error of a mean",
+  "en": "Block standard error of the mean",
   "zh": "区块标准误"
  },
  "question": {
-  "en": "How far could the mean of these days be off?",
-  "zh": "这些交易日的均值可能偏差多少？"
+  "en": "How much sampling uncertainty is there in the daily mean?",
+  "zh": "日均值的抽样误差有多大？"
  },
  "asks": {
   "en": [
@@ -22,12 +22,12 @@
   ]
  },
  "gives": {
-  "en": "How far a mean of days would move by luck.",
-  "zh": "日均值的抽样误差。"
+  "en": "The estimated standard error of the daily mean.",
+  "zh": "日均值的估计标准误。"
  },
  "how": {
-  "en": "The spread of the mean of every run of {together} sessions, wrapped round at the ends, over the root of how many such runs the days hold. For returns ahead a run is {run} times the span, where that is longer.",
-  "zh": "以连续 {together} 个交易日为一个区块（首尾相接），计算各区块均值的离散程度，再除以区块数的平方根；检验未来收益时，区块长度取持有期的 {run} 倍（以较长者为准）。"
+  "en": "Start a block of {together} sessions on each trading day, wrapping back to the start of the sample as needed. Divide the sample length by the block length to get the effective block count. Divide the standard deviation of the block means by the square root of this count. For forward returns, use {run} times the holding period if that gives a longer block.",
+  "zh": "从每个交易日开始取连续 {together} 个交易日，到样本末尾后接回首日。用样本天数除以区块长度，得到样本相当于多少个区块。将区块均值的标准差除以该数的平方根。检验后续收益时，若持有期的 {run} 倍更长，就用该长度划分区块。"
  },
  "formulas": [
   {
@@ -37,8 +37,8 @@
    },
    "tex": "\\mathrm{se} = \\sqrt{\\frac{b}{n} \\cdot \\frac{1}{n} \\sum_{i=1}^{n} \\left(\\bar{x}_{i,b} - \\bar{x}\\right)^2}",
    "where": {
-    "en": "x̄ is the mean of the n days, and x̄ᵢ,ᵦ the mean of the b days that begin with day i, going on from the first day after the last.",
-    "zh": "x̄ 为 n 个交易日的均值，x̄ᵢ,ᵦ 为自第 i 日起连续 b 日的均值，到期末后接回期初。"
+    "en": "x̄ is the mean over n sessions. The block mean x̄ᵢ,ᵦ covers b sessions starting on day i, wrapping from the last day back to the first.",
+    "zh": "x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交易日的均值，超过样本末尾时接回首日。"
    }
   }
  ],
@@ -51,51 +51,51 @@
   "kunsch"
  ],
  "ours": {
-  "en": "The runs are wrapped round at the ends, so that each day counts as often as another; how long a run is, is ours.",
-  "zh": "区块首尾相接，使每个交易日权重相同；区块长度为自定。"
+  "en": "Wrapping the blocks gives each day equal weight. AlphaLattice sets the block length.",
+  "zh": "区块首尾相接，使每个交易日权重相同。区块长度由 AlphaLattice 设定。"
  },
  "why": {
-  "en": "What a book holds today it mostly held yesterday, so days are not separate observations.",
-  "zh": "持仓逐日延续，各交易日并非相互独立的观测。"
+  "en": "Holdings often persist across trading days, so daily observations can be correlated.",
+  "zh": "持仓往往延续多个交易日，相邻观测值可能相关。"
  },
  "aside": {
-  "en": "Drawing the bootstrap, which gives the same number with noise; and a plain t-test.",
-  "zh": "随机重抽样：结果相同但带有随机误差；以及普通 t 检验。"
+  "en": "Resampling adds simulation noise to the same estimate. A conventional t-test assumes independent observations.",
+  "zh": "随机重抽样会引入模拟误差。普通 t 检验假定观测值相互独立。"
  },
  "assumes": {
-  "en": "What makes days alike is gone after one run.",
-  "zh": "相关性在一个区块之后消失。"
+  "en": "Dependence between trading days fades within one block.",
+  "zh": "相隔一个区块后，交易日之间的相关性消失。"
  },
  "fails": {
   "when": {
-   "en": "An edge that comes and goes for months: luck is called better two to three times too often.",
-   "zh": "优势时有时无、持续数月：误判为显著的概率会升至名义水平的两到三倍。"
+   "en": "The simulation used 2,500 samples of nine years each. The edge changed every three to six months and was worth two standard deviations a year while present. The false positive rate ranged from 9% to 13%, compared with a target of 5%.",
+   "zh": "模拟使用 2,500 组样本，每组覆盖九年。策略优势每三至六个月变化一次，存在时的年化幅度为两个标准差。在这一设定下，误报率为 9% 至 13%，高于 5% 的目标水平。"
   },
   "seen": {
-   "en": "The lead comes from one stretch.",
-   "zh": "领先集中于某一时段。"
+   "en": "Check whether the lead comes mainly from a single period.",
+   "zh": "查看超额收益是否集中在某一时段。"
   },
   "then": {
-   "en": "Read it year by year.",
-   "zh": "逐年查看。"
+   "en": "Compare results year by year.",
+   "zh": "按年比较检验结果。"
   }
  },
  "needs": {
-  "en": "More than {together} sessions for an error, {spoken} for a word.",
-  "zh": "超过 {together} 个交易日方可给出标准误，{spoken} 个交易日方可下结论。"
+  "en": "With the default block length, an error estimate requires more than {together} sessions and a verdict requires at least {spoken}.",
+  "zh": "按默认区块长度，超过 {together} 个交易日才可估计标准误，至少需要 {spoken} 个交易日才给出判定。"
  },
  "checked": [
   {
    "against": {
-    "en": "40,000 histories redrawn by the bootstrap: within 2%.",
-    "zh": "与 40,000 次自助重抽样对照，误差在 2% 以内。"
+    "en": "The estimate agreed with 40,000 bootstrap resamples to within 2%.",
+    "zh": "与 40,000 次自助法重抽样的结果相比，误差不超过 2%。"
    },
    "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_the_error_is_what_an_endless_block_bootstrap_gives"
   },
   {
    "against": {
-    "en": "300 made-up sets that hold nothing: within 12%.",
-    "zh": "以 300 组无效应的模拟数据核对，误差在 12% 以内。"
+    "en": "The error was within 12% across 300 simulated samples with no effect.",
+    "zh": "用 300 组无效应的模拟数据核对，误差在 12% 以内。"
    },
    "test": "tests/unit/tools/table/test_blocks.py::test_the_error_told_is_as_wide_as_luck_moves_the_mean"
   }

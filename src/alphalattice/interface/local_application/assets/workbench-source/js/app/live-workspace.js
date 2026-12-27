@@ -969,7 +969,7 @@ const LiveWorkspace = (() => {
       if(!states.get('issues')) void refresh('issues','',true);
       // the menu offers to prepare it only where there is no preparation yet; one that is there says its own way on, whatever its state
       const preparation=states.get('welcome')?.body, refused=prepareRefused(), none=!refused && preparation && !preparation.task_id;
-      return html`${objectHead(t(dockWord('data')),'','','',none ? [{ic:'cube',action:'workspace-preview',value:'prepare',word:t('Prepare workspace')}] : [])}${LiveTasks.currentGroup?.() || ''}${refused ? cannotPrepare() : none ? unprepared() : preparation ? firstUse() : skeleton('rows')}${issuesSection()}`;
+      return html`${objectHead(t(dockWord('data')),'','','',none ? [{ic:'cube',action:'workspace-preview',value:'prepare',word:t('Prepare workspace')}] : [])}${LiveTasks.currentGroup?.() || ''}${refused ? cannotPrepare() : none ? unprepared() : preparation ? firstUse() : skeleton('rows')}${LivePrices.sources()}${issuesSection()}`;
     }
     const settled=!v || SETTLED.has(v.lifecycle), between=b?.next_action==='DATA_UPDATE_PLAN';
     const head=html`${objectHead(t(dockWord('data')))}${LiveTasks.currentGroup?.() || ''}`;

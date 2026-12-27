@@ -1125,12 +1125,13 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
     shown = reader.read("surface")
     assert shown["market"]["price"]["rows"] == 13
     assert shown["market"]["price"]["last_day"] == "2026-12-03"
-    with closing(reading_session(folder / "data")) as session:
+    root = folder / "data"
+    with closing(sql_read.lock(reading_session(root), root)) as session:
         for name, view in sql_read.VIEWS.items():
             stands = [column for column, *_ in session.execute(f"DESCRIBE {name}").fetchall()]
             assert stands == list(view["columns"]), name
             assert all((view["line"], *view["columns"].values())), name
-    for view in shown["market"].values():
+    for view in (*shown["market"].values(), *shown["sources"].values()):
         for ask in view["asks"]:
             assert reader.read("sql", statement=ask["statement"])["columns"], ask
     late = {"waits": lambda: "a newer name waits"}

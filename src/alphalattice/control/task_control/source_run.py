@@ -13,7 +13,10 @@ told of it, so it cannot turn one into an empty table. Nothing is asked again by
 
 from __future__ import annotations
 
+import ctypes
 import json
+import os
+import re
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -34,7 +37,12 @@ from alphalattice.kernel.egress import (
     SentKey,
     require_address,
 )
-from alphalattice.protocols.plugin_contract.data_source import ASKS_LIBRARY, DataSource, Limits
+from alphalattice.protocols.plugin_contract.data_source import (
+    ASKS_FILE,
+    ASKS_LIBRARY,
+    DataSource,
+    Limits,
+)
 
 CONNECT_SECONDS: Final = 10.0
 READ_SECONDS: Final = 30.0
@@ -79,6 +87,7 @@ NEXT: Final = {
         "return only the names in ask.names, spelled as they are there, from ask.first_day to "
         "ask.last_day"
     ),
+    "task_control.source_file_unread": "name in `file` a CSV that stands here, by its whole path",
     "task_control.source_market_unknown": (
         "give `market.calendar` a code the exchange_calendars package has: XNYS, XSHG, 24/7"
     ),
@@ -179,12 +188,78 @@ class Live:
         self._client.close()
 
 
+def _here(path: Path) -> Path | None:
+    """The file with each link in its way followed, or None where the way leaves this machine: by
+    a share's name, a drive that is one, or a link to either.
+
+    On Windows to open such a file is to ask its server and sign in to it, so the way is read a
+    step at a time and nothing past a link is touched. Elsewhere a share is a folder the person
+    has already joined to this machine.
+    """
+    if os.name != "nt":
+        return path
+    path = Path(os.path.abspath(path))
+    for _ in range(_LINKS):
+        if not re.fullmatch("[A-Za-z]:", path.drive) or drive_kind(path.drive) == _REMOTE:
+            return None
+        way = (*reversed(path.parents), path)
+        link = next((one for one in way if one.is_symlink() or one.is_junction()), None)
+        if link is None:
+            return path
+        to = re.sub(r"^\\\\\?\\(?=[A-Za-z]:)", "", str(link.readlink()))
+        path = Path(os.path.abspath(link.parent / to / path.relative_to(link)))
+    return None
+
+
+def drive_kind(drive: str) -> int:
+    """What Windows says a drive is."""
+    loader: Any = getattr(ctypes, "WinDLL", None)
+    return int(loader("kernel32").GetDriveTypeW(f"{drive}\\"))
+
+
+_REMOTE: Final = 4
+_LINKS: Final = 32
+"""How many links a file's way may have before it is none."""
+
+
+class OwnFile:
+    """The person's own file, read here: nothing is sent, so no network's yes is asked."""
+
+    def __init__(self, path: str) -> None:
+        """Name the one file the source declares."""
+        self._path = Path(path)
+
+    @contextmanager
+    def ask(self, address: str) -> Iterator[Answered]:
+        """The file as it stands now; another address is refused, and so is a file not there."""
+        if address != ASKS_FILE:
+            raise refused("task_control.source_host_refused", f"{address} is not the source's file")
+        path = _here(self._path)
+        if path is None:
+            why = f"{self._path} stands on another machine, or its way leads to one"
+            raise refused("task_control.source_file_unread", why)
+        try:
+            with path.open("rb") as body:
+                chunks = iter(lambda: body.read(1 << 16), b"")
+                yield Answered(200, "text/csv", None, None, chunks)
+        except OSError as error:
+            why = f"{self._path} cannot be read ({type(error).__name__})"
+            raise refused("task_control.source_file_unread", why) from error
+
+    def end(self) -> None:
+        """Nothing is out."""
+
+    def close(self) -> None:
+        """Nothing is held."""
+
+
 class Recorded:
     """A recording's answers, by the exact address each was asked at and in the order they came."""
 
     def __init__(self, name: str, source: DataSource, answers: Sequence[Mapping[str, Any]]) -> None:
         """Hold what `plugin record` wrote."""
         self._policy, self._library = policy(name, source), source.library is not None
+        self._file = source.file is not None
         self._answers: dict[str, deque[Mapping[str, Any]]] = {}
         for one in answers:
             self._answers.setdefault(str(one["address"]), deque()).append(one)
@@ -192,7 +267,8 @@ class Recorded:
     @contextmanager
     def ask(self, address: str) -> Iterator[Answered]:
         """Answer from the recording; an address outside `reach` is refused as it is live."""
-        if not (self._library and address.startswith(f"{ASKS_LIBRARY}?")):
+        its_own = address == ASKS_FILE if self._file else address.startswith(f"{ASKS_LIBRARY}?")
+        if not (its_own and (self._file or self._library)):
             require_address(self._policy, address)
         left = self._answers.get(address)
         if not left:

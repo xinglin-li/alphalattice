@@ -2,12 +2,12 @@
  "id": "ewma-volatility",
  "version": 1,
  "name": {
-  "en": "Fading volatility (EWMA)",
+  "en": "Exponentially weighted volatility (EWMA)",
   "zh": "指数加权波动率（EWMA）"
  },
  "question": {
-  "en": "How much does it swing now?",
-  "zh": "它现在的波动有多大？"
+  "en": "What is the current estimate of daily volatility?",
+  "zh": "当前的日波动率是多少？"
  },
  "asks": {
   "en": [
@@ -24,23 +24,23 @@
   ]
  },
  "gives": {
-  "en": "How much it swings now.",
-  "zh": "当前的波动水平。"
+  "en": "An estimate of current daily volatility.",
+  "zh": "当前日波动率的估计值。"
  },
  "how": {
-  "en": "A running mean of squared daily log returns in which each earlier day keeps {decay} of its weight, begun from the variance of {begin} sessions.",
-  "zh": "对每日对数收益的平方做指数加权平均，衰减系数 {decay}，以前 {begin} 个交易日的方差为初值。"
+  "en": "Update the variance by exponentially weighting squared daily log returns with decay {decay}. Start with the sample variance of the first {begin} sessions. Take the square root to obtain volatility.",
+  "zh": "用每日对数收益率的平方更新指数加权方差，衰减系数为 {decay}。以最初 {begin} 个交易日的样本方差为初值，对更新后的方差开平方得到波动率。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Variance of the next session",
+    "en": "Next-session variance",
     "zh": "下一交易日的方差"
    },
    "tex": "\\sigma_{t+1}^2 = \\lambda \\sigma_t^2 + (1 - \\lambda) r_t^2",
    "where": {
-    "en": "λ = {decay}, and rₜ is the log return of day t.",
-    "zh": "λ = {decay}，rₜ 为第 t 日的对数收益。"
+    "en": "λ = {decay} is the decay factor and rₜ is the log return on day t.",
+    "zh": "λ = {decay} 为衰减系数，rₜ 为第 t 日的对数收益率。"
    }
   }
  ],
@@ -52,39 +52,39 @@
   "riskmetrics"
  ],
  "why": {
-  "en": "It follows a change of calm or storm within weeks, and nothing is fitted.",
-  "zh": "数周内即可反映波动水平的变化，且无需拟合参数。"
+  "en": "The estimate responds to changes within weeks without fitting parameters.",
+  "zh": "无需拟合参数，数周内即可反映波动水平的变化。"
  },
  "aside": {
-  "en": "A GARCH model, which has more to fit for each share.",
-  "zh": "GARCH 模型：每只股票需拟合更多参数。"
+  "en": "A GARCH model requires more parameters for each stock.",
+  "zh": "GARCH 模型需要为每只股票拟合更多参数。"
  },
  "assumes": {
-  "en": "Swings come in spells, and the average daily return is near nothing.",
-  "zh": "波动具有聚集性，日均收益接近零。"
+  "en": "Volatility clusters over time and the mean daily return is close to zero.",
+  "zh": "波动具有聚集性，日均收益率接近零。"
  },
  "fails": {
   "when": {
-   "en": "The first storm after a long calm.",
-   "zh": "长期平稳后首次剧烈波动。"
+   "en": "The first sharp move after a long calm period can catch the estimate too low.",
+   "zh": "长期平稳后首次出现剧烈涨跌时，估计值可能偏低。"
   },
   "seen": {
-   "en": "Several days in a row end outside their range.",
-   "zh": "连续多日收盘落在预测区间之外。"
+   "en": "Closing prices fall outside the forecast range for several consecutive sessions.",
+   "zh": "连续多个交易日的收盘价落在预测区间之外。"
   },
   "then": {
-   "en": "Read how often the ranges held.",
-   "zh": "查看区间的历史命中率。"
+   "en": "Check the historical coverage of forecast ranges.",
+   "zh": "查看预测区间的历史命中率。"
   }
  },
  "needs": {
-  "en": "{begin} sessions to begin from.",
-  "zh": "{begin} 个交易日用于初始化。"
+  "en": "Initialization requires {begin} trading sessions.",
+  "zh": "初始化需要 {begin} 个交易日的数据。"
  },
  "example": {
   "given": {
-   "en": "The volatility stood at 1.00% a day, and then the price fell by 4%.",
-   "zh": "原日波动率为 1.00%，随后单日下跌 4%。"
+   "en": "Daily volatility starts at 1.00%. The next session’s log return is −4%.",
+   "zh": "初始日波动率为 1.00%，随后一个交易日的对数收益率为 -4%。"
   },
   "run": [
    "import math",
@@ -100,15 +100,15 @@
    "1.38%"
   ],
   "means": {
-   "en": "One such day lifts it to 1.38%.",
-   "zh": "一次这样的下跌使其升至 1.38%。"
+   "en": "The updated daily volatility is 1.38%.",
+   "zh": "更新后的日波动率为 1.38%。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "A second working of the risk model that uses it.",
-    "zh": "以独立实现复算风险模型中的同一步骤。"
+    "en": "An independent implementation reproduces the risk model’s volatility calculation.",
+    "zh": "用独立实现复算风险模型中的波动率。"
    },
    "test": "tests/unit/risk_research/test_risk_decomposition.py::test_the_promoted_risk_producer_matches_an_independent_reference"
   }

@@ -1566,13 +1566,11 @@ class _ScriptedHost:
                 prior = {}
                 if self.prepared_request:
                     prior = {
-                        f"analyst_bundle_{unit}": {
-                            "operation": "AGENT_BUNDLE_PREPARE",
-                            "agent_role": "ANALYST",
+                        f"packet_{unit}": {
+                            "operation": "EVIDENCE_PACKET",
                             "evidence_unit_id": unit,
                             "task_id": "t-evidence",
-                            "bundle_directory": None,
-                            **book,
+                            **{k: v for k, v in document.items() if k != "operation"},
                         }
                         for unit in (() if self.empty else ("u1", "u2"))
                     }
@@ -1616,14 +1614,16 @@ class _ScriptedHost:
                 if document["operation"] == "EVIDENCE_PREPARE":
                     assert document == self.prepared_request
                 # The same preparation asked again: reused, its own units offered.
-                subject = {k: v for k, v in self.prepared_request.items() if k != "operation"}
+                subject = {
+                    k: v
+                    for k, v in self.prepared_request.items()
+                    if k not in {"operation", "evidence_as_of", "preparation_binding_hash"}
+                }
                 units = {
-                    f"analyst_bundle_{unit}": {
-                        "operation": "AGENT_BUNDLE_PREPARE",
-                        "agent_role": "ANALYST",
+                    f"packet_{unit}": {
+                        "operation": "EVIDENCE_PACKET",
                         "evidence_unit_id": unit,
                         "task_id": "t-evidence",
-                        "bundle_directory": None,
                         **subject,
                     }
                     for unit in (() if self.empty else ("u1", "u2"))
@@ -2081,13 +2081,9 @@ class _ReviewHost:
                 return {
                     "status": "CRO_DOSSIER_READY",
                     "coverage_words": "Every holding was read.",
-                    "next_requests": {
-                        "cro_bundle": {
-                            "operation": "AGENT_BUNDLE_PREPARE",
-                            "agent_role": "CRO",
-                            "bundle_directory": None,
-                            **self.BOOK,
-                        }
+                    "submission_template": {
+                        "operation": "CRO_REVIEW_SUBMIT",
+                        **self.BOOK,
                     },
                 }
             case "AGENT_BUNDLE_PREPARE" if document["bundle_directory"] in self.held:
@@ -2201,9 +2197,9 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
                     ]
                 },
                 "next_requests": {
-                    "analyst_bundle_u2": {
-                        "operation": "AGENT_BUNDLE_PREPARE",
-                        "agent_role": "ANALYST",
+                    "packet_u2": {
+                        "operation": "EVIDENCE_PACKET",
+                        "task_id": "t-evidence",
                         "evidence_unit_id": "u2",
                         **host.BOOK,
                     }

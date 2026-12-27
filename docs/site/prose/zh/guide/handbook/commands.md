@@ -1,9 +1,9 @@
 # 命令参考
 
-## 查参数与回答 {#command-reference}
+## 查看参数和返回结果 {#command-reference}
 
-命令都以 `alphalattice` 开头。可以对单条命令加 `--help`，查看当前安装版本实际接受哪些参数。下面的参考页给出调用时机、参数成组规则和已保留的示例回答。
+所有命令都以 `alphalattice` 开头。在命令后加 `--help`，可查看当前版本接受的参数。命令参考页说明何时使用命令、哪些参数需要成组提供，示例选取离线工作区用模拟数据返回的部分字段。
 
-- [strategy judge](https://alphalattice.dev/docs/zh/reference/commands/strategy-judge.md) 评估已检查的策略，或读取已有的评估。
-- [使用命令行](cli.md) 介绍怎样指定工作区、继续后台任务和保存回答。
-- [完整命令清单](https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/commands.md) 由命令登记表生成，可按领域查找。
+- [strategy judge](https://alphalattice.dev/docs/zh/reference/commands/strategy-judge.md) 检验已通过检查的策略，或读取已有的检验结果。
+- [使用命令行](cli.md) 说明如何指定工作区、继续后台任务和保存结果。
+- [完整命令清单](https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/commands.md) 按领域列出命令，由命令登记表生成。

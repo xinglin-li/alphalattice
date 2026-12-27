@@ -158,12 +158,16 @@ def test_one_day_from_two_vendors_is_one_form_and_a_recording_gives_it_again(
     tmp_path: Path,
 ) -> None:
     """Two vendors' answers to the same standard model, one under a `result` and one with a field
-    of its own, are the same rows; the recording holds no key and gives them with no library."""
+    of its own, are the same rows, the field beside them; the recording holds no key and gives
+    them with no library."""
     kept: list[dict[str, Any]] = []
     one, two = _source("one"), _source("two")
     first = _bring(tmp_path / "one", one, allowed=lambda: True, record=kept)
     second = _bring(tmp_path / "two", two, allowed=lambda: True)
-    assert first.table.equals(second.table) and first.absent == ("GONE",)
+    form = first.table.column_names[: first.table.column_names.index("beside")]
+    assert first.table.select(form).equals(second.table.select(form))
+    assert second.table.column("beside").to_pylist() == ['{"change": 1}'] * 2
+    assert first.absent == ("GONE",)
     assert first.table.num_rows == 2
     assert first.table.column("split").to_pylist() == [None, 2.0]
     assert first.table.column("dividend").to_pylist() == [None, 0.5]

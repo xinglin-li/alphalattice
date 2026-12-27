@@ -34,6 +34,10 @@ PRICES = SERIES | {
     "volume_is": "shares",
     "actions": "with",
 }
+OWN_FILE = {k: v for k, v in PRICES.items() if k not in ("reach", "pace", "terms")} | {
+    "file": "C:/Books/Mine/prices.csv",
+    "answers": "text/csv",
+}
 
 
 @pytest.mark.proves("plugin_contract.a_source_declares_what_a_reader_must_know")
@@ -63,6 +67,16 @@ PRICES = SERIES | {
         (SERIES | BY_LIBRARY | {"reach": TWO}, "that key's one host alone"),
         (SERIES | BY_LIBRARY | {"reach": TWO, "key": None}, None),
         (SERIES | {"adjusts": True}, "adjusts"),
+        (PRICES | {"columns": {"close": "Adj Close", "volume": None}}, None),
+        (PRICES | {"columns": {"clse": "Adj Close"}}, "not clse"),
+        (PRICES | {"columns": {"close": None}}, "every row has its close"),
+        (PRICES | {"unit": "percent"}, "only a series declares unit"),
+        (SERIES | {"unit": "percent", "zone": "America/New_York"}, None),
+        (SERIES | {"zone": "New York"}, "zone"),
+        (OWN_FILE, None),
+        (OWN_FILE | {"reach": TWO}, "a file is read here"),
+        (OWN_FILE | {"answers": "application/json"}, "text/csv"),
+        ({**SERIES, "terms": None}, "declares reach and terms"),
     ],
     ids=[
         "prices",
@@ -88,6 +102,16 @@ PRICES = SERIES | {
         "key-for-a-library-of-two-hosts",
         "library-of-two-hosts-and-no-key",
         "unknown",
+        "columns",
+        "column-of-ours-misspelt",
+        "no-close",
+        "unit-of-prices",
+        "unit",
+        "no-zone",
+        "file",
+        "file-and-address",
+        "file-not-csv",
+        "address-without-terms",
     ],
 )
 def test_a_declaration_says_all_a_reader_must_know(declared: object, said: str | None) -> None:

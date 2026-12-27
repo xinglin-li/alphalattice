@@ -13,7 +13,7 @@ import os
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from threading import Lock
 from typing import Any, Final
@@ -31,7 +31,13 @@ from alphalattice.protocols.plugin_contract.data_source import (
 )
 
 _NEXT_LINK: Final = r'<([^>]*)>\s*;[^,]*\brel="?{key}"?(?=[\s;,]|$)'
-TYPES: Final = {"name": pa.string(), "day": pa.date32(), "number": pa.float64()}
+TYPES: Final = {
+    **dict.fromkeys(("name", "word", "moment"), pa.string()),
+    "day": pa.date32(),
+    "number": pa.float64(),
+}
+BESIDE: Final = "beside"
+"""The column of what a row holds beyond ours, as JSON under the source's own names."""
 
 Asking = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 """Sends one request to the Host and waits for its answer."""
@@ -167,6 +173,7 @@ def run(
         for part in source.parts()
     ]
     table = parts[0] if len(parts) == 1 else _beside(*parts)
+    table = table.select(staged_schema(source).names)
     write_rows(staging / ROWS, table)
     return {"file": ROWS, "rows": table.num_rows}
 
@@ -181,25 +188,56 @@ def read_rows(body: bytes) -> pa.Table:
     return pq.read_table(pa.BufferReader(body))
 
 
+def staged_schema(source: DataSource) -> pa.Schema:
+    """The columns of a run's one file: each part's, the words a row may say of itself, and what
+    each part's rows held beyond them."""
+    parts = source.parts()
+    kinds = {name: kind for part in parts for name, kind in source.row(part).items()}
+    beyond = [BESIDE, *(f"{BESIDE}_{part}" for part in parts[1:])]
+    kinds |= source.row() | dict.fromkeys(beyond, "word")
+    return pa.schema([(name, TYPES[kind]) for name, kind in kinds.items()])
+
+
 def rows_table(rows: Any, source: DataSource, part: str) -> pa.Table:
     """A part's rows as `fetch` gave them, each value of its column's kind and none of them
-    changed; the first that cannot be read is named."""
-    columns = source.columns(part)
+    changed, under our names; the first that cannot be read is named by its row and column."""
+    every, may = source.row(part), {} if part == "actions" else source.row()
+    columns = every | may
+    its = {name: source.columns.get(name, name) for name in columns}
+    named = {theirs for theirs in its.values() if theirs is not None}
     if isinstance(rows, Mapping | str) or not isinstance(rows, Iterable):
         raise RowsInvalid(f"fetch returned {type(rows).__name__}, not a list of rows")
+    must = [
+        theirs
+        for name, theirs in its.items()
+        if theirs is not None and (name in every or name in source.columns)
+    ]
     held: dict[str, list[Any]] = {name: [] for name in columns}
+    beyond: list[str | None] = []
+    hours: list[str] = []
     for at, row in enumerate(rows):
-        if not isinstance(row, Mapping) or row.keys() != columns.keys():
+        if not isinstance(row, Mapping) or not all(name in row for name in must):
             shown = sorted(row) if isinstance(row, Mapping) else type(row).__name__
-            raise RowsInvalid(f"row {at} of {part} holds {shown}, not {sorted(columns)}")
+            raise RowsInvalid(f"row {at} of {part} holds {shown}, not {sorted(must)}")
         for name, kind in columns.items():
+            theirs = its[name]
+            given = None if theirs is None else row.get(theirs)
             try:
-                held[name].append(_READ[kind](row[name], source.no_value))
+                held[name].append(_READ[kind](given, source.no_value))
             except (TypeError, ValueError) as error:
                 raise RowsInvalid(
-                    f"row {at} of {part}: {name} is {row[name]!r}, which is no {kind}"
+                    f"row {at} of {part}: {theirs} is {given!r}, which is no {kind}"
                 ) from error
-    return pa.table({name: pa.array(held[name], TYPES[kind]) for name, kind in columns.items()})
+        more = {key: one for key, one in row.items() if key not in named and one is not None}
+        hours.append(_hour(row[str(its["day"])]))
+        if hours[-1].strip(_NO_HOUR) and part != "prices":
+            more[str(its["day"])] = row[str(its["day"])]
+        beyond.append(json.dumps(more, ensure_ascii=False, default=str) if more else None)
+    if part == "prices" and any(one.strip(_NO_HOUR) for one in hours):  # none is a day's bar
+        held["bar"] = [hour or bar or None for bar, hour in zip(held["bar"], hours, strict=True)]
+    table = {name: pa.array(held[name], TYPES[kind]) for name, kind in columns.items()}
+    own = BESIDE if part == source.parts()[0] else f"{BESIDE}_{part}"
+    return pa.table({**table, own: pa.array(beyond, pa.string())})
 
 
 def _beside(prices: pa.Table, actions: pa.Table) -> pa.Table:
@@ -233,8 +271,27 @@ def _day(value: Any, _: object) -> date:
     return value
 
 
+_NO_HOUR: Final = "0:."
+
+
+def _hour(value: Any) -> str:
+    """The hour a day is written with, without its zone; empty where it is a day alone."""
+    return re.split(r"[Z+-]", value[11:].strip())[0] if isinstance(value, str) else ""
+
+
+def _moment(value: Any, _: object) -> str:
+    """A day or a time as the source writes it, kept whole: its form says when it was public."""
+    said = str(value)
+    datetime.fromisoformat(said)
+    return said
+
+
+def _word(value: Any, missing: tuple[str, ...]) -> str | None:
+    return None if value in (None, "", *missing) else str(value)
+
+
 def _number(value: Any, missing: tuple[str, ...]) -> float | None:
-    if value is None or value in missing:
+    if value is None or value in ("", *missing):
         return None
     if isinstance(value, bool):
         raise ValueError(value)
@@ -247,5 +304,7 @@ def _number(value: Any, missing: tuple[str, ...]) -> float | None:
 _READ: Final[Mapping[str, Callable[[Any, tuple[str, ...]], Any]]] = {
     "name": _name,
     "day": _day,
+    "moment": _moment,
+    "word": _word,
     "number": _number,
 }

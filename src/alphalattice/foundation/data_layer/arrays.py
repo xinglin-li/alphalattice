@@ -400,6 +400,17 @@ def read_packed(
     return buffers[0] if len(buffers) == 1 else memoryview(b"".join(buffers))
 
 
+def proved_packed(path: Path, content_digest: str) -> memoryview:
+    """The packed bytes of the body at `path`, for a process that holds no log to prove them by:
+    refused as tampered unless they are what the digest names."""
+    with mapped_body(path) as body:
+        payload = _packed_batch(body.parquet(), content_digest).column(PACKED)[0].as_buffer()
+        held = memoryview(payload.to_pybytes())
+    if packed_digest(held) != content_digest:
+        raise _tampered(content_digest)
+    return held
+
+
 def _proved_buffers(
     root: Path,
     read: Read,

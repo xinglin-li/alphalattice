@@ -59,6 +59,7 @@ def _operations(record, *, small=False, **more_aside):
         readbacks=VerifiedReadbacks(),
         todays={},
         workspace_session=SimpleNamespace(workspace=None),
+        plugins=SimpleNamespace(kept_tables=lambda: [OWN]),
     )
 
 
@@ -88,6 +89,7 @@ def held(monkeypatch):
     return state
 
 
+OWN = {"source": "mine", "kind": "prices", "whose": "prices.csv", "through": "2026-12-21"}
 PREPARED = SimpleNamespace(active_manifest_revision="r", last_checked_at=CHECKED)
 
 
@@ -176,7 +178,8 @@ def test_what_the_workspace_does_not_hold_is_left_out_and_an_unprepared_one_says
         ("filings", 0, None),
     ]
     assert read["filings"] == 0
-    assert read_workbench_data(_operations(None), {}) == {"status": "NOT_PREPARED"}
+    unprepared = read_workbench_data(_operations(None), {})  # a source needs no list before it
+    assert unprepared == {"status": "NOT_PREPARED", "sources": [OWN]}
     for query in ({"day": ["2026-12-16"]}, {"language": ["fr"]}):
         with pytest.raises(LocalWebError):
             read_workbench_data(_operations(PREPARED), query)

@@ -6,8 +6,8 @@
   "zh": "相对持有原股票池的超额收益"
  },
  "question": {
-  "en": "Was the choosing worth anything, after costs?",
-  "zh": "扣除成本后，选股有没有价值？"
+  "en": "Did the strategy beat an equally weighted list after costs?",
+  "zh": "扣除成本后，策略能否跑赢同一股票池的等权组合？"
  },
  "asks": {
   "en": [
@@ -27,34 +27,34 @@
   ]
  },
  "gives": {
-  "en": "Two things: how far the strategy led holding its own list, and what it adds to the files judged before it.",
-  "zh": "两项结果：相对持有原股票池的超额收益，以及相对此前各文件的增量。"
+  "en": "The annualized lead over the equally weighted list and the incremental lead beyond earlier strategies.",
+  "zh": "相对原股票池等权组合的年化超额收益，以及相对此前策略的年化增量。"
  },
  "how": {
-  "en": "The mean daily return above holding the strategy's own list in equal parts, times the {year:.0f} sessions of a year, on the same days and both after costs. It is held against its block error and the bar for every file tried. A lead that passes is asked once more: what the file adds to the files judged before it has to pass the same bar, by the wider of its own error and the whole lead's. Under {spoken} sessions no word is given, and a lead read on a list of today's companies cannot be told to be better.",
-  "zh": "同一时期、均扣除成本后，策略日收益减去等权持有原股票池的日收益，取均值并按全年 {year:.0f} 个交易日年化；以区块标准误及全部已尝试次数对应的门槛检验。通过后再检验相对此前各文件的增量：采用同一门槛，标准误取增量与整体超额收益中的较大者。不足 {spoken} 个交易日时不下结论；以当前成分股回溯历史时，领先与否无法判断。"
+  "en": "Subtract the equally weighted list’s daily return from the strategy’s on the same days, both after costs. Annualize the mean difference using {year:.0f} sessions per year. Test the lead using its block standard error and the cutoff for all recorded tries. If the lead passes, test the incremental lead against the same cutoff using the larger of the two standard errors. Fewer than {spoken} sessions are insufficient for a verdict. Today’s list alone cannot establish a historical lead.",
+  "zh": "按同一交易日比较扣除成本后的收益率。用策略日收益率减去原股票池等权组合的日收益率，取均值后按全年 {year:.0f} 个交易日年化。用区块标准误和全部检验次数对应的临界值检验超额收益。通过后，再用同一临界值检验相对此前策略的增量，标准误取两者中较大的一个。样本不足 {spoken} 个交易日时不作判定。用当前成分股回溯历史时，无法确认策略领先。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Lead a year",
+    "en": "Annualized lead",
     "zh": "年化超额收益"
    },
    "tex": "L = \\frac{N}{n} \\sum_{t=1}^{n} d_t",
    "where": {
-    "en": "dₜ is the strategy's return on day t less that of holding its list in equal parts, both after costs; n is the number of sessions and N = {year:.0f} those in a year.",
-    "zh": "dₜ 为第 t 日策略收益减去等权持有原股票池的收益，均已扣除成本；n 为交易日数，N = {year:.0f} 为全年交易日数。"
+    "en": "dₜ is the strategy’s return on day t minus the equally weighted list’s return that day, both after costs. The sample contains n sessions, with N = {year:.0f} sessions per year.",
+    "zh": "dₜ 为第 t 日策略与原股票池等权组合的收益率之差，两者均已扣除成本。n 为样本交易日数，N = {year:.0f} 为全年交易日数。"
    }
   },
   {
    "gives": {
-    "en": "A lead is better where",
-    "zh": "判定领先的条件"
+    "en": "Conditions for a significant lead",
+    "zh": "判定策略领先的条件"
    },
    "tex": "n \\ge n_0, \\qquad L > c_m E, \\qquad A > c_m \\max(E_A, E)",
    "where": {
-    "en": "n is the number of sessions, and n₀ = {spoken} the fewest a word is given over; E is the block error of L a year; cₘ is the bar for the m files tried; A is what the file adds a year to those judged before it, and E with A below its error. All have to hold; where none was judged before it, the last is not asked. On a list of today's companies in earlier years a lead that passes is not called better: it cannot be told.",
-    "zh": "n 为交易日数，n₀ = {spoken} 为下结论所需的最少交易日；E 为 L 的年化区块标准误，cₘ 为 m 次尝试对应的临界值；A 为该文件相对此前各文件的年化增量，下标 A 的 E 为其标准误。各条件须同时满足；此前没有文件时，不检验最后一项。以当前成分股回溯历史时，即使通过也不判为领先，结论为“无法判断”。"
+    "en": "n is the number of sessions and n₀ = {spoken} is the minimum for a verdict. E is the annualized block standard error of lead L. The cutoff for m tries is cₘ. A is the annualized incremental lead and its standard error is E with subscript A. All conditions must hold. Skip the final condition if there are no earlier strategies. With today’s list, even a result above the cutoff remains inconclusive.",
+    "zh": "n 为交易日数，n₀ = {spoken} 为给出判定所需的最少交易日数。E 为年化超额收益 L 的区块标准误，cₘ 为检验 m 次后的临界值。A 为相对此前策略的年化增量，下标为 A 的 E 表示增量的标准误。各条件须同时满足。此前没有检验过的策略时，跳过最后一项。用当前成分股回溯历史时，即使超过临界值，结论仍为“无法判断”。"
    }
   }
  ],
@@ -68,43 +68,43 @@
   "sensoy"
  ],
  "ours": {
-  "en": "The list as the benchmark is our choice; the paper shows what a self-chosen index hides. That what a file adds is held to the wider of the two errors is ours too: by its own error alone, a tiny and steady saving on trading passed.",
-  "zh": "以原股票池为基准为自定规则，文献说明自选基准的偏差；增量采用两者中较大的标准误亦为自定，若仅用自身标准误，微小而稳定的交易成本节省也会通过。"
+  "en": "The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass.",
+  "zh": "文献讨论了自行选择指数带来的偏差。AlphaLattice 选用策略自身的股票池作对照，检验增量时取较大的标准误。只用增量自身的标准误，微小而稳定的交易成本节省也可能通过检验。"
  },
  "why": {
-  "en": "Beating an index may only say what the list was.",
-  "zh": "跑赢指数可能仅反映股票池本身的差异。"
+  "en": "Beating an index may reflect differences in list membership alone.",
+  "zh": "跑赢指数可能仅源于股票池成分的差异。"
  },
  "aside": {
-  "en": "The S&P 500, which stands beside it.",
-  "zh": "标普 500 指数：同时列出，仅供参考。"
+  "en": "The S&P 500 is also shown for context.",
+  "zh": "同时列出标普 500 指数，仅供参考。"
  },
  "assumes": {
-  "en": "The list is the one known on each past day.",
-  "zh": "每个历史交易日均使用当时已知的股票池。"
+  "en": "The test uses the list as it was known on each trading day.",
+  "zh": "每个交易日使用当时已知的股票池。"
  },
  "fails": {
   "when": {
-   "en": "A list of today's companies in earlier years.",
-   "zh": "以当前成分股回溯历史。"
+   "en": "A backtest can apply today’s list to historical dates.",
+   "zh": "回测可能将当前成分股用于过去的交易日。"
   },
   "seen": {
-   "en": "The word is then that it cannot be told.",
-   "zh": "结论为“无法判断”。"
+   "en": "In that case the result cannot establish a lead.",
+   "zh": "这种情况下，领先与否的结论为“无法判断”。"
   },
   "then": {
-   "en": "Judge it on a list whose members are known for each day.",
-   "zh": "改用逐日成分已知的股票池。"
+   "en": "Repeat the test with the list as it was known on each date.",
+   "zh": "改用逐日成分已知的股票池重新检验。"
   }
  },
  "needs": {
-  "en": "{spoken} sessions.",
-  "zh": "{spoken} 个交易日。"
+  "en": "At least {spoken} trading sessions are required.",
+  "zh": "至少需要 {spoken} 个交易日。"
  },
  "example": {
   "given": {
-   "en": "Over 504 sessions a file led by 2.71 points a year, with an error of 1.58; no file was judged before it.",
-   "zh": "504 个交易日内年化超额收益为 2.71 个百分点，标准误为 1.58 个百分点；此前没有检验过的文件。"
+   "en": "Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tries.",
+   "zh": "在 504 个交易日内，策略的年化超额收益为 2.71 个百分点，标准误为 1.58 个百分点。此前没有检验过其他版本。"
   },
   "run": [
    "from scipy.special import stdtrit",
@@ -127,8 +127,8 @@
    "2 2.06240 1.71519 3.26"
   ],
   "means": {
-   "en": "As the only file tried it is just better: 1.71387 errors are a little under 2.71 points. Had 2 been tried it would have needed 3.26 points, and the same lead could be luck.",
-   "zh": "若仅尝试 1 个文件，门槛为 1.71387 倍标准误，刚好通过；若已尝试 2 个，则需要 3.26 个百分点，同样的超额收益不再显著。"
+   "en": "With one try, the cutoff is 1.71387 standard errors. The lead of 2.71 percentage points just clears it. With 2 tries, the required lead would rise to 3.26 percentage points and the same result would fall short.",
+   "zh": "只检验 1 次时，临界值为 1.71387 倍标准误，结果刚好通过。检验 2 次时，超额收益须达到 3.26 个百分点，同样的结果未通过。"
   }
  },
  "parts": [
@@ -139,15 +139,15 @@
  "checked": [
   {
    "against": {
-    "en": "Each word a lead can be given.",
-    "zh": "核对每一种结论的判定条件。"
+    "en": "The check covers the conditions for each verdict.",
+    "zh": "核对每一种判定的条件。"
    },
    "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_the_word_a_lead_is_given"
   },
   {
    "against": {
-    "en": "A lead that earlier files had shown is not called better.",
-    "zh": "此前文件已体现的超额收益不判为领先。"
+    "en": "A lead explained by earlier strategies does not qualify as a new lead.",
+    "zh": "此前策略已能解释的超额收益不足以确认新策略领先。"
    },
    "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_a_lead_that_earlier_files_had_shown_is_not_better"
   }

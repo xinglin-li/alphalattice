@@ -2,12 +2,12 @@
  "id": "mean-over-overlapping-days",
  "version": 1,
  "name": {
-  "en": "Test of a mean over overlapping days (Newey-West)",
-  "zh": "重叠收益的均值检验（Newey-West）"
+  "en": "Newey–West test of a mean with overlapping returns",
+  "zh": "重叠收益的均值检验（Newey–West）"
  },
  "question": {
-  "en": "Is this mean more than luck, though its days overlap?",
-  "zh": "收益区间重叠时，这个均值是否显著？"
+  "en": "Is the mean significant when return windows overlap?",
+  "zh": "收益区间重叠时，均值是否显著偏离零？"
  },
  "asks": {
   "en": [
@@ -22,12 +22,12 @@
   ]
  },
  "gives": {
-  "en": "Whether a mean rank correlation, or a mean spread between the end groups, is more than luck.",
-  "zh": "平均秩相关或平均多空收益差是否显著。"
+  "en": "Whether the average rank correlation or the average return spread between the top and bottom groups differs significantly from zero.",
+  "zh": "平均秩相关系数或首尾两组的平均收益差是否显著偏离零。"
  },
  "how": {
-  "en": "The mean over an error that allows for days that share a return: over the span less one as lags, or as many as the authors' own rule gives where that is more. The chance is read from the normal curve.",
-  "zh": "以考虑收益重叠的标准误检验均值；滞后阶数取“持有期减一”与原作者规则中的较大者，p 值按正态分布计算。"
+  "en": "Divide the sample mean by its Newey–West standard error. Use the larger of the holding period minus one and the lag from the Newey–West rule, capped at the sample size minus one. Compute the two-sided p-value from the standard normal distribution.",
+  "zh": "将样本均值除以 Newey–West 稳健标准误。滞后阶数取持有期减一与 Newey–West 规则给出值中的较大者，上限为样本量减一。按标准正态分布计算双侧 p 值。"
  },
  "numbers": {},
  "sources": [
@@ -38,40 +38,40 @@
   "statsmodels.stats.sandwich_covariance.cov_hac"
  ],
  "why": {
-  "en": "A return over many days, taken every day, shares most of them with the next.",
-  "zh": "逐日计算多日收益时，相邻样本大部分重叠。"
+  "en": "Consecutive estimates of a multi-day return share most of their trading days.",
+  "zh": "逐日计算多日收益率时，相邻区间包含的交易日大多相同。"
  },
  "aside": {
-  "en": "A plain t-test, which found something in 68 of 100 empty sets.",
-  "zh": "普通 t 检验：在 100 组无效应数据中有 68 组误报。"
+  "en": "A conventional t-test gave false positives in 68 of 100 simulated samples with no effect.",
+  "zh": "普通 t 检验在 100 组无效应的模拟数据中有 68 组误报。"
  },
  "assumes": {
-  "en": "It stands on many days.",
-  "zh": "样本天数较多。"
+  "en": "The sample contains many trading days.",
+  "zh": "样本包含足够多的交易日。"
  },
  "fails": {
   "when": {
-   "en": "Long spans: it still finds something in 12 of 100 empty sets.",
-   "zh": "持有期较长时：100 组无效应数据中仍有 12 组误报。"
+   "en": "With long holding periods, 12 of 100 samples with no effect still produced false positives.",
+   "zh": "持有期较长时，100 组无效应数据中仍有 12 组误报。"
   },
   "seen": {
-   "en": "The span is more than a few days.",
-   "zh": "持有期超过数日。"
+   "en": "Check whether the holding period extends beyond a few sessions.",
+   "zh": "检查持有期是否超过数个交易日。"
   },
   "then": {
-   "en": "Ask for a higher bar, or the block error.",
-   "zh": "提高门槛，或改用区块标准误。"
+   "en": "Use a higher critical value or a block standard error.",
+   "zh": "提高临界值，或改用区块标准误。"
   }
  },
  "needs": {
-  "en": "The walk-forward's own days.",
-  "zh": "以滚动检验的样本为准。"
+  "en": "Use the observations in the walk-forward test.",
+  "zh": "使用滚动样本外检验的样本。"
  },
  "checked": [
   {
    "against": {
-    "en": "statsmodels' own error: equal to rounding.",
-    "zh": "与 statsmodels 结果对照：在舍入误差内一致。"
+    "en": "The standard error agrees with statsmodels up to rounding.",
+    "zh": "标准误与 statsmodels 的结果在舍入误差范围内一致。"
    },
    "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"
   }

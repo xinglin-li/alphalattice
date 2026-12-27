@@ -1325,6 +1325,11 @@
     "workbench.page.data_kind_sectors": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sectors", "zh-CN": "行业"}},
     "workbench.page.data_kind_index": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "S&P 500 index", "zh-CN": "标普 500 指数"}},
     "workbench.page.data_kind_index_said": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "SPY", "zh-CN": "SPY"}},
+    "workbench.page.data_kind_series": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Economic series", "zh-CN": "经济数据"}},
+    "workbench.page.data_kind_own": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "In its own columns", "zh-CN": "原有格式"}},
+    "workbench.page.data_sources": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Your own sources", "zh-CN": "自有数据源"}},
+    "workbench.page.data_source": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Source", "zh-CN": "数据源"}},
+    "workbench.page.data_whose": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Provider", "zh-CN": "提供方"}},
     "workbench.page.data_kind_filings": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Filings", "zh-CN": "公告"}},
     "workbench.page.data_filings_to": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "latest {day}", "zh-CN": "最近一份 {day}"}},
     "workbench.page.data_filings_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "None", "zh-CN": "暂无"}},
@@ -4480,13 +4485,49 @@
         "zh-CN": "五分钟试用没有可审查的账本。请按试用排名结果提供的证据请求继续。"
       }
     },
+    "evidence_review.model_authority_analyst.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The product runs no model of its own. Use the evidence review road to send the Analyst's packet to an agent. Saved evidence and reviews remain readable.",
+        "zh-CN": "产品不运行自己的模型。请通过证据复核流程将分析师材料包交给智能体。已保存的证据和复核仍可读取。"
+      }
+    },
+    "evidence_review.model_authority_cro.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The product runs no model of its own. Use the evidence review road to send the CRO's dossier to an agent. Saved reviews remain readable.",
+        "zh-CN": "产品不运行自己的模型。请通过证据复核流程将 CRO 卷宗交给智能体。已保存的复核仍可读取。"
+      }
+    },
+    "evidence_review.model_authority_general.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The product runs no model of its own. Use the evidence review road for the Analyst and CRO. Saved evidence and reviews stay readable.",
+        "zh-CN": "产品不运行自己的模型。请通过证据复核流程进行分析师和 CRO 的工作。已保存的证据和复核仍可读取。"
+      }
+    },
+    "evidence_review.model_authority_local_sources.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The product runs no model of its own. Use the evidence review road for the Analyst and CRO. Sources are prepared locally, and published work stays readable.",
+        "zh-CN": "产品不运行自己的模型。请通过证据复核流程进行分析师和 CRO 的工作。来源在本地准备，已发布的工作仍可读取。"
+      }
+    },
     "tryout.analyst_directory_not_offered.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The five-minute trial gives its single Analyst bundle in the offered directory. Send that request as shown.",
-        "zh-CN": "五分钟试用只在答复指定的目录中提供一份分析员资料包。请原样发送该请求。"
+        "en": "Use output/tryout/<task_id>/analyst for the five-minute trial's Analyst bundle.",
+        "zh-CN": "五分钟试用的分析师材料包请使用 output/tryout/<task_id>/analyst 目录。"
       }
     },
     "tryout.committee_report_required.detail": {

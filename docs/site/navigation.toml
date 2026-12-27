@@ -3,8 +3,8 @@ en = "Guides"
 zh = "使用指南"
 
 [tabs.command]
-en = "Reference"
-zh = "接口参考"
+en = "Command reference"
+zh = "命令参考"
 
 [tabs.example]
 en = "Examples"
@@ -17,7 +17,7 @@ zh = "研究方法"
 [groups.start]
 tab = "guide"
 en = "Start here"
-zh = "开始"
+zh = "入门"
 
 [groups.strategy]
 tab = "guide"
@@ -31,8 +31,8 @@ zh = "命令索引"
 
 [groups.ask-data]
 tab = "command"
-en = "How do I ask the data?"
-zh = "怎么查询数据？"
+en = "Query and export data"
+zh = "查询与导出数据"
 ids = [
   "workspace show", "data show", "data ask", "data take",
   "analyze table",
@@ -40,32 +40,32 @@ ids = [
 
 [groups.look-at-shares]
 tab = "command"
-en = "How do I look at one or two shares?"
-zh = "怎么查看或比较股票？"
+en = "Analyze and compare stocks"
+zh = "个股分析与比较"
 ids = [
   "analyze look", "analyze compare", "analyze relate", "analyze foretell",
 ]
 
 [groups.judge-a-strategy]
 tab = "command"
-en = "How do I judge a strategy?"
-zh = "怎么评估策略？"
+en = "Test a strategy"
+zh = "策略检验"
 ids = [
   "strategy new", "strategy check", "strategy judge", "strategy watch",
 ]
 
 [groups.read-book-risk]
 tab = "command"
-en = "How do I read a book’s risk?"
-zh = "怎么看组合风险？"
+en = "Portfolio risk"
+zh = "组合风险"
 ids = [
   "portfolio risk",
 ]
 
 [groups.read-records]
 tab = "command"
-en = "How do I keep and read the record?"
-zh = "怎么保存和查看研究记录？"
+en = "Research records"
+zh = "研究记录"
 ids = [
   "record list", "record show",
 ]
@@ -77,8 +77,8 @@ zh = "方法索引"
 
 [groups.more-than-luck]
 tab = "method"
-en = "Is it more than luck?"
-zh = "结果只是运气好吗？"
+en = "Statistical tests and validation"
+zh = "统计检验与验证"
 ids = [
   "strategy-lead", "block-error", "bar-for-tries", "added-to-earlier-files",
   "lead-between-two", "mean-over-overlapping-days", "false-discovery-rate", "walk-forward",
@@ -86,8 +86,8 @@ ids = [
 
 [groups.factor-ranks]
 tab = "method"
-en = "Does a factor rank?"
-zh = "因子能排出高低吗？"
+en = "Factor analysis"
+zh = "因子分析"
 ids = [
   "rank-correlation", "sorted-groups", "decile-spread", "beyond-known-factors",
   "cross-section-residual", "regime-difference",
@@ -95,8 +95,8 @@ ids = [
 
 [groups.performance]
 tab = "method"
-en = "How did it do?"
-zh = "表现怎么样？"
+en = "Returns, volatility and liquidity"
+zh = "收益、波动与流动性"
 ids = [
   "total-return", "sharpe-ratio", "annualized-volatility", "usual-volatility",
   "place-among-its-days", "average-traded-value",
@@ -104,8 +104,8 @@ ids = [
 
 [groups.possible-loss]
 tab = "method"
-en = "How much may it lose?"
-zh = "可能亏多少？"
+en = "Drawdowns and portfolio risk"
+zh = "回撤与组合风险"
 ids = [
   "maximum-drawdown", "value-at-risk", "expected-shortfall", "worst-days-and-months",
   "sector-factor-risk", "past-falls", "risk-model-check", "diversification-ratio",
@@ -113,8 +113,8 @@ ids = [
 
 [groups.what-moves-it]
 tab = "method"
-en = "What moves it?"
-zh = "受什么影响？"
+en = "Correlations and risk drivers"
+zh = "相关性与风险来源"
 ids = [
   "daily-correlation", "market-beta", "slopes-over-time", "factor-tilts",
   "principal-directions", "correlation-groups", "when-the-market-falls", "lead-and-lag",
@@ -122,8 +122,8 @@ ids = [
 
 [groups.what-may-come]
 tab = "method"
-en = "What may come?"
-zh = "接下来可能怎样？"
+en = "Forecasts and historical ranges"
+zh = "预测与历史区间"
 ids = [
   "own-past-range", "range-over-a-longer-span", "ewma-volatility", "coverage-of-past-ranges",
   "traded-value-range", "chance-score", "condition-against-its-like",
@@ -156,8 +156,8 @@ kind = "prose"
 
 [groups.handbook]
 tab = "guide"
-en = "Handbook and setup"
-zh = "手册与启动"
+en = "Setup and usage"
+zh = "安装与使用"
 
 [groups.data]
 tab = "guide"

@@ -6,8 +6,8 @@
   "zh": "夏普比率"
  },
  "question": {
-  "en": "How much return came for each unit of swing?",
-  "zh": "每承担一单位波动，赚了多少？"
+  "en": "How much return did the strategy earn per unit of volatility?",
+  "zh": "每承担一单位波动，策略获得多少收益？"
  },
  "asks": {
   "en": [
@@ -22,23 +22,23 @@
   ]
  },
  "gives": {
-  "en": "How much return came for each unit of swing.",
-  "zh": "每承担一单位波动所获得的收益。"
+  "en": "Annualized return per unit of volatility.",
+  "zh": "按年化口径计算的单位波动收益。"
  },
  "how": {
-  "en": "The mean daily return over the sample deviation of the daily returns, times the root of the sessions in a year. Cash is taken to earn nothing, so no interest is taken off.",
-  "zh": "日收益均值除以日收益样本标准差，再乘以全年交易日数的平方根；现金按零收益计，不扣除无风险利率。"
+  "en": "Divide the mean daily return by the sample standard deviation of daily returns. Multiply by the square root of the number of trading sessions per year. Cash earns zero, so the calculation deducts no risk-free rate.",
+  "zh": "日收益率均值除以日收益率的样本标准差，再乘以全年交易日数的平方根。现金收益按零计，不扣除无风险利率。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Sharpe ratio a year",
+    "en": "Annualized Sharpe ratio",
     "zh": "年化夏普比率"
    },
    "tex": "S = \\sqrt{N}\\, \\frac{\\bar{r}}{s}",
    "where": {
-    "en": "r̄ is the mean daily return, s the sample deviation of the daily returns and N the sessions in a year.",
-    "zh": "r̄ 为日收益均值，s 为日收益样本标准差，N 为全年交易日数。"
+    "en": "r̄ is the mean daily return, s is its sample standard deviation and N is the number of sessions per year.",
+    "zh": "r̄ 为日收益率均值，s 为日收益率的样本标准差，N 为全年交易日数。"
    }
   }
  ],
@@ -47,39 +47,39 @@
   "sharpe94"
  ],
  "why": {
-  "en": "It sets a calm book and a wild one side by side.",
-  "zh": "便于比较波动水平不同的组合。"
+  "en": "The ratio helps compare portfolios with different levels of volatility.",
+  "zh": "便于比较波动率不同的组合。"
  },
  "aside": {
-  "en": "The return alone.",
-  "zh": "仅看收益率。"
+  "en": "Return alone ignores differences in volatility.",
+  "zh": "仅比较收益率会忽略波动率差异。"
  },
  "assumes": {
-  "en": "A rise and a fall of one size count alike.",
-  "zh": "同等幅度的上涨与下跌同等计入。"
+  "en": "Gains and losses of the same size count equally toward volatility.",
+  "zh": "同等幅度的上涨和下跌对波动率的影响相同。"
  },
  "fails": {
   "when": {
-   "en": "Returns with a rare large loss look good until it comes.",
-   "zh": "偶发巨额亏损的策略，在亏损发生前数值偏高。"
+   "en": "A strategy exposed to rare, severe losses may have a high ratio until a loss occurs.",
+   "zh": "策略若偶尔出现大额亏损，亏损发生前的夏普比率可能偏高。"
   },
   "seen": {
-   "en": "The deepest fall is large beside the volatility.",
-   "zh": "最大回撤明显大于波动率所示。"
+   "en": "Check whether the maximum drawdown is large relative to volatility.",
+   "zh": "查看最大回撤相对波动率是否偏大。"
   },
   "then": {
-   "en": "Read the lead over the list with its error.",
-   "zh": "参考相对原股票池的超额收益及其标准误。"
+   "en": "Check the lead over the same list and its standard error.",
+   "zh": "同时查看相对原股票池的超额收益和标准误。"
   }
  },
  "needs": {
-  "en": "Two daily returns, not all alike.",
-  "zh": "至少两个不完全相同的日收益。"
+  "en": "At least two daily returns with some variation.",
+  "zh": "至少需要两个日收益率，且不能完全相同。"
  },
  "example": {
   "given": {
-   "en": "A strategy earns 0.05% a day on average, its days spread by 1%, and a year has 252 of them.",
-   "zh": "某策略日均收益 0.05%，日波动率 1%，全年按 252 个交易日计。"
+   "en": "The strategy’s mean daily return is 0.05% and its daily volatility is 1%. Assume 252 trading sessions per year.",
+   "zh": "某策略的日均收益率为 0.05%，日波动率为 1%，全年按 252 个交易日计。"
   },
   "run": [
    "import math",
@@ -91,15 +91,15 @@
    "0.79"
   ],
   "means": {
-   "en": "Its Sharpe ratio is 0.79 a year.",
+   "en": "The annualized Sharpe ratio is 0.79.",
    "zh": "年化夏普比率为 0.79。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "Not yet held against a library.",
-    "zh": "尚未与函数库结果对照。"
+    "en": "No comparison with a library implementation is available yet.",
+    "zh": "尚未与函数库的计算结果对照。"
    },
    "test": null
   }

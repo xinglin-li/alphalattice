@@ -2,12 +2,12 @@
  "id": "sorted-groups",
  "version": 1,
  "name": {
-  "en": "Sorted into groups",
-  "zh": "分组收益检验"
+  "en": "Return spreads by score group",
+  "zh": "按得分分组检验收益差"
  },
  "question": {
-  "en": "What came after a high score, and after a low one?",
-  "zh": "高分组和低分组此后表现如何？"
+  "en": "How did high-scoring stocks perform relative to low-scoring stocks?",
+  "zh": "高分组和低分组的后续收益率相差多少？"
  },
  "asks": {
   "en": [
@@ -23,50 +23,50 @@
   ]
  },
  "gives": {
-  "en": "What came after a high score, and after a low one.",
-  "zh": "高分组与低分组此后的收益差别。"
+  "en": "The difference in mean forward returns between the highest and lowest score groups.",
+  "zh": "最高分组与最低分组的后续平均收益率之差。"
  },
  "how": {
-  "en": "Each day's names are put in equal groups by the score. The mean return ahead of the highest group less the lowest is held against its block error and the bar of every look. One share is grouped among its own earlier days.",
-  "zh": "每日按得分将股票等分，比较最高组与最低组此后的平均收益，以区块标准误与全部查看次数的门槛检验；单只股票按其自身此前的历史分组。"
+  "en": "Divide stocks into equal-sized groups by score each day. Subtract the lowest group’s mean forward return from the highest group’s. Test the difference using a block standard error and a cutoff adjusted for all tests. For one stock, group each day by its score relative to its own history up to that day.",
+  "zh": "每天按得分将股票等分，用最高分组的后续平均收益率减去最低分组的对应值。用区块标准误和按全部检验次数调整的临界值检验差异。只有一只股票时，根据截至当天的历史得分确定当日分组。"
  },
  "numbers": {
   "least": "alphalattice.tools.table.blocks:IN_A_GROUP",
   "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
  },
  "ours": {
-  "en": "Sorting is the trade's oldest test; the bar that counts the looks is ours.",
-  "zh": "分组检验由来已久，计入查看次数的门槛为自定。"
+  "en": "Sorting by score is standard practice. AlphaLattice adjusts the cutoff for the number of tests.",
+  "zh": "按得分分组是通行做法。按检验次数调整临界值是 AlphaLattice 的规定。"
  },
  "why": {
-  "en": "It shows the shape, which one correlation hides.",
-  "zh": "可显示收益随得分变化的形态。"
+  "en": "Group means reveal patterns that a single correlation can hide.",
+  "zh": "分组均值能显示单个相关系数难以反映的变化规律。"
  },
  "aside": {
-  "en": "A regression.",
-  "zh": "回归分析。"
+  "en": "A regression on the score.",
+  "zh": "用得分做回归分析。"
  },
  "assumes": {
-  "en": "The groups are alike but for the score.",
-  "zh": "除得分外，各组性质相近。"
+  "en": "The groups are comparable apart from their scores.",
+  "zh": "除得分外，各组具有可比性。"
  },
  "fails": {
   "when": {
-   "en": "The top group is one industry.",
-   "zh": "最高组集中于同一行业。"
+   "en": "The highest group may concentrate in one industry.",
+   "zh": "最高分组可能集中在同一行业。"
   },
   "seen": {
-   "en": "The answer names the industry that fills it.",
-   "zh": "回答中会注明占比最高的行业。"
+   "en": "The result identifies the industry with the largest share.",
+   "zh": "结果会列出占比最高的行业。"
   },
   "then": {
-   "en": "Take the industry out first.",
-   "zh": "先剔除行业影响。"
+   "en": "Remove industry effects before sorting.",
+   "zh": "先剔除行业影响，再分组。"
   }
  },
  "needs": {
-  "en": "{least} names in a group on a day; {judged} sessions for a word.",
-  "zh": "每组每日至少 {least} 只股票；{judged} 个交易日方可下结论。"
+  "en": "For a list, each group needs at least {least} stocks per session. A verdict requires at least {judged} sessions.",
+  "zh": "按股票池分组时，每组每天至少需要 {least} 只股票。至少有 {judged} 个交易日才给出判定。"
  },
  "parts": [
   "block-error",
@@ -75,8 +75,8 @@
  "checked": [
   {
    "against": {
-    "en": "A signal that works stands and an empty one does not.",
-    "zh": "有效信号达标，无效信号不达标。"
+    "en": "The test case distinguishes an informative signal from one with no effect.",
+    "zh": "用有效信号和无效信号核对检验结果。"
    },
    "test": "tests/unit/tools/table/test_blocks.py::test_a_signal_that_works_stands_and_one_that_does_not_does_not"
   }

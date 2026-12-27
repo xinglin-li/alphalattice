@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import shutil
 import threading
 import time
@@ -414,7 +413,7 @@ def test_a_captured_preparation_is_reused_after_time_moves_on(
         for _ in range(2):
             reused = client.request(later_preview["next_requests"]["resume"])
             assert reused["lifecycle"] == "SUCCEEDED" and reused["task_id"] == task_id
-            assert later_preview["next_requests"]["analyst_bundle_u01"]["task_id"] == task_id
+            assert later_preview["next_requests"]["packet_u01"]["task_id"] == task_id
             assert len(service.registry.tasks()) == count + 1
 
         # The review's chain reuses the same Host Task on both reruns.
@@ -1325,14 +1324,13 @@ def test_the_real_composition_starts_and_refuses_without_a_provider_credential(
         assert refresh["disposition"] == "REFUSED_MODEL_AUTHORITY_NOT_ADMITTED"
         review = service.post("/api/cro-review", {"result_hash": result_hash})
         assert review["disposition"] == "REFUSED_MODEL_AUTHORITY_NOT_ADMITTED"
-        for answer, role in ((refresh, "ANALYST"), (review, "CRO")):
+        for answer, role in ((refresh, "Analyst"), (review, "CRO")):
             assert answer["failure_code"] == "evidence_review.model_authority_not_admitted"
-            (bundle,) = answer["next_requests"].values()
-            assert bundle == dict(
-                operation="AGENT_BUNDLE_PREPARE", agent_role=role, result_hash=result_hash
+            assert role in answer["detail"] and "evidence review road" in answer["detail"]
+            assert all(
+                item["operation"] != "AGENT_BUNDLE_PREPARE"
+                for item in (answer.get("next_requests") or {}).values()
             )
-            command = re.search(r"\(([^)]+)\)", answer["detail"])
-            assert command and shlex.split(command[1]) == ["bundle", "prepare"]
 
         assert len(service.registry.tasks()) == tasks
         service.drain()
@@ -1539,17 +1537,13 @@ def test_a_person_and_the_installed_agent_choose_and_are_recorded_apart(
     assert human["issuer_scope_hash"] == agent["issuer_scope_hash"]
     assert human["evidence_as_of"] == agent["evidence_as_of"]
     assert human["selection_hash"] != agent["selection_hash"]
-    # The receipt names the book the choice was recorded for and goes on to that book's review,
-    # never the default book's.
+    # The receipt names the chosen result and offers its exact dossier. A result has no road.
     assert agent["review_selector"]["result_hash"] == result_hash
     assert agent["next_requests"]["dossier"] == {
         "operation": "CRO_REVIEW_DOSSIER",
         **agent["review_selector"],
     }
-    assert agent["next_requests"]["review"] == {
-        "operation": "EVIDENCE_CRO",
-        **agent["review_selector"],
-    }
+    assert "review" not in agent["next_requests"]
 
     # A page cannot name itself the Agent, and the envelope has no actor field.
     forged = service.post(
@@ -1730,45 +1724,6 @@ def test_a_request_that_names_no_book_is_told_what_names_one() -> None:
     assert "`experiment_task_id`" in outcome.detail and "`packet_<unit>`" in outcome.detail
     # The way on is a request, not only words: the history read lists the books.
     assert outcome.next_requests == {"history": {"operation": "RESEARCH_HISTORY"}}
-
-
-def test_each_packet_comes_with_its_analyst_bundle_request() -> None:
-    """requirement (LAWS OP12): after O2 a lead assembled the five-field selector of an
-    Analyst's bundle by hand; every packet request now comes with the bundle request beside
-    it, the book, Task and unit filled and only the directory left to choose."""
-
-    from alphalattice.control.product_host.composition.evidence_review_application import (
-        with_analyst_bundles,
-    )
-    from alphalattice.interface.local_application.cli_contract import choices
-
-    book = {
-        "experiment_task_id": str(UUID(int=1)),
-        "experiment_receipt_hash": "a" * 64,
-        "portfolio_session": "2026-09-01",
-    }
-    packet = {
-        "operation": "EVIDENCE_PACKET",
-        **book,
-        "task_id": str(UUID(int=2)),
-        "evidence_unit_id": "unit-1",
-        "evidence_as_of": "2026-09-01T00:00:00+00:00",
-    }
-    prepare = {"operation": "EVIDENCE_PREPARE", **book}
-    offered = with_analyst_bundles({"packet_unit-1": packet, "prepare": prepare})
-
-    assert set(offered) == {"packet_unit-1", "prepare", "analyst_bundle_unit-1"}
-    bundle = offered["analyst_bundle_unit-1"]
-    assert bundle == {
-        "operation": "AGENT_BUNDLE_PREPARE",
-        "agent_role": "ANALYST",
-        **book,
-        "task_id": str(UUID(int=2)),
-        "evidence_unit_id": "unit-1",
-    }
-    assert choices(bundle) == ["bundle_directory"]
-    single = with_analyst_bundles({"packet": {**packet, "evidence_unit_id": "unit-1"}})
-    assert single["analyst_bundle"]["task_id"] == str(UUID(int=2))
 
 
 def test_a_position_basis_beside_another_book_is_refused_by_its_name() -> None:
@@ -2156,10 +2111,18 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
     service.drain()
     source_id = prepared["task_id"]
 
-    def bundles(answer: dict[str, Any]) -> list[str]:
-        return [name for name in answer["next_requests"] if name.startswith("analyst_bundle")]
+    def packets(answer: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        return {
+            name: item
+            for name, item in answer["next_requests"].items()
+            if item["operation"] == "EVIDENCE_PACKET"
+        }
 
-    assert bundles(client.request(preview)), "an unanswered unit is offered to its Analyst"
+    view = client.request(preview)
+    packet_read = packets(view)[f"packet_{ONE_UNIT}"]
+    assert client.request(packet_read)["status"] == "EVIDENCE_ANALYST_PACKET_READY"
+    offered = view["next_requests"]
+    assert all(item["operation"] != "AGENT_BUNDLE_PREPARE" for item in offered.values())
 
     def run(*arguments: str) -> tuple[int, dict[str, Any]]:
         code = main(["--view", "full", *arguments], serve=lambda _: 99)
@@ -2248,5 +2211,5 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
     retry = client.request(preview)
     again = client.request(retry["next_requests"]["prepare"])
     assert again["disposition"] == "REUSED_EXACT" and again["task_id"] == source_id, again
-    assert not bundles(retry) and not bundles(again), (retry, again)
+    assert not packets(retry) and not packets(again), (retry, again)
     assert client.request({"operation": "EVIDENCE_CRO", **selected})["state"] == "REVIEW_PUBLISHED"

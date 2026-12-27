@@ -6,8 +6,8 @@
   "zh": "单日风险价值（95% VaR）"
  },
  "question": {
-  "en": "What loss does a day pass one time in twenty?",
-  "zh": "单日亏损超过多少的概率只有二十分之一？"
+  "en": "What loss does the model expect the portfolio to exceed one day in twenty?",
+  "zh": "模型估计单日亏损超过多少的概率为二十分之一？"
  },
  "asks": {
   "en": [
@@ -25,12 +25,12 @@
   ]
  },
  "gives": {
-  "en": "The loss a day passes one time in twenty.",
-  "zh": "单日亏损超过该值的概率为 5%。"
+  "en": "The daily loss threshold with a one-in-twenty probability of exceedance under the model.",
+  "zh": "模型估计的单日亏损界限，超过该值的概率为 5%。"
  },
  "how": {
-  "en": "The model's volatility of one session times {quantile:.4f}, which a normal curve passes one time in twenty.",
-  "zh": "模型给出的单日波动率乘以 {quantile:.4f}，即正态分布下相应概率的单侧分位数。"
+  "en": "Multiply the model’s daily portfolio volatility by {quantile:.4f}, the one-sided standard normal quantile for this tail probability.",
+  "zh": "将模型给出的组合单日波动率乘以 {quantile:.4f}，即相应的标准正态分布单侧分位数。"
  },
  "formulas": [
   {
@@ -40,7 +40,7 @@
    },
    "tex": "\\mathrm{VaR} = z\\, \\sigma_{\\mathrm{day}}",
    "where": {
-    "en": "z = {quantile:.4f}, and σ is the book's volatility of one session.",
+    "en": "z = {quantile:.4f} and σ is daily portfolio volatility.",
     "zh": "z = {quantile:.4f}，σ 为组合单日波动率。"
    }
   }
@@ -52,39 +52,39 @@
   "riskmetrics"
  ],
  "why": {
-  "en": "One figure a person can hold a day against.",
-  "zh": "便于与单日实际盈亏直接对照。"
+  "en": "Compare this threshold directly with each day’s realized loss.",
+  "zh": "可直接与每日实际亏损对照。"
  },
  "aside": {
-  "en": "Expected shortfall, shown beside it, averages the worst twentieth of the loss distribution.",
-  "zh": "同处列出的预期尾部损失，是亏损分布中最差二十分之一的平均值。"
+  "en": "Expected shortfall, shown alongside it, averages losses in the worst twentieth of outcomes.",
+  "zh": "同时列出的预期尾部损失为最差二十分之一情形下的平均亏损。"
  },
  "assumes": {
-  "en": "The day is drawn from a normal curve of that width.",
-  "zh": "单日收益服从正态分布。"
+  "en": "The model assumes normally distributed daily returns.",
+  "zh": "模型假定日收益率服从正态分布。"
  },
  "fails": {
   "when": {
-   "en": "A crash, which goes far past it.",
-   "zh": "市场急跌：实际亏损可能远超该值。"
+   "en": "Actual losses can far exceed this threshold in a market crash.",
+   "zh": "市场急跌时，实际亏损可能远超该值。"
   },
   "seen": {
-   "en": "More days past it than one in twenty.",
-   "zh": "超出天数明显多于二十分之一。"
+   "en": "Losses exceed the threshold much more often than one day in twenty.",
+   "zh": "实际亏损超过该值的天数占比明显高于二十分之一。"
   },
   "then": {
-   "en": "The past falls, on the same page.",
-   "zh": "参考同页的历史下跌情景。"
+   "en": "Check the historical decline scenarios on the same page.",
+   "zh": "同时查看本页的历史下跌情景。"
   }
  },
  "needs": {
-  "en": "As the risk model it rests on.",
-  "zh": "同所依据的风险模型。"
+  "en": "The underlying risk model determines the data requirements.",
+  "zh": "所需数据与所用风险模型相同。"
  },
  "example": {
   "given": {
-   "en": "A book is expected to swing by 1.3244% in one session.",
-   "zh": "某组合的单日预计波动率为 1.3244%。"
+   "en": "The portfolio’s estimated daily volatility is 1.3244%.",
+   "zh": "某组合的预计单日波动率为 1.3244%。"
   },
   "run": [
    "from scipy.special import ndtri",
@@ -102,8 +102,8 @@
    "2.18%"
   ],
   "means": {
-   "en": "Its one-day 95% value at risk is 2.18% of the book: {quantile:.4f} times its volatility.",
-   "zh": "单日 95% 风险价值为组合的 2.18%，即波动率的 {quantile:.4f} 倍。"
+   "en": "One-day 95% value at risk is 2.18% of portfolio value, or {quantile:.4f} times daily volatility.",
+   "zh": "单日 95% 风险价值为组合价值的 2.18%，即单日波动率的 {quantile:.4f} 倍。"
   }
  },
  "parts": [
@@ -112,8 +112,8 @@
  "checked": [
   {
    "against": {
-    "en": "The days that went past it are counted beside those expected.",
-    "zh": "统计实际超出天数并与预期对照。"
+    "en": "Compare the actual and expected numbers of days above the threshold.",
+    "zh": "比较实际超出界限的天数和预期天数。"
    },
    "test": "tests/unit/tools/book_risk/test_work.py::test_a_models_record_counts_the_days_past_its_loss"
   }

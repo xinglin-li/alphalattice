@@ -3,11 +3,11 @@
  "version": 1,
  "name": {
   "en": "Correlation of daily returns",
-  "zh": "日收益相关系数"
+  "zh": "日收益率相关系数"
  },
  "question": {
-  "en": "How alike do two things move?",
-  "zh": "两者的走势有多一致？"
+  "en": "How closely do the two daily return series move together?",
+  "zh": "两组日收益率的走势有多一致？"
  },
  "asks": {
   "en": [
@@ -22,57 +22,57 @@
   ]
  },
  "gives": {
-  "en": "How alike the days of two things are, from -1 to 1.",
-  "zh": "两者每日涨跌的一致程度，取值 -1 至 1。"
+  "en": "A correlation from -1 to 1 that measures how closely the returns move together.",
+  "zh": "日收益率的相关程度，取值范围为 -1 至 1。"
  },
  "how": {
-  "en": "Pearson's correlation of the two daily returns over the sessions both have.",
-  "zh": "以共同交易日的日收益计算皮尔逊相关系数。"
+  "en": "Compute the Pearson correlation using daily returns for sessions shared by both series.",
+  "zh": "取两组数据共有的交易日，用对应的日收益率计算皮尔逊相关系数。"
  },
  "numbers": {
   "least": "alphalattice.protocols.plugin_contract.readers:LEAST"
  },
  "ours": {
-  "en": "A standard statistic; no paper is claimed.",
-  "zh": "通用统计量，不引用论文。"
+  "en": "This is a standard statistic. No specific paper is cited.",
+  "zh": "采用通用统计量，未引用特定论文。"
  },
  "library": [
   "numpy.corrcoef"
  ],
  "why": {
-  "en": "It does not depend on how far either moves.",
-  "zh": "不受各自波动幅度影响。"
+  "en": "The measure is independent of the scale of each series.",
+  "zh": "两组收益率的波动幅度不同也能比较。"
  },
  "aside": {
-  "en": "A slope, which says how far and not how alike.",
-  "zh": "回归斜率：反映幅度，不反映一致程度。"
+  "en": "A regression slope also depends on the scale of the moves.",
+  "zh": "回归斜率还受涨跌幅度影响。"
  },
  "assumes": {
-  "en": "One straight line fits the days.",
-  "zh": "两者关系近似线性。"
+  "en": "The relationship is approximately linear.",
+  "zh": "两组收益率近似线性相关。"
  },
  "fails": {
   "when": {
-   "en": "One wild day.",
-   "zh": "个别极端交易日。"
+   "en": "A single extreme return can dominate the estimate.",
+   "zh": "个别交易日的极端收益可能左右估计结果。"
   },
   "seen": {
-   "en": "It changes when that day is left out.",
-   "zh": "剔除该日后数值明显变化。"
+   "en": "Check whether removing that day changes the correlation materially.",
+   "zh": "剔除该日后，相关系数明显变化。"
   },
   "then": {
-   "en": "Ask over a longer span.",
-   "zh": "拉长区间重新计算。"
+   "en": "Recalculate over a longer period.",
+   "zh": "延长样本期后重新计算。"
   }
  },
  "needs": {
-  "en": "{least} sessions they share.",
-  "zh": "共同交易日至少 {least} 个。"
+  "en": "Both series need returns for at least {least} common sessions.",
+  "zh": "两组收益率至少要有 {least} 个共同交易日。"
  },
  "example": {
   "given": {
-   "en": "Two shares over five days, the second moving half as far as the first and a little beside it.",
-   "zh": "两只股票五个交易日的收益，后者幅度约为前者的一半，略有偏离。"
+   "en": "Over five sessions, the second stock moves roughly half as much as the first, with small deviations.",
+   "zh": "在五个交易日中，第二只股票的涨跌幅约为第一只的一半，个别交易日略有偏离。"
   },
   "run": [
    "import numpy as np",
@@ -85,15 +85,15 @@
    "0.97"
   ],
   "means": {
-   "en": "The correlation is 0.97: it says that they move alike, and not that one moves half as far.",
-   "zh": "相关系数为 0.97：说明走势一致，但不反映后者幅度只有一半。"
+   "en": "A correlation of 0.97 indicates close co-movement. It does not tell you that the second stock moved about half as much.",
+   "zh": "相关系数为 0.97，说明走势接近。仅凭相关系数看不出第二只股票的涨跌幅约为第一只的一半。"
   }
  },
  "checked": [
   {
    "against": {
-    "en": "NumPy's own function does the work.",
-    "zh": "由 NumPy 函数直接计算。"
+    "en": "NumPy computes the correlation directly.",
+    "zh": "直接调用 NumPy 计算相关系数。"
    },
    "test": "tests/unit/tools/relate/test_work.py::test_a_share_is_set_on_the_market_then_on_its_sector_without_itself"
   }

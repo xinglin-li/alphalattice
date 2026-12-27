@@ -119,6 +119,7 @@ from alphalattice.interface.local_application.review_evidence import (
     analyst_bundle_actions,
     analyst_bundle_requests,
     read_resumed,
+    review_bundle_request,
     review_prepared,
     select_preparation,
 )
@@ -4762,12 +4763,12 @@ def review_read(
                 }
         return chain.stop("evidence", {**evidence, "remaining_bundles": remaining})
     dossier = chain.send("dossier", dossier_request)
-    cro_request = offered_requests(dossier).get("cro_bundle")
-    if not isinstance(cro_request, dict):
+    template = dossier.get("submission_template")
+    if not template:
         return chain.stop("dossier", {**dossier, "remaining_bundles": remaining})
     if cro_root is None:
         raise LocalResearchClientError("local_client.cro_directory_required")
-    written = _cro_bundle(chain, cro_request, cro_root)
+    written = _cro_bundle(chain, review_bundle_request("CRO", template), cro_root)
     if "answer_file" not in written:
         # A carried-forward review has nothing to answer; its own words say so.
         return chain.stop("cro_bundle", {**written, "remaining_bundles": remaining})

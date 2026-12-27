@@ -43,7 +43,7 @@ properties:
 - name: currency
   logicalType: string
   physicalType: VARCHAR
-  description: Currency of a monetary value using its three-letter code. 金额用三字母货币代码注明币种。
+  description: Currency of a monetary value by its code, three letters for a state's. 金额用货币代码注明币种，国家货币为三字母。
 - name: market
   logicalType: string
   physicalType: VARCHAR
@@ -57,8 +57,8 @@ properties:
   logicalType: string
   physicalType: VARCHAR
   required: true
-  description: A date alone gives the next local midnight unless the read proves earlier availability.
-    仅有来源日期时以次日本地零点为公开时间；若更早读到，则以该次读取为准。
+  description: The market's close, or the source's own time or date. A date alone gives the next local midnight unless the read proves earlier availability.
+    以市场收盘、来源所给时间或日期为准。仅有来源日期时以次日本地零点为公开时间；若更早读到，则以该次读取为准。
   customProperties:
   - property: compared
     value: false
@@ -86,6 +86,13 @@ properties:
   customProperties:
   - property: compared
     value: false
+- name: beside
+  logicalType: string
+  physicalType: VARCHAR
+  description: What the source holds of this row beyond the form, as JSON under its own names. 来源在此格式之外给出的内容，以其自有名称保存为 JSON。
+  customProperties:
+  - property: compared
+    value: false
 quality:
 - id: source_reference_empty
   type: custom
@@ -108,12 +115,12 @@ quality:
   engine: alphalattice
   description: A monetary value names its currency. 金额必须注明币种。
   implementation: (NOT starts_with(unit, 'currency') OR currency IS NOT NULL) AND (currency IS NULL
-    OR regexp_full_match(currency, '[A-Z]{3}'))
+    OR regexp_full_match(currency, '[A-Z]{3,8}'))
 - id: public_basis_unknown
   type: custom
   engine: alphalattice
   description: The public time says what it rests on. 公开时间必须注明依据。
-  implementation: public_basis IN ('source_timestamp', 'source_date', 'first_seen')
+  implementation: public_basis IN ('market_close', 'source_timestamp', 'source_date', 'first_seen')
 - id: public_after_read
   type: custom
   engine: alphalattice

@@ -959,8 +959,8 @@
  },
  "tryout.analyst_directory_not_offered": {
   "message_id": "tryout.analyst_directory_not_offered.detail",
-  "detail": "The five-minute trial gives its single Analyst bundle in the offered directory. Send that request as shown.",
-  "next_action": "PREPARE_THE_OFFERED_ANALYST_BUNDLE"
+  "detail": "Use output/tryout/<task_id>/analyst for the five-minute trial's Analyst bundle.",
+  "next_action": "USE_THE_TRIAL_ANALYST_DIRECTORY"
  },
  "tryout.committee_report_required": {
   "message_id": "tryout.committee_report_required.detail",

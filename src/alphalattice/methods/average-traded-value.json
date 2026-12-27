@@ -2,12 +2,12 @@
  "id": "average-traded-value",
  "version": 1,
  "name": {
-  "en": "Money traded a day",
+  "en": "Average daily traded value",
   "zh": "日均成交额"
  },
  "question": {
-  "en": "How much money changes hands in it a day?",
-  "zh": "每天成交多少？"
+  "en": "What is the average value of shares traded each day?",
+  "zh": "这只股票的日均成交额是多少？"
  },
  "asks": {
   "en": [
@@ -23,55 +23,55 @@
   ]
  },
  "gives": {
-  "en": "How much money changes hands in it a day.",
-  "zh": "每日成交金额。"
+  "en": "The average daily value of shares traded over the period.",
+  "zh": "统计区间内的日均成交额。"
  },
  "how": {
-  "en": "The mean of price times shares traded over the last {traded} sessions.",
-  "zh": "最近 {traded} 个交易日的价格乘以成交股数，取均值。"
+  "en": "Multiply the share price by the number of shares traded each day. Average the results over the last {traded} trading sessions with volume data.",
+  "zh": "将每天的股价乘以当日成交股数，再取最近 {traded} 个有成交量数据的交易日的均值。"
  },
  "numbers": {
   "traded": "alphalattice.tools.look.work:TRADED"
  },
  "ours": {
-  "en": "A mean; no paper is claimed.",
-  "zh": "均值，不引用论文。"
+  "en": "This is an arithmetic mean. No specific paper is cited.",
+  "zh": "采用算术平均值，未引用特定论文。"
  },
  "why": {
-  "en": "It says how much can be bought without moving the price.",
-  "zh": "反映可在不明显影响价格的情况下成交的规模。"
+  "en": "Average daily traded value helps compare trading activity.",
+  "zh": "日均成交额可用来比较交易活跃程度。"
  },
  "aside": {
-  "en": "The number of shares, which a split changes.",
-  "zh": "成交股数：受拆股影响。"
+  "en": "A split changes the number of shares traded, making share counts harder to compare.",
+  "zh": "拆股会改变成交股数的口径，直接比较股数容易失真。"
  },
  "assumes": {
-  "en": "The last month is like the next.",
-  "zh": "近一个月能代表未来。"
+  "en": "The past month is representative of the next month.",
+  "zh": "最近一个月的成交情况能代表下个月。"
  },
  "fails": {
   "when": {
-   "en": "The day of a report or of an index change.",
-   "zh": "财报日或指数调整日。"
+   "en": "An earnings announcement or an index change can distort the average.",
+   "zh": "财报发布或指数调整可能影响均值。"
   },
   "seen": {
-   "en": "One day is many times the mean.",
-   "zh": "单日成交额远高于均值。"
+   "en": "Check whether one day’s traded value was several times the average.",
+   "zh": "查看单日成交额是否达到均值的数倍。"
   },
   "then": {
-   "en": "The range of the money traded, in Range forecast.",
-   "zh": "参考区间预测中的成交额区间。"
+   "en": "Check the traded value range in the range forecast.",
+   "zh": "同时查看区间预测中的成交额区间。"
   }
  },
  "needs": {
-  "en": "One session with its volume.",
-  "zh": "一个有成交量的交易日。"
+  "en": "At least one trading session with volume data.",
+  "zh": "至少需要一个有成交量数据的交易日。"
  },
  "checked": [
   {
    "against": {
-    "en": "Read as it stands in the answer's own cases.",
-    "zh": "由该工具的用例核对。"
+    "en": "The tool’s example cases check this result.",
+    "zh": "通过工具的示例核对结果。"
    },
    "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
   }

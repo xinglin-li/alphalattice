@@ -42,6 +42,13 @@ const LivePrices = (() => {
     ];
     return Board.card('kinds', {name: say('kinds')}, html`<p class="card-led"><span>${say('kinds_note', {n: list})}</span></p>${DataTable.render('kinds', {label: say('kinds'), rows: v.kinds, key: (x) => x.kind, columns, plain: true})}`);
   }
+  /* What the person's own sources brought: a row for each kind of it, with whose it is and the day it goes to. */
+  function sources() {
+    const rows = S.value?.sources || [];
+    return rows.length ? Board.card('sources', {name: say('sources')}, DataTable.render('sources', {label: say('sources'), rows, key: (x) => x.kind + ':' + x.source, plain: true, columns: [
+      {key: 'source', word: say('source'), say: (x) => x.source}, {key: 'kind', word: say('kind'), say: (x) => say('kind_' + x.kind)},
+      {key: 'whose', word: say('whose'), say: (x) => x.whose}, {key: 'through', word: say('through'), width: 'date', say: (x) => x.through ? aged(x.through) : ''}]})) : '';
+  }
   /* What is missing, and what that changes in a result. */
   function gaps(v, backfilled) {
     const missing = out(v), of = (why) => missing.filter((x) => x.why === why).length, young = of('young'), fresh = of('new'), span = count(Math.round(years(v.sessions)));
@@ -77,7 +84,7 @@ const LivePrices = (() => {
     if (!v) return waiting();
     if (v.status !== 'PREPARED') return '';
     Panel.follow({read: (key) => opened(v, key)});
-    return html`${figures(v, around)}<div class="page-cards">${kinds(v)}${gaps(v, around.backfilled)}</div>`;
+    return html`${figures(v, around)}<div class="page-cards">${kinds(v)}${gaps(v, around.backfilled)}${sources()}</div>`;
   }
   /* How many days with a close have no prices: undefined while it is read, null where it is not known. */
   const late = () => S.value || S.error ? S.value?.late ?? null : undefined;
@@ -93,5 +100,5 @@ const LivePrices = (() => {
         {key: 'name', word: word('rows'), say: (x) => LiveToday.company({name: names?.[x.listing_id] || x.name, ticker: x.symbol})}, {key: 'last_close', word: word('last_close'), width: 'number', say: (x) => fmt(x.last_close, 2)}, move('return_1m'), move('return_12m')]}) : ''}`);
   }
   const nameOf = (ticker) => S.value?.companies?.find((x) => x.ticker === ticker)?.name || '';
-  return {read, report, loaded, late, nameOf, again: () => { S.again++; patchMain(); }};
+  return {read, report, sources, loaded, late, nameOf, again: () => { S.again++; patchMain(); }};
 })();

@@ -483,6 +483,15 @@ class PluginRegistry:
         found: list[dict[str, object]] = kept_rows(held, current, lapsed)
         return found
 
+    def kept_tables(self) -> list[dict[str, str | None]]:
+        """Each kind of rows the workspace's own sources hold, with whose they are."""
+        from alphalattice.control.task_control.source_rows import (  # lazy: a listing
+            kept_tables,
+        )
+
+        held = self._kept_files()
+        return [] if held is None else list(kept_tables(held))
+
     def admit_workspace(self, capability: str, *, attended: bool) -> None:
         """Refuse a workspace plugin by name: unconfirmed, its fingerprint's confirmation is
         required (asked when attended); confirmed, it waits for its guarded child process."""
@@ -513,7 +522,7 @@ class PluginRegistry:
                 verified.spec,
                 attended=attended,
                 records_result=records_result,
-                asks_the_network=verified.source is not None,
+                asks_the_network=verified.source is not None and verified.source.file is None,
             )
         return verified
 

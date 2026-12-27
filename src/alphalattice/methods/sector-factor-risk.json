@@ -6,8 +6,8 @@
   "zh": "行业因子风险模型"
  },
  "question": {
-  "en": "How far may the book swing, and what carries it?",
-  "zh": "组合的波动会有多大，来自哪些持仓？"
+  "en": "How volatile is the portfolio expected to be, and which holdings contribute most?",
+  "zh": "预计组合波动率有多高？哪些持仓贡献的风险最大？"
  },
  "asks": {
   "en": [
@@ -25,23 +25,23 @@
   ]
  },
  "gives": {
-  "en": "How far the book is expected to swing, and which holdings carry it.",
-  "zh": "组合的预期波动，以及各持仓的风险贡献。"
+  "en": "Expected portfolio volatility and each holding’s contribution to risk.",
+  "zh": "组合的预期波动率和各只持仓的风险贡献。"
  },
  "how": {
-  "en": "Each share's returns are divided by its own fading volatility. The mean of each Sector is a factor; the factors' plain covariance over {fit} sessions, and what is left of each share, give the book's variance, put back on today's volatility.",
-  "zh": "先将个股收益除以各自的指数加权波动率；以行业等权均值为因子，用 {fit} 个交易日的样本协方差估计因子风险，其余为个股特有风险，再按当前波动率还原，得到组合方差及各项贡献。"
+  "en": "Standardize each stock’s log returns by its exponentially weighted volatility. Clip extreme values and center each series. Use the equally weighted sector means as factors and estimate their sample covariance over {fit} sessions. Estimate stock-specific risk from the residuals. Rescale by current volatility to obtain portfolio variance and risk contributions.",
+  "zh": "用各股的指数加权波动率将对数收益率标准化，限制极端值后减去各自的均值。取各行业的等权均值作为因子，用 {fit} 个交易日估计因子的样本协方差。用残差估计个股特有风险，再按当前波动率还原，计算组合方差与各项风险贡献。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Covariance of the holdings",
-    "zh": "持仓协方差矩阵"
+    "en": "Covariance matrix of holding returns",
+    "zh": "持仓收益率的协方差矩阵"
    },
    "tex": "\\Sigma = G \\left( B F B^{\\top} + E \\right) G",
    "where": {
-    "en": "G holds each share's present volatility, B its Sector, F the covariance of the Sectors' factors and E what is each share's own.",
-    "zh": "G 为个股当前波动率，B 为行业归属，F 为行业因子协方差，E 为个股特有方差。"
+    "en": "G contains current stock volatilities, B records sector membership, F is the sector factor covariance matrix and E contains stock-specific variances.",
+    "zh": "G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差矩阵，E 为个股特有方差。"
    }
   }
  ],
@@ -50,38 +50,38 @@
   "begin": "alphalattice.investment.risk_research.surfaces.decomposition:INSTALLED_RISK_DECOMPOSITION_RECIPE.conditional_volatility_initialization_sessions"
  },
  "ours": {
-  "en": "A model with Sectors as its factors is standard; this recipe is ours.",
-  "zh": "以行业为因子属通行做法，具体配方为自定。"
+  "en": "Sector factor models are standard. AlphaLattice specifies the estimation procedure.",
+  "zh": "采用行业因子是通行做法，具体估计方法由 AlphaLattice 设定。"
  },
  "why": {
-  "en": "Hundreds of shares have more pairs than days to know them by; a few Sectors do not.",
-  "zh": "数百只股票的两两关系远多于可用样本，行业因子则不然。"
+  "en": "Hundreds of stocks yield more pairs than there are observations. Sector factors reduce the number of relationships to estimate.",
+  "zh": "数百只股票的配对数远多于样本天数。使用行业因子可减少需要估计的关系。"
  },
  "aside": {
-  "en": "A matrix of every pair, shrunk by Ledoit and Wolf's method: one of the candidates of our risk research, and not what a book's risk is read from.",
-  "zh": "对全部股票估计协方差并以 Ledoit-Wolf 法收缩：为风险研究的备选模型之一，不用于此处。"
+  "en": "Risk research also considers a full covariance matrix with Ledoit–Wolf shrinkage. The portfolio calculation here uses the sector model.",
+  "zh": "风险研究的备选模型包括采用 Ledoit–Wolf 收缩的全股票协方差矩阵。此处的组合风险采用行业模型。"
  },
  "assumes": {
-  "en": "Shares of one Sector share one force, and nothing else ties shares together.",
-  "zh": "同行业股票受同一因素影响，除此之外相互独立。"
+  "en": "Stocks in a sector share a common factor. Their remaining risks are independent.",
+  "zh": "同行业股票受共同因子影响，其余风险相互独立。"
  },
  "fails": {
   "when": {
-   "en": "Shares of two Sectors that move as one, such as chips and the power they need.",
-   "zh": "跨行业同步波动的股票，例如芯片与其供电企业。"
+   "en": "Stocks in different sectors can move together, such as chip manufacturers and their power suppliers.",
+   "zh": "不同行业的股票可能同步波动，例如芯片企业与供电企业。"
   },
   "seen": {
-   "en": "The groups that moved together hold more than one Sector.",
-   "zh": "同步波动的分组中包含多个行业。"
+   "en": "A group of closely correlated holdings spans several sectors.",
+   "zh": "同一组同步波动的持仓来自多个行业。"
   },
   "then": {
-   "en": "Read the groups and the past falls beside it.",
-   "zh": "同时参考持仓分组与历史下跌情景。"
+   "en": "Review the correlation groups and historical decline scenarios together.",
+   "zh": "结合持仓相关性分组和历史下跌情景判断。"
   }
  },
  "needs": {
-  "en": "{begin} sessions to begin the volatility and {fit} for the factors; a holding without them is left out and named.",
-  "zh": "{begin} 个交易日用于波动率初始化，{fit} 个用于估计因子；数据不足的持仓不纳入并单独列出。"
+  "en": "The model uses {begin} sessions to initialize volatility and {fit} sessions to estimate factor risk. Holdings with insufficient data are excluded and listed separately.",
+  "zh": "用 {begin} 个交易日初始化波动率，再用 {fit} 个交易日估计因子风险。数据不足的持仓单独列出，不纳入计算。"
  },
  "parts": [
   "ewma-volatility"
@@ -89,15 +89,15 @@
  "checked": [
   {
    "against": {
-    "en": "A second working of the whole recipe.",
-    "zh": "以独立实现复算全部步骤。"
+    "en": "An independent implementation reproduces the full calculation.",
+    "zh": "用独立实现复算全部步骤。"
    },
    "test": "tests/unit/risk_research/test_risk_decomposition.py::test_the_promoted_risk_producer_matches_an_independent_reference"
   },
   {
    "against": {
-    "en": "The full matrix it never builds.",
-    "zh": "与完整协方差矩阵的结果一致。"
+    "en": "The results agree with a calculation using the full covariance matrix.",
+    "zh": "与使用完整协方差矩阵计算的结果一致。"
    },
    "test": "tests/unit/risk_research/test_risk_decomposition.py::test_the_book_variance_matches_the_dense_form_it_never_builds"
   }

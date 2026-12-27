@@ -2422,6 +2422,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.an_observation_stands_only_in_its_kinds_form": {
+      "description": "If a form took a row that breaks one of its rules, or refused one without its place and the columns the rule read, the person could neither trust a source's rows nor mend them.",
+      "lower_layer": "This check reads packaged form declarations and tests their typed results through the real DuckDB engine.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
+    },
     "data_layer.an_opening_relies_on_what_was_borne_out": {
       "description": "If an opening showed a broken lesson, or an untested one as if it were borne out, the next work would start from what nobody checked.",
       "lower_layer": "The findings are read back from a real log, whose units, triggers and goals they rest on.",
@@ -2962,7 +2969,8 @@
       "lower_layer": "This check reads packaged form declarations and tests their typed results through the real DuckDB engine.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "retired": "2026-12-27: a source's rows now fill the form and are read by it, so data_layer.an_observation_stands_only_in_its_kinds_form and task_control.a_source_fills_the_form_of_its_kind say what is promised"
     },
     "data_layer.recall_finds_experiences_as_known": {
       "description": "Recall finds each experience known at its cutoff with its trials, projecting new experiences first, never encoding a cached vector again, and reranking English only.",
@@ -7478,6 +7486,12 @@
       "layer": "contract",
       "seconds": 1
     },
+    "plugin_contract.a_persons_file_is_read_as_it_is_written": {
+      "description": "If a person's own file lost a row whose day it could not read, or gave rows nobody asked for, its table would be wrong and nothing would say so.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "unit",
+      "seconds": 1
+    },
     "plugin_contract.a_run_is_keyed_by_its_declared_inputs_not_the_catalog": {
       "description": "If a run's key read the catalog's global snapshot, any commit would make every result unreusable; it reads the declared inputs' versions, the resolved as-of and the contract version.",
       "owner": "alphalattice.protocols.plugin_contract",
@@ -9320,6 +9334,13 @@
       "seconds": 10,
       "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
     },
+    "product_host.dated_evidence_preview_shares_its_latest_read": {
+      "description": "A dated Evidence preview uses the same latest update read for the review offer and the words about the date.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The public Evidence operation composes the preview and the date wording across the Host door."
+    },
     "product_host.each_strategy_keeps_its_own_last_refusal": {
       "description": "One record of the schedule's last attempt lets a second strategy's day cover the first one's refusal, so a strategy left behind for a whole session is named nowhere.",
       "owner": "alphalattice.control.product_host",
@@ -9565,6 +9586,13 @@
       "layer": "integration",
       "seconds": 2,
       "retired": "2026-12-22: no time alone removes a backup; product_host.a_missing_workspace_keeps_all_until_the_person_says proves what does"
+    },
+    "product_host.replaced_evidence_preparation_offers_the_current_review": {
+      "description": "A refused preparation for a replaced day offers the exact current book's review only while that review is available.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The recovery response reads the sealed replacement and uses the same published review index as the direct offer."
     },
     "product_host.research_input_copies_listed_as_kept": {
       "description": "Each 0.2.7 binding copy is listed as the door keeps it, and a copy whose manifest names another binding is refused.",
@@ -10316,11 +10344,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "task_control.a_row_left_out_is_named_in_its_sources_words": {
+      "description": "If a run left out a row without its day, its rule and what it held under the source's own column names, whoever wrote the source could not find what to correct.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.a_set_aside_set_stays_in_one_directory": {
       "description": "If a 0.2.7 database and its WAL were set aside into different directories when a move was interrupted, the kept copy would lose the database's committed writes.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1
+    },
+    "task_control.a_source_fills_the_form_of_its_kind": {
+      "description": "If a price from a library, an address or a person's own file kept its source's shape, an answer that joined two would set raw beside adjusted, or one market's name beside another's, and nobody would see it.",
+      "lower_layer": "The kept files, the log that names them and the reading process that answers a statement are one road, and only all three show the columns an agent gets.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 30
     },
     "task_control.a_source_is_ended_by_name_at_its_own_limits": {
       "description": "If a login page, a rate limit, a redirect or one request too many reached a data source as an answer, it could pass a fault on as an empty table.",

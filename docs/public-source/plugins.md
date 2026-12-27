@@ -326,6 +326,69 @@ that sends through native code can go around the gate if it ignores the proxy it
 is given. Declare it as `native`: the question then tells the person so, before
 anything is installed.
 
+### Read a file of your own
+
+A CSV of your own is a source too. Nothing is asked and nothing is sent. Name the file in place of
+an address and, in `columns`, which of its columns is which of ours, ours first:
+
+```json
+"source": {
+  "serves": "prices",
+  "names": "tickers as in the file",
+  "file": "C:/Books/Mine/prices.csv",
+  "answers": "text/csv",
+  "columns": {"name": "Ticker", "day": "Trade Date", "close": "Adj Close", "volume": null},
+  "public_on": "close",
+  "may_change": "never",
+  "market": {"calendar": "XNYS", "currency": "USD"},
+  "prices_are": "split_adjusted",
+  "volume_is": "shares",
+  "actions": "none"
+}
+```
+
+Its module is one line:
+
+```python
+from alphalattice.protocols.plugin_contract.csv_file import fetch
+```
+
+`columns` works for every source, so a `fetch` can hand over a provider's rows as they are. A
+column left out goes by our own name, and `null` says that a file has no volume. A day is written
+year first, `2026-08-03`. The file stands on this computer. On Windows a file on a
+network share is not read; elsewhere a folder you have joined counts as this computer's.
+
+### Ask what your sources brought
+
+Whatever brought them, prices are asked by the same columns, and so are series:
+
+```powershell
+alphalattice --workspace "<dir>" data ask "SELECT source, symbol, day, close, currency, prices_are FROM source_price ORDER BY symbol, day"
+```
+
+| View | One row |
+| --- | --- |
+| `source_price` | A source, a name and a day: the price, its volume and what that counts, a split or dividend of that day, the currency, `prices_are`, and when it was public. |
+| `source_value` | A source, a series, a day and a release: the value, its unit, when it was public and when a later release replaced it. |
+| `source_row` | A row that no form describes, in the source's own columns as JSON. |
+
+`look`, `compare` and `data take` begin from the same SELECT. `data show` lists every column.
+
+- **What a source has beyond these columns** stands in `beside`, under its own names, and in
+  `beside_action`, by `split` and `dividend`, for one told apart from the price. What it lacks is
+  empty.
+- **Two sources are never set side by side unawares.** Where the ones you ask about are adjusted
+  differently, or stand in different currencies, the answer says which is which.
+- **A row that a source corrects later** stands once, with the newest figures, `corrected`, and
+  `read_at`, the reading that brought them. So does a day whose split or dividend is corrected, or
+  told only after its price was. Judge it from `known_day`.
+- **One name on two markets** is two things: `market` tells them apart.
+- **A row the form does not take** is left out, and the run's answer names it with its day, what
+  it held and why. A day still open is one of them. `plugin verify` fails on a row that is the
+  source's own fault.
+- **A bar is a day's.** Shorter ones are not taken yet: prices whose days have an hour, or whose
+  `bar` is not `1d`, are left out and named.
+
 ### Forget a source
 
 ```powershell
@@ -352,6 +415,10 @@ worked out from the rows stays, and so do the source's declaration and code.
 | `actions` | For prices: splits and dividends come `with` each price, `apart` in a second call where `ask.part` is `actions`, or not at all, `none`. With `none` the prices are for looking at only: a split in them reads as a fall, and each answer says so. |
 | `public_on` | When a value was public: `close` of its day, a number of days after its day, or, for a series, the row's own `public` day (`field`). |
 | `may_change` | `never`, or `versions` where the provider revises a value. |
+| `columns` | Which of the source's columns is which of ours, ours first. |
+| `file` | Your own CSV, by its whole path, in place of `reach`, `pace` and `terms`. |
+| `unit`, `currency` | For a series: what its values count, where no column named `unit` or `currency` says so. One of `count`, `people`, `thousand_people`, `hours`, `percent`, `percentage_points`, `basis_points`, `ratio`, `index_points`, `currency`, `currency_thousands`, `currency_millions` or `currency_billions`. Money also names its currency. A series that says no unit is kept in its own columns. |
+| `zone` | For a series: the time zone of its `public` days and times, such as `America/New_York`. With none, a day is public once it has ended everywhere, and a time with no zone of its own is refused. |
 | `reach` | The exact hosts that are asked, over HTTPS. No pattern. |
 | `pace` | The most requests a second, from 0.01 to 50. Where several sources ask one host at once, the slowest pace holds for all of them. |
 | `key` | The person's own key: the `host` of `reach` it goes to, which may be left out where there is one, and the `name` and `location` (`query`, `header` or `cookie`) it is sent as. A library's has `location` `library`, and its host is then all of `reach`. |
@@ -365,14 +432,18 @@ worked out from the rows stays, and so do the source's declaration and code.
 
 Rows of prices have `name`, `day`, `open`, `high`, `low`, `close` and `volume`,
 and `split` and `dividend` where they come with the price. Rows of a series have
-`name`, `day` and `value`, and `public` where `public_on` is `field`. The Host
-adds the day each row was public and whether its session was still open.
+`name`, `day` and `value`, and `public`, a day or a time, where `public_on` is
+`field`. Either may say its own `currency`, a series its `unit`, and a price its `bar`. The Host
+adds when each row was public.
 
 What a run brings is kept with the workspace, under the source's name and
-fingerprint, and the answer shows its first rows. When the source changes or
-goes, its rows stay. `plugin list` says that they are not kept up, the last day
-the source brought any and, where the change is on record, since which day.
-Nothing in research reads them yet.
+fingerprint, one table for each kind of row, and the answer shows its first rows
+and the SELECT that reads them. When the source changes or goes, its rows stay.
+`plugin list` says that they are not kept up, the last day the source brought any
+and, where the change is on record, since which day. **Data** in the Workbench
+lists each kind with whose it is and the day it goes to. Rows kept by an earlier
+version stand in `source_row` until the source is run again. No factor, model or
+strategy reads any of them.
 
 ### When a source is refused
 
@@ -394,7 +465,8 @@ Nothing in research reads them yet.
 | `task_control.source_library_failed` | The library a source is read by says what went wrong. Correct what is asked, or the key, or run it again later. |
 | `task_control.source_not_recorded` | Run `plugin record`, then verify. A `recorded.json` that is a link is removed first. |
 | `task_control.source_row_not_asked` | Return only the names and days in `ask`. |
-| `task_control.source_rows_invalid` | Return each row with exactly its columns, once a name and day, public on or after its day. |
+| `task_control.source_rows_invalid` | Return each row with every column it must have, once a name and day, and correct what it says is wrong. |
+| `task_control.source_file_unread` | Name in `file` a CSV that stands here, by its whole path. |
 | `task_control.source_market_unknown` | Give `market.calendar` a code the package has. |
 | `plugin_verify.source_empty` | Name something the provider holds in `sample.json`, then record again. |
 | `plugin_verify.changed_form_accepted` | Read what must be there by its name, never with a default. |

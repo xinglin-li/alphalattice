@@ -2,12 +2,12 @@
  "id": "past-falls",
  "version": 1,
  "name": {
-  "en": "Past falls relived",
+  "en": "Historical market decline scenarios",
   "zh": "历史下跌情景"
  },
  "question": {
-  "en": "What would today's holdings lose if a past fall came again?",
-  "zh": "历史大跌重演，当前持仓会亏多少？"
+  "en": "How would today’s portfolio have performed during past market declines?",
+  "zh": "按当前持仓回看，组合在历史大跌期间表现如何？"
  },
  "asks": {
   "en": [
@@ -22,56 +22,56 @@
   ]
  },
  "gives": {
-  "en": "What today's holdings would have lost in the bad times.",
-  "zh": "历史大跌重演时，当前持仓的亏损。"
+  "en": "The return that today’s holdings would have produced during each historical decline.",
+  "zh": "按当前持仓估算的各次历史下跌期间的组合收益率。"
  },
  "how": {
-  "en": "Today's holdings bought at each high of the index from which it then returned {fall:.0%} or worse, and held to the low that followed; and their own worst {month} sessions of the last year.",
-  "zh": "对指数每一次自高点起收益降至 {fall:.0%} 或更低的下跌，假设在该高点买入当前持仓并持有至低点，计算收益；另列过去一年中最差的 {month} 个交易日。"
+  "en": "Apply current weights to each index decline with a peak-to-trough return of {fall:.0%} or lower. Find the portfolio’s worst consecutive {month} sessions over the past year and use that period in place of overlapping index declines.",
+  "zh": "对指数从高点至低点收益率为 {fall:.0%} 或更低的区间，按当前权重估算组合收益率。另取近一年内组合表现最差的连续 {month} 个交易日，用这一段替代与其重叠的指数下跌区间。"
  },
  "numbers": {
   "fall": "alphalattice.tools.book_risk.work:FALL",
   "month": "alphalattice.tools.book_risk.work:MONTH"
  },
  "ours": {
-  "en": "Historical scenarios are standard; which falls are told is our rule.",
-  "zh": "历史情景分析属通行做法，情景选取规则为自定。"
+  "en": "Historical scenario analysis is standard practice. AlphaLattice defines which declines to include.",
+  "zh": "历史情景分析是通行做法，情景选择规则由 AlphaLattice 设定。"
  },
  "why": {
-  "en": "A real fall holds ties that no model of calm days has.",
-  "zh": "真实下跌中的联动，平稳时期的模型无法反映。"
+  "en": "Historical declines capture co-movement that a model fitted to calm periods can miss.",
+  "zh": "历史下跌能反映平稳期模型可能忽略的联动。"
  },
  "aside": {
-  "en": "An invented shock.",
-  "zh": "人为设定的冲击幅度。"
+  "en": "Stress scenarios with hypothetical shocks.",
+  "zh": "人为设定冲击幅度的压力情景。"
  },
  "assumes": {
-  "en": "The next fall resembles one of these.",
-  "zh": "未来的下跌与历史情景相近。"
+  "en": "Future declines resemble the historical scenarios.",
+  "zh": "假定未来的下跌与历史情景相近。"
  },
  "fails": {
   "when": {
-   "en": "A holding that had no price then is given what the others came to.",
-   "zh": "当时尚无价格的持仓，按其余持仓的平均收益计入。"
+   "en": "A holding missing a price at either endpoint receives the weighted average return of the other priced holdings.",
+   "zh": "持仓缺少期初或期末价格时，按其余有价格持仓的加权平均收益率计算。"
   },
   "seen": {
-   "en": "Those names and their weight stand beside the figure.",
-   "zh": "旁列这些持仓及其权重。"
+   "en": "The result lists the affected holdings and their weights.",
+   "zh": "结果会列出这些持仓及权重。"
   },
   "then": {
-   "en": "Read the falls that all of them lived through.",
-   "zh": "优先参考全部持仓均有价格的情景。"
+   "en": "Give more weight to scenarios with prices for every holding.",
+   "zh": "优先参考所有持仓都有价格的情景。"
   }
  },
  "needs": {
-  "en": "More than {month} sessions of prices.",
-  "zh": "超过 {month} 个交易日的价格。"
+  "en": "Price history must cover more than {month} trading sessions.",
+  "zh": "价格记录须超过 {month} 个交易日。"
  },
  "checked": [
   {
    "against": {
-    "en": "Falls worked by hand.",
-    "zh": "手工核对各段下跌。"
+    "en": "A manual calculation checks each decline.",
+    "zh": "逐段手工复算下跌幅度。"
    },
    "test": "tests/unit/tools/book_risk/test_work.py::test_a_past_fall_is_told_with_todays_holdings_bought_at_its_high"
   }
