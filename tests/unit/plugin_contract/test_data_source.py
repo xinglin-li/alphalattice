@@ -71,7 +71,7 @@ OWN_FILE = {k: v for k, v in PRICES.items() if k not in ("reach", "pace", "terms
         (PRICES | {"columns": {"clse": "Adj Close"}}, "not clse"),
         (PRICES | {"columns": {"close": None}}, "every row has its close"),
         (PRICES | {"unit": "percent"}, "only a series declares unit"),
-        (SERIES | {"unit": "percent", "zone": "America/New_York"}, None),
+        (SERIES | {"unit": "percent"}, None),
         (SERIES | {"zone": "New York"}, "zone"),
         (OWN_FILE, None),
         (OWN_FILE | {"reach": TWO}, "a file is read here"),

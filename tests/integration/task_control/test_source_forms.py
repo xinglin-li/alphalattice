@@ -19,6 +19,7 @@ from alphalattice.control.product_host.plugins.registry import VerifiedPlugin, w
 from alphalattice.control.task_control import plugin_child, source_rows
 from alphalattice.control.task_control.source_run import Answered, OwnFile
 from alphalattice.foundation.data_layer import history, kept_files
+from alphalattice.protocols.plugin_contract.data_source import DataSource
 from tests.integration.task_control.test_source_authoring import _InProcess
 
 TEST_SOURCE = "src/alphalattice/control/task_control/source_forms.py"
@@ -418,6 +419,14 @@ def test_rows_kept_before_a_form_are_read_as_they_were(
 
     assert asked["rows"] == [["rates", "RATE", "2026-08-03", "5.3"]]
     assert plain["kept"][0]["kind"] is None and "`unit`" in plain["in_its_own_columns"]
+
+
+@pytest.mark.proves("task_control.a_source_fills_the_form_of_its_kind")
+def test_a_source_names_one_of_the_time_zones_installed_here() -> None:
+    """The machine's own list says which there are, so this reads its files."""
+    assert DataSource.model_validate_json(json.dumps(SERIES | {"zone": "America/New_York"}))
+    with pytest.raises(ValueError, match="not America/New_Amsterdam"):
+        DataSource.model_validate_json(json.dumps(SERIES | {"zone": "America/New_Amsterdam"}))
 
 
 @pytest.mark.proves("task_control.a_source_fills_the_form_of_its_kind")
