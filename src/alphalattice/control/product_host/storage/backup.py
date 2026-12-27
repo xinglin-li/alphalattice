@@ -64,6 +64,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     seal_payload_digest,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
@@ -1907,7 +1908,9 @@ def settle_automatic_backup(
     """Take the last update's backup if it still waits or failed, with one retry, in an update.
 
     A waiting backup gets its one retry here; a failed one has had its first attempt in the
-    Host's idle time.
+    Host's idle time. The copy gives way between files to each who waits for the gate, then goes
+    on with what it stored: the update waits for its end. After a turn that stored nothing it
+    gives way only once it has stored a file, so it ends however many ask.
 
     Args:
         workspace: The workspace directory.
@@ -1920,17 +1923,32 @@ def settle_automatic_backup(
     status = (last_automatic_attempt(workspace) or {}).get("status")
     if status not in {"PENDING", "FAILED"}:
         return None
-    for _attempt in range(2 if status == "PENDING" else 1):
+    stored: Stored = {}
+    before, moved, tries = 0, True, 2 if status == "PENDING" else 1
+
+    def gives_way() -> bool:
+        return gate.has_waiters() and (moved or len(stored) > before)
+
+    failure = None
+    while tries:
+        before = len(stored)
         failure = _take(
             workspace,
             clock=clock,
             gate=gate,
-            stop=lambda: False,
+            stop=gives_way,
             wait_seconds=30.0,
             due=frozenset({"PENDING", "FAILED"}),
+            stored=stored,
         )
-        if failure is None or failure is _YIELDED:
+        if failure is None:
             return None
+        if failure is not _YIELDED:
+            tries -= 1
+            continue
+        moved = len(stored) > before
+        with suppress(WaitTimeout):  # who waited takes the free gate before this asks for it again
+            wait_until(lambda _: not gate.has_waiters(), timeout=1.0, what="the one who waited")
     return failure
 
 

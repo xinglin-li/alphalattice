@@ -3606,6 +3606,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.an_old_release_builds_its_book_by_its_own_first_use": {
+      "description": "If the last release were asked for a word that only this one knows, the upgrade's proof would stop before the upgrade, and a broken one would go out unseen.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.answer_observer_judges_its_own_hosts": {
       "description": "A test's teardown judges the answers of the Hosts it or a wider fixture started and fails naming their Task; another scope's Host neither fails it nor goes unsaid.",
       "owner": "devtools.evaluation",
