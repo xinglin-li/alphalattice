@@ -1173,15 +1173,15 @@ def test_a_goals_words_and_its_end_reach_the_list_as_they_are_saved(
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
 def test_the_work_last_acted_on_stands_first(worked: Bench) -> None:
     """An operation on a goal moves it up, though it left nothing else of the goal on the log."""
-    assert next(iter(listed(worked))) != "Dropped"
-    subject = {"goal_id": worked.keys["Dropped"]}
-    acted = {"operation": "GOAL_CLOSE", "caller": "HUMAN", "subject": subject}
+    assert next(iter(listed(worked))) != "Damaged"
+    subject = {"goal_id": worked.keys["Damaged"]}
+    acted = {"operation": "GOAL_NOTE", "caller": "HUMAN", "subject": subject}
     step = history.begin(SPAN_PRODUCT_OPERATION, acted, None, workspace=worked.workspace)
     history.finish(
         step, SPAN_PRODUCT_OPERATION, acted, None, failed=False, workspace=worked.workspace
     )
 
-    assert next(iter(listed(worked))) == "Dropped"
+    assert next(iter(listed(worked))) == "Damaged"
 
 
 @pytest.mark.proves("composition.an_id_finds_its_work_whole")

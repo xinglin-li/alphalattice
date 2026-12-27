@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import date
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
@@ -15,11 +18,21 @@ import pytest
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import carried_record, history
+from alphalattice.foundation.data_layer import (
+    carried_record,
+    directions,
+    experiences,
+    history,
+    history_entries,
+    history_forward_record,
+    history_work_facts,
+    lessons,
+)
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer import log as host_log
 from alphalattice.foundation.data_layer.history_file_results import file_result, record_result
-from alphalattice.foundation.data_layer.log import HostLog, uuid7, verify_whole
+from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7, verify_whole
+from alphalattice.foundation.data_layer.reading import condition_events
 from alphalattice.kernel.clock import wall_time_ns
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
 from tests.integration.data_layer.test_history_file_results import AGENT, RESULT
@@ -27,6 +40,12 @@ from tests.integration.data_layer.test_history_file_results import AGENT, RESULT
 pytestmark = pytest.mark.proves("data_layer.a_carried_record_says_what_it_said")
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/carried_record.py"
 LISTS = f"{carried_record.FOLDER.as_posix()}/{carried_record.TABLE}"
+
+
+DRAWN = "They go on for a month."
+"""The words of the conclusion a goal came to."""
+ONCE = carried_record.CARRIED.keys() - {"definition.registered", "recipe.defined"}
+"""The kinds that stand on every log by their own id: a name and a recipe stand there once."""
 
 
 @contextmanager
@@ -76,7 +95,7 @@ def events(root: Path) -> dict[str, dict[str, Any]]:
     found = carried_record.read(root, "w1")
     assert found is not None
     rows = [row for _, table in found[1] for row in said(table)]
-    assert found[0] == {"format": carried_record.FORMAT, "events": len(rows)}
+    assert (found[0]["format"], found[0]["events"]) == (carried_record.FORMAT, len(rows))
     for row in rows:
         row["attrs"] = {k: v for k, v in json.loads(row["attrs"]).items() if k != "definition_ids"}
         del row["seq"]
@@ -104,46 +123,10 @@ def kept(
     return root, found[1], [judged, running]
 
 
-def test_an_empty_log_says_what_the_old_one_said(tmp_path: Path, kept: Any) -> None:
-    """Every event with its id, times, text and cause; written once however often it is opened;
-    and the try that was running goes on by the entry it had. The tries it brought are known as
-    begun elsewhere, though no event before them has a later time; one begun here since is not."""
-    old, months, (judged, running) = kept
-    new = tmp_path / "second" / "data"
-    folder = left(new.parent / "w1", months)
-
-    with host(new) as log:
-        first = carried_record.admit(folder)
-        left(folder, months)
-        again = carried_record.admit(folder)
-        log.flush()
-        held = file_result(log, judged)
-        started = "SELECT seq FROM event WHERE subject_id = ? AND phase = 'started'"
-        ended = log.read("SELECT cause_seq FROM event WHERE phase = 'completed' AND type = 'trial'")
-        assert [tuple(row) for row in ended] == [tuple(log.read(started, (judged,))[0])]
-        assert begun(log, "running") == running
-        tried = (judged, running, begun(log, "its own"))
-        elsewhere = [carried_record.begun_elsewhere(log, one) for one in tried]
-        before = "SELECT recorded_us FROM event WHERE subject_id = ? AND phase = 'started'"
-        later = f"SELECT 1 FROM event WHERE recorded_us > ({before}) AND seq < ({started})"
-        assert elsewhere == [True, True, False] and not log.read(later, (judged, judged))
-        with log.reading() as con:
-            assert verify_whole(con)
-
-    assert first is not None and first > 10 and again == 0
-    assert carried_record.read(tmp_path / "a computer with no log", "w1") is None
-    assert not (folder / carried_record.FOLDER).exists()
-    assert held is not None and held[:5] == (RESULT.scorecard, 0.031, 0.012, 1, 2)
-    was, now = events(old), events(new)
-    assert {key: now[key] for key in was if key in now} == {k: was[k] for k in was if k in now}
-    assert carried_record.BROUGHT not in {row["type"] for row in now.values()}
-    lacking = {was[key]["type"] for key in was.keys() - now.keys()}
-    assert lacking <= {"definition.registered"}  # one this log's own open had registered
-
-
 def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path, kept: Any) -> None:
     """There the method and the list have other ids, so a recipe has another key: the same file
-    entered again is still the try that stands."""
+    entered again is still the try that stands. The one brought is known as begun elsewhere, though
+    this log's own have no later time."""
     _, months, (judged, _) = kept
     new = tmp_path / "second" / "data"
     folder = left(new.parent / "w1", months)
@@ -156,22 +139,27 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
         carried_record.admit(folder)
         same = tries.enter(log, "w1", replace(ENTRY, file="blake3:judged"), actor=AGENT)
         recipes = [log.read(key, (one,))[0][0] for one in (judged, own)]
+        elsewhere = [carried_record.begun_elsewhere(log, one) for one in (judged, own)]
 
     was = next(row for _, t in months for row in said(t) if row["type"] == "recipe.defined")
     assert same.trial_id == judged
+    assert elsewhere == [True, False]
     assert recipes[0] == recipes[1] != json.loads(was["attrs"])["recipe_key"]
 
 
 @pytest.mark.parametrize("at", ["restore", "open"])
-def test_another_content_is_refused_before_anything_is_written(
-    tmp_path: Path, kept: Any, at: str
+@pytest.mark.parametrize("another", ["content", "kind"])
+def test_what_does_not_fit_is_refused_before_anything_is_written(
+    tmp_path: Path, kept: Any, at: str, another: str
 ) -> None:
-    """An event this log holds otherwise, by the last of a backup's events."""
+    """The last of a backup's events: this log holds it otherwise, or a later release wrote a kind
+    this product does not know."""
     old, months, _ = kept
     changed = []
     for month, table in months:
         rows = said(table)
-        rows[-1] |= {"occurred_us": rows[-1]["occurred_us"] + 1}
+        moved = {"occurred_us": rows[-1]["occurred_us"] + 1}
+        rows[-1] |= moved if another == "content" else {"type": "lesson.of.later"}
         changed.append((month, told(rows)))
     folder = left(tmp_path / "again", changed)
 
@@ -186,5 +174,238 @@ def test_another_content_is_refused_before_anything_is_written(
             ask()
         assert log.read(count)[0][0] == before
 
-    assert refused.value.failure.code == "data_layer.backup_record_conflict"
+    code = {"content": "conflict", "kind": "newer"}[another]
+    assert refused.value.failure.code == f"data_layer.backup_record_{code}"
     assert (folder / LISTS).is_dir()
+
+
+def researched(log: HostLog) -> dict[str, str]:
+    """What a person and two apps leave in `w1` over a day beside a judged file: each thing's id."""
+    codex = ("agent", "codex")
+    say = partial(log.record, workspace="w1", actor=AGENT)
+    goal, later = str(uuid7()), str(uuid7())
+    say("goal.set", ("goal", goal), {"title": "Do they go on?", "host": "codex"}, actor=codex)
+    trial = begun(log, "judged", goal=goal)
+    record_result(log, "w1", trial, RESULT, actor=AGENT)
+    ((idea,),) = log.read("SELECT hypothesis_id FROM trial WHERE trial_id = ?", (trial,))
+    moved = {"standing": "supported", "trial_id": trial}
+    say("hypothesis.standing_changed", ("hypothesis", idea), moved, text="It held.")
+    say("trial.kept", ("trial", trial))
+    ((window,),) = log.read("SELECT selection_id FROM trial WHERE trial_id = ?", (trial,))
+    condition = "artifact", str(uuid7())
+    figures = condition_events(window, "the list", 1, {"market_vol_63d": 0.2}, 1, 2)
+    for kind, attrs in zip(("artifact.produced", "result.recorded"), figures, strict=True):
+        say(kind, condition, attrs)
+    say("conclusion.drawn", ("goal", goal), text=DRAWN)
+    person = ("person", "HUMAN")
+    say("feedback.given", ("goal", goal), {"adopted": True}, text="Good.", actor=person)
+    chosen = {"kind": "span", "chosen": "a month", "alternatives": ["a week"]}
+    say("decision.made", ("decision", str(uuid7())), chosen, text="It costs less.")
+    history.fact("person.question", {"code": "span", "state": "ANSWERED"}, workspace="w1")
+    note = {"lesson": "Winners go on.", "about": [{"kind": "factor", "name": "momentum"}]}
+    history.record_review(
+        "goal",
+        goal,
+        "success",
+        experiences.note_text("They go on.", "Judged.", "They do.", [note]),
+        "codex",
+        named=experiences.about([note]),
+    )
+    say("goal.set", ("goal", later), {"title": "And small ones?"})
+    ended = {"state": "done", "outcome": "NOT_ACHIEVED", "tell": "en"}
+    say("goal.closed", ("goal", later), ended)
+    history_work_facts.sent_on(log, "w1", later, "ARRIVED")
+    taught = str(log.read("SELECT event_id FROM event WHERE type = 'lesson.recorded'")[0][0])
+    history.record_finding(taught, "holds", ("goal", later), "The same.", "codex")
+    kept = directions.keep(log, "Costs first.", workspace="w1", goal=goal, actor=person)
+    directions.answer(log, kept.id, True, "Done.", workspace="w1", goal=goal, actor=AGENT)
+    book = {"publication": "book", "proposal": "proposal", "chain": "chain"}
+    history_forward_record.record_book(
+        log,
+        "w1",
+        **book,
+        formation_session=date(2026, 9, 1),
+        entry_open_us=1,
+        holding_end_open_us=2,
+    )
+    history_forward_record.record_review(log, "w1", publication="book", review="review")
+    history_forward_record.record_outcome(
+        log,
+        "w1",
+        proposal="proposal",
+        entry_session=date(2026, 9, 2),
+        holding_end_session=date(2026, 9, 3),
+        gross_return=0.01,
+        net_returns={0: 0.01, 5: 0.009},
+    )
+    verdict = {"word": "kept", "slots": {}, "tone": "good"}
+    history_work_facts.conclude(log, "w1", "a-day", review="review", verdict=verdict)
+    history_work_facts.open_work(log, "w1", goal)
+    under_way = begun(log, "running", parent=trial, change="It holds fewer names.")
+    log.flush()
+    return {"goal": goal, "trial": trial, "lesson": taught, "running": under_way}
+
+
+def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
+    """What the owners answer of it: the experience, the lesson as it stands, the direction, what
+    the goal was told and its tries; and the finished works still to be sent on, which are none."""
+    return [
+        experiences.recorded(log, workspace="w1"),
+        lessons.earlier(log, [ids["lesson"]]),
+        directions.standing(log, "w1"),
+        directions.answers(log, ids["goal"]),
+        history_work_facts.work_facts(log, "w1", ids["goal"], steps="none", tries=[ids["trial"]]),
+        file_result(log, ids["trial"]),
+        (history.read_forward_record() or {}) | {"known_seq": "a place in one log alone"},
+        history_work_facts.unsent(log, "w1") or "none to send",
+        log.read("SELECT standing, standing_seq > stated_seq FROM hypothesis"),
+        log.read(
+            "SELECT value FROM measure JOIN artifact USING (artifact_id) WHERE trial_id IS NULL"
+        ),
+        [
+            (one.subject, one.title, one.state, one.opened_us, one.moved_us, one.ended_us)
+            for one in history_entries.entries(log, workspace="w1").entries
+        ],
+    ]
+
+
+def test_the_whole_record_of_a_workspace_comes_back_and_no_others(tmp_path: Path) -> None:
+    """Each event is the one it was and every owner answers the same; the experience's body is made
+    again to the same bytes; a neighbour's record is not in it. A second open adds nothing, and the
+    try that was under way goes on by the entry it had."""
+    old, new = tmp_path / "first" / "data", tmp_path / "second" / "data"
+    old.parent.mkdir()
+    with host(old) as log:
+        ids = researched(log)
+        log.flush()
+        was = read_again(log, ids)
+    with host(old, "w2") as log:  # the store counts files across workspaces, from its first on
+        begun(log, "a neighbour's", "w2")
+        log.flush()
+        found = carried_record.read(old, "w1")
+    assert found is not None
+    record, months = found
+    folder = left(new.parent / "w1", months)
+
+    with host(new) as log:
+        carried_record.admit(folder)
+        history.render_experiences()
+        now = read_again(log, ids)
+        left(folder, months)
+        assert carried_record.admit(folder) == 0
+        ((body,),) = log.read("SELECT body FROM experience_version")
+        started = "SELECT seq FROM event WHERE subject_id = ? AND phase = 'started'"
+        ended = log.read("SELECT cause_seq FROM event WHERE phase = 'completed' AND type = 'trial'")
+        assert [tuple(row) for row in ended] == [tuple(log.read(started, (ids["trial"],))[0])]
+        with log.reading() as con:
+            assert verify_whole(con)
+        assert begun(log, "running") == ids["running"]
+        assert carried_record.begun_elsewhere(log, ids["trial"])
+        assert not carried_record.begun_elsewhere(log, begun(log, "its own"))
+        log.flush()
+
+    assert now == was
+    assert carried_record.read(tmp_path / "a computer with no log", "w1") is None
+    assert not (folder / carried_record.FOLDER).exists()
+    assert (new / "blobs" / body.partition(":")[2]).is_file()
+    held, again = events(old), events(new)
+    kinds = {row["type"] for row in held.values()}
+    assert kinds >= {name for name in carried_record.COUNTED if name != "tag.added"}
+    assert {row["workspace_id"] for row in held.values()} <= {"w1", None}
+    placed = [key for key, row in held.items() if row["type"] in carried_record._PLACED]
+    assert {k for k in held if k in again and again[k] != held[k]} <= set(placed)
+    lacking = {held[key]["type"] for key in held.keys() - again.keys()}
+    assert lacking <= {"definition.registered"}  # one this log's own open had registered
+    assert record["holds"] == {
+        "questions": 2,
+        "ideas": 2,
+        "tries": 2,
+        "forecasts": 2,
+        "marks": 2,
+        "conclusions": 1,
+        "reviews": 1,
+        "lessons": 1,
+        "experiences": 1,
+        "concluded_days": 1,
+        "directions": 1,
+        "answers": 1,
+        "comments": 1,
+        "decisions": 1,
+        "forward_days": 1,
+    }
+
+
+def test_a_log_with_the_first_day_takes_what_came_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A backup read while an update writes has what stood when its read began, and the next adds
+    only the rest: a text let go goes where it stood, and one let go of an event no backup carries
+    is told to no other log, where its place is another's."""
+    old, new = tmp_path / "first" / "data", tmp_path / "second" / "data"
+    old.parent.mkdir()
+    new.parent.mkdir()
+    with host(old) as log:
+        ids = researched(log)
+
+        @contextmanager
+        def meanwhile(root: Path) -> Iterator[Any]:
+            """The log as one read finds it, with a try entered once its first row is given."""
+            with read_committed_log(root) as con:
+                yield SimpleNamespace(execute=lambda *asked: Rows(con.execute(*asked)))
+
+        def wrote() -> None:
+            begun(log, "meanwhile", goal=ids["goal"])
+            log.flush()
+
+        class Rows:
+            """One statement's rows."""
+
+            def __init__(self, found: Any) -> None:
+                self.found, self.description = found, found.description
+
+            def __iter__(self) -> Iterator[Any]:
+                yield next(self.found)
+                with ThreadPoolExecutor(1) as update:
+                    update.submit(wrote).result(timeout=20)
+                yield from self.found
+
+        with monkeypatch.context() as updating:
+            updating.setattr(carried_record, "read_committed_log", meanwhile)
+            first = carried_record.read(old, "w1")
+        told_of = {"event_kind": "note", "goal_id": ids["goal"]}
+        log.record(
+            "agent.activity",
+            ("goal", ids["goal"]),
+            told_of,
+            text="Read it.",
+            workspace="w1",
+            actor=AGENT,
+        )
+        let_go = "SELECT seq FROM event WHERE type IN ('conclusion.drawn', 'agent.activity')"
+        for (note,) in log.read(let_go):
+            log.record("record.forgotten", ("goal", ids["goal"]), {"seq": note}, workspace="w1")
+        log.flush()
+        second = carried_record.read(old, "w1")
+    assert first is not None and second is not None
+    assert (first[0]["holds"]["tries"], second[0]["holds"]["tries"]) == (2, 3)
+    texts = "SELECT x.text FROM event e LEFT JOIN event_text x USING (seq) WHERE e.type = ?"
+
+    with host(new) as log:
+        came = carried_record.admit(left(new.parent / "w1", first[1]))
+        had = log.read(texts, ("conclusion.drawn",))[0][0]
+        rest = carried_record.admit(left(new.parent / "w1", second[1]))
+        has = log.read(texts, ("conclusion.drawn",))[0][0]
+
+    assert (had, has) == (DRAWN, None)
+    assert DRAWN not in str([table.to_pylist() for _, table in second[1]])
+    assert came and rest and came + rest <= second[0]["events"]
+    ((place,),) = [
+        (row["place"],)
+        for _, table in second[1]
+        for row in said(table)
+        if row["type"] == "record.forgotten"
+    ]
+    assert events(new)[place]["type"] == "conclusion.drawn"
+    assert {key for key, row in events(old).items() if row["type"] in ONCE} == {
+        key for key, row in events(new).items() if row["type"] in ONCE
+    }

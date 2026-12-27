@@ -644,9 +644,10 @@ class DuckDbTaskControlRegistry:
         identity["version"] = current.version + 1
         return WorkItemState.from_identity(**identity)
 
-    def _save_task(self, connection, task: TaskRecord) -> None:
+    def _save_task(self, connection, task: TaskRecord, *, moved: bool = False) -> None:
         attrs = {"lifecycle": task.lifecycle.value, "updated_at": self._db_time(task.updated_at)}
-        self._record("task.saved", task.task_id, attrs, text=self._json(task))
+        at = {"occurred_us": self._us(task.updated_at)} if moved else {}
+        self._record("task.saved", task.task_id, attrs, text=self._json(task), **at)
         if task.lifecycle in ENDED_TASKS and (ends := self._ends.get(None)) is not None:
             ends(task.task_id)
 
@@ -764,9 +765,11 @@ class DuckDbTaskControlRegistry:
         admission_sequence: int | None,
         submitted_by: SubmittingAgent | None,
         frozen: str | None,
+        imported: bool = False,
     ) -> None:
         """Record a Task's admission: its sealed record and work items, and as its text the
-        frozen request it was admitted to do. Its parent is the goal its submitting agent
+        frozen request it was admitted to do. One `imported` from an earlier store keeps the days
+        it had there. Its parent is the goal its submitting agent
         declared when the log holds that goal in this workspace, else this workspace."""
         ((_, version),) = package_versions(("alphalattice",))
         goal = None if submitted_by is None else submitted_by.goal_id
@@ -784,12 +787,11 @@ class DuckDbTaskControlRegistry:
             "admission_sequence": admission_sequence,
             "submitted_by": None if submitted_by is None else submitted_by.model_dump(mode="json"),
         }
-        if (
-            record.lifecycle is not TaskLifecycle.QUEUED
-        ):  # a 0.2.7 Task enters at its stored lifecycle
-            attrs["lifecycle"] = record.lifecycle.value
-        self._record("task.requested", record.task_id, attrs, text=frozen, version=2)
-        self._save_task(None, record)
+        if record.lifecycle is not TaskLifecycle.QUEUED:
+            attrs["lifecycle"] = record.lifecycle.value  # an imported one's, as it was stored
+        at = {"occurred_us": self._us(record.admitted_at)} if imported else {}
+        self._record("task.requested", record.task_id, attrs, text=frozen, version=2, **at)
+        self._save_task(None, record, moved=imported)
         for ordinal, item in enumerate(items):
             self._save_work_item(None, item, ordinal)
 

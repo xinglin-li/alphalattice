@@ -113,7 +113,7 @@ c.objectRow=publicBuilders.objectRow;
     const inventoryMessage='task_control.database_authority_unreadable: Part of the Task Control authority could not be read.';
     const backupMessage='research_workspace.manifest_unreadable: the backup owner could not read its manifest';
     const oldBackup=bodies['/api/workspace/backup'];let backupRefused=false;
-    bodies['/api/workspace/backup']={status:'READ',backup_root:root,bytes:20480,last_automatic_attempt:null,generations:[{generation_hash:generation,created_at:'2026-09-29T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[]}]};
+    bodies['/api/workspace/backup']={status:'READ',backup_root:root,bytes:20480,last_automatic_attempt:null,generations:[{generation_hash:generation,created_at:'2026-09-29T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:{tries:2}},{generation_hash:'b'.repeat(64),created_at:'2026-09-28T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:null}]};
     c.table=(_headers,rows)=>'<table>'+rows.join('')+'</table>';c.tr=cells=>'<tr>'+cells.map(x=>String(x ?? '')).join(' | ')+'</tr>';
     c.panel=(a,b,content,action='')=>a+b+content+action;c.app.page='storage';c.app.workspace='cold-storage';
     c.Data.read=async p=>{
@@ -129,6 +129,7 @@ c.objectRow=publicBuilders.objectRow;
       assert.ok(page.includes(inventoryMessage),'the exact inventory refusal remains beside Backups');
       const said=page.replace(/COPY\([^)]*\)/g,'');assert.ok(said.includes('CARD(backups|Backups|')&&!said.includes(root)&&!said.includes(generation),'the readable Backups owner stands, with no path on the page: '+said);
       assert.ok(page.includes('workbench.page.storage_backup_kept'),'the Backups owner says how many it keeps and what they take');
+      assert.equal(page.split('workbench.page.storage_backup_record').length-1,2,'the newest backup, and its own row, say that the research record is in it; one without it says nothing');
       assert.ok(page.includes('CARD(space|workbench.page.storage_space|||)')&&!/share-rows|storage_clean_nothing|storage_clean_found/.test(page),'no inventory figures or cleanup result is fabricated');
       assert.ok(page.includes('Back up now:workspace-preview:backup:')&&!page.includes('Back up now:workspace-preview:backup:The backups could not be read'),'the readable owner still offers its backup action');
       const copied=[...page.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]);

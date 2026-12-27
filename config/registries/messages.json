@@ -2046,6 +2046,7 @@
     "workbench.page.storage_backup_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No backup", "zh-CN": "暂无备份"}},
     "workbench.page.storage_backup_next": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "created after each data update", "zh-CN": "每次更新数据后自动备份"}},
     "workbench.page.storage_backup_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "size"], "words": {"en": "latest; {n} kept, {size}", "zh-CN": "最近一次，保留 {n} 份，共 {size}"}},
+    "workbench.page.storage_backup_record": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "with the research record", "zh-CN": "含研究记录"}},
     "workbench.page.storage_backup_failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["when"], "words": {"en": "Backup of {when} failed", "zh-CN": "{when} 备份失败"}},
     "workbench.page.storage_backup_waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backup starts after the current task", "zh-CN": "当前任务完成后备份"}},
     "workbench.page.storage_backup_ask": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["when"], "words": {"en": "Restore the backup of {when} into a new folder", "zh-CN": "将 {when} 的备份恢复到新文件夹"}},

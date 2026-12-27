@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -449,6 +449,14 @@ _REFRESH: Final = (
     "SELECT min(note_seq), experience_id, max(version) FROM experience_version"
     " GROUP BY experience_id HAVING max(renderer_version) < ?"
 )
+_LATEST: Final = (
+    "SELECT v.note_seq, v.experience_id, v.version, v.body, v.renderer_version < ?"
+    " FROM experience_version v JOIN event_text x ON x.seq = v.note_seq WHERE v.version ="
+    " (SELECT max(o.version) FROM experience_version o WHERE o.experience_id = v.experience_id)"
+    " ORDER BY 1"
+)
+"""Each experience's latest version whose note still has its words, and whether an older renderer
+made it."""
 _DUE: Final = f"{_UNRENDERED} UNION ALL {_REFRESH} ORDER BY 1"
 _NOTE: Final = (
     "SELECT e.seq, e.subject_kind, e.subject_id, e.workspace_id, e.actor_kind, e.actor_id,"
@@ -466,26 +474,56 @@ def render_pending(log: HostLog, blobs: Path, *, refresh: bool = True) -> list[s
     """Render new notes in log order. Refresh older renderer output during background recovery.
     Each body is written before its event, and its existing identity survives a refresh."""
     query, args = (_DUE, (RENDERER_VERSION,)) if refresh else (_UNRENDERED + " ORDER BY e.seq", ())
-    return _render_versions(log, blobs, log.read(query, args))
+    return _keep_versions(log, blobs, _render(log, log.read(query, args)))
 
 
 def refresh_rendered(log: HostLog, blobs: Path) -> list[str]:
-    """Refresh older versions after the Host starts serving."""
-    return _render_versions(log, blobs, log.read(_REFRESH + " ORDER BY 1", (RENDERER_VERSION,)))
+    """Refresh older versions after the Host starts serving, and make again each body the store
+    lacks, as a restored workspace's: the same note gives the same bytes under the same version."""
+    return _keep_versions(log, blobs, _refreshed(log, blobs))
 
 
-def _render_versions(log: HostLog, blobs: Path, due: Sequence[sqlite3.Row]) -> list[str]:
-    rendered = []
+def _refreshed(log: HostLog, blobs: Path) -> Iterator[_Rendered]:
+    """Each new version due, rendered as it is asked for and let go with the next."""
+    for *asked, body, older in log.read(_LATEST, (RENDERER_VERSION,)):
+        if older:
+            yield from _render(log, [asked])
+        elif not (blobs / blake3_hex(body)).is_file():
+            for made in _render(log, [asked]):
+                if digest(made.body) == body:
+                    keep_body(blobs, body, made.body)
+                else:  # a fact it cites reads otherwise here: a version of its own
+                    yield made
+
+
+class _Rendered(NamedTuple):
+    """A note, with its layer's scope, as it renders with what the log holds now."""
+
+    note: dict[str, Any]
+    body: bytes
+    experience: str | None
+    """The experience it is a version of; None for a note's first."""
+    version: int
+    """The version before it."""
+
+
+def _render(log: HostLog, due: Iterable[Sequence[Any]]) -> Iterator[_Rendered]:
+    """Each note due, by its place, with the experience and the version it has."""
     for note_seq, experience, version in due:
         note = dict(zip(_COLUMNS, log.read(_NOTE, (note_seq,))[0], strict=True))
         written = json.loads(note["text"])  # decoded once, for its citations and its body
         facts = {row[0]: tuple(row[1:]) for row in log.read(_FACTS, (json.dumps(cited(written)),))}
-        body = render(note, written, facts)
+        yield _Rendered(note, render(note, written, facts), experience, version)
+
+
+def _keep_versions(log: HostLog, blobs: Path, due: Iterable[_Rendered]) -> list[str]:
+    rendered = []
+    for note, body, experience, version in due:
         named = digest(body)
         keep_body(blobs, named, body)
         attrs = {
             "version": version + 1,
-            "note_seq": note_seq,
+            "note_seq": note["seq"],
             "body": named,
             "size": len(body),
             "renderer_version": RENDERER_VERSION,

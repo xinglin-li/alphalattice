@@ -542,9 +542,13 @@ def test_a_kill_between_the_import_and_the_retirement_resumes_with_nothing_lost(
             " AND workspace_id = ? GROUP BY subject_id",
             [resumed.workspace_id],
         ).fetchall()
+        days = connection.execute(  # one that waits, too, keeps the day it was asked for
+            "SELECT DISTINCT occurred_us FROM event WHERE type IN ('task.requested', 'task.saved')"
+        ).fetchall()
     assert sorted(tuple(row) for row in admitted) == sorted(
         (str(task.task_id), 1) for task in originals
     )
+    assert [tuple(row) for row in days] == [(round(now.timestamp() * 1e6),)]
     assert not registry.database_path.exists()
     runtime = registry.database_path.parent
     assert (runtime / RETIRED_DIRECTORY / registry.database_path.name).is_file()

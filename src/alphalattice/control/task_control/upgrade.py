@@ -22,6 +22,8 @@ from alphalattice.capabilities.domain_contracts import telemetry_names as teleme
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer import carried_record
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import data_root, held, holding
 from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7
@@ -63,6 +65,7 @@ class _Registry(Protocol):
 
     database_path: Path
     workspace_id: str
+    gate: WorkspaceMutationGate
 
     def _write(self, operation: Callable[[Any], Any], *, control_only: bool = False) -> Any: ...
     def _read(self, operation: Callable[[Any], Any]) -> Any: ...
@@ -439,15 +442,20 @@ def import_ledgers(registry: _Registry) -> list[str]:
     Verify reads every imported record and frozen text back from the log. The switch then sets
     the store and the requests aside under `retired-0.2.7/`; nothing is deleted. A switch a kill
     interrupted completes first, into its recorded directory, even when the store has moved.
+
+    A restored workspace keeps its Tasks in such a store beside the record of what they were for.
+    They are written with it first, each among the events of its own time (`carried_record.admit`).
     """
     store, runtime = registry.database_path, registry.database_path.parent
     requests = runtime / REQUESTS_DIRECTORY
     retired = (store, store.with_name(f"{store.name}.wal"), requests)
+    rows = _read_0_2_7(store) if store.is_file() else {}
+    frozen = read_frozen(runtime)
+    beside = _beside(registry, rows, frozen)
+    registry.gate.run(lambda: carried_record.admit(runtime.parent, beside))
     if not store.is_file() and not requests.is_dir():
         set_aside(runtime, retired)  # the rest of a set a kill left part-way, if any
         return []
-    rows = _read_0_2_7(store) if store.is_file() else {}
-    frozen = read_frozen(runtime)
     registry._write(lambda connection: _import(registry, connection, rows, frozen))
     unequal = _verify_import(registry, rows, frozen)
     if unequal:
@@ -486,6 +494,28 @@ def set_aside(runtime: Path, paths: Iterable[Path]) -> None:
         if path.exists():
             replace_with_retry(path, retired / path.name)
     record.unlink()
+
+
+def _beside(
+    registry: _Registry, rows: _Rows, frozen: tuple[tuple[TaskAdmissionRequest, str], ...]
+) -> list[carried_record.Beside]:
+    """The Tasks of a store that the log lacks, as a restored workspace's record is told them."""
+    tasks = sorted(rows.get("workspace_task", ()), key=_admission_order)
+    if not tasks:
+        return []
+    logged = set(logged_tasks(registry.workspace_id))
+    text_of = {str(request.task_id): text for request, text in frozen}
+    of_task = _by_task(rows)
+    return [
+        carried_record.Beside(
+            task=task,
+            admitted_us=registry_us(_stored_time(row["admitted_at"])),
+            goal=json.loads(row.get("submitted_by_json") or "{}").get("goal_id"),
+            write=partial(_import_task, registry, row, of_task, text_of.get(task)),
+        )
+        for row in tasks
+        if (task := str(row["task_id"])) not in logged
+    ]
 
 
 def _import(
@@ -547,6 +577,7 @@ def _import_task(
         admission_sequence=row.get("admission_sequence"),
         submitted_by=None if by is None else SubmittingAgent.model_validate_json(by),
         frozen=frozen,
+        imported=True,
     )
     for execution in sorted(
         of_task["workspace_task_execution"].get(task_id, ()), key=lambda e: e["started_at"]
@@ -639,6 +670,7 @@ def _rebuild_lost(
             admission_sequence=None if sequence in taken else sequence,
             submitted_by=request.submitted_by,
             frozen=text,
+            imported=True,
         )
         registry._event(
             connection,

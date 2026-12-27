@@ -343,12 +343,13 @@ NO_MEMBERS_HELD: Final = (
 )
 """What a restore says of the companies that have left a list, by the same."""
 RECORD_HELD: Final = (
-    "What was tried here is in this backup: each strategy and model that was judged, with its"
-    " idea, its research question and what it came to."
+    "The whole research record is in this backup: every question, idea and try, what each came to,"
+    " what was learned, what you said of it, and each day the positions ran forward, on its own"
+    " day."
 )
 NO_RECORD_HELD: Final = (
-    "This backup holds no record of what was tried: the results stand in their files, and the"
-    " count of what was tried begins again."
+    "This backup holds no research record: the results stand in their files, and the count of what"
+    " was tried begins again."
 )
 """What a restore says of the record, by the same."""
 FILES_MISSING: Final = (
@@ -618,6 +619,13 @@ def _files(root: Path, *, links: bool = False) -> Iterator[Path]:
             continue
         if path.is_file() or (links and is_link_like(path)):
             yield path
+
+
+def _record_held(record: carried_record.Record | None) -> dict[str, Any]:
+    """What a restore says of the record, and how many of each thing it brings."""
+    if record is None:
+        return {"record": NO_RECORD_HELD}
+    return {"record": RECORD_HELD, "record_holds": record["holds"]}
 
 
 def _made_to_hold_own(chosen: BackupGeneration) -> bool:
@@ -1109,6 +1117,8 @@ class WorkspaceBackups:
             # exported as it is; otherwise the log holds them.
             legacy = self.workspace / TASK_CONTROL_DATABASE
             unmoved = legacy if legacy.is_file() else None
+            # The record is read before the Tasks, so no try in it names a Task admitted since.
+            said = carried_record.read(history.data_root(), self.workspace_id)
             tasks = {} if unmoved is not None else task_rows(legacy)
 
             def keep(path: str, month: str | None, rows: pa.Table, body: memoryview) -> None:
@@ -1192,7 +1202,7 @@ class WorkspaceBackups:
             }
             ask()
             record = None
-            if (said := carried_record.read(history.data_root(), self.workspace_id)) is not None:
+            if said is not None:
                 record, months = said
                 for month, rows in months:
                     body = world_backup.encode(rows)
@@ -1766,7 +1776,7 @@ class WorkspaceBackups:
             "prices": NO_PRICES_HELD if chosen.prices is None else PRICES_HELD,
             "asked_prices": NO_ASKED_HELD if chosen.asked is None else ASKED_HELD,
             "past_members": NO_MEMBERS_HELD if chosen.members is None else MEMBERS_HELD,
-            "record": NO_RECORD_HELD if chosen.record is None else RECORD_HELD,
+            **_record_held(chosen.record),
             **({"events_without_their_cause": lone} if lone else {}),
             **({"columns_left_out": left_out} if left_out else {}),
             "limitations": [
@@ -2420,6 +2430,7 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
                 "listed": sum(entry.kind == "LISTED" for entry in value.entries),
                 "absent": list(value.absent),
                 "let_go": dict(Counter(body.use for body in value.let_go or ())),
+                "record_holds": None if value.record is None else value.record["holds"],
             }
             for value in readable_generations
         ],

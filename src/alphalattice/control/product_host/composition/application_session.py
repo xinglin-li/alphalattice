@@ -755,14 +755,21 @@ class WorkspaceApplicationSession:
                     )
                 upgrade.run()
             workspace_id = named_workspace_id(root)
+            if workspace_id is not None:
+                # A restored workspace's prices come first, then its record with its Tasks, as their
+                # registry opens; the record is refused before any of it is written.
+                carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
+                world_backup.admit(root, workspace_id)
+            gate = WorkspaceMutationGate()
+            registry = DuckDbTaskControlRegistry(
+                resolve_task_control_database(root),
+                gate=gate,
+                submitted_by=_submitting_agent,
+                workspace_id=workspace_id,
+            )
             if workspace_id is not None:  # a Host's open publishes its market data and documents
                 # before it answers: what a stage wrote and committed before a crash, or what was
                 # written outside a Host since its last publish (world.publish_pending)
-                # A restored workspace's prices come first, then its record, which is refused before
-                # either is written.
-                carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
-                world_backup.admit(root, workspace_id)
-                carried_record.admit(root)
                 for store in (
                     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
                     ASKED_NAMES_DATABASE_FILENAME,
@@ -772,13 +779,6 @@ class WorkspaceApplicationSession:
                 evidence_world.admit(
                     runtime / "artifacts", runtime / "evidence-knowledge", workspace_id
                 )
-            gate = WorkspaceMutationGate()
-            registry = DuckDbTaskControlRegistry(
-                resolve_task_control_database(root),
-                gate=gate,
-                submitted_by=_submitting_agent,
-                workspace_id=workspace_id,
-            )
             _reconcile_host_stop(root, registry)
             scratch_epoch = str(uuid4())
             session = cls(

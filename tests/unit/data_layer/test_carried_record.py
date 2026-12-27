@@ -12,6 +12,7 @@ from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import carried_record
+from alphalattice.foundation.data_layer.history_forward_record import BOOK
 
 pytestmark = pytest.mark.proves("data_layer.a_backups_events_are_known_before_they_are_written")
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/carried_record.py"
@@ -55,6 +56,19 @@ def test_an_event_is_named_only_where_its_cause_is_not_in_the_backup(tmp_path: P
     assert carried_record.without_cause(folder) == ["ended"]
 
 
+def test_an_event_that_names_one_no_backup_carries_is_left_out(tmp_path: Path) -> None:
+    """Its place there is another event's here: a text let go would take a neighbour's with it."""
+    let_go = [event(name, kind="record.forgotten") for name in ("first", "second", "third")]
+    rows = [
+        event("told"),
+        let_go[0] | {"place": "told"},
+        let_go[1] | {"place": "an agent's own step"},
+        let_go[2] | {"place": None},
+    ]
+    folder = left(tmp_path / "record", *rows)
+    assert [row["event_id"] for row in carried_record._left(folder)] == ["told", "first"]
+
+
 def test_events_kept_by_month_are_read_in_the_order_they_were_written(tmp_path: Path) -> None:
     """A month's file is named before the one of an event written earlier."""
     names = ("first", "second", "third")
@@ -75,3 +89,59 @@ def test_a_definition_every_log_has_is_no_record_of_a_workspace(kind, name, own)
     """A backup of a workspace nothing was tried in holds no record, whatever the log defines."""
     row = {"type": kind, "attrs": json.dumps({"name": name})}
     assert carried_record._own(row, "w") is own
+
+
+def test_a_thing_is_counted_once_however_often_it_is_said() -> None:
+    """A direction said again is one; a book of a day is a forward day, and any other forecast a
+    forecast; a question nobody answered is no answer; each lesson of a subject is its own."""
+
+    def row(kind: str, subject: str, name: str, **attrs: Any) -> dict[str, Any]:
+        return event(name, kind=kind) | {"subject_id": subject, "attrs": json.dumps(attrs)}
+
+    rows = [
+        row("direction.kept", "costs", "one"),
+        row("direction.kept", "costs", "two"),
+        row("prediction.registered", "book", "three", target={"kind": BOOK}),
+        row("prediction.registered", "call", "four", target={"kind": "price"}),
+        row("person.question", "asked", "five", state="ASKED"),
+        row("person.question", "said", "six", state="ANSWERED"),
+        row("lesson.recorded", "goal", "seven"),
+        row("lesson.recorded", "goal", "eight"),
+        row("tag.added", "goal", "nine"),
+    ]
+    assert carried_record.counted(rows) == {
+        "answers": 1,
+        "directions": 1,
+        "forecasts": 1,
+        "forward_days": 1,
+        "lessons": 2,
+    }
+
+
+@pytest.mark.parametrize(
+    ("task", "admitted_us", "goal", "before"),
+    [
+        ("early", 0, "goal", "note"),
+        ("early", 0, None, "goal"),
+        ("late", 99, None, "day"),
+        ("last", 99, None, None),
+    ],
+    ids=["after its goal", "at its own time", "before what names it", "after all"],
+)
+def test_a_task_comes_back_among_the_events_of_its_time(
+    task: str, admitted_us: int, goal: str | None, before: str | None
+) -> None:
+    """Whatever moment a clock gave it, it stands after its goal and before what names it."""
+    names = ("goal", "note", "day")
+    kinds = ("goal.set", "agent.activity", "day.concluded")
+    said = [
+        event(name, kind=kind)
+        | {"recorded_us": at, "subject_kind": "goal", "subject_id": name, "attrs": "{}"}
+        for at, (name, kind) in enumerate(zip(names, kinds, strict=True), start=1)
+    ]
+    said[2] |= {"subject_kind": "task", "subject_id": "late"}
+    wrote: list[str | None] = []
+    beside = carried_record.Beside(task, admitted_us, goal, lambda: wrote.append(task))
+    for row in carried_record.Merged(said, [beside]):
+        wrote.append(row["event_id"])
+    assert [*wrote, None][wrote.index(task) + 1] == before

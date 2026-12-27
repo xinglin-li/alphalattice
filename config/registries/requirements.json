@@ -1703,7 +1703,7 @@
       "seconds": 1
     },
     "data_layer.a_carried_record_says_what_it_said": {
-      "description": "If a try came back from a backup with another id, time or cause, or twice, the count of what was tried and every verdict read by it would be wrong.",
+      "description": "If any part of a record came back from a backup with another id, day or cause, twice or not at all, what was tried and learned would read otherwise there.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 5,
@@ -2619,6 +2619,12 @@
       "lower_layer": "A real log, DuckLake catalog and data root.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
+      "seconds": 5
+    },
+    "data_layer.every_kind_of_event_is_carried_or_left_out_by_name": {
+      "description": "If a kind of event stood in neither list, a restored workspace would lack it and nobody would be told.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "contract",
       "seconds": 5
     },
     "data_layer.experience_reads_without_bodies": {

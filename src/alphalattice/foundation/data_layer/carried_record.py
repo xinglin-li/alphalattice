@@ -1,11 +1,13 @@
 """A workspace's record inside a backup: events of the machine's log as they stand there, each with
-its text, so a computer that never saw the workspace knows what was tried in it and when.
+its text, so a computer that never saw the workspace has every question, idea, try, forecast,
+conclusion, lesson and direction of it, each with its own id and day.
 
-`CARRIED` alone says which events: a kind more is one line of it. They are kept by the month each
-was recorded, so a day adds that day's. The first Host that opens a restored workspace writes them
-through the log's own write, as a replay does: an event keeps its id, its times and its text, takes
-the next place in this log, and follows its cause where the log has it. An id one machine's log gave
-a name is this machine's own here, and so is what is worked out of such an id: a recipe's key."""
+Every kind of event is in `CARRIED`, with which of them, or in `LEFT_OUT`, with why. They are kept
+by the month each was recorded, so a day adds that day's. The first Host that opens a restored
+workspace writes them through the log's own write, as a replay does: an event keeps its id, its
+times and its text, takes the next place in this log, and follows its cause where the log has it. An
+id one machine's log gave a name is this machine's own here, and so is what is worked out of such an
+id, a recipe's key, and what names an event by its place."""
 
 from __future__ import annotations
 
@@ -13,7 +15,8 @@ import json
 import shutil
 import sqlite3
 from base64 import b64decode, b64encode
-from collections.abc import Iterable, Iterator, Mapping
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,8 +30,8 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import project
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
-from alphalattice.foundation.data_layer.history_file_tries import METHOD
-from alphalattice.foundation.data_layer.history_runtime import holding, opened_log
+from alphalattice.foundation.data_layer.history_forward_record import BOOK
+from alphalattice.foundation.data_layer.history_runtime import held, holding
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     define_in,
@@ -57,54 +60,205 @@ _BROUGHT_DEFINITION: Final = (
         "durable": False,
     },
 )
-_TRIES: Final = "(SELECT trial_id FROM file_try)"
-_IDEAS: Final = "(SELECT hypothesis_id FROM idea)"
-_ARTIFACTS: Final = (
-    f"(SELECT artifact_id FROM artifact WHERE trial_id IN {_TRIES}"
-    " AND storage IN ('none', 'inline'))"  # a body elsewhere is not carried
-)
-_PREDICTIONS: Final = f"(SELECT prediction_id FROM prediction WHERE trial_id IN {_TRIES})"
-_GOALS: Final = "(SELECT goal_id FROM hypothesis JOIN idea USING (hypothesis_id))"
+_HERE: Final = "e.workspace_id = :workspace"
+_ARTIFACTS: Final = "(SELECT artifact_id FROM kept_artifact)"
 CARRIED: Final[Mapping[str, str]] = {
     "definition.registered": "e.seq IN (SELECT seq FROM defined)",
-    "goal.set": f"e.subject_id IN {_GOALS}",
-    "goal.closed": f"e.subject_id IN {_GOALS}",
-    "selection.made": "e.subject_id IN (SELECT selection_id FROM file_try)",
+    "goal.set": _HERE,
+    "goal.closed": _HERE,
+    "selection.made": "e.subject_id IN (SELECT selection_id FROM used)",
     "recipe.defined": (
-        "e.subject_id IN (SELECT recipe_id FROM recipe JOIN file_try USING (recipe_key))"
+        "e.subject_id IN (SELECT recipe_id FROM recipe WHERE recipe_key IN"
+        " (SELECT recipe_key FROM used))"
     ),
-    "hypothesis.stated": f"e.subject_id IN {_IDEAS}",
-    "trial.registered": f"e.subject_id IN {_TRIES}",
-    "trial": f"e.subject_id IN {_TRIES}",
+    "hypothesis.stated": _HERE,
+    "hypothesis.standing_changed": _HERE,
+    "trial.registered": _HERE,
+    "trial": _HERE,
+    "trial.kept": _HERE,
     "artifact.produced": f"e.subject_id IN {_ARTIFACTS}",
+    "artifact.collected": f"e.subject_id IN {_ARTIFACTS}",
     "result.recorded": f"e.subject_id IN {_ARTIFACTS}",
-    "prediction.registered": f"e.subject_id IN {_PREDICTIONS}",
-    "outcome.observed": f"e.subject_id IN {_PREDICTIONS}",
-    "prediction.scored": f"e.subject_id IN {_PREDICTIONS}",
-    YEAR_OPENED: f"e.subject_id IN {_TRIES}",
-    YEAR_SHOWN: f"e.subject_id IN {_TRIES}",
+    "prediction.registered": _HERE,
+    "outcome.observed": _HERE,
+    "prediction.scored": _HERE,
+    "review.published": _HERE,
+    "day.concluded": _HERE,
+    "outcome.looked": _HERE,
+    YEAR_OPENED: _HERE,
+    YEAR_SHOWN: _HERE,
+    "strategy_days.exported": _HERE,
+    "protected_validation.claimed": _HERE,
+    "conclusion.drawn": _HERE,
+    "review.completed": _HERE,
+    "experience.recorded": _HERE,
+    "lesson.recorded": _HERE,
+    "lesson.found": _HERE,
+    "tag.added": _HERE,
+    "tag.removed": _HERE,
+    "proposal.made": _HERE,
+    "decision.made": _HERE,
+    "feedback.given": _HERE,
+    "direction.kept": _HERE,
+    "direction.taken_back": _HERE,
+    "direction.handed": _HERE,
+    "direction.answered": _HERE,
+    "person.question": _HERE,
+    "workbench.opened": _HERE,
+    "work.sent_on": _HERE,
+    "agent.activity": f"{_HERE} AND e.event_id IN (SELECT id FROM cited)",
+    "record.forgotten": (
+        "EXISTS (SELECT 1 FROM event f"
+        " WHERE f.seq = json_extract(e.attrs, '$.seq') AND f.workspace_id = :workspace)"
+    ),
 }
-"""The kinds of event a backup carries, and which of each: what a kept verdict is worked out from
-and read with, that is the tries of the workspace's own files, each with its idea, its goal, the
-chance it was given and what it came to, and the definitions those name."""
+"""The kinds of event a backup carries, and which of each. Whole for the workspace, but for what
+stands on the log for other uses too: of the recipes, selections, artifacts and definitions those a
+try, a lesson or a mark names, with the figures alone that are of a try's selection, as the market's
+condition then; of what an agent reported what a lesson cites; and of what was let go the texts of
+events that are carried (`_named`)."""
+_TASKS: Final = "a backup holds each Task as it stands, and a restore writes it back from there"
+_TOLD: Final = "it tells how the product ran, not what was found"
+_DATA: Final = "the backup holds the data itself, with the day each of it became known"
+_BODIES: Final = "it says where a body lies on this computer; the backup holds its files by path"
+_ROADS: Final = "a run waits and goes on where its Host holds it; what it came to is in the record"
+_OWN: Final = "it is of this computer's store"
+_UNWRITTEN: Final = "no release writes one"
+LEFT_OUT: Final[Mapping[str, str]] = {
+    **dict.fromkeys(
+        (
+            "task.requested",
+            "task",
+            "step.completed",
+            "wait.started",
+            "wait.resolved",
+            "task.saved",
+            "work_item.saved",
+            "task.noted",
+            "execution.started",
+            "stage.verified",
+            "command.accepted",
+            "command.resolved",
+            "task.telemetry",
+            "task.transition",
+        ),
+        _TASKS,
+    ),
+    **dict.fromkeys(
+        (
+            "agent.turn",
+            "model.call",
+            "tool.call",
+            "gen_ai.retrieval",
+            "host.request",
+            "worker.call",
+            "product.operation",
+            "cli.call",
+            "request.refused",
+            "clock.correlated",
+            "experience.read",
+        ),
+        _TOLD,
+    ),
+    **dict.fromkeys(
+        (
+            "admission",
+            "admission.committed",
+            "universe.bootstrapped",
+            "universe.member_added",
+            "universe.member_removed",
+        ),
+        _DATA,
+    ),
+    **dict.fromkeys(
+        (
+            "artifact.held",
+            "artifact.released",
+            "artifact.pinned",
+            "artifact.unpinned",
+            "artifact.restored",
+            "artifact.verified",
+            "alpha_score.registered",
+            "file.kept",
+            "table.made",
+        ),
+        _BODIES,
+    ),
+    **dict.fromkeys(
+        (
+            "road.approved",
+            "road.wake",
+            "road.checkpoint",
+            "road.answer",
+            "road.decided",
+            "road.settled",
+            "road.ended",
+        ),
+        _ROADS,
+    ),
+    **dict.fromkeys(
+        (
+            "registry.seeded",
+            "definition.status_changed",
+            "definition.renamed",
+            "workspace.created",
+            "workspace.opened",
+            "workspace.status_changed",
+            "workspace.backups_pruned",
+            "setting.changed",
+            "work.instructed",
+            "upgrade.progress",
+            "upgrade.input_facts",
+            "backup.made",
+            "chain.checkpointed",
+            BROUGHT,
+            "knowledge.revision_published",
+            "knowledge.source_retired",
+            "knowledge.snapshot_published",
+        ),
+        _OWN,
+    ),
+    **dict.fromkeys(
+        (
+            "book.activated",
+            "book.rebalanced",
+            "book.retired",
+            "ledger.posted",
+            "publication.released",
+        ),
+        _UNWRITTEN,
+    ),
+}
+"""The kinds a backup leaves out, each with why."""
+_PLACED: Final[Mapping[str, str]] = {"experience.recorded": "note_seq", "record.forgotten": "seq"}
+"""The attribute by which a kind names another event's place in its log."""
 _CHOSEN: Final = f"""
-WITH file_try AS (
-  SELECT t.trial_id, t.hypothesis_id, t.selection_id, t.recipe_key, s.universe_id FROM trial t
-  JOIN selection s USING (selection_id) JOIN recipe r USING (recipe_key)
-  JOIN definition_name n ON n.definition_id = r.method_id AND n.family = 'method'
-  WHERE s.workspace_id = :workspace AND n.name = '{METHOD}'
-), idea AS (
-  SELECT hypothesis_id FROM file_try WHERE hypothesis_id IS NOT NULL
-  UNION SELECT subject_id FROM event WHERE type = 'hypothesis.stated'
-  AND json_extract(attrs, '$.trial_id') IN {_TRIES}
+WITH tried AS (
+  SELECT t.trial_id, t.selection_id, t.recipe_key FROM trial t
+  JOIN selection s USING (selection_id) WHERE s.workspace_id = :workspace
+), cited (id) AS (
+  SELECT f.value FROM event n JOIN event_text x USING (seq), json_each(x.text, '$.lessons') l,
+  json_each(l.value, '$.facts') f
+  WHERE n.type = 'review.completed' AND n.workspace_id = :workspace AND l.type = 'object'
+), kept_artifact AS (
+  SELECT artifact_id, type_id, selection_id, recipe_key FROM artifact
+  WHERE trial_id IN (SELECT trial_id FROM tried)
+  OR trial_id IS NULL AND (artifact_id IN (SELECT id FROM cited)
+    OR storage = 'none' AND selection_id IN (SELECT selection_id FROM tried))
+), used AS (
+  SELECT selection_id, recipe_key FROM tried UNION SELECT selection_id, recipe_key
+  FROM kept_artifact
 ), named (family, name) AS (
-  SELECT 'method', '{METHOD}'
-  UNION SELECT 'event_type', value FROM json_each(:types)
+  SELECT 'event_type', value FROM json_each(:kinds)
+  UNION SELECT 'tag', json_extract(attrs, '$.key') FROM event
+  WHERE type IN ('tag.added', 'tag.removed') AND workspace_id = :workspace
   UNION SELECT l.family, l.name FROM definition_lineage l WHERE l.definition_id IN (
-    SELECT universe_id FROM file_try
-    UNION SELECT type_id FROM artifact WHERE artifact_id IN {_ARTIFACTS}
+    SELECT method_id FROM recipe WHERE recipe_key IN (SELECT recipe_key FROM used)
+    UNION SELECT universe_id FROM selection WHERE selection_id IN (SELECT selection_id FROM used)
+    UNION SELECT type_id FROM kept_artifact
     UNION SELECT metric_id FROM measure WHERE artifact_id IN {_ARTIFACTS}
-    UNION SELECT score_metric_id FROM prediction WHERE prediction_id IN {_PREDICTIONS})
+    UNION SELECT p.score_metric_id FROM prediction p JOIN event r ON r.seq = p.registered_seq
+    WHERE r.workspace_id = :workspace)
 ), defined AS (
   SELECT v.registered_seq AS seq FROM definition_version v JOIN definition_lineage l
   USING (definition_id) WHERE l.family = 'universe' AND instr(l.name, :workspace || '/filings/') = 1
@@ -114,10 +268,13 @@ WITH file_try AS (
 )
 SELECT e.*, x.text, b.body, c.event_id AS cause, (SELECT u.name FROM definition_lineage u
   WHERE e.type = 'recipe.defined' AND u.family = 'universe'
-  AND u.definition_id = json_extract(e.attrs, '$.params.universe')) AS universe
+  AND u.definition_id = json_extract(e.attrs, '$.params.universe')) AS universe,
+  (SELECT o.event_id FROM event o WHERE o.seq = CASE e.type
+  {" ".join(f"WHEN '{k}' THEN json_extract(e.attrs, '$.{one}')" for k, one in _PLACED.items())} END
+  ) AS place
 FROM event e LEFT JOIN event_text x USING (seq) LEFT JOIN event c ON c.seq = e.cause_seq
 LEFT JOIN artifact_body b ON e.type = 'artifact.produced' AND b.artifact_id = e.subject_id
-WHERE {" OR ".join(f"e.type = '{kind}' AND {which}" for kind, which in CARRIED.items())}
+WHERE {" OR ".join(f"e.type = '{kind}' AND ({which})" for kind, which in CARRIED.items())}
 ORDER BY e.seq
 """
 """A list is named by its first version, since its own store registers the later ones; the public
@@ -129,6 +286,7 @@ _COLUMNS: Final = (
     "body",
     "cause",
     "universe",
+    "place",
 )
 _SCHEMA: Final = pa.schema([("seq", pa.int64()), ("event", pa.string())])
 """An event a row: its place in the log it comes from, and the whole of it as one document."""
@@ -136,11 +294,34 @@ _CONTENT: Final = tuple(one for one in ENVELOPE if one not in {"seq", "cause_seq
 """What an event says beside its attributes, whichever log it stands on."""
 
 
+COUNTED: Final[Mapping[str, str]] = {
+    "goal.set": "questions",
+    "hypothesis.stated": "ideas",
+    "trial.registered": "tries",
+    "conclusion.drawn": "conclusions",
+    "review.completed": "reviews",
+    "lesson.recorded": "lessons",
+    "experience.recorded": "experiences",
+    "prediction.registered": "forecasts",
+    "prediction.scored": "marks",
+    "day.concluded": "concluded_days",
+    "direction.kept": "directions",
+    "person.question": "answers",
+    "feedback.given": "comments",
+    "decision.made": "decisions",
+}
+"""What a record is counted by, in the person's words, by the kind of event that makes one."""
+FORWARD_DAYS: Final = "forward_days"
+"""The forecasts that are a day's own book, counted apart from the rest."""
+
+
 class Record(TypedDict):
-    """What a backup holds of a workspace's record: the form of its rows, and how many."""
+    """What a backup holds of a workspace's record: the form of its rows, how many, and how many of
+    each thing a person knows by name."""
 
     format: str
     events: int
+    holds: dict[str, int]
 
 
 class _Written(NamedTuple):
@@ -152,14 +333,24 @@ class _Written(NamedTuple):
     cause: str | None
 
 
+class Beside(NamedTuple):
+    """A Task the first open of a restored workspace writes too, among the record's events."""
+
+    task: str
+    admitted_us: int
+    goal: str | None
+    """The goal its record says it was for."""
+    write: Callable[[], None]
+
+
 @contextmanager
 def _log(root: Path) -> Iterator[sqlite3.Connection | None]:
-    """The log of `root`: the open Host's with its batch, else as it is on the disk."""
-    held = holding()
-    if held is not None and held._root.resolve() == root.resolve():
-        with held.reading() as con:
-            yield con
-    elif (root / "machine" / "log.sqlite").is_file():
+    """The log of `root` as it is on the disk, the open Host's batch written out first: what is
+    recorded meanwhile waits for no reader, and one statement sees one moment."""
+    log = holding()
+    if log is not None and log._root.resolve() == root.resolve():
+        log.flush()
+    if (root / "machine" / "log.sqlite").is_file():
         with read_committed_log(root) as con:
             yield con
     else:
@@ -171,29 +362,54 @@ def read(root: Path, workspace_id: str) -> tuple[Record, list[tuple[str, pa.Tabl
     month each was recorded, each month in the order they were written; None where there are
     none."""
     months: dict[str, list[dict[str, Any]]] = {}
+    chosen: list[dict[str, Any]] = []
     with _log(root) as con:
         if con is None:
             return None
-        found = con.execute(
-            _CHOSEN, {"workspace": workspace_id, "types": json.dumps([YEAR_OPENED, YEAR_SHOWN])}
-        )
+        kinds = json.dumps(sorted(CARRIED))
+        found = con.execute(_CHOSEN, {"workspace": workspace_id, "kinds": kinds})
         names = [column[0] for column in found.description]
         for values in found:
-            row = dict(zip(names, values, strict=True))
-            at = _EPOCH + timedelta(microseconds=row["recorded_us"])
-            months.setdefault(f"{at:%Y-%m}", []).append({one: row[one] for one in _COLUMNS})
-    if not any(_own(row, workspace_id) for rows in months.values() for row in rows):
+            chosen.append(dict(zip(names, values, strict=True)))
+    rows = [{one: row[one] for one in _COLUMNS} for row in _named(chosen)]
+    for row in rows:
+        at = _EPOCH + timedelta(microseconds=row["recorded_us"])
+        months.setdefault(f"{at:%Y-%m}", []).append(row)
+    if not any(_own(row, workspace_id) for row in rows):
         return None
-    record = Record(format=FORMAT, events=sum(map(len, months.values())))
+    record = Record(format=FORMAT, events=len(rows), holds=counted(rows))
     return record, [
         (month, pa.Table.from_pylist([_kept(row) for row in rows], schema=_SCHEMA))
         for month, rows in sorted(months.items())
     ]
 
 
+def _named(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The events without those that name another by its place where it is none of them: a place in
+    one log is another event's in the next."""
+    among = {row["event_id"] for row in rows}
+    return [row for row in rows if row["type"] not in _PLACED or row["place"] in among]
+
+
 def _kept(row: Mapping[str, Any]) -> dict[str, Any]:
     body = None if row["body"] is None else b64encode(row["body"]).decode("ascii")
     return {"seq": row["seq"], "event": canonical({**row, "body": body}).decode()}
+
+
+def counted(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """How many of each thing the rows hold, a thing said again counted once."""
+    things: set[tuple[str, str]] = set()
+    for row in rows:
+        if (name := COUNTED.get(row["type"])) is None:
+            continue
+        attrs = json.loads(row["attrs"])
+        if name == "forecasts" and attrs["target"].get("kind") == BOOK:
+            name = FORWARD_DAYS
+        if name == "answers" and attrs["state"] != "ANSWERED":
+            continue
+        by_event = row["type"] in {"conclusion.drawn", "review.completed", "lesson.recorded"}
+        things.add((name, row["event_id"] if by_event else row["subject_id"] or row["event_id"]))
+    return dict(sorted(Counter(name for name, _ in things).items()))
 
 
 def _own(row: Mapping[str, Any], workspace_id: str) -> bool:
@@ -227,7 +443,7 @@ def _left(folder: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = json.loads(f"[{documents}]")
     if unknown := sorted({row["type"] for row in rows} - CARRIED.keys()):
         raise _newer(f"the backup's record has events of the kind {', '.join(unknown)}")
-    return rows
+    return _named(rows)
 
 
 def without_cause(folder: Path) -> list[str]:
@@ -246,15 +462,20 @@ def refuse_unfit(folder: Path, root: Path) -> None:
         return
     with _log(root) as con:
         if con is not None:
-            _to_write(con, _left(folder))
+            rows = _left(folder)
+            for _ in _lacking(_Here(con, rows), rows):  # each is looked at, and nothing written
+                pass
 
 
 class _Here:
     """What the names and keys of another log are on this one, for the events of one backup."""
 
-    def __init__(self, con: sqlite3.Connection) -> None:
-        """Start from what this log holds."""
+    def __init__(self, con: sqlite3.Connection, rows: Iterable[Mapping[str, Any]]) -> None:
+        """Start from what this log holds of `rows` and of the events they name."""
         self.con = con
+        named = {row[one] for row in rows for one in ("cause", "place")} - {None}
+        self.places = _places(con, sorted(named))
+        """Each named event's place in this log, and that of each written since."""
         self.made: dict[tuple[str, str], str] = {}
         """The names these events register, each with the id it keeps."""
         self.now: dict[str, str] = {}
@@ -275,6 +496,9 @@ class _Here:
         self.made |= {(family, name): identity for family, name, identity in lacking}
         if row["universe"] is not None:
             attrs["params"]["universe"] = self.lineage("universe", row["universe"])
+        if (key := _PLACED.get(row["type"])) is not None:
+            # None while this log does not hold it, as before anything is written.
+            attrs[key] = self.places.get(row["place"])
         for key in ("recipe_key", "selection_id"):
             if key in attrs:
                 attrs[key] = self.now.get(attrs[key], attrs[key])
@@ -323,7 +547,8 @@ class _Here:
         if held is None:
             return False
         spec = json.loads(row["text"]).get("spec", {})
-        own = "/" not in key[1] and key[0] == "universe"  # a list's name alone is what is used
+        # A list's name alone is what is used, and a kind is written by this product's own words.
+        own = key[0] == "event_type" or ("/" not in key[1] and key[0] == "universe")
         if not own and json.loads(held[0]) != spec:
             raise _conflict(f"{key[0]} {key[1]} v{key[2]}")
         return True
@@ -342,41 +567,73 @@ def _conflict(what: str) -> DataError:
     )
 
 
-def _to_write(con: sqlite3.Connection, rows: Iterable[Mapping[str, Any]]) -> list[_Written]:
-    """The events this log lacks, as it writes them; nothing is written here."""
-    here, lacking = _Here(con), []
+def _lacking(here: _Here, rows: Iterable[Mapping[str, Any]]) -> Iterator[_Written]:
+    """The events this log lacks, as it writes them, each worked out once those before it stand."""
     for row in rows:
         attrs = here.attrs(row)
         if not here.stands(row, attrs):
             event = {one: row[one] for one in _CONTENT} | {"attrs": canonical(attrs).decode()}
             body = None if row["body"] is None else b64decode(row["body"], validate=True)
-            lacking.append(_Written(event, row["text"], body, row["cause"]))
-    return lacking
+            yield _Written(event, row["text"], body, row["cause"])
 
 
-def admit(workspace: Path) -> int | None:
-    """A Host's open: write to its log the events a restore left in the workspace's folder, all of
-    them or none. Those it holds are left alone, so an open cut short is finished by the next one.
-    Returns the events written; None where a restore left none."""
+class Merged:
+    """The record's events and the Tasks restored beside them, in the order they came to be: a Task
+    before the first event recorded after its admission or that names it, and after its goal."""
+
+    def __init__(self, rows: Sequence[dict[str, Any]], beside: Sequence[Beside]) -> None:
+        """Start before the first of either."""
+        self.rows, self.at = rows, 0
+        self.tasks = {one.task: one for one in sorted(beside, key=lambda one: one.admitted_us)}
+        self.set = {row["subject_id"]: k for k, row in enumerate(rows) if row["type"] == "goal.set"}
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        """Each event as its turn comes, the Tasks before it written."""
+        while self.at < len(self.rows):
+            row = self.rows[self.at]
+            due = [k for k, one in self.tasks.items() if one.admitted_us < row["recorded_us"]]
+            for task in (*due, *_tasks_of(row)):
+                if (one := self.tasks.get(task)) is None:
+                    continue
+                if one.goal is not None and self.set.get(one.goal, -1) >= self.at:
+                    continue  # its goal comes first
+                del self.tasks[task]
+                one.write()
+            self.at += 1
+            yield row
+        for one in self.tasks.values():
+            one.write()
+
+
+def _tasks_of(row: Mapping[str, Any]) -> list[str]:
+    named = [row["subject_id"]] if row["subject_kind"] == "task" else []
+    return [one for one in (json.loads(row["attrs"]).get("task_id"), *named) if one is not None]
+
+
+def admit(workspace: Path, beside: Sequence[Beside] = ()) -> int | None:
+    """A Host's open: write to its log the events a restore left in the workspace's folder, and the
+    Tasks it left `beside` them, all of it or none. What the log holds is left alone, so an open cut
+    short is finished by the next one. Returns the events written; None where a restore left none,
+    and then no Task is written either."""
     if (done := workspace / _ADMITTED).is_dir():  # an open that ended before the folder was gone
         shutil.rmtree(done)
-    opened, folder = opened_log(), workspace / FOLDER
-    if opened is None or not folder.is_dir():
+    if not (folder := workspace / FOLDER).is_dir():
         return None
-    log, rows = opened[0], _left(folder)
+    log, rows, written = held(), _left(folder), 0
     with log.unit(durable=True) as con:
-        lacking, first = _to_write(con, rows), None
-        places = _places(con, [one.cause for one in lacking if one.cause is not None])
-        for one in lacking:
-            row = one.row | {"cause_seq": places.get(one.cause)}
-            place = places[one.row["event_id"]] = log.carry(row, one.text, one.body)
+        here, first = _Here(con, rows), None
+        for one in _lacking(here, Merged(rows, beside)):
+            row = one.row | {"cause_seq": here.places.get(one.cause)}
+            place = here.places[one.row["event_id"]] = log.carry(row, one.text, one.body)
             first = first or place
+            written += 1
         if first is not None:
-            define_in(log, con, "event_type", BROUGHT, *_BROUGHT_DEFINITION, workspace=opened[1])
-            log.record(BROUGHT, attrs={"first_seq": first}, workspace=opened[1])
+            own = next(row["workspace_id"] for row in rows if row["workspace_id"] is not None)
+            define_in(log, con, "event_type", BROUGHT, *_BROUGHT_DEFINITION, workspace=own)
+            log.record(BROUGHT, attrs={"first_seq": first}, workspace=own)
     folder.rename(done)
     shutil.rmtree(done)
-    return len(lacking)
+    return written
 
 
 def begun_elsewhere(log: HostLog, trial: str) -> bool:
@@ -392,7 +649,7 @@ def begun_elsewhere(log: HostLog, trial: str) -> bool:
     )
 
 
-def _places(con: sqlite3.Connection, causes: list[str]) -> dict[str | None, int]:
-    """The place in this log of each cause it holds."""
+def _places(con: sqlite3.Connection, events: list[str]) -> dict[str | None, int]:
+    """The place in this log of each event it holds."""
     asked = "SELECT event_id, seq FROM event WHERE event_id IN (SELECT value FROM json_each(?))"
-    return dict(con.execute(asked, (json.dumps(causes),)))
+    return dict(con.execute(asked, (json.dumps(events),)))

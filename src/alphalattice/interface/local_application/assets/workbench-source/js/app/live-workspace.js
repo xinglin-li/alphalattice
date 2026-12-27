@@ -1189,8 +1189,9 @@ const LiveWorkspace = (() => {
     const kept=bk.generations || [], last=kept[0], attempt=bk.last_automatic_attempt, refused=(bk.refusals || []).map(r=>refusedAt(r,r.generation_hash,r.generation_file));
     const wrong=attempt?.status==='FAILED' ? html`<p class="sheet-warn">${Board.state('watch',sayStorage('backup_failed',{when:when(attempt.at)}))} ${explain(attempt.failure_code) || codeWords(attempt.failure_code || '')}</p>` : attempt?.status==='PENDING' ? html`<p class="sheet-warn">${Board.state('waiting',sayStorage('backup_waits'))}</p>` : '';
     if(!last) return Board.card('backups',{name,ic,tools:make},html`${unread}${refused}${wrong}${refused.length ? '' : Board.none(html`<p>${sayStorage('backup_none')}</p><p>${sayStorage('backup_next')}</p>`)}`);
-    const rows=kept.map(g=>html`<li><span>${when(g.created_at)}</span><span class="still">${t(g.reason==='REQUEST' ? 'On request' : 'After a data update')}</span></li>`);
-    return Board.card('backups',{name,ic,tools:make,value:when(last.created_at),note:sayStorage('backup_kept',{n:count(kept.length),size:sizeOf(bk.bytes)})},
+    const holds=g=>g.record_holds ? ` · ${sayStorage('backup_record')}` : '';
+    const rows=kept.map(g=>html`<li><span>${when(g.created_at)}</span><span class="still">${t(g.reason==='REQUEST' ? 'On request' : 'After a data update')}${holds(g)}</span></li>`);
+    return Board.card('backups',{name,ic,tools:make,value:when(last.created_at),note:sayStorage('backup_kept',{n:count(kept.length),size:sizeOf(bk.bytes)})+holds(last)},
       html`${unread}${refused}${wrong}${kept.length>1 ? html`<ul class="sheet-list">${rows}</ul>` : ''}${goBack(bk,last)}<p class="card-foot">${sayStorage('backup_where')} ${btn(html`${icon('copy')}${sayStorage('backup_copy')}`,'copy-text',bk.backup_root,'text-btn compact')}</p>`);
   }
   /* What can be removed: nothing until it is looked for, then how much, and the way to agree to it. */
