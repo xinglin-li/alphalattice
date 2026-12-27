@@ -14,6 +14,7 @@ SOURCE = Path(__file__).resolve().parents[2] / "src/alphalattice"
 # share DuckDB's one unfinished execute result on a connection.
 SQLITE_MODULE_READERS = {
     "control/task_control/runner.py": {"conn"},
+    "foundation/data_layer/carried_record.py": {"con", "self.con"},
     "foundation/data_layer/experiences.py": {"con"},
     "foundation/data_layer/history_entries.py": {"con"},
     "foundation/data_layer/history_file_research.py": {"con"},

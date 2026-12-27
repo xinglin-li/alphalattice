@@ -13,124 +13,21 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
+from typing import cast
 
 import numpy as np
 import pytest
 
-from alphalattice.kernel.resources import cache_bound, cache_register
+from alphalattice.kernel.resources import cache_register
+from devtools.architecture.git_inputs import CensusInputs
 from devtools.architecture.registries import CACHES_REGISTRY, _unbounded_cache
+from devtools.pipeline import cache_census
 from devtools.pipeline.facets import CacheBound, cache_holdings, cache_teardowns
 from devtools.pipeline.stage import facet_holders, selection_readers
 
 TEST_SOURCE = "src/alphalattice/kernel/resources/caches.py"
 ROOT = Path(__file__).resolve().parents[3]
-_WEAK_OWNER_DIRECTORIES = {
-    # Callers retain the pools. The weak keys only track the names of live owners.
-    "src/alphalattice/kernel/execution/pool.py::_POOLS",
-    "src/alphalattice/control/task_control/child.py::_STARTS",  # each live worker's start
-    "src/alphalattice/control/task_control/child.py::_PHASES",  # each live worker's phase
-}
-# Module-level context state that holds a mapping but caches nothing: the scan reads past it.
-_CONTEXT_STATE = {
-    "src/alphalattice/interface/local_application/cli_contract.py::BINDING_NOTICE",  # a notice
-    # One in-flight CLI answer's transient launch offer.
-    "src/alphalattice/interface/local_application/cli_contract.py::WORKBENCH_OFFER",
-    "src/alphalattice/interface/local_application/cli_contract.py::READ_VIEW",  # a view binding
-    # the lead's one step the server runs as this command
-    "src/alphalattice/interface/local_application/cli_contract.py::LEAD_STEP",
-    "src/alphalattice/interface/local_application/call_span.py::_REPLACED",  # span names
-    "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::_UPDATES",  # callbacks
-    "src/alphalattice/foundation/data_layer/history_alpha_arrays.py::_ALPHA_PARTS",  # parts
-    # the registered _VERIFIED_ARRAY_SCOPE a source check runs for, handed to its checks
-    "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_SOURCE_CHECK_OWNER",
-}
-_MODULE_STATE = {
-    # Module maps a function writes that hold live state, not a derived value: each entry is the
-    # state itself (a worker, an open instance, a count), so it caches nothing.
-    "src/alphalattice/control/task_control/child.py::_TASK_WORKERS": "a Task's live workers",
-    "src/alphalattice/control/task_control/child.py::_BUSY": "each worker pool's running calls",
-    "src/alphalattice/control/task_control/child.py::_IDLE": "each idle worker pool's retire time",
-    "src/alphalattice/control/task_control/child.py::_SPARES": "the Host's live spare workers",
-    "src/alphalattice/control/task_control/child.py::_RETIRING": "spares whose exit is awaited",
-    "src/alphalattice/control/task_control/child.py::_MEMORY_METER": "the Host's bound meter",
-    "src/alphalattice/control/task_control/scratch.py::_OPEN_SCOPES": (
-        "open Task scratch and its unsettled users"
-    ),
-    "src/alphalattice/control/workspace_runtime/database.py::_INSTANCES": "open DuckDB instances",
-    "src/alphalattice/interface/local_application/native_usage.py::_PROCESS_HOSTS": (
-        "the process's installed native host profile reader"
-    ),
-    "src/alphalattice/control/product_host/composition/application_session.py::_KEPT_WIDTHS": (
-        "each running Task's admitted kept-worker width, removed at its release"
-    ),
-    "src/alphalattice/control/workspace_runtime/database.py::_IDLE": "instances kept idle",
-    "src/alphalattice/control/workspace_runtime/database.py::_CLOSING": "closes in flight",
-    "src/alphalattice/control/workspace_runtime/database.py::_HANDOFFS": "handed-off opens",
-    "src/alphalattice/control/workspace_runtime/database.py::_HOLDS": "scopes holding a file",
-    "src/alphalattice/control/workspace_runtime/database.py::_RETENTIONS": "held retentions",
-    "src/alphalattice/control/workspace_runtime/database.py::_REVISIONS": "schema revisions",
-    "src/alphalattice/control/workspace_runtime/database.py::_WRITERS_WAITING": "waiting writers",
-    "src/alphalattice/control/workspace_runtime/database.py::_WRITES": "declared writers",
-    "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_SOURCE_BUILDS": (
-        "builds in flight, each removed when it completes"
-    ),
-    "src/alphalattice/control/workspace_runtime/content_store.py::_REQUEST_BUILDS": (
-        "a request scope's builds in flight, each removed when it completes"
-    ),
-    "src/alphalattice/control/workspace_runtime/verified_facts.py::_TRUST_LINES": (
-        "each kept workspace's trust journal line count"
-    ),
-    "src/alphalattice/control/product_host/composition/company_reports.py::_turns": (
-        "each workspace's one ask at a time"
-    ),
-    "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::_turns": (
-        "each workspace's one fetch at a time"
-    ),
-    "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::_asked": (
-        "when each company was last asked of its source, and why nothing came"
-    ),
-    "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::_late": (
-        "each company whose source gave no answer, and when"
-    ),
-    "src/alphalattice/foundation/data_layer/arrays.py::_unplaced": "bodies awaiting their batch",
-    "src/alphalattice/foundation/data_layer/history_runtime.py::_calls": "live CLI calls",
-    "src/alphalattice/foundation/data_layer/history_runtime.py::_conversations": "last calls",
-    "src/alphalattice/foundation/data_layer/history_runtime.py::_open": "the open data root's log",
-    "src/alphalattice/foundation/data_layer/history_runtime.py::_catalog_surfaces": (
-        "the one catalog session held per data root"
-    ),
-    "src/alphalattice/foundation/data_layer/recall.py::_held": "the open log's loaded models",
-    "src/alphalattice/foundation/data_layer/project.py::HANDLERS": "the projection registry",
-    "src/alphalattice/kernel/execution/cancel.py::_RUNNING": "running cancellable calls",
-}
-_NAMED_MEMOS = {
-    # Memos outside the register, each named with why it stays: its key domain bounds it.
-    "src/alphalattice/control/product_host/composition/company_reports.py::_registries": (
-        "one file of companies per workspace a process opens"
-    ),
-    "src/alphalattice/control/product_host/composition/company_reports.py::_brought": (
-        "one short answer per company asked about, bounded by the names a person asks"
-    ),
-    "src/alphalattice/capabilities/domain_contracts/source_identity.py::_CANONICAL": (
-        "one template per source module, bounded by the installed source tree"
-    ),
-    "src/alphalattice/capabilities/domain_contracts/source_identity.py::_DIGESTS": (
-        "one digest per source module, bounded by the installed source tree"
-    ),
-    "src/alphalattice/capabilities/domain_contracts/source_identity.py::_TASK_PARSES": (
-        "one parse store per running Task, dropped at its end; its results by the source tree"
-    ),
-    "src/alphalattice/capabilities/alpha_modeling/runtime/lightgbm_threads.py::_INHERITED": (
-        "one entry per installed LightGBM version"
-    ),
-    "src/alphalattice/capabilities/knowledge/model_store.py::_verified": (
-        "one entry per installed model pack"
-    ),
-    "src/alphalattice/investment/portfolio_strategy_lab/publication/artifacts.py::_AUTHORITY": (
-        "one entry per workspace a process opens, cleared at a move"
-    ),
-}
 _PROCESS_CACHE_OWNERS = (
     "src/alphalattice/capabilities/domain_contracts/identity_successors.py",
     "src/alphalattice/foundation/factor_research/research_loop/decisions.py",
@@ -138,56 +35,17 @@ _PROCESS_CACHE_OWNERS = (
     "src/alphalattice/investment/alpha_research/experiments/campaign_evidence.py",
 )
 
-type Declared = CacheBound
-
 
 def _entries() -> dict[str, dict[str, object]]:
     return json.loads((ROOT / CACHES_REGISTRY).read_text(encoding="utf-8"))["entries"]
 
 
-def _held(relative: str, source: str) -> dict[str, Declared]:
-    """Each cache a module holds, named as the registry's ``defined_by`` names it, with the bound
-    its source declares (the census's own facet, ``cache_holdings``), less an owner's weak pool
-    directory while it stays a WeakKeyDictionary, the context and module state that caches
-    nothing, and the memos named with their reason."""
-    exempt = {
-        "WeakKeyDictionary": _WEAK_OWNER_DIRECTORIES,
-        "ContextVar": _CONTEXT_STATE,
-        "dict": _MODULE_STATE.keys() | _NAMED_MEMOS.keys(),
-    }
-    return {
-        f"{relative}::{name}": bound
-        for name, bound, kind in cache_holdings(source)
-        if f"{relative}::{name}" not in exempt.get(kind, ())
-    }
-
-
-def _unregistered(held: dict[str, Declared]) -> list[str]:
-    defined = {name for row in _entries().values() for name in row.get("defined_by", [])}
-    return sorted(held.keys() - defined)
-
-
-def _unreconciled(held: dict[str, Declared], entries: dict[str, dict[str, object]]) -> list[str]:
-    """Each register row whose bound its source does not hold: a row that names a bound over a
-    cache whose source declares none, or a count other than the one its source spells."""
-    refused = []
-    for key, row in entries.items():
-        named = cache_bound(row.get("size_bound"))
-        for name in row.get("defined_by", []):
-            declared = held.get(name, "capacity")
-            if named is None or declared in {"capacity", "hand"}:
-                continue
-            if declared is None:
-                refused.append(f"{key}: names {row['size_bound']!r}, but its source holds no bound")
-            elif named.count is not None and named.count != declared:
-                refused.append(f"{key}: names {named.count}, but its source holds {declared}")
-    return refused
-
-
-def _product_caches() -> dict[str, Declared]:
-    held: dict[str, Declared] = {}
+def _product_caches() -> dict[str, CacheBound]:
+    held: dict[str, CacheBound] = {}
     for path in sorted((ROOT / "src/alphalattice").rglob("*.py")):
-        held |= _held(path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8"))
+        held |= cache_census.held(
+            path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8")
+        )
     return held
 
 
@@ -213,8 +71,8 @@ def test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_h
     """Each functools cache, module-level stateful map and context variable holding one under
     src/alphalattice has a register row, and no row names a bound its source does not hold."""
     held = _product_caches()
-    assert _unregistered(held) == []
-    assert _unreconciled(held, _entries()) == []
+    assert cache_census.unregistered(held, _entries()) == []
+    assert cache_census.unreconciled(held, _entries()) == []
     assert {
         path: failures
         for path in _PROCESS_CACHE_OWNERS
@@ -226,7 +84,7 @@ def _deleted() -> None:
     from alphalattice.interface.local_application import labels
 
     relative = "src/alphalattice/interface/local_application/labels.py"
-    assert _held(relative, (ROOT / relative).read_text(encoding="utf-8")) == {
+    assert cache_census.held(relative, (ROOT / relative).read_text(encoding="utf-8")) == {
         f"{relative}::_installed": 1
     }
     first = labels.label_table().labels[0]
@@ -292,7 +150,7 @@ def unset(key):
     return key
 
 
-@lru_cache(maxsize=_held())
+@lru_cache(maxsize=cache_census.held())
 def unresolved(key):
     return key
 
@@ -354,9 +212,9 @@ def _refused() -> None:
     pools = (
         "src/alphalattice/kernel/execution/pool.py"  # its weak directory turned strong is a cache
     )
-    assert _held(pools, "_POOLS = WeakKeyDictionary()") == {}
-    assert _held(pools, "_POOLS = OrderedDict()") == {f"{pools}::_POOLS": "hand"}
-    held = _held(_NEW_MODULE, _NEW_SOURCE)
+    assert cache_census.held(pools, "_POOLS = WeakKeyDictionary()") == {}
+    assert cache_census.held(pools, "_POOLS = OrderedDict()") == {f"{pools}::_POOLS": "hand"}
+    held = cache_census.held(_NEW_MODULE, _NEW_SOURCE)
     names = [
         "_BELOW",
         "_ELSE",
@@ -375,12 +233,14 @@ def _refused() -> None:
         "unset",
         "unsized",
     ]
-    assert _unregistered(held) == [f"{_NEW_MODULE}::{name}" for name in names]
+    assert cache_census.unregistered(held, _entries()) == [
+        f"{_NEW_MODULE}::{name}" for name in names
+    ]
     rows = {
         name: {"defined_by": [f"{_NEW_MODULE}::{name}"], "size_bound": "64 entries"}
         for name in names
     }
-    assert _unreconciled(held, rows) == [
+    assert cache_census.unreconciled(held, rows) == [
         "_BELOW: names '64 entries', but its source holds no bound",
         "_KEPT: names '64 entries', but its source holds no bound",
         "_MEMO: names '64 entries', but its source holds no bound",
@@ -395,6 +255,40 @@ def _refused() -> None:
         "unset: names '64 entries', but its source holds no bound",
         "unsized: names '64 entries', but its source holds no bound",
     ]
+
+
+def _refused_at_the_commit() -> None:
+    """The commit reads the modules and the rows it changes, and no other: a cache with no row, a
+    row with a bound its source lacks, and a row taken away from a cache that stays."""
+    module, other = "src/alphalattice/way.py", "src/alphalattice/other.py"
+    name = f"{module}::Backup.capture.way_out"
+    source = (
+        "from functools import lru_cache\nclass Backup:\n    def capture(self):\n"
+        "        @lru_cache(maxsize={})\n        def way_out(path):\n            return path\n"
+    )
+    row = {"way": {"defined_by": [name], "size_bound": "4096 entries"}}
+
+    def commit(
+        bound: str, rows: dict[str, object], *paths: str, before: object = None
+    ) -> list[str]:
+        blobs = {
+            f"tree:{module}": source.format(bound),
+            f"tree:{other}": source.format("None"),  # an old fault of a module left alone
+            f"tree:{CACHES_REGISTRY}": json.dumps({"entries": rows}),
+            f"HEAD:{CACHES_REGISTRY}": json.dumps({"entries": before or {}}),
+        }
+        inputs = SimpleNamespace(
+            stage="tree:", paths=set(paths), sources={module, other}, blobs=blobs
+        )
+        found = cache_census.problems(cast(CensusInputs, inputs))
+        return [line.split(": ")[1].split(" ")[0] for line in found]  # what each refusal names
+
+    assert commit("4096", {}, module) == [name]
+    assert commit("None", row, module, before=row) == ["way"]
+    assert commit("None", row, CACHES_REGISTRY) == ["way"]
+    assert commit("64", row, module, before=row) == ["way"]
+    assert commit("4096", {}, CACHES_REGISTRY, before=row) == [name]
+    assert commit("4096", row, module, CACHES_REGISTRY) == commit("None", {}, "README.md") == []
 
 
 def _evicted() -> None:
@@ -551,6 +445,7 @@ _TABLE = {
     "a cache with no bound is registered with a bound": _bounded,
     "a cache keyed without its invalidation input is keyed by it": _keyed,
     "a new unbounded cache is refused": _refused,
+    "a commit is refused the cache and the row it gets wrong": _refused_at_the_commit,
     "a cache at its bound evicts and reads the value again": _evicted,
     "review policy checkout roots evict after warming": _policy_roots,
     "identity successor checkout roots evict without changing the ledger": _successor_roots,

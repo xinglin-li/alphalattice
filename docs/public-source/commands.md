@@ -1176,6 +1176,12 @@ Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.
 - Required `--file`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
+### strategy reproduce
+
+Works a kept verdict out again from the prices known when it was judged and says whether it comes out the same; it enters no try and changes no result.
+
+- Required `<trial>`.
+
 ### strategy run
 
 Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies, as a Task.

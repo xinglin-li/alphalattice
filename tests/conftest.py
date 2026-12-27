@@ -1149,6 +1149,8 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 
 def _remove_process_root(root: Path) -> None:
     """Remove a clean session's process root, or fail its cleanup naming what stayed."""
+    if log := sys.modules.get("alphalattice.foundation.data_layer.log"):
+        log.release_committed_log()  # the process keeps its last reader of a log in this root
     if left := evaluation.golden_workspaces.remove_tree(root, root.parent):
         raise RuntimeError(f"process root not removed: {'; '.join(left)[:2000]}")
 

@@ -91,6 +91,7 @@
       ],
       "inputs": [
         "config/registries/caches.json",
+        "src/devtools/pipeline/cache_census.py",
         "src/devtools/pipeline/facets.py"
       ]
     },

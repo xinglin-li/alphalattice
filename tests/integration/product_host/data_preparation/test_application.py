@@ -22,6 +22,7 @@ from alphalattice.control.product_host.composition import (
     committee,
     entry,
     evidence_authority_setup,
+    reported_figures_task,
     years_behind_task,
 )
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
@@ -100,10 +101,15 @@ class _Filings(SecFixtureTransport):
             "filingDate": [(OBSERVED_AT - timedelta(days=d)).date().isoformat() for d in days],
             "acceptanceDateTime": [(OBSERVED_AT - timedelta(days=d)).isoformat() for d in days],
             "form": ["8-K"] * 3,
+            "items": ["2.02"] * 3,
+            "reportDate": [(OBSERVED_AT - timedelta(days=d)).date().isoformat() for d in days],
             "primaryDocument": [f"filing{day}.htm" for day in days],
         }
         document = json.dumps({"filings": {"recent": recent}})
         return response.model_copy(update={"content": document.encode()})
+
+    def close(self) -> None:
+        """The reports' reader ends its connection; nothing is open here."""
 
 
 class _Agent:
@@ -128,6 +134,8 @@ class _Agent:
         patch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
         reports = tuple(nasdaq_100.filings())
         patch.setattr(years_behind_task, "shipped_fund_filings", lambda _: reports)
+        files = "workspace_files_transport"  # the companies' own reports, read behind the work
+        patch.setattr(reported_figures_task, files, lambda *_, **__: _Filings())
         patch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
         patch.setenv("CODEX_THREAD_ID", LEAD)
         self.project = root / "project"
@@ -156,7 +164,9 @@ class _Agent:
         host = LocalPortfolioWebSession.from_workspace(
             chosen, clock=self.machine, official_source=source
         )
-        host.data_provider = nasdaq_100.provider(clock=self.machine)
+        prices = nasdaq_100.provider(clock=self.machine)
+        prices.fetches_locally = False  # it stands for the market's source, which needs the network
+        host.data_provider = prices
         host.data_source_loader = nasdaq_100.source_loader
         host.start()
         self.host = host

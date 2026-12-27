@@ -81,6 +81,7 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
     process_priority,
 )
 from alphalattice.evidence.alternative_evidence.storage import world as evidence_world
+from alphalattice.foundation.data_layer import carried_record, history
 from alphalattice.foundation.data_layer.backup import verify_data_root
 from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
@@ -757,7 +758,11 @@ class WorkspaceApplicationSession:
             if workspace_id is not None:  # a Host's open publishes its market data and documents
                 # before it answers: what a stage wrote and committed before a crash, or what was
                 # written outside a Host since its last publish (world.publish_pending)
-                world_backup.admit(root, workspace_id)  # a restored workspace's prices come first
+                # A restored workspace's prices come first, then its record, which is refused before
+                # either is written.
+                carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
+                world_backup.admit(root, workspace_id)
+                carried_record.admit(root)
                 for store in (
                     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
                     ASKED_NAMES_DATABASE_FILENAME,

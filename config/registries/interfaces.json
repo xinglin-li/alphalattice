@@ -5773,6 +5773,31 @@
       },
       "stability": "userspace"
     },
+    "operation:STRATEGY_REPRODUCE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:strategy reproduce"
+      ],
+      "description": "Works a kept verdict out again from the prices known when it was judged and says whether it comes out the same; it enters no try and changes no result.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.strategy_judge_task:reproduce"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.strategy_judge_task",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyReproduceAnswer",
+        "request": {
+          "allowed": [
+            "strategy_trial"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "strategy_trial"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:STRATEGY_SCORE_PLAN": {
       "conformance_suite": [],
       "consumers": [

@@ -283,6 +283,18 @@
 "strategy-judge"
 ]
 },
+"task_kind:strategy_reproduce": {
+"owner": "task_kind:strategy_reproduce",
+"description": "The judged try and the file whose verdict a Task works out again.",
+"readers": [
+"src/alphalattice/control/product_host/composition/local_web_session.py",
+"src/alphalattice/control/product_host/verdicts/strategy_reproduce.py"
+],
+"upgraders": [],
+"version": [
+"strategy-reproduce"
+]
+},
 "task_kind:strategy_score_preparation": {
 "owner": "task_kind:strategy_score_preparation",
 "readers": [

@@ -214,6 +214,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "storage_cap_bytes",
         "strategy_file",
         "strategy_package_id",
+        "strategy_trial",
         "task_id",
         "update_plan_hash",
         "update_task_id",

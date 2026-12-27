@@ -2968,7 +2968,7 @@
       "summary": "what a strategy's file answered on each day of a judgement that has not ended, one line a day, and what each of its fits returned, so a stopped one goes on from there",
       "class": "cache-scratch",
       "tier": 4,
-      "home": "strategies/.judging/<try id>/ in the workspace folder: answers.jsonl, a .fit file for each fit's bytes, and past-days.partial while fits are made",
+      "home": "strategies/.judging/<try id>/ in the workspace folder, <try id>-again/ for a verdict that is worked out again: answers.jsonl, a .fit file for each fit's bytes, and past-days.partial while fits are made",
       "location": "workspace-file",
       "bytes": null,
       "retire": "removed with its folder when the try ends, with a scorecard or as a file that did not run",

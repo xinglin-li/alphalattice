@@ -548,6 +548,7 @@ requirements = {
         ),
     ),
     "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
+    "STRATEGY_REPRODUCE": (frozenset({"strategy_trial"}),) * 2,
     "STRATEGY_WATCH": (frozenset(), frozenset({"strategy_package_id"})),
     "PORTFOLIO_UPDATE_PLAN": (
         frozenset({"strategy_package_id"}),

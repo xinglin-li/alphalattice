@@ -1638,6 +1638,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_backups_events_are_known_before_they_are_written": {
+      "description": "If a restore took events it does not know, or was silent on one whose cause is lost, the record would say something other than what was done.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_body_goes_only_when_nothing_holds_it": {
       "description": "The collector removes an artifact body only when no live reference, pin or retention window holds it, recording its collection before the body goes.",
       "lower_layer": "Holds are live_ref rows the projection writes from real events in a SQLite log; the body is a file in a real data root.",
@@ -1695,6 +1701,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_carried_record_says_what_it_said": {
+      "description": "If a try came back from a backup with another id, time or cause, or twice, the count of what was tried and every verdict read by it would be wrong.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The events cross two logs, each with its chain, its projections and its own ids for names."
     },
     "data_layer.a_chance_comes_true_by_the_lead_alone": {
       "description": "If a chance were scored by the word its lead got, a lead lost to a high bar would count against a writer who foresaw it, and a run that never told would count at all.",
@@ -4600,6 +4613,12 @@
       "layer": "integration",
       "seconds": 3,
       "lower_layer": "The export writes real Parquet files and marks the machine's log."
+    },
+    "feature_engine.a_day_with_no_row_is_known_by_its_builds": {
+      "description": "If a restored workspace read a day no kept build covers as if it had no values, a kept verdict would seem to differ.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
     },
     "feature_engine.a_decision_on_a_refused_row_holds_for_that_row": {
       "description": "If a decision on a price row its refresh refused held for one day only, the same row would stop every later day until it left the window.",
@@ -8015,6 +8034,12 @@
       "seconds": 3,
       "lower_layer": "The same case checks the installed package catalog and opens the exact result through the Host composition and the real Portfolio writer and reader."
     },
+    "portfolio_strategy_lab.two_scorecards_are_held_against_each_other": {
+      "description": "If a fact that differs were passed over, or one that was not compared were not named, a verdict that changed would be told as the same.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.unmoved_workspace_reads_its_own_lane_files": {
       "description": "A workspace that holds lane files the door lacks reads them, the lanes a copy carries in place among them, until the upgrade moves them; the rule is decided once per process per workspace.",
       "lower_layer": "The rule reads the workspace's real lane files and asks the data root's log which lanes the door lacks.",
@@ -8518,6 +8543,13 @@
       "seconds": 30,
       "lower_layer": "The judgement, the question, the click, the start's Task and the manifest's one write must agree over one running Host and a real market."
     },
+    "product_host.a_kept_verdict_is_worked_out_again": {
+      "description": "If a kept verdict could not be worked out again and held against itself, a person would have to believe it, and a price or a product that changed under it would never show.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The run, its Task and the log it must leave alone are facts of a running Host; what is compared is proved in a unit test of the two scorecards."
+    },
     "product_host.a_later_update_ends_an_earlier_ones_stop": {
       "description": "If a stopped daily update stayed open after a later one published its session, its reader would be sent to recover work already done.",
       "owner": "alphalattice.control.product_host",
@@ -8763,6 +8795,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "What is given back is what a backup's objects hold, written by its owner and read from the restored folder."
+    },
+    "product_host.a_restored_workspace_has_who_left_its_lists": {
+      "description": "If a restore gave back a list without the companies that have left it, a verdict worked out again from who is left would look better than it was.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The rows cross a real catalog, a log, a backup's objects, a restored folder and a second data root."
     },
     "product_host.a_resumed_update_follows_every_bind_of_its_own_data_stage": {
       "description": "If an update resumed after a provider's rate limit read its own data stage's later bind as another writer's, its finished data would strand it: its resume and the replan its answer offers would both be refused.",

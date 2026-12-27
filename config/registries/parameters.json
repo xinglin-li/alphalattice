@@ -215,6 +215,11 @@
 "count": 1,
 "description": "Microseconds in a second."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/scorecard_again.py::SHOWN::20": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many of the facts that differ an answer lists; it says how many there are, and none of them is lost to the comparison."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::DRAWN::40000": {
 "class": "METHOD",
 "count": 1,

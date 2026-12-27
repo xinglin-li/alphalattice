@@ -937,7 +937,7 @@ class StorePort:
                     plans.append(
                         (
                             table,
-                            f"SELECT c.* FROM ({rows}) c ANTI JOIN"
+                            f"SELECT c.*, NULL::VARCHAR AS admission_id FROM ({rows}) c ANTI JOIN"
                             f" lake.world.{table} h USING (version_id)",
                         )
                     )
@@ -950,14 +950,16 @@ class StorePort:
     def carry_known(self, table: str, rows: str, superseded: str, rewritten: str) -> int:
         """Carry the versions of one world table kept outside a catalog (`world_backup`) into this
         one as they were known: each with its version id and its knowledge times. `rows` is a
-        relation of the table's columns but the admission, `superseded` and `rewritten` of the
-        version ids that were, each with when. A key of which a version the rows lack stood here is
-        this catalog's own from the first moment one did: a carried version is what was known
-        before that moment, and never current after. A version held already is not written again;
-        one held as an observation that never stood takes the time the rows know it by, where this
-        catalog knew no other. A carry cut short is finished by the next. One snapshot, owing its
-        admission event. Refused by name, with nothing carried: a version this catalog holds with
-        other content (data_layer.carried_version_conflict). Returns the versions written."""
+        relation of the table's columns, `superseded` of the version ids that were, each with when
+        and by which admission, and `rewritten` with when. An admission named there is in this log
+        (`world_backup` tells it), so what this catalog held at a past moment is what the other
+        one held then. A key of which a version the rows lack stood here is this catalog's own
+        from the first moment one did: a carried version is what was known before that moment, and
+        never current after. A version held already is not written again; one held as an
+        observation that never stood takes the time the rows know it by, where this catalog knew
+        no other. A carry cut short is finished by the next. One snapshot, owing its admission
+        event. Refused by name, with nothing carried: a version this catalog holds with other
+        content (data_layer.carried_version_conflict). Returns the versions written."""
         run, key = self.lake.execute, ", ".join(WORLD[table].key)
         noted = f"table_id = {self._id(table)}"
         never = f"ended = {NEVER_CURRENT} AND (until IS NULL OR until > known_asof)"
@@ -968,7 +970,7 @@ class StorePort:
                 refuse_conflict(self.lake, {table: ("SELECT * FROM temp.known", columns)})
                 run(
                     f"CREATE OR REPLACE TEMP TABLE known_here AS SELECT {key}, version_id,"
-                    " known_asof, superseded_asof,"
+                    " known_asof, superseded_asof, admission_id,"
                     " superseded_asof IS NULL OR superseded_asof > known_asof AS stood"
                     f" FROM lake.world.{table} LEFT JOIN (SELECT version_id, superseded_asof"
                     f" FROM lake.world.superseded WHERE {noted}) USING (version_id)"
@@ -977,10 +979,12 @@ class StorePort:
                 run(
                     f"CREATE OR REPLACE TEMP TABLE known_line AS SELECT k.version_id, k.known_asof,"
                     " o.since, h.version_id IS NULL AS fresh, h.stood, h.superseded_asof AS ended,"
+                    " e.moment AS their_end, e.by_admission_id, o.since_by,"
                     " CASE WHEN o.since IS NULL THEN e.moment WHEN k.known_asof < o.since"
                     f" THEN least(e.moment, o.since) ELSE {NEVER_CURRENT} END AS until"
-                    f" FROM temp.known k LEFT JOIN (SELECT {key}, min(known_asof) AS since"
-                    " FROM temp.known_here WHERE stood GROUP BY ALL HAVING NOT bool_and("
+                    f" FROM temp.known k LEFT JOIN (SELECT {key}, min(known_asof) AS since,"
+                    " arg_min(admission_id, known_asof) AS since_by FROM temp.known_here"
+                    " WHERE stood GROUP BY ALL HAVING NOT bool_and("
                     f"version_id IN (SELECT version_id FROM temp.known))) o USING ({key})"
                     f" LEFT JOIN ({superseded}) e ON e.version_id = k.version_id"
                     " LEFT JOIN temp.known_here h ON h.version_id = k.version_id"
@@ -988,9 +992,11 @@ class StorePort:
                 line = "FROM temp.known_line WHERE"
                 return self._carried(
                     table,
-                    "SELECT * FROM temp.known WHERE version_id IN"
-                    f" (SELECT version_id {line} fresh)",
-                    ends=f"SELECT version_id, until {line} until IS NOT NULL AND"
+                    "SELECT k.* REPLACE (CASE WHEN l.until IS DISTINCT FROM"
+                    f" {NEVER_CURRENT} THEN k.admission_id END AS admission_id)"
+                    " FROM temp.known k JOIN temp.known_line l USING (version_id) WHERE l.fresh",
+                    ends="SELECT version_id, until, CASE until WHEN their_end THEN by_admission_id"
+                    f" WHEN since THEN since_by END AS by_admission_id {line} until IS NOT NULL AND"
                     f" (fresh OR {never} OR stood AND ended IS NULL AND since IS NULL)",
                     again="SELECT version_id, moment FROM"
                     f" ({rewritten}) JOIN temp.known_line USING (version_id)"
@@ -1014,7 +1020,8 @@ class StorePort:
         stand: str = "SELECT NULL::UUID AS version_id WHERE false",
     ) -> int:
         """Write one table's carried versions in a snapshot owing its event: never current, or,
-        with `ends` and `again`, ended and written again as those relations say. The held versions
+        with `ends` and `again`, ended and written again as those relations say. A row or an end
+        that names no admission is this snapshot's own. The held versions
         that `stand` names stop being never current, and end where `ends` says."""
         run = self.lake.execute
         run(f"CREATE OR REPLACE TEMP TABLE carrying AS {rows}").complete()
@@ -1023,7 +1030,8 @@ class StorePort:
                 "CREATE OR REPLACE TEMP TABLE carrying_ends AS "
                 + (
                     ends
-                    or f"SELECT version_id, {NEVER_CURRENT} AS superseded_asof FROM temp.carrying"
+                    or f"SELECT version_id, {NEVER_CURRENT} AS superseded_asof,"
+                    " NULL::VARCHAR AS by_admission_id FROM temp.carrying"
                 )
             ).complete()
             run(
@@ -1055,7 +1063,7 @@ class StorePort:
                 ).complete()
                 run(
                     f"INSERT INTO lake.world.{table} BY NAME"
-                    f" SELECT *, '{admission}' AS admission_id"
+                    f" SELECT * REPLACE (coalesce(admission_id, '{admission}') AS admission_id)"
                     f" FROM temp.carrying ORDER BY {', '.join(WORLD[table].key)}"
                 ).complete()
                 if standing:
@@ -1064,10 +1072,17 @@ class StorePort:
                         f" {self._id(table)} AND superseded_asof = {NEVER_CURRENT}"
                         " AND version_id IN (SELECT version_id FROM temp.carrying_stand)"
                     ).complete()
-                for target, source in (("superseded", "ends"), ("rewritten", "again")):
+                for target, source, by in (
+                    (
+                        "superseded",
+                        "ends",
+                        f"* REPLACE (coalesce(by_admission_id, '{admission}') AS by_admission_id)",
+                    ),
+                    ("rewritten", "again", f"*, '{admission}'"),
+                ):
                     run(
-                        f"INSERT INTO lake.world.{target} SELECT {self._id(table)}, *,"
-                        f" '{admission}' FROM temp.carrying_{source} ORDER BY ALL"
+                        f"INSERT INTO lake.world.{target} SELECT {self._id(table)}, {by}"
+                        f" FROM temp.carrying_{source} ORDER BY ALL"
                     ).complete()
         finally:
             for made in ("", "_ends", "_again", "_stand"):

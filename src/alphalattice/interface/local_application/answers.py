@@ -163,6 +163,11 @@ class TaskStatusAnswer(_Answer):
     scorecard: dict[str, Any] | None = None
     """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
     it."""
+    reproduced: dict[str, Any] | None = None
+    """What a kept verdict came to when it was worked out again. `reproduced` is `SAME`, with its
+    `word`; `DIFFERENT`, with each fact that `differs`, as it was `kept` and as it is `again`, in
+    how many `places` and where it first does; or `CANNOT`, with what is missing. `not_compared`
+    names each fact left out, and why; `known_at` is the moment its prices are read at."""
     timing: dict[str, Any] | None = None
     """Task Control's recorded queued/running spans and stage timings at this read."""
     preview: dict[str, Any] | None = None
@@ -1061,6 +1066,31 @@ class StrategyWatchAnswer(_Answer):
     """Each strategy at work; none where nothing runs."""
 
 
+class StrategyReproduceAnswer(_Answer):
+    """The Task that works a kept verdict out again, whose status says what it came to, or
+    `CANNOT` with what is missing."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`CANNOT`, else how the Task was admitted."""
+    trial: str
+    """The try, by its id."""
+    reproduced: str | None = None
+    """`CANNOT`, where a part of the verdict is missing before it is begun."""
+    failure_code: str | None = None
+    """What is missing, as a code."""
+    detail: str | None = None
+    """What is missing."""
+    next_action: str | None = None
+    """What to do about it; `NONE` where nothing brings it back."""
+    task_id: str | None = None
+    """The Task to follow while it is worked out."""
+    lifecycle: str | None = None
+    """That Task's state."""
+    next_requests: dict[str, Any] | None = None
+    """The read that follows it."""
+
+
 class StrategyJudgeAnswer(_Answer):
     """A judged file's scorecard, or the Task that judges it."""
 
@@ -1564,6 +1594,7 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EVIDENCE_SEARCH": FilingSearchAnswer,
     "EVIDENCE_QUOTE": FilingSentencesAnswer,
     "STRATEGY_JUDGE": StrategyJudgeAnswer,
+    "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
     "STRATEGY_WATCH": StrategyWatchAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),

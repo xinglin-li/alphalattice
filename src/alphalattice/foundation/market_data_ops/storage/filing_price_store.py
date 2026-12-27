@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history
@@ -29,6 +29,8 @@ from alphalattice.foundation.market_data_ops.storage.world import (
 from alphalattice.kernel import storage
 
 _RECEIPT = "filing_price_receipt"
+FILING: Final = "filing"
+"""Before a workspace's id in the name of a listing no default reads."""
 
 
 class FilingPriceStore:
@@ -56,7 +58,7 @@ class FilingPriceStore:
 
     def listing(self, unit: str) -> str:
         """The id the market readers take for a security of the list, as they take a workspace's."""
-        return f"filing/{self._list}{unit}"
+        return f"{FILING}/{self._list}{unit}"
 
     def settle(
         self,

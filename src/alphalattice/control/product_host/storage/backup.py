@@ -106,7 +106,7 @@ from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_c
 from alphalattice.control.workspace_runtime.storage.readiness import restored_without_panel
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
 from alphalattice.evidence.alternative_evidence.storage.world import carry_originals
-from alphalattice.foundation.data_layer import arrays, history, kept_files
+from alphalattice.foundation.data_layer import arrays, carried_record, history, kept_files
 from alphalattice.foundation.data_layer.array_uses import LetGo
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
 from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
@@ -156,7 +156,13 @@ PRICED: Final = {
 }
 """The two stores that hold prices, the lists' and that of the companies asked about, as a backup's
 entries name them: each with its file, and with the name its prices' own entries stand under."""
-PRICES_OF: Final = {rows: store for store, (_, rows) in PRICED.items()}
+PRICES_OF: Final = {rows: store for store, (_, rows) in PRICED.items()} | {
+    "members-world": "members"
+}
+"""The stores of prices by that name, and those of the companies that have left a list, which stand
+in no store of the workspace."""
+RECORD: Final = "record"
+"""The workspace's record on the log, as a backup's entries name it."""
 TASK_CONTROL_DATABASE: Final = Path("runtime") / TASK_CONTROL_DATABASE_FILENAME
 MARKET_TABLES: Final[tuple[str, ...]] = (
     # The revision journals.
@@ -212,6 +218,9 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "feature_input_delegation",
     "feature_input_provider_deferred",
     "feature_input_candidate_binding",
+    # What each factor build read, which proves a past day's factors once they are built again.
+    "feature_materialization_receipt",
+    "panel_materialization_receipt",
 )
 """The market store's held tables, as the storage registry names them. Its prices stand in the
 machine's catalog, and a generation holds them beside these (`world_backup`)."""
@@ -234,6 +243,8 @@ MARKET_TIME_COLUMNS: Final = {
     "workspace_maintenance_cycle": "created_at",
     "workspace_maintenance_event": "recorded_at",
     "current_universe_quality_admission": "evaluated_at",
+    "feature_materialization_receipt": "observed_at",
+    "panel_materialization_receipt": "observed_at",
 }
 """Partition market rows by their own calendar date. Manifest listings have no date."""
 WHOLE_TABLE_ROWS: Final = 512
@@ -322,6 +333,24 @@ NO_ASKED_HELD: Final = (
     " fetched."
 )
 """What a restore says of the companies that were asked about, by the same."""
+MEMBERS_HELD: Final = (
+    "The prices of the companies that have left a list are in this backup, each as it was known on"
+    " its day."
+)
+NO_MEMBERS_HELD: Final = (
+    "This backup holds no prices of a company that has left a list: they are fetched again when a"
+    " strategy is judged on that list."
+)
+"""What a restore says of the companies that have left a list, by the same."""
+RECORD_HELD: Final = (
+    "What was tried here is in this backup: each strategy and model that was judged, with its"
+    " idea, its research question and what it came to."
+)
+NO_RECORD_HELD: Final = (
+    "This backup holds no record of what was tried: the results stand in their files, and the"
+    " count of what was tried begins again."
+)
+"""What a restore says of the record, by the same."""
 FILES_MISSING: Final = (
     "The workspace does not open yet: its manifest, or a file the manifest names, is not in this"
     " backup or is not what it should be. Copy each file or folder in missing_files from the same"
@@ -410,6 +439,18 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
         description="The prices it holds of the companies that were asked about and no list holds; "
         "none in one written before a backup held them, or where none was asked about.",
     )
+    members: world_backup.Prices | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="The prices it holds of the companies that have left a list; none in one "
+        "written before a backup held them, or where none was ever priced.",
+    )
+    record: carried_record.Record | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="What it holds of the workspace's record on the log; none in one written "
+        "before a backup held it, or where nothing was tried.",
+    )
     generation_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
@@ -448,7 +489,7 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
 
     def priced(self) -> dict[str, world_backup.Prices | None]:
         """What it holds of the prices of each store."""
-        return {"market": self.prices, "asked": self.asked}
+        return {"market": self.prices, "asked": self.asked, "members": self.members}
 
     def _check_monthly_tables(self) -> None:
         expected = self.monthly_tables or {}
@@ -479,6 +520,8 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
                 if store in PRICED
                 else world_backup.DATED
                 if store in PRICES_OF
+                else (carried_record.TABLE,)
+                if store == RECORD and self.record is not None
                 else ()
             )
             if table not in dated:
@@ -747,9 +790,11 @@ def _insert_rows(table: str, source: Path, columns: Iterable[str] = ()) -> str:
 
 
 def _existing_tables(database: Path, connection: duckdb.DuckDBPyConnection) -> set[str]:
-    """Read table names on the held connection, with its database path for the work census."""
+    """Read the store's own table names on the held connection, with its database path for the
+    work census; the lake may be attached beside it, with tables of the same names."""
     names = connection.sql(
         "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE'"
+        " AND table_catalog = current_database()"
     ).to_arrow_table()["table_name"]
     return {str(name) for name in names.to_numpy(zero_copy_only=False)}
 
@@ -821,6 +866,7 @@ class _Captured(NamedTuple):
     market_format: str | None
     prices: dict[str, world_backup.Prices]
     """What it kept of the prices of each store that has any."""
+    record: carried_record.Record | None
 
 
 class WorkspaceBackups:
@@ -905,6 +951,7 @@ class WorkspaceBackups:
                 {"market": "prices"}.get(store, store): kept
                 for store, kept in captured.prices.items()
             },
+            record=captured.record,
             let_go=tuple(history.let_go_arrays(self.workspace)) or None,
         )
         self._publish(generation)
@@ -1139,8 +1186,17 @@ class WorkspaceBackups:
                                 )
                             )
             prices = {
-                store: kept for store in PRICED if (kept := self._capture_prices(store, keep))
+                store: kept
+                for store in PRICES_OF.values()
+                if (kept := self._capture_prices(store, keep))
             }
+            ask()
+            record = None
+            if (said := carried_record.read(history.data_root(), self.workspace_id)) is not None:
+                record, months = said
+                for month, rows in months:
+                    body = world_backup.encode(rows)
+                    keep(f"{RECORD}/{carried_record.TABLE}", month, rows, body)
             # The lanes the machine holds for the workspace go as a copy carries them: a restore
             # writes them back there, and the Host that opens it moves them onto its log.
             history.carry_arrays(self.workspace, staging, place=place)
@@ -1238,24 +1294,27 @@ class WorkspaceBackups:
                 continue
             entries.extend(self._listed(source, between, held))
         absent = list(dict.fromkeys(absent))  # both passes may meet a file neither takes
-        return _Captured(entries, absent, monthly_tables, market_store_format, prices)
+        return _Captured(entries, absent, monthly_tables, market_store_format, prices, record)
 
     def _capture_prices(
         self, store: str, keep: Callable[[str, str | None, pa.Table, memoryview], None]
     ) -> world_backup.Prices | None:
         """Keep one store's prices, a part at a time; what a generation says of them. After the
         store's own tables: what a publish took from them since stands in the selection."""
-        file, named = PRICED[store]
+        members = store not in PRICED
+        file, named = PRICED["market" if members else store]
         database = self.workspace / file
         if not database.is_file():
             return None
         with closing(open_workspace_database(database, read_only=True)) as reader:
-            if (found := world_backup.read(reader, self.workspace_id)) is None:
+            read = world_backup.read_members if members else world_backup.read
+            if (found := read(reader, self.workspace_id)) is None:
                 return None
             prices, parts = found
+            rows = "members-world" if members else named
             for part in parts:
                 body = world_backup.encode(part.rows)
-                keep(f"{named}/{world_backup.name(part)}", part.month, part.rows, body)
+                keep(f"{rows}/{world_backup.name(part)}", part.month, part.rows, body)
             return prices
 
     def _writable_root(self) -> None:
@@ -1630,6 +1689,8 @@ class WorkspaceBackups:
         for prices in chosen.priced().values():
             if prices is not None:
                 world_backup.known_form(prices["format"])
+        if chosen.record is not None:
+            carried_record.known_form(chosen.record["format"])
         files = [entry for entry in chosen.entries if entry.kind == "FILE"]
         for entry in files:
             self._restore_file(entry, target / entry.path)
@@ -1638,7 +1699,10 @@ class WorkspaceBackups:
         tables = len(held_tables)
         task_control: list[BackupEntry] = []
         for entry in chosen.entries:
-            if entry.kind in {"TABLE", "TABLE_PART"} and entry.path.partition("/")[0] in PRICES_OF:
+            if entry.path.partition("/")[0] in {*PRICES_OF, RECORD} and entry.kind in {
+                "TABLE",
+                "TABLE_PART",
+            }:
                 month = "" if entry.month is None else f"/{entry.month}"
                 held = target / "held-state"
                 written = resolve_confined(held, f"{entry.path}{month}.parquet")
@@ -1659,8 +1723,10 @@ class WorkspaceBackups:
             tables += 1
         if task_control:
             self._restore_task_control(target, task_control)
-        self._refuse_other_prices(target, chosen)
+        self._refuse_other_content(target, chosen)
         left_out = _restore_market_store(target, chosen)
+        record = target / carried_record.FOLDER
+        lone = [] if chosen.record is None else carried_record.without_cause(record)
         (target / "held-state").mkdir(exist_ok=True)
         (target / "held-state" / "generation.json").write_text(
             chosen.model_dump_json(indent=1), encoding="utf-8"
@@ -1699,6 +1765,9 @@ class WorkspaceBackups:
             "own_files": OWN_FILES_HELD if _made_to_hold_own(chosen) else NO_OWN_FILES_HELD,
             "prices": NO_PRICES_HELD if chosen.prices is None else PRICES_HELD,
             "asked_prices": NO_ASKED_HELD if chosen.asked is None else ASKED_HELD,
+            "past_members": NO_MEMBERS_HELD if chosen.members is None else MEMBERS_HELD,
+            "record": NO_RECORD_HELD if chosen.record is None else RECORD_HELD,
+            **({"events_without_their_cause": lone} if lone else {}),
             **({"columns_left_out": left_out} if left_out else {}),
             "limitations": [
                 "HELD_STATE_ONLY_THE_REST_IS_REBUILT",
@@ -1709,19 +1778,24 @@ class WorkspaceBackups:
             ],
         }
 
-    def _refuse_other_prices(self, target: Path, chosen: BackupGeneration) -> None:
+    def _refuse_other_content(self, target: Path, chosen: BackupGeneration) -> None:
         """Refuse the restore while the folder is not published yet, when the data root it opens
-        on holds one of the generation's prices with another content. A root that cannot be named
-        or read refuses at the workspace's first start, before any of them is written there."""
+        on holds one of the generation's prices or events with another content. A root that cannot
+        be named or read refuses at the workspace's first start, before any of them is written."""
         held = [store for store, prices in chosen.priced().items() if prices is not None]
-        if not held:
+        if not held and chosen.record is None:
             return
         try:
             opens_in, _ = resolve_workspace_data_root(recorded_data_root(target))
         except (WorkspaceDataRootRefusal, OSError):
             return
         for store in held:
-            world_backup.refuse_unfit(target / world_backup.FOLDERS[PRICED[store][0]], opens_in)
+            folder = (
+                world_backup.FOLDERS[PRICED[store][0]] if store in PRICED else world_backup.MEMBERS
+            )
+            world_backup.refuse_unfit(target / folder, opens_in)
+        if chosen.record is not None:
+            carried_record.refuse_unfit(target / carried_record.FOLDER, opens_in)
 
     def _restore_file(self, entry: BackupEntry, target: Path) -> None:
         """Restore a saved body. Reuse a live Alpha name only after proving the linked bytes."""

@@ -1115,6 +1115,12 @@
     "years_behind.coming_in": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices of the earlier years are being read; it is judged once they are in.", "zh-CN": "正在读取早年行情，读完后评判。"}},
     "years_behind.being_judged": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "It is being judged on the earlier years.", "zh-CN": "正在用早年行情评判。"}},
     "strategy_judge.stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The judgement stopped; its try is open and the same command goes on.", "zh-CN": "评判中断，登记仍然有效；再次运行同一命令会接着做。"}},
+    "strategy_reproduce.no_verdict": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace has no verdict of a try with this id: it is not known here, or it has not ended.", "zh-CN": "此工作区没有这次检验的结论：编号不在这里，或检验尚未结束。"}},
+    "strategy_reproduce.no_moment": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The kept result does not say when its prices were read, so they cannot be read the same way again.", "zh-CN": "保存的结果没有记录行情的读取时点，无法按原样重新计算。"}},
+    "strategy_reproduce.other_factors": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This verdict was judged with another version of the factors, which is not here, so the same days cannot be read again.", "zh-CN": "该结论使用的因子版本在此处已不可用，无法按原样重新计算。"}},
+    "strategy_reproduce.todays_members": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This verdict was made on today's members of the list. This version reads each day's own members, so it would answer another question.", "zh-CN": "该结论按名单的当前成分得出；本版本按每个交易日当时的成分计算，两者无法对照。"}},
+    "strategy_reproduce.stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Working the verdict out again stopped. The verdict stands as it was, and the same command goes on.", "zh-CN": "复算中断，原结论不受影响；再次运行同一命令会接着做。"}},
+    "strategy_reproduce.label.run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Work a verdict out again", "zh-CN": "复算策略结论"}},
     "strategy_judge.scorecard_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The saved result of this test could not be read.", "zh-CN": "该检验保存的结果读取失败。"}},
     "strategy_judge.scorecard_elsewhere": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The result of this test is not in this workspace.", "zh-CN": "该检验的结果不在此工作区。"}},
     "strategy_judge.refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file could not be entered; nothing was started.", "zh-CN": "文件未能登记，没有开始运行。"}},
@@ -1140,7 +1146,7 @@
     "alternative_evidence.sec_header_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A filing's own header does not say when the SEC accepted it. Ask the same question again.", "zh-CN": "有一份文件的抬头没有写明 SEC 何时受理。请把同一个问题再问一次。"}},
     "evidence_search.label.search": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Search SEC filings", "zh-CN": "搜索 SEC 文件"}},
     "evidence_search.label.quote": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Quote SEC filings", "zh-CN": "引用 SEC 文件原句"}},
-    "strategy_days.workspace_not_prepared": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace holds no list of names yet.", "zh-CN": "工作区还没有股票名单。"}},
+    "strategy_days.workspace_not_prepared": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace is not prepared yet.", "zh-CN": "工作区还没有准备好。"}},
     "strategy_days.not_a_closed_session": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A strategy's day is a session that has closed.", "zh-CN": "策略的一天必须是已经收盘的交易日。"}},
     "strategy_days.no_factor_values": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace holds no factor values on that day.", "zh-CN": "工作区在这一天没有任何因子值。"}},
     "strategy_days.symbol_not_known": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A name on that day's list had no symbol when the day was read.", "zh-CN": "当天名单里有一只股票在读取时刻还没有代码。"}},
@@ -2984,6 +2990,7 @@
     "workbench.page.work_reported_figures": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reading what the companies reported", "zh-CN": "读取各公司的报告"}},
     "workbench.page.work_years_behind": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reading the earlier years' prices", "zh-CN": "读取早年行情"}},
     "workbench.page.work_strategy_judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Assessing a strategy", "zh-CN": "评估策略"}},
+    "workbench.page.work_strategy_reproduce": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Working a verdict out again", "zh-CN": "复算策略结论"}},
     "workbench.page.work_portfolio_public_protected_finalization": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Final test", "zh-CN": "最终检验"}},
     "workbench.page.step_verify_request": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "checking the request", "zh-CN": "核对请求"}},
     "workbench.page.step_update_inputs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "updating prices and company data", "zh-CN": "更新行情和公司数据"}},
@@ -5123,6 +5130,24 @@
       "words": {
         "en": "This computer already holds one of the backup's price records with other content, so nothing was written and what it holds stays as it is. Keep the backup and report the code.",
         "zh-CN": "本机已有一条相同编号但内容不同的价格记录，因此未写入任何内容，本机原有记录保持不变。请保留备份，并反馈此代码。"
+      }
+    },
+    "data_layer.backup_record_newer.detail": {
+      "owner": "alphalattice.control.product_host.storage",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This backup keeps its record of what was tried in a form this version does not know, so nothing was written. Restore it with the newer AlphaLattice that made it.",
+        "zh-CN": "此备份中的研究记录采用当前版本不认识的新格式，因此未写入任何内容。请用创建此备份的较新版本恢复。"
+      }
+    },
+    "data_layer.backup_record_conflict.detail": {
+      "owner": "alphalattice.control.product_host.storage",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This computer already holds part of the backup's record of what was tried with other content, so nothing was written and what it holds stays as it is. Restore the workspace on a data folder of its own.",
+        "zh-CN": "本机已有一条相同编号但内容不同的研究记录，因此未写入任何内容，本机原有记录保持不变。请为恢复的工作区单独指定一个数据目录。"
       }
     },
     "research_workspace.copy_of_an_open_workspace.detail": {

@@ -265,6 +265,7 @@ _ROUTES = (
     FamilyRoute(("DATA_TAKE",), "data_take", "route"),
     FamilyRoute(("EVIDENCE_QUOTE", "EVIDENCE_SEARCH"), "filing_search_operations", "route"),
     FamilyRoute(("STRATEGY_JUDGE",), "strategy_judge_task", "route"),
+    FamilyRoute(("STRATEGY_REPRODUCE",), "strategy_judge_task", "reproduce"),
     FamilyRoute(("STRATEGY_WATCH",), "strategy_watch", "route"),
     FamilyRoute(("EXPERIENCE_RESEARCH",), "strategy_judge_task", "read_research"),
     FamilyRoute(("ROAD_CANCEL", "ROAD_PROPOSE", "ROAD_RUN"), "roads", "route"),

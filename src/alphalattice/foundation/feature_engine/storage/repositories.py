@@ -2595,9 +2595,12 @@ class FeatureStateRepository(WorkspaceRepository):
         listing_id: str,
         catalog_hash: str,
         receipt_hashes: Sequence[str],
+        partial: bool = False,
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> dict[str, tuple[FeatureSourceWindow, date, date]]:
-        """Verify existing receipts before a caller compares their numerical inputs."""
+        """Verify existing receipts before a caller compares their numerical inputs. With
+        `partial`, also of builds that kept the factors a correction does not reach: a caller
+        that works whole rows out needs their windows alone."""
 
         if not receipt_hashes:
             return {}
@@ -2636,7 +2639,8 @@ class FeatureStateRepository(WorkspaceRepository):
                 or status != "COMPLETED"
                 or (
                     coverage.get("factor_count") != factor_count
-                    or coverage.get("rebuilt_factor_count") != factor_count
+                    or not isinstance(rebuilt := coverage.get("rebuilt_factor_count"), int)
+                    or not (1 if partial else factor_count) <= rebuilt <= factor_count
                 )
                 or not isinstance(coverage.get("source_window"), dict)
             ):

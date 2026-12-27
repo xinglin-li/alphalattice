@@ -1943,6 +1943,8 @@ def client_refusal(code: str) -> ClientRefusal:
         "workspace_backup.generation_before_blake3",
         "market_data_ops.backup_prices_newer",
         "data_layer.carried_version_conflict",
+        "data_layer.backup_record_newer",
+        "data_layer.backup_record_conflict",
         "tryout.first_use_workspace",
         "tryout.not_first_use",
     }:

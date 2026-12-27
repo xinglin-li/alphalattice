@@ -460,6 +460,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_label: str | None = None
     strategy_chance: float | None = None
     changed_from: str | None = None
+    strategy_trial: str | None = None
     strategy_change: str | None = None
     strategy_considered: tuple[ConsideredIdea, ...] | None = None
     automation_enabled: bool | None = None

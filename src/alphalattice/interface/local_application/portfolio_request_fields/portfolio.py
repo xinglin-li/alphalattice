@@ -82,6 +82,8 @@ class RequestFields(RequestFieldModel):
     strategy_chance: float | None = Field(default=None, ge=0, le=1)
     """The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a
     model's scores rank what follows."""
+    strategy_trial: str | None = None
+    """The judged try whose verdict is worked out again, by the id its scorecard shows."""
     changed_from: str | None = None
     """The try this file was changed from, by the id its scorecard shows; a copy that
     `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none."""

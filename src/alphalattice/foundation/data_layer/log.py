@@ -455,6 +455,13 @@ class HostLog:
                 return self.append(row, text, body, committed=committed)
         return self.append(row, text, body, committed=committed)
 
+    def carry(self, row: Mapping[str, Any], text: str | None, body: bytes | None) -> int:
+        """Append an event another log holds, with the id and the times it has there."""
+        with self.unit() as con:
+            if (row["type"], row["type_version"]) in COMPATIBLE_VERSIONS:
+                self._register_compatible(con, row["type"], row["type_version"])
+            return self.append(row, text, body, live=False)
+
     def record_set(
         self,
         rows: Sequence[LogSetEvent],
@@ -462,8 +469,8 @@ class HostLog:
         node: str = "kernel",
         actor: tuple[str, str] = ("host", "host"),
     ) -> None:
-        """Record one decision's ordered, textless collection, validation, experience or tag
-        events, as one actor's."""
+        """Record one decision's ordered, textless collection, validation, experience, tag or
+        admission events, as one actor's."""
         if not rows:
             return
         kinds = {type_ for type_, _, _, _ in rows}
@@ -482,6 +489,7 @@ class HostLog:
             {"experience.recorded"},
             {"tag.added"},
             {"tag.removed"},
+            {"admission.committed"},
         ):
             raise ValueError("event types cannot be recorded together as a set")
         with self.unit() as con:

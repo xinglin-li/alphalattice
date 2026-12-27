@@ -157,8 +157,9 @@ _ISSUED: Final = object()
 
 @dataclass(frozen=True, slots=True)
 class RunningTry:
-    """What a day is judged under, as it was entered: a judge asks for one, and `start` alone
-    gives it, so no road reaches a day without an entry, or on another span, list or judge."""
+    """What a day is judged under, as it was entered: a judge asks for one, and only `start` gives
+    it, or `ended` for a try that has its result, so no road reaches a day without an entry, or on
+    another span, list or judge."""
 
     trial_id: str
     file: str
@@ -173,9 +174,9 @@ class RunningTry:
     issued: InitVar[object]
 
     def __post_init__(self, issued: object) -> None:
-        """Refuse one that `start` did not give."""
+        """Refuse one that neither `start` nor `ended` gave."""
         if issued is not _ISSUED:
-            raise TypeError("a running try is given by start, never made")
+            raise TypeError("a running try is given by start or ended, never made")
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,6 +502,28 @@ def start(
                 actor=actor,
             )
     assert entered is not None  # `first_run` refused none
+    return _running(trial, file, entered)
+
+
+def ended(log: HostLog, workspace: str, trial: str) -> RunningTry:
+    """A try that has its result, as it was entered, for a judge that works the result out once
+    more. Nothing is written: it is the same try, and no other is counted.
+
+    Raises:
+        DataError: `data_layer.file_try_not_ended`: `workspace` has no such try with a result.
+    """
+    with log.reading() as con:
+        entered = _entered(con, trial)
+    of = None if entered is None else (entered.workspace, entered.state)
+    if entered is None or of not in {(workspace, "completed"), (workspace, "failed")}:
+        raise DataError(
+            f"{trial} is no try of this workspace that ended with a result",
+            code="data_layer.file_try_not_ended",
+        )
+    return _running(trial, str(entered.params["file"]), entered)
+
+
+def _running(trial: str, file: str, entered: Entered) -> RunningTry:
     return RunningTry(
         trial,
         file,

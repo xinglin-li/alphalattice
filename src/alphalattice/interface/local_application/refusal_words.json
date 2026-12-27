@@ -222,6 +222,12 @@
  "years_behind.split_not_settled": {"detail": "A company's share split is still being settled; the earlier years are read on after it.", "next_action": "NONE"},
  "years_behind.stopped": {"detail": "The reading of the earlier years stopped; what was read is kept.", "next_action": "READ_THE_HOST_LOG"},
  "strategy_judge.stopped": {"detail": "The judgement stopped; its try is open and the same command goes on.", "next_action": "JUDGE_AGAIN"},
+ "strategy_judge.scorecard_elsewhere": {"detail": "The result of this test is not in this workspace.", "next_action": "NONE"},
+ "strategy_reproduce.no_verdict": {"detail": "This workspace has no verdict of a try with this id: it is not known here, or it has not ended.", "next_action": "READ_THE_TRIES_OF_THE_RESEARCH"},
+ "strategy_reproduce.no_moment": {"detail": "The kept result does not say when its prices were read, so they cannot be read the same way again.", "next_action": "NONE"},
+ "strategy_reproduce.todays_members": {"detail": "This verdict was made on today's members of the list. This version reads each day's own members, so it would answer another question.", "next_action": "JUDGE_THE_FILE_AGAIN"},
+ "strategy_reproduce.other_factors": {"detail": "This verdict was judged with another version of the factors, which is not here, so the same days cannot be read again.", "next_action": "JUDGE_THE_FILE_AGAIN"},
+ "strategy_reproduce.stopped": {"detail": "Working the verdict out again stopped. The verdict stands as it was, and the same command goes on.", "next_action": "REPRODUCE_AGAIN"},
  "strategy_judge.refused": {"detail": "The file could not be entered; nothing was started.", "next_action": "JUDGE_AGAIN"},
  "strategy_judge.another_try": {"detail": "This run is of another strategy file, list or span than the try it was entered under, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
  "strategy_judge.another_list": {"detail": "The prices or the days read are of another list than the try was entered on, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
@@ -242,7 +248,7 @@
  "alternative_evidence.sec_search_form_changed": {"detail": "The SEC's search answered in a form this version does not know, so nothing of it was used or kept. The SEC's own search page still answers a person.", "next_action": "SEARCH_ON_THE_SEC_PAGE"},
  "alternative_evidence.sec_search_incomplete": {"detail": "The SEC's search said its own answer was incomplete, so it was not used. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
  "alternative_evidence.sec_header_invalid": {"detail": "A filing's own header does not say when the SEC accepted it. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
- "strategy_days.workspace_not_prepared": {"detail": "The workspace holds no list of names yet.", "next_action": "PREPARE_THE_WORKSPACE"},
+ "strategy_days.workspace_not_prepared": {"detail": "The workspace is not prepared yet.", "next_action": "PREPARE_THE_WORKSPACE"},
  "strategy_days.not_a_closed_session": {"detail": "A strategy's day is a session that has closed.", "next_action": "NAME_A_CLOSED_SESSION"},
  "strategy_days.no_factor_values": {"detail": "The workspace holds no factor values on that day.", "next_action": "START_THE_SPAN_LATER"},
  "strategy_days.symbol_not_known": {"detail": "A name on that day's list had no symbol when the day was read.", "next_action": "READ_A_LATER_DAY"},
@@ -1920,6 +1926,16 @@
   "detail": "This backup keeps its prices in a form this version does not know, so nothing was written. Restore it with the newer AlphaLattice that made it.",
   "message_id": "market_data_ops.backup_prices_newer.detail",
   "next_action": "RESTORE_WITH_THE_NEWER_RELEASE"
+ },
+ "data_layer.backup_record_newer": {
+  "detail": "This backup keeps its record of what was tried in a form this version does not know, so nothing was written. Restore it with the newer AlphaLattice that made it.",
+  "message_id": "data_layer.backup_record_newer.detail",
+  "next_action": "RESTORE_WITH_THE_NEWER_RELEASE"
+ },
+ "data_layer.backup_record_conflict": {
+  "detail": "This computer already holds part of the backup's record of what was tried with other content, so nothing was written and what it holds stays as it is. Restore the workspace on a data folder of its own.",
+  "message_id": "data_layer.backup_record_conflict.detail",
+  "next_action": "RESTORE_ON_A_DATA_FOLDER_OF_ITS_OWN"
  },
  "data_layer.carried_version_conflict": {
   "detail": "This computer already holds one of the backup's price records with other content, so nothing was written and what it holds stays as it is. Keep the backup and report the code.",

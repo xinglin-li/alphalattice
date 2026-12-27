@@ -8,7 +8,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -34,15 +34,21 @@ from alphalattice.control.product_host.storage.backup import (
     WorkspaceBackups,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import carried_record, history
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
+from alphalattice.foundation.market_data_ops.sources.contracts import (
+    CorporateActionEvent,
+    RawDailyBar,
+)
 from alphalattice.foundation.market_data_ops.storage import (
     market_snapshots,
     world,
     world_backup,
     world_companies,
+    world_reads,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.filing_price_store import FilingPriceStore
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded_refusal
 from tests.integration.market_data_ops.runtime.test_asked_names import (
     FIRST,
@@ -86,6 +92,7 @@ def _host(workspace: Path, root: Path, name: str = "w1") -> Iterator[Any]:
         history.open_history(name, "Workspace", workspace, root=root)
         try:
             world_backup.admit(workspace, name)
+            carried_record.admit(workspace)
             database = workspace / "market-data.duckdb"
             for store in (database, workspace / "asked-names.duckdb"):
                 world.publish_pending(store, name)
@@ -105,6 +112,20 @@ def _versions(port: Any) -> dict[str, list[tuple[Any, ...]]]:
         ).fetchall()
         for table in TABLES
     }
+
+
+def _held(port: Any, moments: list[int]) -> list[tuple[Any, ...]]:
+    """What a judgement reads: the rows world held at each moment, with the moments that saw
+    them."""
+    world_reads._log_tables(port.lake)
+    return [
+        tuple(row)
+        for table in ("raw_bar", "corporate_action", "provider_symbol", "sector")
+        for row in port.lake.execute(
+            f"SELECT version_id, seen FROM {world_reads._seen(table, moments)} WHERE seen <> 0"
+            " ORDER BY ALL"
+        ).fetchall()
+    ]
 
 
 def _known(port: Any, at: datetime) -> list[tuple[Any, ...]]:
@@ -130,6 +151,9 @@ class Kept(NamedTuple):
     told: dict[str, Any]
     frozen: list[tuple[Any, ...]]
     asked: dict[str, Any]
+    moments: list[int]
+    """Before anything was admitted, and after each of the three backups."""
+    held: list[tuple[Any, ...]]
 
 
 MOMENTS = tuple(NOW + timedelta(days=days) for days in (-5, 0, 3))
@@ -178,6 +202,7 @@ def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
     backups = WorkspaceBackups(workspace, workspace_id="w1", root=folder / "backups")
     with _host(workspace, folder / "data") as port:
         first = backups.create(reason="REQUEST")
+        moments = [0, port.log.clock()]
         (folder / "input").mkdir()
         with store.database.connect(read_only=False) as connection:
             market_snapshots.write_selection_index(
@@ -191,14 +216,21 @@ def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
         with store.writing():
             bars(store, manifest, (DAYS[1], NEW), 107.0, 2)
         second = backups.create(reason="DATA_UPDATE")
+        moments.append(port.log.clock())
         asked = _asked(workspace, Source())
         backups.create(reason="REQUEST")
+        moments.append(port.log.clock())
         told = history.read_sql(statement=ASKED)
         assert told is not None and told["rows"]
         known = [_known(port, at) for at in MOMENTS]
         assert len({str(rows) for rows in known}) == len(MOMENTS), "each moment knew another"
         frozen = _frozen(folder / "input" / "market-data.duckdb")
-        return Kept(folder, backups, first, second, _versions(port), known, told, frozen, asked)
+        held = _held(port, moments)
+        assert len({seen for _, seen in held}) > 2, "the moments held different rows"
+        return Kept(
+            *(folder, backups, first, second, _versions(port), known, told, frozen, asked),
+            *(moments, held),
+        )
 
 
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
@@ -217,6 +249,7 @@ def test_a_workspace_restored_on_an_empty_root_has_its_prices_as_they_were_known
         for table in TABLES:
             assert here[table] == kept.versions[table], table
         assert [_known(port, at) for at in MOMENTS] == kept.known
+        assert _held(port, kept.moments) == kept.held
         again = history.read_sql(statement=ASKED)
         assert again is not None and again["rows"] == kept.told["rows"]
         assert AskedNames(restored, PROFILE).held(NAMES) == kept.asked
@@ -409,26 +442,46 @@ Line = dict[str, tuple[int, int | None]]
 never stood ended on day -1."""
 
 
+FIRST_DAY = datetime(2030, 1, 1, tzinfo=UTC)
+"""Day 0 of the lines below."""
+
+
+def _admission(port: Any, day: int) -> str:
+    """An admission another computer committed on this day, as the log is told of it."""
+    name = f"theirs on day {day}"
+    if not port.log.read("SELECT 1 FROM admission WHERE admission_id = ?", (name,)):
+        known = int((FIRST_DAY + timedelta(days=day)).timestamp() * 1e6)
+        attrs = {"provider_id": None, "dataset": "carried", "catalog_snapshot": None}
+        attrs |= {"row_count": 0, "known_us": known, "parts": []}
+        port.log.record("admission.committed", ("admission", name), attrs)
+    return name
+
+
 def _carry(port: Any, key: int, line: Line, again: dict[str, int]) -> int:
     """Carry one key's versions, each written again on the day `again` names."""
     at, versions = "TIMESTAMPTZ '2030-01-01 00:00:00Z' + INTERVAL {} DAY", []
     for version, (known, _) in line.items():
         versions.append(
-            f"SELECT * EXCLUDE (admission_id) REPLACE (CAST(md5('{key}{version}') AS UUID) AS"
+            f"SELECT * REPLACE ('{_admission(port, known)}' AS admission_id,"
+            f" CAST(md5('{key}{version}') AS UUID) AS"
             f" version_id, DATE '2031-01-01' + {key} AS session_date, {at.format(known)} AS"
             f" known_asof, {ord(version)}.0 AS close) FROM (FROM lake.world.raw_bar LIMIT 1)"
         )
     moments = [
         " UNION ALL ".join(
-            ["SELECT NULL::UUID AS version_id, NULL::TIMESTAMPTZ AS moment WHERE false"]
+            [f"SELECT NULL::UUID AS version_id, NULL::TIMESTAMPTZ AS moment{by} WHERE false"]
             + [
                 f"SELECT CAST(md5('{key}{version}') AS UUID), "
                 + (at.format(day) if day >= 0 else "TIMESTAMPTZ '-infinity'")
+                + (by and f", '{_admission(port, max(day, line[version][0]))}'")
                 for version, day in of.items()
                 if day is not None
             ]
         )
-        for of in ({name: ended for name, (_, ended) in line.items()}, again)
+        for of, by in (
+            ({name: ended for name, (_, ended) in line.items()}, ", NULL AS by_admission_id"),
+            (again, ""),
+        )
     ]
     return int(port.carry_known("raw_bar", " UNION ALL ".join(versions), *moments))
 
@@ -486,6 +539,14 @@ def test_what_a_computer_knew_of_a_key_stands_from_its_first_moment(
                 for day in range(5)
             ]
             assert found == [[] if one == "-" else [(float(ord(one)),)] for one in finds], name
+            world_reads._log_tables(port.lake)
+            days = [int((FIRST_DAY + timedelta(days=day)).timestamp() * 1e6) for day in range(5)]
+            seen = port.lake.execute(
+                f"SELECT seen, close FROM {world_reads._seen('raw_bar', days)}"
+                f" WHERE session_date = DATE '2031-01-01' + {key} AND seen <> 0"
+            ).fetchall()
+            held = [[(close,) for at, close in seen if at >> day & 1] for day in range(5)]
+            assert held == found, f"{name}: what it held then"
             assert _carry(port, key, theirs, dict.fromkeys(theirs, 2)) == 0, name
         again = port.lake.execute(
             "SELECT DISTINCT session_date - DATE '2031-01-01' FROM lake.world.raw_bar JOIN"
@@ -565,6 +626,73 @@ def test_a_restored_workspaces_update_fetches_only_the_days_since(
     assert sorted(here.calls) == sorted(there.calls)
 
 
+_OF_A_KIND = {"VARCHAR": "'read'", "DATE": "DATE '2026-08-05'", "BIGINT": "3"} | {
+    "TIMESTAMP": "TIMESTAMP '2026-08-05 21:00:00'"
+}
+
+
+def _built(connection: Any) -> dict[str, list[tuple[Any, ...]]]:
+    """What the factor builds of a store say they read, by their two receipts."""
+    names = ("feature_materialization_receipt", "panel_materialization_receipt")
+    return {name: connection.execute(f"SELECT * FROM {name}").fetchall() for name in names}
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_who_left_its_lists")
+def test_a_company_that_left_a_list_comes_back_with_the_receipts_that_prove_it(
+    tmp_path: Path,
+) -> None:
+    """Its price, dividend and settled receipt, as they were known, in no selection of the
+    workspace; and what the factor builds read of a day, which proves the day built again."""
+    store, manifest = _written(tmp_path)
+    workspace, market = tmp_path / "workspace", manifest.profile
+    backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
+    bar = RawDailyBar("-", market.provider, DAYS[0], 9.0, 10.0, 8.0, 9.5, 1_000)
+    paid = CorporateActionEvent("-", market.provider, DAYS[0], "CASH_DIVIDEND", None, 0.25)
+    with store.database.connect(read_only=False) as connection:
+        for name in _built(connection):
+            columns = connection.execute(f"DESCRIBE {name}").fetchall()
+            values = ", ".join(_OF_A_KIND[kind] for _, kind, *_ in columns)
+            connection.execute(f"INSERT INTO {name} SELECT {values}")
+        built = _built(connection)
+    with _host(workspace, tmp_path / "data") as port:
+        backups.create(reason="REQUEST")  # before anyone had left: it holds none, and says so
+        filed = FilingPriceStore("w1", "S&P 100", market)
+        filed.settle(
+            *("US0000000001", (), [{"session": DAYS[0].isoformat()}], [bar], [paid]),
+            proved=True,
+            observed_at=NOW,
+            version=1,
+            read_through=DAYS[-1],
+            still=lambda: None,
+        )
+        backups.create(reason="REQUEST")
+        receipts, gone = filed.receipts(), world.world_listing(filed.listing("US0000000001"))
+        versions = _versions(port)
+
+    answer = backups.restore(tmp_path / "restored")
+
+    assert answer["past_members"] == backup_module.MEMBERS_HELD
+    assert answer["record"] == backup_module.RECORD_HELD
+    with _host(tmp_path / "restored", tmp_path / "another") as port:
+        assert FilingPriceStore("w1", "S&P 100", market).receipts() == receipts
+        here = _versions(port)
+        for table in ("raw_bar", "corporate_action", "listing", "provider_symbol"):
+            assert here[table] == versions[table], table
+        closes = "SELECT close FROM lake.world.raw_bar WHERE listing_id = ?"
+        assert port.lake.execute(closes, (gone,)).fetchall() == [(9.5,)]
+        again = MarketDataRepository(tmp_path / "restored")
+        with again.database.connect(read_only=True) as connection:
+            assert _built(connection) == built
+            chosen = connection.execute(
+                f"SELECT count(*) FROM {market_snapshots.VERSIONS} WHERE catalog_listing_id = ?",
+                [gone],
+            )
+            assert chosen.fetchone() == (0,)
+    assert not (tmp_path / "restored" / world_backup.MEMBERS).exists()
+    first = min(backups.generations(), key=lambda one: one.created_at)
+    assert first.members is None
+
+
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
 def test_an_older_generation_says_its_prices_are_fetched_again(
     qualified: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -587,6 +715,8 @@ def test_an_older_generation_says_its_prices_are_fetched_again(
     answer = backups.restore(restored)
     assert answer["prices"] == backup_module.NO_PRICES_HELD
     assert answer["asked_prices"] == backup_module.NO_ASKED_HELD
+    assert answer["past_members"] == backup_module.NO_MEMBERS_HELD
+    assert answer["record"] == backup_module.NO_RECORD_HELD
     source = recording_provider()
     with history.own_root(tmp_path / "another"), _served(restored, source) as service:
         _prepared(service)

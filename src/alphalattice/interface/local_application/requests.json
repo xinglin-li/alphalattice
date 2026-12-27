@@ -2810,6 +2810,18 @@
     "把策略的准备步骤排出来，先不要开跑。"
    ]
   },
+  "strategy reproduce": {
+   "en": [
+    "Work out that old result again and tell me if it still comes out the same.",
+    "Can I trust this verdict? Check it from the data it was made on.",
+    "I moved to a new computer; does my strategy's result still hold up when it is recomputed?"
+   ],
+   "zh": [
+    "把那次的结果重新算一遍，看看是不是一样。",
+    "这个结论靠得住吗？用当时的数据核对一下。",
+    "换了台电脑，之前策略的结论重算一遍还对得上吗？"
+   ]
+  },
   "strategy run": {
    "en": [
     "Go ahead and prepare the strategy's inputs now.",

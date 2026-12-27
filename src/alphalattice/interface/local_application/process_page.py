@@ -184,6 +184,7 @@ _TASK_TILE: Final[Mapping[str, str]] = {
     "research_experiment": "study",
     "research_strategy_preparation": "strategy",
     "strategy_activation": "strategy",
+    "strategy_reproduce": "backtest",
     "portfolio_public_development_replay": "backtest",
     "portfolio_public_watermark_advancement": "positions",
     "portfolio_decision_update": "positions",

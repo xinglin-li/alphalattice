@@ -10,7 +10,7 @@ it done (`builds`).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import date
 from itertools import groupby
 from operator import itemgetter
@@ -51,9 +51,12 @@ from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
     import pandas as pd
+    import pyarrow as pa
     from numpy.typing import NDArray
 
+    from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
     from alphalattice.foundation.feature_engine.storage.contracts import FeatureSourceWindow
+    from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 
 type Written = Mapping[tuple[str, str], tuple[date, ...]]
 """Sessions by listing and by the catalog part whose rows they are."""
@@ -125,6 +128,11 @@ def written_since(
             *(began.tolist(), made.published[own].tolist(), sorted(listing_ids), now_us),
         ],
     ).fetchnumpy()
+    return _by_moment(rows)
+
+
+def _by_moment(rows: Mapping[str, Any]) -> dict[int, Written]:
+    """Rows in order of moment, listing, part and session, as the sessions of each."""
     sessions = rows["session_date"].astype("datetime64[D]").tolist()
     names = ("known_us", "listing_id", "catalog_hash")
     keys = zip(*(rows[name].tolist() for name in names), strict=True)
@@ -132,6 +140,53 @@ def written_since(
     for (known_us, *row), of_one in groupby(zip(keys, sessions, strict=True), key=itemgetter(0)):
         written.setdefault(known_us, {})[row[0], row[1]] = tuple(day for _, day in of_one)
     return {**written}
+
+
+def holds_rows(connection: Any) -> bool:
+    """Whether the workspace has a factor table: a restored one has none until it is prepared."""
+    (tables,) = storage.first(
+        connection.execute(
+            "SELECT count(*) FROM information_schema.tables"
+            " WHERE table_name = 'feature_daily_runtime'"
+        )
+    )
+    return bool(tables)
+
+
+def built_by(
+    connection: Any,
+    *,
+    listing_ids: Collection[str],
+    parts: Collection[str],
+    known: Mapping[date, int],
+) -> dict[int, Written]:
+    """The rows of `known`'s sessions the builds begun by each moment say they wrote, by that
+    moment: all there is to know them by where no row is held.
+
+    Raises:
+        DataError: `feature.past_row_unavailable` names a day no build of a catalog part is kept
+            for.
+    """
+    rows = connection.execute(
+        "SELECT DISTINCT asked.known_us, listing_id, catalog_hash, session_date"
+        " FROM feature_materialization_receipt"
+        " JOIN (SELECT unnest(?::DATE[]) AS session_date, unnest(?::BIGINT[]) AS known_us) asked"
+        " ON session_date BETWEEN range_start AND range_end"
+        " AND epoch_us(observed_at) <= asked.known_us"
+        " WHERE work_status = 'COMPLETED' AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
+        " AND catalog_hash IN (SELECT unnest(?::VARCHAR[]))"
+        " ORDER BY known_us, listing_id, catalog_hash, session_date",
+        [list(known), list(known.values()), sorted(listing_ids), sorted(parts)],
+    ).fetchnumpy()
+    written = _by_moment(rows)
+    told: dict[tuple[int, str], set[date]] = {(us, part): set() for us in written for part in parts}
+    for us, of_one in written.items():
+        for (_, part), days in of_one.items():
+            told[us, part].update(days)
+    for day, us in known.items():
+        if any(day not in told.get((us, part), ()) for part in parts):
+            raise _unavailable("the list", day, "the record of their build", "was not kept")
+    return written
 
 
 class SectorsAt(NamedTuple):
@@ -238,6 +293,8 @@ def past_rows(
     layer = feature._resolve_catalog_layer()
     built = _receipts(connection, written, moment_us)
     published = set(made.began[made.published <= moment_us].tolist())
+    asked: list[tuple[str, FeatureCatalog, list[tuple[FeatureSourceWindow, list[date]]]]] = []
+    missing: list[tuple[str, FeatureCatalog, list[date]]] = []
     for (listing, part_hash), sessions in written.items():
         if part_hash not in layer.part_hashes:
             raise _unavailable(listing, sessions[0], "its factor definitions")
@@ -255,16 +312,22 @@ def past_rows(
             listing_id=listing,
             catalog_hash=part_hash,
             receipt_hashes=tuple(rows),
+            partial=True,
             _connection=connection,
         )
-        for held, days in rows.items():
-            own, reference = past.inputs(listing, windows[held][0], days[0])
+        asked.append((listing, part, [(windows[held][0], days) for held, days in rows.items()]))
+        if absent:
+            missing.append((listing, part, absent))
+    past.read((listing, window) for listing, _, of_one in asked for window, _ in of_one)
+    for listing, part, of_one in asked:
+        for window, days in of_one:
+            own, reference = past.inputs(listing, window, days[0])
             block = BaseFeatureMaterializer(part, kernel_registry=kernels).materialize_listing(
                 listing_id=listing, projected_bars=own, market_bars=reference, sessions=days
             )
             yield listing, block.values.set_index("session_date")[list(part.factor_ids)]
-        if absent:
-            yield listing, pd.DataFrame(index=absent, columns=list(part.factor_ids), dtype=float)
+    for listing, part, absent in missing:
+        yield listing, pd.DataFrame(index=absent, columns=list(part.factor_ids), dtype=float)
 
 
 class _Past:
@@ -286,6 +349,28 @@ class _Past:
         self.closed_sessions = closed_sessions if allows_missing_source_rows(policy) else None
         self.reference_listing = MarketReference.spy(manifest).listing_id
         self.references: dict[date, tuple[pd.DataFrame, str]] = {}
+        self.bars: dict[tuple[str, date | None, date], pa.Table] = {}
+        self.actions: dict[str, tuple[str, tuple[CorporateActionEvent, ...]]] = {}
+
+    def read(self, windows: Iterable[tuple[str, FeatureSourceWindow]]) -> None:
+        """Read the bars of every window and the actions of every name at once: a statement a
+        name costs a list of 500 more than working its rows out."""
+        reads: dict[tuple[date, int], dict[str, date | None]] = {}
+        for listing, window in dict.fromkeys(windows):
+            end, place = window.input_end, 0
+            while listing in reads.setdefault((end, place), {}):
+                place += 1  # another window of the name to the same end is another read
+            reads[end, place][listing] = window.input_start
+        names = sorted(
+            {self.reference_listing, *(name for starts in reads.values() for name in starts)}
+        )
+        self.actions = self.repository._provider_actions(self.cursor, names, self.tables)
+        for (end, _), starts in reads.items():
+            for listing, bars in self._bars(starts, end).items():
+                self.bars[listing, starts[listing], end] = bars
+
+    def _bars(self, starts: Mapping[str, date | None], end: date) -> dict[str, pa.Table]:
+        return self.repository._raw_bar_tables(self.cursor, starts, through=end, tables=self.tables)
 
     def inputs(
         self, listing: str, window: FeatureSourceWindow, session: date
@@ -306,14 +391,12 @@ class _Past:
     def _frame(self, listing: str, start: date | None, end: date) -> pd.DataFrame:
         """A listing's projected bars; with a `start`, its own window's on the exchange's
         sessions, else the whole history as stored, as a build reads its market reference."""
-        bars = self.repository._raw_bar_tables(
-            self.cursor, {listing: start}, through=end, tables=self.tables
-        )[listing]
+        bars = self.bars.pop((listing, start, end), None)
+        if bars is None:
+            bars = self._bars({listing: start}, end)[listing]
         if not bars.num_rows:
             raise _unavailable(listing, end, "its prices")
-        provider, actions = self.repository._provider_actions(self.cursor, (listing,), self.tables)[
-            listing
-        ]
+        provider, actions = self.actions[listing]
         adjusted = None
         if self.provider_series:
             adjusted = self.cursor.sql(
@@ -376,4 +459,14 @@ def _unavailable(listing: str, session: date, what: str, how: str = "moved since
     )
 
 
-__all__ = ["Builds", "SectorsAt", "Written", "builds", "past_rows", "sectors_at", "written_since"]
+__all__ = [
+    "Builds",
+    "SectorsAt",
+    "Written",
+    "builds",
+    "built_by",
+    "holds_rows",
+    "past_rows",
+    "sectors_at",
+    "written_since",
+]

@@ -1031,6 +1031,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "accepts a declared span ending at least a month later, and resumes a stopped run.",
         "strategy_file",
     ),
+    "STRATEGY_REPRODUCE": Command(
+        "strategy",
+        "reproduce",
+        "Works a kept verdict out again from the prices known when it was judged and says whether "
+        "it comes out the same; it enters no try and changes no result.",
+        "strategy_trial",
+    ),
     "STRATEGY_WATCH": Command(
         "strategy",
         "watch",
@@ -1292,6 +1299,7 @@ FLAGS: Final[dict[str, str]] = {
     "strategy_chance": "chance",
     "strategy_idea": "idea",
     "strategy_label": "label",
+    "strategy_trial": "trial",
     "strategy_change": "change",
     "strategy_considered": "considered",
     "agent_role": "role",

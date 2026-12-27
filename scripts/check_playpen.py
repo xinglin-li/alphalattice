@@ -1063,6 +1063,7 @@ def _check_registries(
             private_test_growth,
             problems,
         )
+        from devtools.pipeline import cache_census
         from devtools.testing.sizes import policy_change, validate_post_merge_scopes
     finally:
         sys.path.pop(0)
@@ -1075,6 +1076,8 @@ def _check_registries(
     # A reference left at a moved name's old place, found before the rename lands.
     found = lost_census(baseline, at_hook=at_hook)
     found += problems(ROOT, changed) + moved_names(ROOT, staged=staged)
+    if inputs is not None:
+        found += cache_census.problems(inputs)
     # The tests' ratchet against the registry this change started from: registering a new
     # private import by hand passes the scan above, never this (LAWS.md TE5, V16).
     ratchet = "config/registries/test-private.json"

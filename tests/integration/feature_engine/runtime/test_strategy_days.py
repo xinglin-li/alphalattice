@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -505,6 +506,67 @@ def test_a_row_of_an_unfinished_build_was_not_known(updated: Lived) -> None:
 
     assert refused.value.failure.code == "feature.past_row_unavailable"
     assert read_then.table.message(0, {}) == today.table.message(0, {})
+
+
+@contextmanager
+def _restored(workspace: Path, *, lost: str = "false") -> Iterator[None]:
+    """The workspace as a backup gives it back: its factor table gone, the record of its builds
+    kept but for those `lost` names."""
+    view = "feature_daily_runtime"
+    database = MarketDataRepository(workspace).database
+    with database.transaction() as connection:
+        (made,) = connection.execute(
+            "SELECT sql FROM duckdb_views() WHERE view_name = ?", [view]
+        ).fetchone()
+        connection.execute(f"DROP VIEW {view}")
+        connection.execute("ALTER TABLE feature_daily_current RENAME TO set_aside")
+        connection.execute(
+            f"UPDATE feature_materialization_receipt SET work_status = 'LOST' WHERE {lost}"
+        )
+    try:
+        yield
+    finally:
+        with database.transaction() as connection:
+            connection.execute("ALTER TABLE set_aside RENAME TO feature_daily_current")
+            connection.execute(made)
+            connection.execute(
+                "UPDATE feature_materialization_receipt SET work_status = 'COMPLETED'"
+                " WHERE work_status = 'LOST'"
+            )
+
+
+@pytest.mark.proves("feature_engine.a_past_day_reads_as_it_was_known")
+def test_a_workspace_restored_without_its_factors_reads_the_days_it_read(updated: Lived) -> None:
+    """Each day is worked out from the prices held then and what its build says it read, from
+    before the correction as from after it."""
+    days, moments_of = (FORMED, NEXT), {FORMED: updated.after}
+    held = read(updated.workspace, updated.after, *days, lived=moments_of)
+
+    with _restored(updated.workspace):
+        (then,) = read(updated.workspace, updated.after, FORMED, lived={FORMED: updated.before})
+        now = read(updated.workspace, updated.after, *days, lived=moments_of)
+
+    assert then.table.message(0, {}) == updated.seen.table.message(0, {})
+    assert [one.table.message(0, {}) for one in now] == [one.table.message(0, {}) for one in held]
+
+
+@pytest.mark.proves("feature_engine.a_past_day_that_moved_is_refused_by_name")
+@pytest.mark.parametrize(
+    ("lost", "code"),
+    [
+        pytest.param("true", "strategy_days.workspace_not_prepared", id="no-build-is-kept"),
+        pytest.param(
+            "observed_at = (SELECT min(observed_at) FROM feature_materialization_receipt)",
+            "feature.past_row_unavailable",
+            id="the-days-own-build-is-not",
+        ),
+    ],
+)
+def test_a_restored_day_whose_build_was_not_kept_is_refused(updated: Lived, lost, code) -> None:
+    with _restored(updated.workspace, lost=lost), pytest.raises(DataError) as refused:
+        read(updated.workspace, updated.after, FORMED, lived={FORMED: updated.before})
+
+    assert refused.value.failure.code == code
 
 
 @pytest.mark.proves("feature_engine.a_session_counts_once_it_has_closed")

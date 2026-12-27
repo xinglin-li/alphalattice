@@ -842,6 +842,7 @@
     "alphalattice.control.product_host.composition.reported_figures_task": "Open the owner of what the list's companies have reported, which only a yes to filings has.",
     "alphalattice.control.product_host.composition.years_behind_task": "Open the owner of the years behind a first use on the Nasdaq-100, which no other workspace has.",
     "alphalattice.control.product_host.composition.strategy_judge_task": "Open the owner of a judged file's Task when a request, a status or a recovery needs it.",
+    "alphalattice.control.product_host.verdicts.strategy_reproduce": "Open the owner of a verdict worked out again when a request, a status or a recovery needs it.",
     "alphalattice.control.product_host.composition.evidence_authority_setup": "Read, admit or recover a workspace Evidence installation.",
     "alphalattice.control.product_host.composition.evidence_review_application": "Compose a workspace Evidence review when admitted.",
     "alphalattice.control.product_host.composition.evidence_review_bundles": "Read or change the Analyst's answer-read setting.",
