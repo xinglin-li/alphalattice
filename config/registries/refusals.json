@@ -9972,6 +9972,10 @@
 "owner": "goal",
 "category": "FAILED_PRECONDITION"
 },
+"goal.two_goals_named": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
 "goal.already_open_revise_it": {
 "owner": "goal",
 "category": "ALREADY_EXISTS"

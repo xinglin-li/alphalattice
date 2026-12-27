@@ -249,11 +249,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         caller: OperationCaller,
     ) -> dict[str, object]:
         """Queue the catalog's actual questions and keep the existing answer projection."""
-        if request.operation == "GOAL_TAKE" and answer.get("status") == "GOAL_TAKEN":
-            from .person_answers import asked_in  # lazy: only a taken goal's own questions
-
-            waits = asked_in(cast(Any, self), str(answer["goal_id"]))
-            return {**answer, "person_questions": waits} if waits else answer
+        if request.operation == "PENDING_DECISIONS":
+            return answer  # a question read again, which its asking queued
         proposed = answer.get("person_questions")
         if not proposed:
             return answer

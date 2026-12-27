@@ -68,10 +68,14 @@ class Builds(NamedTuple):
     last: NDArray[np.datetime64]
 
 
-def builds(connection: Any, now_us: int) -> Builds:
-    """The workspace's completed factor builds. One was published by the first data update to
-    complete, or the first panel to begin, after it began; one no record shows done counts as
-    published now."""
+def builds(
+    connection: Any, now_us: int, *, of: tuple[str, Collection[str]] | None = None
+) -> Builds:
+    """The workspace's completed factor builds; `of` a catalog, by its hash, and these listings
+    alone where they are given. One was published by the first data update to complete, or the first
+    panel to begin, after it began; one no record shows done counts as published now."""
+    catalog, listings = of or (None, ())
+    alone = " AND catalog_hash = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))" if of else ""
     (updated,) = storage.first(
         connection.execute(
             "SELECT count(*) FROM information_schema.tables"
@@ -83,14 +87,14 @@ def builds(connection: Any, now_us: int) -> Builds:
         f"WITH done(ended, itself) AS ({updates if updated else ''}"
         " SELECT observed_at, false FROM panel_materialization_receipt),"
         " wrote AS (SELECT DISTINCT observed_at AS began, range_start, range_end"
-        " FROM feature_materialization_receipt WHERE work_status = 'COMPLETED'),"
+        f" FROM feature_materialization_receipt WHERE work_status = 'COMPLETED'{alone}),"
         " shown AS (SELECT began, epoch_us(min(ended)) AS published"
         " FROM (SELECT DISTINCT began FROM wrote) LEFT JOIN done"
         " ON ended > began OR (itself AND ended = began) GROUP BY began)"
         " SELECT epoch_us(began) AS began, range_start, range_end,"
         " greatest(epoch_us(began), coalesce(published, ?)) AS published"
         " FROM wrote JOIN shown USING (began)",
-        [now_us],
+        [*((catalog, sorted(listings)) if of else ()), now_us],
     ).fetchnumpy()
     first, last = (rows[name].astype("datetime64[D]") for name in ("range_start", "range_end"))
     return Builds(rows["began"], rows["published"], first, last)

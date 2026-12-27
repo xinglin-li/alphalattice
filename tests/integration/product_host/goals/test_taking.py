@@ -15,15 +15,18 @@ from datetime import timedelta
 from threading import Event
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 
+from alphalattice.control.product_host.composition import application_session
 from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
-from alphalattice.control.product_host.goals.taking import ROOM, WORKS
+from alphalattice.control.product_host.goals.taking import ROOM, WORKS, Line, fitted
 from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
+from alphalattice.evidence.alternative_evidence.runtime.execution import PlatformIdentity
 from alphalattice.foundation.data_layer import directions, history
 from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import (
@@ -49,6 +52,7 @@ from tests.portfolio_strategy_lab.goal_support import NOW, _submission
 
 TEST_SOURCE = "src/alphalattice/control/product_host/goals/taking.py"
 pytestmark = pytest.mark.proves("product_host.a_taken_work_says_where_it_stands")
+GOAL = str(UUID(int=1))
 SENTENCE = "Find me something that falls less than the list."
 QUESTION = {
     "title": "Falls less",
@@ -146,7 +150,7 @@ def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(
 def test_an_ending_two_goals_share_binds_neither(
     goals: GoalApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    one, two = (UUID(f"01a2ae1e-0000-7000-8000-{n}000abcdef01") for n in (1, 2))
+    one, two = (UUID(f"00000000-0000-7000-8000-{n}000abcdef01") for n in (1, 2))
     monkeypatch.setattr(goals.store, "goal_ids", lambda: (one, two))
 
     either = _take(goals, "abcdef01")
@@ -155,6 +159,50 @@ def test_an_ending_two_goals_share_binds_neither(
     assert {sent["record_id"] for sent in either["next_requests"].values()} == {str(one), str(two)}
     with pytest.raises(ValueError, match=r"goal\.not_found"):
         _take(goals, "00000000")
+
+
+def test_a_request_that_names_two_goals_binds_neither(goals: GoalApplication) -> None:
+    """The global `--goal` beside another goal's id is refused; the same goal named twice is one."""
+    calm, small = (UUID(_opened(goals, person_sentence=said)["goal_id"]) for said in ("a", "b"))
+    who = RequestProvenance(vendor="codex", session=str(uuid4()))
+
+    def take(record: UUID) -> dict[str, Any]:
+        named = Request(operation="GOAL_TAKE", goal_id=calm, record_id=str(record)[-8:])
+        answer: dict[str, Any] = goals.operate(named, "EXTERNAL_AUTOMATION", who)
+        return answer
+
+    with pytest.raises(ValueError, match=r"goal\.two_goals_named"):
+        take(small)
+    assert goals.attributed_goal(who) is None
+    assert take(calm)["goal_id"] == str(calm)
+
+
+def test_a_listed_work_whose_ending_an_ended_goal_shares_is_offered_by_its_whole_id(
+    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The offered take binds, whatever other goal of the workspace ends so."""
+    goal = _opened(goals)["goal_id"]
+    beside = UUID(f"00000000-0000-7000-8000-0000{goal[-8:]}")
+    monkeypatch.setattr(goals.store, "goal_ids", lambda: (UUID(goal), beside))
+
+    offered = _take(goals)
+
+    assert offered["works"][0]["id"] == goal
+    [sent] = offered["next_requests"].values()
+    assert _take(goals, sent["record_id"])["goal_id"] == goal
+
+
+def test_a_goal_that_ended_with_many_long_steps_is_listed_with_the_steps_that_have_room(
+    goals: GoalApplication,
+) -> None:
+    goal = _opened(goals)["goal_id"]
+    _ended(goals, goal, *(f"{number} {'x' * 200}" for number in range(16)))
+
+    listed = _take(goals)
+
+    (last,) = listed["finished"]
+    assert len(json.dumps(listed["finished"], ensure_ascii=False)) <= ROOM
+    assert last["open_steps"] and len(last["open_steps"]) + last["steps_left_out"] == 16
 
 
 def test_a_goal_that_ended_says_what_it_came_to_and_the_steps_it_left(
@@ -187,9 +235,8 @@ def test_a_task_that_ended_after_the_list_is_done_when_the_goal_is_taken(
 
     ended = _take(goals, goal)
 
-    assert (
-        task in listed["works"][0]["next_step"] and task in moving["stands"]["left"]["running"][0]
-    )
+    assert task[-8:] in listed["works"][0]["next_step"]
+    assert task[-8:] in moving["stands"]["left"]["running"][0]
     assert f"activity wait --goal {goal}" in moving["next_command"]
     assert ended["stands"]["left"]["running"] == [] and len(ended["stands"]["done"]) == 1
     assert "next_command" not in ended
@@ -245,6 +292,42 @@ def test_a_first_use_left_half_done_goes_on_by_its_own_command(
     assert goals.delegated_steps(head) == before and bool(before) is (end == "until")
 
 
+def test_a_try_is_under_way_by_its_own_task_alone(goals: GoalApplication) -> None:
+    """While one file is judged, another whose judging stopped is a next step, not under way."""
+    goal = _opened(goals)["goal_id"]
+    _did(goals, goal, "RUNNING", "strategy_judge")
+    tries = [
+        {"state": "running", "name": "stopped", "file": "f"},
+        {"state": "running", "name": "judged", "file": "g", "judged_by": str(uuid4())},
+    ]
+    goals.read = lambda *_: {"tries": tries, "to_test": [], "files_tried_in_all": 2}
+
+    left = _take(goals, goal)["stands"]["left"]
+
+    assert [one.partition(":")[0] for one in left["running"]] == ["judged"]
+    assert [one.partition(":")[0] for one in left["next"]] == ["stopped"]
+
+
+def test_a_take_reads_the_goals_record_once(
+    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record, the app that worked it, what was allowed and why a Task stopped are of one read,
+    in the list and in the take."""
+    goal = _opened(goals)["goal_id"]
+    task = _did(goals, goal, "BLOCKED", "workspace_data_update", failure="goal.not_found")
+    facts: Any = goals.task_facts
+    entries, asked = Mock(wraps=goals.store.attributed), Mock(side_effect=facts)
+    monkeypatch.setattr(goals.store, "attributed", entries)
+    goals.task_facts = asked
+
+    for name in (None, goal):
+        entries.reset_mock()
+        asked.reset_mock()
+        _take(goals, name)
+        assert entries.call_count == 1, name
+        assert [str(one.args[0]) for one in asked.call_args_list] == [task], name
+
+
 def test_what_the_person_allowed_is_told_in_their_words_the_last_answer_alone(
     goals: GoalApplication,
 ) -> None:
@@ -290,36 +373,58 @@ def test_helpers_work_of_the_former_session_is_offered_again(goals: GoalApplicat
     assert not any(other[-8:] in name for name in taken["next_requests"])
 
 
-@pytest.mark.parametrize("size", [5, 90, 4000])
+@pytest.mark.parametrize("size", [5, 90, 160])
 @pytest.mark.parametrize("letter", ["x", '"', "低"], ids=["plain", "escaped", "chinese"])
-def test_what_has_no_room_is_counted_and_what_is_left_goes_first(
-    goals: GoalApplication, letter: str, size: int
+def test_what_has_no_room_is_counted_and_what_is_left_goes_first(letter: str, size: int) -> None:
+    """Whatever its words are, the answer keeps to an opening's room, and a line's requests with
+    it; every line stands with its requests or is counted by its part without them."""
+    said = letter * size
+    lines = [
+        *(Line("left.waits", said, {f"road:{one}": {"road_id": GOAL}}) for one in range(4)),
+        *(Line("failed", said, {f"recover:{one}": {"task_id": GOAL}}) for one in range(4)),
+        *(Line("done", f"{one} {said}") for one in range(9)),
+    ]
+    left = {"running": [], "waits": [], "next": []}
+    answer = {
+        "stands": {"left": left, "allowed": [], "failed": [], "done": []},
+        "next_requests": {"show": {"operation": "GOAL_SHOW"}},
+    }
+
+    told = fitted(answer, lines)
+
+    assert len(json.dumps(told, ensure_ascii=False)) <= ROOM
+    stands, left_out = told["stands"], told["stands"].get("left_out", {})
+    held = {"left.waits": stands["left"]["waits"], "failed": stands["failed"]}
+    held["done"] = stands["done"]
+    for part, most in (("left.waits", 4), ("failed", 4), ("done", 9)):
+        assert len(held[part]) + left_out.get(part, 0) == most, part
+    sent = [name.partition(":")[0] for name in told["next_requests"]]
+    assert sent.count("road") == len(held["left.waits"])
+    assert sent.count("recover") == len(held["failed"])
+    assert held["left.waits"] or not (held["failed"] or held["done"])
+
+
+def test_the_persons_directions_leave_room_for_where_the_work_stands(
+    goals: GoalApplication,
 ) -> None:
-    """Whatever its words are, the answer keeps to an opening's room, the person's directions
-    included; every line stands or is counted by its part."""
-    said, held = letter * size, history.opened_log()
+    """Seven long ones stand beside a full record: some are told, the others counted, and what is
+    left of the work is told as well."""
+    held = history.opened_log()
     assert held is not None
     for number in range(7):
         more: Any = {"workspace": held[1], "goal": None, "actor": ("agent", "A")}
-        directions.keep(held[0], f"{number} {said}"[:400], **more)
-    goal = _opened(goals, person_sentence=said[:900])["goal_id"]
-    tries = [{"state": "completed", "name": said, "file": "f", "word_today": "worse"}] * 9
-    ideas = [{"idea": said}] * 4
-    found = {"tries": tries, "to_test": ideas, "files_tried_in_all": 9}
+        directions.keep(held[0], f"{number} {'x' * 60}", **more)
+    goal = _opened(goals, person_sentence="Find calm names.")["goal_id"]
+    found = {"tries": [], "to_test": [{"idea": "Hold half of them."}] * 9, "files_tried_in_all": 9}
     goals.read = lambda request, _: found if request.operation == "EXPERIENCE_RESEARCH" else {}
 
     taken = _take(goals, goal)
 
-    stands = taken["stands"]
-    told = {"directions": taken["directions"], "stands": stands}
+    told = {part: taken[part] for part in ("directions", "stands", "next_requests")}
     assert len(json.dumps(told, ensure_ascii=False)) <= ROOM
-    left_out = stands.get("left_out", {})
-    assert len(stands["done"]) + left_out.get("done", 0) == 9
-    assert len(stands["left"]["next"]) + left_out.get("left.next", 0) == 4
-    standing = taken["directions"].get("standing", ())
-    assert len(standing) + taken["directions"].get("more", 0) == 7
-    if stands["done"]:
-        assert stands["left"]["next"], "a result gives way to what comes next"
+    standing = taken["directions"]["standing"]
+    assert standing and len(standing) + taken["directions"]["more"] == 7
+    assert taken["stands"]["left"]["next"]
 
 
 def test_works_beyond_the_most_are_counted(goals: GoalApplication) -> None:
@@ -333,17 +438,24 @@ def test_works_beyond_the_most_are_counted(goals: GoalApplication) -> None:
     assert offered["works"][0]["asked"] == f"Question {WORKS + 1}"
 
 
-@pytest.fixture
-def live(
-    served: Callable[[str], LocalPortfolioWebSession], monkeypatch: pytest.MonkeyPatch
-) -> Iterator[LocalPortfolioWebSession]:
-    monkeypatch.delenv(NETWORK_SWITCH, raising=False)
-    service = served("taken")
-    service.start()
-    try:
-        yield service
-    finally:
-        service.stop()
+@pytest.fixture(scope="module")
+def live(served: Callable[[str], LocalPortfolioWebSession]) -> Iterator[LocalPortfolioWebSession]:
+    """One Host for the tests of two apps, each with a research of its own. Its workspace has no
+    day of its own yet: a judge is told so at once, and waits for no process that reads the log. A
+    Task's record is told the machine too, which Windows can take seconds to name."""
+    machine = PlatformIdentity(
+        system="", release="", architecture="", processor="", python="", libraries={}
+    )
+    with pytest.MonkeyPatch.context() as reached:
+        reached.setattr(application_session, "platform_identity", lambda **_: machine)
+        reached.setattr(history, "read_forward_record", lambda *_: None)
+        reached.delenv(NETWORK_SWITCH, raising=False)
+        service = served("taken")
+        service.start()
+        try:
+            yield service
+        finally:
+            service.stop()
 
 
 def _judge(agent: Agent, name: str) -> dict[str, Any]:
@@ -358,15 +470,31 @@ def _follow(agent: Agent, offered: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.proves("product_host.a_research_is_gone_on_with_in_another_app")
-def test_a_research_begun_in_one_app_is_ended_in_another(
+def test_a_research_begun_in_one_app_is_found_by_its_sentence_in_another(
+    live: LocalPortfolioWebSession,
+) -> None:
+    """The second app is offered it in the person's words, with who worked it, and takes it up."""
+    first, second = Agent(live, "claude-code"), Agent(live, "codex")
+    asked = "Look at small companies."
+    opened = first.send(operation="GOAL_OPEN", goal_declaration=QUESTION, person_sentence=asked)
+    goal = opened["goal_id"]
+    offered = second.send(operation="GOAL_TAKE")
+    (row,) = [one for one in offered["works"] if one["asked"] == asked]
+    taken = _follow(second, offered["next_requests"][f"take:{row['id']}"])
+
+    assert offered["status"] == "GOALS_TO_TAKE" and "bound_session" not in offered
+    assert (row["id"], row["app"]) == (goal[-8:], "Claude Code")
+    assert (taken["status"], taken["goal_id"]) == ("GOAL_TAKEN", goal)
+    assert taken["stands"]["asked"] == asked
+    assert taken["stands"]["worked_by"]["session"] == first.provenance.session
+
+
+def test_a_research_cut_in_one_app_is_ended_in_another(
     live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first app opens it, enters two tries, one failing, and is cut in the third. The second
-    finds it by the person's sentence, is told where it stands, meets the running try when it sends
-    the same step, and ends the research; its record names both."""
-    first = Agent(live, "claude-code")
-    opened = first.send(operation="GOAL_OPEN", goal_declaration=QUESTION, person_sentence=SENTENCE)
-    goal = opened["goal_id"]
+    """The first app has judged one file, had one fail, and is cut while the third is judged. The
+    second is told all three and on which data, meets the running one when it sends the same step,
+    and ends the research; its record names both."""
     held, reached = Event(), Event()
 
     def nobody(*_: Any) -> dict[str, float]:
@@ -377,44 +505,35 @@ def test_a_research_begun_in_one_app_is_ended_in_another(
         assert held.wait(120)
         return equal(*asked)
 
-    answers = iter((equal, nobody, when_let))
-    for name in ("evenly", "nobody", "slowly"):
-        answers_here(monkeypatch, next(answers))
+    first, second = Agent(live, "claude-code"), Agent(live, "codex")
+    opened = first.send(operation="GOAL_OPEN", goal_declaration=QUESTION, person_sentence=SENTENCE)
+    goal = opened["goal_id"]
+    for name, rule in (("evenly", equal), ("nobody", nobody), ("slowly", when_let)):
+        answers_here(monkeypatch, rule)
         written(live, name, EQUAL, above=f"# {name}\n")
         cut = _judge(first, name)
-        if name != "slowly":
+        if rule is not when_let:
             live.dispatcher.drain_for_tests(timeout=300)
     assert reached.wait(120)
-
-    second = Agent(live, "codex")
-    offered = second.send(operation="GOAL_TAKE")
-    (row,) = offered["works"]
-    taken = _follow(second, offered["next_requests"][f"take:{row['id']}"])
-
-    assert offered["status"] == "GOALS_TO_TAKE" and "bound_session" not in offered
-    assert (row["id"], row["asked"], row["app"]) == (goal[-8:], SENTENCE, "Claude Code")
-    assert (taken["status"], taken["goal_id"]) == ("GOAL_TAKEN", goal)
-    stands = taken["stands"]
-    assert len(json.dumps({"stands": stands}, ensure_ascii=False)) <= ROOM
-    assert (stands["asked"], stands["worked_by"]["session"]) == (
-        SENTENCE,
-        first.provenance.session,
-    )
-    assert stands["left"]["running"] == ["slowly: being judged"]
-    assert [line.partition(":")[0] for line in stands["done"]] == ["evenly"]
-    assert stands["failed"][0].startswith("nobody: ")
-    assert stands["tries"] == {"entered": 3, "files_counted": 3}
-    data = stands["data"]
-    assert data["through"] is not None and data["through"] == data["now_through"]
-    assert data["moved"] is False, "the days a judgement keeps shut are no later prices"
-    assert f"activity wait --goal {goal}" in taken["next_command"]
-    assert set(taken["end_asks"]) == {"considered", "taught"}
-
+    taken = second.send(operation="GOAL_TAKE", record_id=goal)
     same = _judge(second, "slowly")
-    assert (same["trial"], same["task_id"]) == (cut["trial"], cut["task_id"])
     held.set()
     live.dispatcher.drain_for_tests(timeout=300)
     now = second.send(operation="GOAL_TAKE", record_id=goal)["stands"]
+
+    stands = taken["stands"]
+    assert len(json.dumps({"stands": stands}, ensure_ascii=False)) <= ROOM
+    assert stands["left"]["running"] == ["slowly: being judged"]
+    assert [line.partition(":")[0] for line in stands["done"]] == ["evenly"]
+    (failed,) = stands["failed"]
+    assert failed.startswith("nobody: ") and "NOBODY" in failed
+    assert stands["tries"] == {"entered": 3, "files_counted": 3}
+    span = {"from": "2025-08-04", "through": "2026-01-02", "version": 1, "moved": False}
+    assert stands["data"].items() >= span.items()
+    assert "later_to" not in stands["data"], "days kept shut are no later prices"
+    assert f"activity wait --goal {goal}" in taken["next_command"]
+    assert set(taken["end_asks"]) == {"considered", "taught"}
+    assert (same["trial"], same["task_id"]) == (cut["trial"], cut["task_id"])
     assert now["left"]["running"] == []
     assert [line.partition(":")[0] for line in now["done"]] == ["slowly", "evenly"]
 
@@ -434,9 +553,4 @@ def test_a_research_begun_in_one_app_is_ended_in_another(
 
     assert done["status"] == "COMPLETE", done
     assert {one["host"] for one in whole["sessions"]} == {"claude-code", "codex"}
-    assert after["works"] == []
-    (last,) = after["finished"]
-    assert (last["came_to"], last["open_steps"]) == (
-        "None falls less.",
-        [{"step": f"{goal[-8:]}-a", "text": "Hold half of them."}],
-    )
+    assert SENTENCE not in {one["asked"] for one in after["works"]}

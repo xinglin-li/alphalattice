@@ -818,13 +818,13 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`GOAL_TAKEN` once this session is bound; `REFUSED` for a goal that ended, an ending two goals share, or an app that names no session."
+    "meaning": "`GOAL_TAKEN` once this session is bound; `REFUSED` for a goal that ended, an ending two goals share, a request that names two goals, or an app that names no session."
    },
    {
     "name": "finished",
     "kind": "array",
     "required": false,
-    "meaning": "In the refusal of an ended goal, that goal: its short `id`, `asked`, the day it `ended`, what it `came_to` and the `open_steps` no later goal took up, each by the name `goal open --from-step` takes."
+    "meaning": "In the refusal of an ended goal, that goal: its short `id`, `asked`, the day it `ended`, what it `came_to` and the `open_steps` no later goal took up, each by the name `goal open --from-step <from_step>` takes. `steps_left_out` counts those with no room."
    },
    {
     "name": "goal_id",
@@ -866,13 +866,7 @@
     "name": "stands",
     "kind": "object",
     "required": false,
-    "meaning": "Where the work stands, read from its records now: `asked`, the person's sentence; `worked_by`, the last app and session at work on it; `tries`, how many it entered and the count of files its bar rises with; `data`, the list its first try read, the last day of the prices held then, and whether the workspace has published others since (`moved`); `allowed`, the person's words, their day and their end; `left`, what is `running`, what `waits` and what comes `next`; `failed`, each with the reason; `done`, each with its result; `left_out`, how many lines of each part had no room."
-   },
-   {
-    "name": "person_questions",
-    "kind": "array",
-    "required": false,
-    "meaning": "The questions of this goal that still wait for the person, each by the id it was first asked under."
+    "meaning": "Where the work stands, read from its records now: `asked`, the person's sentence; `worked_by`, the last app and session at work on it; `tries`, how many it entered and the count of files its bar rises with; `data`, the list and its version, the days its first try read and when, whether those days were written again since (`moved`) and the last later one (`later_to`); `allowed`, the person's words, their day and their end; `left`, what is `running`, what `waits` and what comes `next`; `failed`, each with the reason; `done`, each with its result; `left_out`, how many lines of each part had no room."
    },
    {
     "name": "end_asks",
@@ -884,7 +878,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The requests that go on: a stopped Task's recovery, a review road's run, the goal's own read."
+    "meaning": "The requests that go on, each beside the line it acts on: a waiting question's whole read (`question:`), a review road's run (`road:`), a stopped Task's recovery (`recover:`); and the goal's own read."
    },
    {
     "name": "next_command",

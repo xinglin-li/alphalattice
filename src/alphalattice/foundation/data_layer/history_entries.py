@@ -251,7 +251,9 @@ _READ_ON: Final = (
 
 
 _BEGAN_ON: Final = (
-    "SELECT u.name, s.cutoff_us FROM trial_scope w"
+    "SELECT u.name, (SELECT max(v.version) FROM definition_version v"
+    " WHERE v.definition_id = s.universe_id AND v.registered_seq <= s.made_seq),"
+    " s.valid_from, s.valid_to, s.cutoff_us FROM trial_scope w"
     " JOIN trial t ON t.trial_id = w.trial_id JOIN selection s ON s.selection_id = t.selection_id"
     " LEFT JOIN definition_lineage u ON u.definition_id = s.universe_id"
     " WHERE w.goal_id = ? ORDER BY t.registered_seq LIMIT 1"
@@ -457,9 +459,14 @@ def read_on(
 
 
 class BeganOn(NamedTuple):
-    """The data a goal's first try read."""
+    """The data a goal's first try read, as its selection recorded them."""
 
     universe: str | None
+    version: int | None
+    """The list's version when the selection was made."""
+    valid_from: str | None
+    valid_to: str | None
+    """The span of market dates it read, both ends in it."""
     cutoff_us: int
     """The moment they were read at: nothing known later is in them."""
 

@@ -276,7 +276,9 @@ def test_a_question_is_asked_again_by_its_own_id_where_its_goal_was_taken(live: 
     question = former.ask_network()
     foreign = stranger.relay_network(question, "Yes, go ahead.", on=True)
     taken = later.send(operation="GOAL_TAKE", record_id=str(former.goal.goal_id))
-    (again,) = taken["person_questions"]
+    (line,) = taken["stands"]["left"]["waits"]
+    read = taken["next_requests"][f"question:{question['question_id'][-8:]}"]
+    (again,) = later.send(**read)["person_questions"]
     before = _network(live)
 
     answered = later.relay_network(again, "Yes, go ahead.", on=True)
@@ -287,7 +289,7 @@ def test_a_question_is_asked_again_by_its_own_id_where_its_goal_was_taken(live: 
     late = former.relay_network(question, "No, leave it.", on=False)
     assert late["failure_code"] == "person_confirmation.question_answered", late
     told = later.send(operation="GOAL_TAKE", record_id=str(former.goal.goal_id))
-    assert "person_questions" not in told
+    assert told["stands"]["left"]["waits"] == [] and question["words"][:40] in line
     (yes,) = told["stands"]["allowed"]
     assert yes["said"] == "Yes, go ahead."
 

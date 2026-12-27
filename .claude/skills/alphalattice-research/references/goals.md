@@ -28,7 +28,7 @@ research:
 
 When the person says to go on with yesterday's research, or with one begun in another app, send `alphalattice goal take`. It binds nothing: it lists the works that can be gone on with, the last worked first. Match the person's words to `asked`; where two fit, ask which. Then send that work's `take`, `alphalattice goal take <id>`, the ID's last eight characters being enough. Before going on, tell the person in a few lines what `stands` says is done, what failed and what is left.
 
-Taking grants nothing and stops nothing. A Task under way goes on: follow it with the answer's `next_command`. Run each `road:` request it offers, which hands the helpers' work out again; ask each of `person_questions` again and relay the answer by its `question_id`; and ask anew for what `allowed` says has ended. A first use goes on by its own command. In an app that names no session, name the goal in each command with `--goal <goal-id>`.
+Taking grants nothing and stops nothing. A Task under way goes on: follow it with the answer's `next_command`. Run each `road:` request it offers, which hands the helpers' work out again; send each `question:` request for the whole question, put it to the person again and relay the answer by its `question_id`; and ask anew for what `allowed` says has ended. A first use goes on by its own command. In an app that names no session, name the goal in each command with `--goal <goal-id>`.
 
 ## The person's directions
 

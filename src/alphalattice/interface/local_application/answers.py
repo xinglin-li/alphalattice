@@ -370,6 +370,9 @@ class PendingDecisionsAnswer(_Answer):
     `conversation`) and `answered_at`."""
     workbench_open: bool | None = None
     """Of one open question, whether the Workbench is open, where the person can answer it."""
+    person_questions: list[dict[str, Any]] | None = None
+    """Of one open question an agent reads without waiting, the question whole, as it was asked:
+    put its words to the person, and relay their answer by its `question_id`."""
 
 
 class RefusalCount(_Answer):
@@ -1398,11 +1401,11 @@ class GoalsToTakeAnswer(_Answer):
     sentence (`asked`), the day it was last worked, the `app` that worked it (null where none named
     itself) and its `next_step`."""
     left_out: int | None = None
-    """How many more open works have no room in `works`."""
+    """How many more open works, or with none open ended ones, have no room."""
     finished: list[dict[str, Any]] | None = None
     """With no work open, the newest that ended: each its short `id`, `asked`, the day it `ended`,
-    what it `came_to` and the `open_steps` no later goal took up, each by the name `goal open
-    --from-step` takes."""
+    what it `came_to` and the `open_steps` no later goal took up, each by the name that
+    `goal open --from-step <from_step>` takes; `steps_left_out`, how many of them have no room."""
     next_requests: dict[str, Any] | None = None
     """`take:<id>`: the request that takes each work."""
     next_commands: dict[str, Any] | None = None

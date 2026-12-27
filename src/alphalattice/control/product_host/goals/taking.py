@@ -14,11 +14,11 @@ import json
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import replace
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from functools import partial
 from itertools import islice
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -62,17 +62,28 @@ if TYPE_CHECKING:
     from alphalattice.interface.local_application.goals import Goal, GoalStatement
 
 
+@dataclass
+class RecordRead:
+    """What one read of a goal's record was made from, so that nothing is read twice."""
+
+    entries: Sequence[Mapping[str, Any]] = ()
+    """The requests and events recorded under it, oldest first."""
+    facts: dict[str, tuple[Any, ...]] = field(default_factory=dict)
+    """Each of its Tasks' facts, by its id."""
+
+
 class GoalRecords(Protocol):
     """What is read of the goals' owner; nothing here writes."""
 
     store: GoalStore
     workspace: Path
     read: Callable[[PortfolioResearchOperationRequest, str], dict[str, Any]]
-    task_facts: Callable[[UUID], tuple[Any, ...] | None]
     roads: Callable[[], RoadLedger] | None
+    questions: Callable[[], Mapping[str, Sequence[tuple[str, str]]]]
 
-    def record(self, goal: Goal) -> dict[str, Any]:
-        """The goal's Tasks and open assignments, as its record holds them."""
+    def record(self, goal: Goal, *, read: RecordRead | None = None) -> dict[str, Any]:
+        """The goal's Tasks and open assignments, as its record holds them, with what they were
+        made from in `read`."""
         ...
 
     def first_use_delegation(self, goal: Goal) -> dict[str, Any]:
@@ -83,6 +94,7 @@ class GoalRecords(Protocol):
 WORKS: Final = 5
 """The most works one answer names."""
 _FINISHED: Final = 3
+_SENT: Final = ("next_requests", "next_commands")
 _ASKED: Final = 100
 _LINE: Final = 160
 _SAID: Final = 80
@@ -93,16 +105,38 @@ _STAND: Final = frozenset(
 )
 """The person's answers that set something: each stands until they set it otherwise. Any other
 answered the one request it was given for."""
-type _Line = tuple[str, dict[str, Any] | str]
-"""One thing that is said, with the part of the answer it stands in."""
+
+
+class Line(NamedTuple):
+    """One thing that is said, the part of `stands` it goes in, and the requests that act on it,
+    which stand or fall with it."""
+
+    part: str
+    said: dict[str, Any] | str
+    requests: Mapping[str, dict[str, Any]] = {}
 
 
 def named(app: GoalRecords, request: PortfolioResearchOperationRequest) -> list[UUID]:
-    """The goals a request to take names: the one of its whole id, or each whose id ends so."""
+    """The goals a request to take names: the one of its whole id, or each whose id ends so. Two
+    ways of naming that name two goals are refused, and nothing is bound."""
+    ending = str(request.record_id or request.goal_id).lower()
     if request.goal_id is not None:
+        if not str(request.goal_id).endswith(ending):
+            raise ValueError("goal.two_goals_named")
         return [request.goal_id]
-    ending = str(request.record_id).lower()
     return [one for one in app.store.goal_ids() if str(one).endswith(ending)]
+
+
+def _names(app: GoalRecords) -> Callable[[Goal], str]:
+    """What each goal is taken by: the end of its id, or the whole of it where another goal here,
+    open or ended, has that end too."""
+    ends = Counter(short(str(one)) for one in app.store.goal_ids())
+
+    def name(goal: Goal) -> str:
+        own = str(goal.goal_id)
+        return short(own) if ends[short(own)] == 1 else own
+
+    return name
 
 
 def which(found: Sequence[UUID]) -> dict[str, Any]:
@@ -119,7 +153,7 @@ def ended(
     of which a new goal may take up."""
     error = ValueError("goal.closed_open_a_follow_up")
     told = goal_refusal(error, replace(request, goal_id=goal.goal_id, record_id=None))
-    return told | {"finished": [_finished(app, goal)]}
+    return told | {"finished": _finished([goal], _names(app))[0]}
 
 
 def unnamed(app: GoalRecords, goal: Goal, caller: str) -> dict[str, Any]:
@@ -138,44 +172,42 @@ def offered(app: GoalRecords) -> dict[str, Any]:
 
     if (held := history.opened_log()) is None:
         return refused("experience.history_unavailable")
-    listed = goals_listed(*held)
+    listed, name = goals_listed(*held), _names(app)
     works = [(goal, one) for goal, one in _heads(app, listed, "OPEN") if not _is_a_day(one)]
     if not works:
         last = [goal for goal, _ in islice(_heads(app, listed, "COMPLETE"), _FINISHED)]
-        kept = [_finished(app, goal) for goal in last]
-        while kept and _size(kept) > ROOM:
-            kept.pop()
+        kept, dropped = _finished(last, name)
         return {
             "status": "GOALS_TO_TAKE",
             "works": [],
             "finished": kept,
+            **({"left_out": dropped} if dropped else {}),
             "detail": str(worded("goal.take.finished" if kept else "goal.take.none")),
         }
-    rows: list[dict[str, Any]] = []
-    requests, commands = {}, {}
-    ends = Counter(short(str(goal.goal_id)) for goal, _ in works)
+    waiting = app.questions()
+    answer: dict[str, Any] = {"works": []}
     for goal, one in works[:WORKS]:
-        row = _work(app, goal, one)
-        if rows and _size([*rows, row]) > ROOM:
-            break
-        rows.append(row)
-        own = str(goal.goal_id)
-        name = short(own) if ends[short(own)] == 1 else own
+        row = _work(app, goal, one, waiting) | {"id": name(goal)}
+        sent: dict[str, dict[str, Any]]
         if is_first_use(goal.declaration.kind):
-            commands[f"first_use:{name}"] = _first_use(app, goal)
+            sent = {"next_commands": {f"first_use:{row['id']}": _first_use(app, goal)}}
         else:
-            requests[f"take:{name}"] = _take(name)
-    left = len(works) - len(rows)
+            sent = {"next_requests": {f"take:{row['id']}": _take(row["id"])}}
+        longer = {"works": [*answer["works"], row]}
+        longer |= {part: answer.get(part, {}) | sent.get(part, {}) for part in _SENT}
+        if answer["works"] and _size(longer) > ROOM:
+            break
+        answer = longer
+    left = len(works) - len(answer["works"])
     said = [str(worded("goal.take.which"))]
     if left:
         said.append(str(worded("goal.take.more")).format(count=left))
     return {
         "status": "GOALS_TO_TAKE",
-        "works": rows,
+        "works": answer["works"],
         **({"left_out": left} if left else {}),
         "detail": " ".join(said),
-        **({"next_requests": requests} if requests else {}),
-        **({"next_commands": commands} if commands else {}),
+        **{part: answer[part] for part in _SENT if answer[part]},
     }
 
 
@@ -183,43 +215,35 @@ def stands(app: GoalRecords, goal: Goal, caller: str) -> dict[str, Any]:
     """Where the work of `goal` stands, for the session that takes it: the person's directions,
     then as `stands` what is done, what failed and why, and what is left, the tries, the data it
     began with and what the person allowed; with the requests that go on."""
-    record = app.record(goal)
-    entries = app.store.attributed(goal.goal_id)
+    read = RecordRead()
+    record = app.record(goal, read=read)
     found = _research(app, goal, caller)
-    told: dict[str, Any] = {
-        "asked": _asked(goal, None),
-        "worked_by": _worked_by(entries),
-        "tries": {
-            "entered": len(found.get("tries", ())),
-            "files_counted": found.get("files_tried_in_all"),
-        },
-        "data": _data(app, goal),
-        "allowed": [],
-        "left": {"running": [], "waits": [], "next": []},
-        "failed": [],
-        "done": [],
-        "detail": str(worded("goal.take.stands")),
-    }
-    roads = dict(_roads(app, goal))
-    lines = [
-        *_left(app, goal, record, found, roads),
-        *(("allowed", one) for one in _allowed(app, goal, entries)),
-        *_came(app, record, found),
-    ]
-    directed = _directed(app, goal, caller)
-    requests: dict[str, Any] = {
-        f"road:{short(road)}": {"operation": "ROAD_RUN", "road_id": road} for road in roads
-    }
-    requests |= {
-        f"recover:{short(one['task_id'])}": {
-            "operation": "TASK_RECOVERY",
-            "task_id": one["task_id"],
-        }
-        for one in _stopped(record)
-    }
     own = str(goal.goal_id)
-    requests["show"] = {"operation": "GOAL_SHOW", "goal_id": own}
-    answer = {**directed, "stands": _fitted(told, lines, directed), "next_requests": requests}
+    answer: dict[str, Any] = {
+        "stands": {
+            "asked": _asked(goal, None),
+            "worked_by": _worked_by(read.entries),
+            "tries": {
+                "entered": len(found.get("tries", ())),
+                "files_counted": found.get("files_tried_in_all"),
+            },
+            "data": _data(app, goal),
+            "allowed": [],
+            "left": {"running": [], "waits": [], "next": []},
+            "failed": [],
+            "done": [],
+            "detail": str(worded("goal.take.stands")),
+        },
+        "next_requests": {"show": {"operation": "GOAL_SHOW", "goal_id": own}},
+    }
+    lines = [
+        *_left(app, goal, record, found, app.questions()),
+        *(Line("allowed", one) for one in _allowed(app, goal, read.entries)),
+        *_came(record, read, found),
+    ]
+    counted = answer["stands"] | {"left_out": Counter(one.part for one in lines)}
+    free = ROOM - _size(answer | {"stands": counted})
+    answer = fitted(_directed(goal, caller, free // 2) | answer, lines)
     if is_first_use(goal.declaration.kind):
         answer["next_command"] = _first_use(app, goal)
     elif any(one["state"] in MOVING for one in record["tasks"]):
@@ -228,35 +252,37 @@ def stands(app: GoalRecords, goal: Goal, caller: str) -> dict[str, Any]:
     return answer
 
 
-def _fitted(
-    told: dict[str, Any], lines: Iterable[_Line], before: Mapping[str, Any]
-) -> dict[str, Any]:
-    """`told` with every line that fits beside what stands `before` it, in the order of what each
+def fitted(answer: dict[str, Any], lines: Sequence[Line]) -> dict[str, Any]:
+    """`answer` with every line that has room, each with its requests, in the order of what each
     is worth to who goes on: what runs, waits and comes next, what was allowed, what failed, then
     what is done, the newest first. What has no room is counted by the part it belongs to."""
-    said = list(lines)
+    stands, requests = answer["stands"], answer["next_requests"]
     left: Counter[str] = Counter()
-    counted = {"left_out": dict(Counter(part for part, _ in said))}  # the count's own room first
-    for part, line in said:
-        of, _, own = part.rpartition(".")
-        held = told[of][own] if of else told[own]
-        held.append(line)
-        if _size({**before, "stands": told | counted}) > ROOM:
+    counted = {"left_out": Counter(one.part for one in lines)}  # the count's own room first
+    for one in lines:
+        of, _, own = one.part.rpartition(".")
+        held = stands[of][own] if of else stands[own]
+        held.append(one.said)
+        longer = answer | {"stands": stands | counted, "next_requests": requests | one.requests}
+        if _size(longer) > ROOM:
             held.pop()
-            left[part] += 1
-    return told | ({"left_out": dict(left)} if left else {})
+            left[one.part] += 1
+        else:
+            requests = requests | one.requests
+    told = stands | ({"left_out": dict(left)} if left else {})
+    return answer | {"stands": told, "next_requests": requests}
 
 
-def _directed(app: GoalRecords, goal: Goal, caller: str) -> dict[str, Any]:
-    """The person's directions this work follows, the newest first, in at most half the room: where
-    the work stands has the rest, and what stands beyond them is counted."""
+def _directed(goal: Goal, caller: str, room: int) -> dict[str, Any]:
+    """The person's directions this work follows, the newest first, in at most `room`; what stands
+    beyond them is counted."""
     found = goal_opening.directed_again(goal, caller)[0]
     for most in range(len(found.handed), -1, -1):
         more = found.more + len(found.handed) - most
         told: dict[str, Any] = goal_opening.directing(
             goal_opening.Directed(found.handed[:most], more)
         )
-        if _size(told) <= ROOM // 2:
+        if _size(told) <= room:
             return told
     return {}
 
@@ -266,35 +292,41 @@ def _left(
     goal: Goal,
     record: Mapping[str, Any],
     found: Mapping[str, Any],
-    roads: Mapping[str, str],
-) -> Iterator[_Line]:
+    waiting: Mapping[str, Sequence[tuple[str, str]]],
+) -> Iterator[Line]:
     """What is under way, what waits for somebody and the next steps the record holds."""
-    language = spoken()
-    judged = False
+    language, begun = spoken(), []
     for one in record["tasks"]:
-        if one["state"] in MOVING:
-            judged |= one["kind"] == STRATEGY_JUDGE_TASK_KIND
-            if one["kind"] != STRATEGY_JUDGE_TASK_KIND:
-                yield "left.running", f"{step_word(one['kind'], language)}, Task {one['task_id']}"
+        if one["state"] in MOVING and one["kind"] != STRATEGY_JUDGE_TASK_KIND:
+            name = step_word(one["kind"], language)
+            yield Line("left.running", f"{name}, Task {short(str(one['task_id']))}")
     for one in found.get("tries", ()):
-        if one["state"] in {"registered", "running"}:
-            said = str(worded("goal.take.judged_now" if judged else "goal.take.no_result"))
-            yield (
-                "left.running" if judged else "left.next",
-                said.format(name=_try_name(one)),
-            )
-    for road, name in roads.items():
-        yield "left.waits", str(worded("goal.take.road")).format(road=name, id=short(road))
+        if "judged_by" in one:
+            said = str(worded("goal.take.judged_now")).format(name=_try_name(one))
+            yield Line("left.running", said)
+        elif one["state"] in {"registered", "running"}:
+            begun.append(str(worded("goal.take.no_result")).format(name=_try_name(one)))
+    for asked, words in waiting.get(str(goal.goal_id), ()):
+        said = str(worded("goal.take.question")).format(id=short(asked), words=words)
+        whole = {"operation": "PENDING_DECISIONS", "decision_id": asked}
+        yield Line("left.waits", _cut(said, _LINE), {f"question:{short(asked)}": whole})
+    for road, name in _roads(app, goal):
+        said = str(worded("goal.take.road")).format(road=name, id=short(road))
+        run = {"operation": "ROAD_RUN", "road_id": road}
+        yield Line("left.waits", said, {f"road:{short(road)}": run})
     for one in record["open_assignments"]:
         said = str(worded("goal.take.assignment"))
-        yield (
+        yield Line(
             "left.waits",
             said.format(role=one["agent_role"], day=str(one["prepared_at"])[:10]),
         )
+    for said in begun:
+        yield Line("left.next", _cut(said, _LINE))
     for one in found.get("to_test", ()):
-        yield "left.next", _cut(str(worded("goal.take.to_test")).format(idea=one["idea"]), _LINE)
+        said = str(worded("goal.take.to_test")).format(idea=one["idea"])
+        yield Line("left.next", _cut(said, _LINE))
     for choice in _open_choices(goal):
-        yield "left.next", _cut(choice.text, _LINE)
+        yield Line("left.next", _cut(choice.text, _LINE))
 
 
 def _open_choices(goal: Goal) -> Iterator[GoalStatement]:
@@ -302,18 +334,20 @@ def _open_choices(goal: Goal) -> Iterator[GoalStatement]:
     return (s for s in goal.statements if s.disposition == "OPEN" and s.kind != "HYPOTHESIS")
 
 
-def _came(app: GoalRecords, record: Mapping[str, Any], found: Mapping[str, Any]) -> Iterator[_Line]:
+def _came(record: Mapping[str, Any], read: RecordRead, found: Mapping[str, Any]) -> Iterator[Line]:
     """What stopped, with the reason, then what came to a result, each the newest first."""
     language, done = spoken(), []
     for one in _stopped(record):
-        facts = app.task_facts(UUID(str(one["task_id"])))
-        code = None if facts is None or len(facts) < 7 else facts[6]
+        task = str(one["task_id"])
+        code = (*read.facts[task], *(None,) * 7)[6]
         why = one["state"] if code is None else refusal_words(str(code)).get("detail") or code
-        yield "failed", _cut(f"{step_word(one['kind'], language)}: {why}", _LINE)
+        again = {"operation": "TASK_RECOVERY", "task_id": task}
+        said = _cut(f"{step_word(one['kind'], language)}: {why}", _LINE)
+        yield Line("failed", said, {f"recover:{short(task)}": again})
     for one in reversed(found.get("tries", ())):
         if (failed := one.get("failed")) is not None or "why" in one:
             why = one["why"] if failed is None else failed["what"]
-            yield "failed", _cut(f"{_try_name(one)}: {why}", _LINE)
+            yield Line("failed", _cut(f"{_try_name(one)}: {why}", _LINE))
         elif "file" not in one and one["state"] == "failed":
             continue  # its Task says why
         elif (judged := one.get("word_today")) is not None:
@@ -324,7 +358,7 @@ def _came(app: GoalRecords, record: Mapping[str, Any], found: Mapping[str, Any])
         for one in reversed(record["tasks"])
         if one["state"] == "SUCCEEDED" and not (found and one["kind"] in _OF_THE_RESEARCH)
     ]
-    yield from (("done", one) for one in done)
+    yield from (Line("done", one) for one in done)
 
 
 def _stopped(record: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -385,26 +419,36 @@ def _allowed(
 
 
 def _data(app: GoalRecords, goal: Goal) -> dict[str, Any] | None:
-    """The list its first try read, the last day of the prices held then and when they were read;
-    and whether the workspace has published others since, None where that cannot be read. None
-    before a first try."""
+    """The list its first try read, by its version and the span of days its selection recorded,
+    and when it was read; and what the workspace has published since: whether those days were
+    written again, and the last of the later ones. None before a first try."""
     held = history.opened_log()
     began = None if held is None else began_on(held[0], str(goal.goal_id))
     if began is None:
         return None
-    from alphalattice.foundation.feature_engine.runtime.prices_then import (  # lazy: a take
-        prices_then,
+    told = {
+        "list": began.universe,
+        "version": began.version,
+        "from": began.valid_from,
+        "through": began.valid_to,
+        "read_at": datetime.fromtimestamp(began.cutoff_us / 1e6).astimezone().isoformat()[:16],
+    }
+    if began.valid_from is None or began.valid_to is None:
+        return told
+    from alphalattice.control.product_host.research_authoring import (  # lazy: a tried research
+        feature_activations,
+    )
+    from alphalattice.foundation.feature_engine.runtime.prices_then import (  # lazy: the same
+        moved_since,
     )
 
-    found = _read(lambda: prices_then(app.workspace, began.cutoff_us), None)
-    then, now = (None, None) if found is None else (found.through, found.now_through)
-    return {
-        "list": began.universe,
-        "through": None if then is None else then.isoformat(),
-        "read_at": datetime.fromtimestamp(began.cutoff_us / 1e6).astimezone().isoformat()[:16],
-        "now_through": None if now is None else now.isoformat(),
-        "moved": None if found is None else found.moved,
-    }
+    span = date.fromisoformat(began.valid_from), date.fromisoformat(began.valid_to)
+    read = partial(feature_activations.workspace_feature_catalog, app.workspace)
+    since = _read(lambda: moved_since(app.workspace, read(), began.cutoff_us, *span), None)
+    if since is None:
+        return told
+    later = {} if since.later_to is None else {"later_to": since.later_to.isoformat()}
+    return told | {"moved": since.own_days} | later
 
 
 def _roads(app: GoalRecords, goal: Goal) -> Iterator[tuple[str, str]]:
@@ -430,10 +474,15 @@ def _research(app: GoalRecords, goal: Goal, caller: str) -> dict[str, Any]:
     return found if "tries" in found else {}
 
 
-def _work(app: GoalRecords, goal: Goal, one: Entry) -> dict[str, Any]:
-    """An open work as the list of them says it."""
-    record = app.record(goal)
-    found = _research(app, goal, "EXTERNAL_AUTOMATION")
+def _work(
+    app: GoalRecords,
+    goal: Goal,
+    one: Entry,
+    waiting: Mapping[str, Sequence[tuple[str, str]]],
+) -> dict[str, Any]:
+    """An open work as the list of them says it, but for its name."""
+    read = RecordRead()
+    record = app.record(goal, read=read)
     stopped = _stopped(record)
     if is_first_use(goal.declaration.kind):
         step = str(worded("goal.take.first_use"))
@@ -441,30 +490,49 @@ def _work(app: GoalRecords, goal: Goal, one: Entry) -> dict[str, Any]:
         name = step_word(stopped[0]["kind"], spoken())
         step = str(worded("goal.take.stopped")).format(name=name)
     else:
-        left = _left(app, goal, record, found, dict(_roads(app, goal)))
-        step = str(next((line for _, line in left), worded("goal.take.nothing_left")))
+        found = _research(app, goal, "EXTERNAL_AUTOMATION")
+        left = (line.said for line in _left(app, goal, record, found, waiting))
+        step = str(next(left, worded("goal.take.nothing_left")))
     return {
-        "id": short(str(goal.goal_id)),
+        "id": "",
         "asked": _asked(goal, one),
         "last_worked": _day(one.moved_us),
-        "app": (_worked_by(app.store.attributed(goal.goal_id)) or {}).get("app"),
+        "app": (_worked_by(read.entries) or {}).get("app"),
         "next_step": _cut(step, _LINE),
     }
 
 
-def _finished(app: GoalRecords, goal: Goal) -> dict[str, Any]:
-    """A goal that ended: what it came to and the next steps of it no later one has taken up."""
-    came = goal.submission
-    return {
-        "id": short(str(goal.goal_id)),
-        "asked": _asked(goal, None),
-        "ended": goal.recorded_at.astimezone().date().isoformat(),
-        "came_to": _cut(came.summary if came else goal.change_reason or goal.state, _LINE),
-        "open_steps": [
-            {"step": one["step"], "text": _cut(one["text"], _LINE)}
-            for one in goal_opening.open_steps(str(goal.goal_id), came)
-        ],
-    }
+def _finished(
+    goals: Sequence[Goal], name: Callable[[Goal], str]
+) -> tuple[list[dict[str, Any]], int]:
+    """Goals that ended, as many as have room, and how many have none: what each came to, then the
+    next steps no later one has taken up, as many as have room beside them all; the rest of a
+    goal's are counted (`steps_left_out`)."""
+    rows: list[dict[str, Any]] = []
+    steps = [goal_opening.open_steps(str(goal.goal_id), goal.submission) for goal in goals]
+    for goal, own in zip(goals, steps, strict=True):
+        came = goal.submission
+        row: dict[str, Any] = {
+            "id": name(goal),
+            "asked": _asked(goal, None),
+            "ended": goal.recorded_at.astimezone().date().isoformat(),
+            "came_to": _cut(came.summary if came else goal.change_reason or goal.state, _LINE),
+            "open_steps": [],
+            **({"steps_left_out": len(own)} if own else {}),
+        }
+        if rows and _size([*rows, row]) > ROOM:
+            break
+        rows.append(row)
+    for row, own in zip(rows, steps, strict=False):
+        for one in own:
+            row["open_steps"].append({"step": one["step"], "text": _cut(one["text"], _LINE)})
+            if _size(rows) > ROOM:
+                row["open_steps"].pop()
+                break
+            row["steps_left_out"] -= 1
+        if not row.get("steps_left_out", 1):
+            del row["steps_left_out"]
+    return rows, len(goals) - len(rows)
 
 
 def _asked(goal: Goal, one: Entry | None) -> str:
@@ -538,4 +606,16 @@ def _size(told: object) -> int:
     return len(json.dumps(told, ensure_ascii=False))
 
 
-__all__ = ["ROOM", "WORKS", "ended", "named", "offered", "stands", "unnamed", "which"]
+__all__ = [
+    "ROOM",
+    "WORKS",
+    "Line",
+    "RecordRead",
+    "ended",
+    "fitted",
+    "named",
+    "offered",
+    "stands",
+    "unnamed",
+    "which",
+]

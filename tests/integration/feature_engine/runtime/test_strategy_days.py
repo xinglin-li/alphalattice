@@ -37,6 +37,7 @@ from alphalattice.foundation.feature_engine.contracts import (
 )
 from alphalattice.foundation.feature_engine.runtime import strategy_days
 from alphalattice.foundation.feature_engine.runtime.past_rows import Builds, builds, sectors_at
+from alphalattice.foundation.feature_engine.runtime.prices_then import moved_since
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import export_days
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     StrategyDay,
@@ -271,6 +272,8 @@ def test_a_day_keeps_its_bytes_after_a_correction_and_a_later_day(updated: Lived
     assert later.table.sessions[-2:] == (FORMED, NEXT)
     told_then = dict(zip(seen.listings, seen.table.sectors, strict=True))
     assert industries(updated.workspace, FORMED, known_us=updated.before) == told_then
+    read_then = updated.workspace, FeatureCatalog.load(), updated.before, FORMED, FORMED
+    assert moved_since(*read_then) == (True, NEXT), "a company of the list was written again"
 
 
 @pytest.mark.proves("feature_engine.a_past_fit_is_given_what_its_day_knew")
@@ -590,12 +593,15 @@ def test_a_day_lived_through_is_known_at_its_own_moment(day, known, lived) -> No
 @pytest.mark.proves("feature_engine.a_build_counts_once_a_record_shows_it_done")
 def test_a_build_is_published_by_the_first_record_that_shows_it_done() -> None:
     """An update that ends at or after a build's start shows it done, and so does a panel begun
-    later, never one begun with it; a build that nothing shows done is published now."""
+    later, never one begun with it; a build that nothing shows done is published now. Asked of one
+    company and one catalog's factors, neither another company's builds nor other factors' count."""
     with duckdb.connect() as store:
         store.execute(
             "CREATE TABLE feature_materialization_receipt AS SELECT make_timestamp(us) AS"
             " observed_at, DATE '2026-07-01' AS range_start, DATE '2026-07-31' AS range_end,"
-            " 'COMPLETED' AS work_status FROM (VALUES (10), (10), (30), (50)) t(us)"
+            " 'COMPLETED' AS work_status, listing_id, catalog_hash FROM (VALUES (10, 'its own',"
+            " 'read'), (10, 'its own', 'read'), (30, 'another', 'read'), (50, 'its own', 'other'))"
+            " t(us, listing_id, catalog_hash)"
         )
         store.execute(
             "CREATE TABLE panel_materialization_receipt AS"
@@ -607,6 +613,8 @@ def test_a_build_is_published_by_the_first_record_that_shows_it_done() -> None:
             " SELECT make_timestamp(us) AS published_at FROM (VALUES (30), (40)) t(us)"
         )
         both = builds(store, 99)
+        own = builds(store, 99, of=("read", {"its own"}))
 
     assert dict(zip(*alone[:2], strict=True)) == {10: 20, 30: 99, 50: 99}
     assert dict(zip(*both[:2], strict=True)) == {10: 20, 30: 30, 50: 99}
+    assert dict(zip(*own[:2], strict=True)) == {10: 20}

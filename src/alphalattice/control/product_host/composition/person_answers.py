@@ -203,14 +203,13 @@ def waiting(host: _Host, caller: str) -> list[dict[str, Any]]:
     return list(rows.values())
 
 
-def asked_in(host: _Host, goal: str) -> list[dict[str, Any]]:
-    """The questions of a goal that still wait for the person, each as it was asked and by its own
-    id, for the session that took the goal to ask again."""
-    return [
-        offered_question(asked.request, asked.id, on_the_page=host.page_open())
-        for asked in _open(host)
-        if asked.goal == goal
-    ]
+def waiting_by_goal(host: _Host) -> dict[str, list[tuple[str, str]]]:
+    """The questions that still wait for the person, by the goal each was asked in: its id and its
+    words. A read of one gives it whole (`question_read`)."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    for asked in _open(host):
+        found.setdefault(str(asked.goal), []).append((asked.id, str(asked.request["words"])))
+    return found
 
 
 def _opens_a_first_use(asked: AskedQuestion) -> bool:
@@ -246,9 +245,10 @@ def question_read(
     """One question the reading agent's own session asked, with its answer once it has one by
     either road; to any other reader it is no question that waits.
 
-    With `wait_seconds` an open question's read waits for the answer that long, only while the
-    Workbench is open: without it the answer can come in the conversation alone, which the
-    waiting agent would hold up.
+    An open one is given whole, as it was asked, so a session that took its goal since can put it
+    to the person again. With `wait_seconds` an open question's read waits for the answer that
+    long, only while the Workbench is open: without it the answer can come in the conversation
+    alone, which the waiting agent would hold up.
     """
     asked_id = str(request.decision_id)
     decisions, reader = host.goals.store.decisions, REQUEST_PROVENANCE.get()
@@ -297,6 +297,11 @@ def question_read(
         "decisions": [{**_row(asked, caller), "waits_on": PERSON}],
         "counts": {"PERSON_QUESTION": 1},
         "workbench_open": shown,
+        **(
+            {"person_questions": [offered_question(asked.request, asked.id, on_the_page=shown)]}
+            if caller != "HUMAN" and not request.wait_seconds
+            else {}
+        ),
         "detail": worded("person_answer.waits" if shown else "person_answer.workbench_closed"),
     }
 

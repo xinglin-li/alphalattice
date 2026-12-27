@@ -307,8 +307,20 @@ class StrategyJudgeCommand:
         named = _JUDGES[file.kind.noun].named
         return StrategyJudgeCommand(self.host, {"trial": trial, "file": file.hash, **named})
 
-    def admit(self) -> CommandAdmission:
-        """Admit the entered try; one already admitted joins its Task."""
+    def under_way(self, trial: str, file: str) -> UUID | None:
+        """The Task that judges this try now; None where none does, as for one that stopped."""
+        for judge in _JUDGES.values():
+            own = StrategyJudgeCommand(self.host, {"trial": trial, "file": file, **judge.named})
+            envelope, _, plan = own._work()
+            found = self.session.task_control_registry.duplicate_admission(
+                input_envelope=envelope, plan=plan
+            )
+            if found is not None:
+                return found.record.task_id
+        return None
+
+    def _work(self) -> tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan]:
+        """What the entered try's Task is: its input, what it is for and its one step."""
         assert self.entered is not None
         judge = _judge_of(self.entered)
         envelope = TaskInputEnvelope.create(
@@ -330,6 +342,11 @@ class StrategyJudgeCommand:
                 ),
             ),
         )
+        return envelope, goal, plan
+
+    def admit(self) -> CommandAdmission:
+        """Admit the entered try; one already admitted joins its Task."""
+        envelope, goal, plan = self._work()
         admission = self.session.task_control_registry.admit(
             input_envelope=envelope, goal=goal, plan=plan, observed_at=self.clock()
         )
@@ -870,7 +887,8 @@ def _not_given(entry: FileEntry) -> dict[str, Any]:
 
 def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     """A goal's research from its question to its last try, or the workspace's loose tries for no
-    goal, as known at the request's known time; refused by name for a goal not held then."""
+    goal, as known at the request's known time; refused by name for a goal not held then. A try
+    being judged now names its Task (`judged_by`)."""
     request, operations = call.request, call.operations
     known = request.experience_known_at
     try:
@@ -882,6 +900,10 @@ def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         )
     except DataError as error:  # the read's own code, or the history unavailable
         return refused(public_failure(error, "experience.history_unavailable"))
+    for one in found["tries"] if known is None else ():
+        if "file" in one and one["state"] in {"registered", "running"}:
+            task = operations.judge_task.under_way(one["trial"], one["file"])
+            one |= {} if task is None else {"judged_by": str(task)}
     return found | {"known_at": known}
 
 

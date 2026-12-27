@@ -579,6 +579,7 @@ class _PortfolioOperationsCore:
             update_names=self._update_names,
             update_reviewed=self._update_reviewed,
             schedule=lambda: self.automation,
+            questions=self._goal_questions,
         )
         self.goal_ends = GoalEnds(self.goals.store)
         self.work_notes = WorkNotes(self, self.timers)
@@ -927,6 +928,13 @@ class _PortfolioOperationsCore:
         if self.updates is None:
             return frozenset()
         return frozenset(v for _, ids in self._portfolio_obligations().values() for v in ids)
+
+    def _goal_questions(self) -> dict[str, list[tuple[str, str]]]:
+        """What still waits for the person, by the goal it was asked in."""
+        from .person_answers import waiting_by_goal  # lazy: only a goal being gone on with
+
+        found: dict[str, list[tuple[str, str]]] = waiting_by_goal(cast(Any, self))
+        return found
 
     def _update_names(self, task_id: UUID) -> dict[str, Any]:
         """What an update's readback would name its review by, from the Task's record and the

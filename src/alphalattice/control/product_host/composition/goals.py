@@ -679,15 +679,18 @@ class GoalApplication:
         update_names: Callable[[UUID], dict[str, Any]] | None = None,
         update_reviewed: Callable[[UUID], UUID | None] = lambda _: None,
         schedule: Callable[[], DailySchedule | None] = lambda: None,
+        questions: Callable[[], Mapping[str, Sequence[tuple[str, str]]]] = dict,
         tryout: bool = False,
     ) -> None:
         """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`.
+        `questions` reads what still waits for the person, by the goal it was asked in.
         `update_names` reads what an update and its review are called, and proves neither;
         `update_reviewed` names the update a review's Task read."""
         self.store, self.clock, self.read = store, clock, read
         self.admitted_at, self.task_facts = admitted_at, task_facts
         self.workspace, self.preparation_completed = workspace, preparation_completed
         self.roads, self.update_names = roads, update_names
+        self.questions = questions
         self.update_reviewed = update_reviewed
         self.schedule = schedule
         self.tryout = tryout
@@ -2183,15 +2186,19 @@ class GoalApplication:
         whole_conversation: bool = False,
         head: Goal | None = None,
         versions: list[int] | None = None,
+        read: taking.RecordRead | None = None,
     ) -> dict[str, Any]:
         """The Host's facts; a waiter reads every message, never only the shown tail. Each
         Task's record version, and one for a successor that continued its stop, goes to
-        ``versions`` from the same read its row shows."""
+        ``versions`` from the same read its row shows, and the requests and the Tasks' facts
+        they were made from to ``read``."""
         journey = self._journey(goal.declaration.kind)
         recorded = (
             self.store.first_use_attributed if journey.keeps_earlier_work else self.store.attributed
         )
         entries = joined_members(recorded(goal.goal_id))
+        if read is not None:
+            read.entries = entries
         requests = [e for e in entries if "operation" in e]
         messages = conversation_entries(entries)
         assignments = assignment_records(entries, head or goal)
@@ -2200,6 +2207,8 @@ class GoalApplication:
         for task_id in dict.fromkeys(str(e["task_id"]) for e in requests if e.get("task_id")):
             facts = self.task_facts(UUID(task_id))
             if facts is not None:
+                if read is not None:
+                    read.facts[task_id] = facts
                 if isinstance(sealed := (*facts, None, None, None)[5], str):
                     work[UUID(task_id)] = sealed
                 if versions is not None:
