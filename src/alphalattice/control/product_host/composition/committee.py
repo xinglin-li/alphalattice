@@ -55,6 +55,7 @@ from alphalattice.control.product_host.composition.committee_materials import (
 from alphalattice.control.product_host.composition.committee_words import (
     ALIAS_RULE,
     BELOW_FINDING,
+    BY_ITS_FILE,
     COMPLETE_CRITERIA,
     COMPLETE_DATE,
     COMPLETE_FIRST_USE,
@@ -1027,7 +1028,9 @@ def operate(
         if code == "committee.not_open":
             return refused | _elsewhere(store, request, now)
         judged = error.floor if isinstance(error, _FloorRefused) else found
-        return refused | _corrected(judged, request, code.rpartition(":")[2], now)
+        return _by_its_file(
+            role, refused | _corrected(judged, request, code.rpartition(":")[2], now)
+        )
     with suppress(ValueError, OSError):  # a time box's reveal reaches the Team page on read
         file_floor()
     read = state(found, role, request.committee_seen or 0, now)
@@ -1054,12 +1057,29 @@ def operate(
         read |= step
     elif read["stage"] == "DEBATE" and _passed_turn(found, role):
         read |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
-    return {
-        "status": "COMMITTEE_FLOOR",
-        **floor_status(found, now),
-        **read,
-        "next_requests": offered,
+    answer = {"status": "COMMITTEE_FLOOR", **floor_status(found, now), **read}
+    return _by_its_file(role, answer | {"next_requests": offered})
+
+
+def _by_its_file(role: str | None, answer: dict[str, Any]) -> dict[str, Any]:
+    """The CRO's card runs its route's own commands alone (`MEMBER_COMMANDS`), and the command of a
+    message offered whole is another one, which its app would refuse. So its words hold it."""
+    offers = answer.get("next_requests") or {}
+    whole = {
+        name: {field: said for field, said in message.items() if said not in (None, [], {})}
+        for name, offer in offers.items()
+        if role == "CRO"
+        and (message := offer.get("committee_message") or {}).get("text")
+        and None not in (message.get("lines") or {}).values()
     }
+    if not whole:
+        return answer
+    words = [
+        BY_ITS_FILE.format(name=name, message=json.dumps(message, ensure_ascii=False))
+        for name, message in whole.items()
+    ]
+    left = {name: offer for name, offer in offers.items() if name not in whole}
+    return answer | {"detail": " ".join([answer["detail"], *words]), "next_requests": left}
 
 
 def _turn_offers(

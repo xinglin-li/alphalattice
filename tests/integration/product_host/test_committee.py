@@ -2121,7 +2121,10 @@ def test_a_floor_in_chinese_meets_no_refusal_an_english_one_would_not(
         file_floor=lambda: None,
     )
     assert refused["failure_code"] == "committee.message_refused:NUMBER"
-    fixed = refused["next_requests"]["corrected"]["committee_message"]
+    # What the floor corrected for the CRO stands in its words too, whole: it sends by its file.
+    assert "corrected" not in refused["next_requests"]
+    fixed = json.loads(re.search(r"write (\{.*\}) to your message file", refused["detail"])[1])
+    assert fixed["kind"] == aimed["kind"] and tuple(fixed["targets"]) == aimed["targets"]
     assert re.fullmatch(r"把H\d+减持一半、H\d+不动。", fixed["text"]), fixed
     challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=fixed["text"])
     _say(store, now, "RISK", "REPLY", reply_to=challenge, text="同意减持三分之一、其余一致。")
@@ -2218,7 +2221,16 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
     assert {r["next_action"] for r in turns.values()} == {"TAKE_YOUR_DISCUSSION_TURN"}
     with pytest.raises(ValueError, match=r"message_refused:TURN"):  # a pass names nothing
         _say(store, now, "CRO", "PASS", text="Nothing to add.", targets=("T1",))
-    offered = (turns[role]["next_requests"]["pass"] for role in ("ALPHA", "CRO"))
+    # The CRO's card runs its route's submit alone, so its words hold the message, and no offer.
+    assert "pass" not in turns["CRO"]["next_requests"]
+    said = json.dumps(turns["ALPHA"]["next_requests"]["pass"]["committee_message"])
+    assert (
+        f"write {said} to your message file, then run your route's submit" in turns["CRO"]["detail"]
+    )
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None and "message file" not in turns["ALPHA"]["detail"]
+    by_file = {"committee_role": "CRO", "committee_key": floor.key("CRO")}
+    offered = [turns["ALPHA"]["next_requests"]["pass"] | own for own in ({}, by_file)]
     done = [_follow(store, now, offer) for offer in offered]
     assert {d["next_action"] for d in done} == {"YOUR_TURN_IS_IN"}  # it returns: no second wait
     assert committee.addressed(_ask(store, now, "ALPHA"))
@@ -2721,7 +2733,9 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
     opened = cro_read()  # a wait leads with where the floor stands and whom it waits on (#5)
     assert (opened["floor_status"], opened["waiting_on"]) == ("OPEN", ["CRO", "PM"]), opened
     turn = opened["next_requests"]  # its turn, inside the window: speak or pass, alike
-    assert "pass" in turn and turn["challenge"]["committee_message"]["targets"] == ["H1"], turn
+    assert turn["challenge"]["committee_message"]["targets"] == ["H1"], turn
+    a_pass = turn["challenge"] | {"committee_message": {"kind": "PASS", "text": "Nothing to add."}}
+    assert json.dumps(a_pass["committee_message"]) in opened["detail"]
     # regression (the first daily, #12): the turn says when its window closes, and reads as a turn
     assert (
         opened["discussion_closes_at"] in opened["detail"]
@@ -2730,7 +2744,7 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
     )
     floor = committee.floor_of(store, TASK)
     assert floor is not None
-    pm = {**turn["pass"], "committee_role": "PM", "committee_key": floor.key("PM")}
+    pm = {**a_pass, "committee_role": "PM", "committee_key": floor.key("PM")}
     opener = RequestProvenance(session=floor.opened["session"][1])
     passed = committee.operate(
         store, Request(**pm), now[0], provenance=opener, dated=lambda: None, file_floor=lambda: None
@@ -2756,7 +2770,7 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
     assert "next_action" not in expired and "pass" not in expired["next_requests"], expired
     with pytest.raises(ValueError, match=r"message_refused:LATE"):  # its silence passed its turn
         _say(store, now, "CRO", "CHALLENGE", targets=("T1",))
-    late = Request(**turn["pass"])  # a late turn is refused in its own words, with its way on
+    late = Request(**a_pass)  # a late turn is refused in its own words, with its way on
     session = RequestProvenance(session="child-cro")
     refused = committee.operate(
         store, late, now[0], provenance=session, dated=lambda: None, file_floor=lambda: None

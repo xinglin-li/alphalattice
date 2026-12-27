@@ -109,6 +109,11 @@ TAKE_LATE_TURN: Final = (
     "your turn open."
 )
 """The open turn's words for a specialist whose stance missed its window."""
+BY_ITS_FILE: Final = (
+    "To send the offered `{name}`, write {message} to your message file, then run your route's "
+    "submit."
+)
+"""How a member whose card runs its route alone sends a message the floor offers whole."""
 RULE_OWED: Final = (
     "A challenge addressed to you stands unruled: send one offered ruling for each (ADOPT, REJECT "
     "or FOR_THE_PERSON), its words written, now. Inside the discussion window the debate settles "

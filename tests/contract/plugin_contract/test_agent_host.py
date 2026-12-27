@@ -191,10 +191,18 @@ def test_a_folder_set_up_for_an_app_holds_every_helper_in_its_form(
             assert {decided(*one) for one in theirs} == {"deny"}
             assert decided("external_directory", "D:/bundles/*") == "allow", "as the person left it"
             commands = CARD_COMMANDS.get(shipped.stem, ())
-            here = native_setup.join(list(native_setup.tool_command()), profile.shell)
+            programs = {True: launch[0].replace("\\", "/"), False: native_setup.tool_command()[0]}
+            printed = {True: bundle_command(launch), False: programs[False]}
             allowed = [
-                f"{bundle_command(launch) if words[0] in 'bc' else here} {words} *"
+                f"{program} {words} *"
                 for words in commands
+                for ours in [words[0] in "bc"]
+                for program in (
+                    printed[ours],
+                    f"& {printed[ours]}",
+                    f'& "{programs[ours]}"',
+                    f"& '{programs[ours]}'",
+                )
             ]
             assert [row for row in rows if row[2] == "allow"] == [
                 ("shell", place, "allow") for place in allowed

@@ -522,6 +522,17 @@ class HostProfile(DomainModel):
                 rows.append(row)
         return f"---\n{''.join(rows)}---\n{role}"
 
+    def _spellings(self, command: str) -> list[str]:
+        """One command as its bundle prints it and, in PowerShell, as an agent writes it too: by
+        the call sign, the program as printed or its whole path in quotes. An app that reads a
+        command's text from its first letter would refuse those."""
+        if self.shell != "powershell":
+            return [command]
+        folder, name, rest = command.rpartition(OUR_SERVER)
+        suffix, _, words = rest.partition(" ")
+        path = f"{folder}{name}{suffix}".replace("'", "")
+        return [command, f"& {command}", f'& "{path}" {words}', f"& '{path}' {words}"]
+
     def _permissions(self, given: list[tuple[str, str]]) -> Iterator[str]:
         """What a card takes from its helper, of which the last row that fits decides. A tool the
         card names gets no row, so the person's own rules for it and for each folder still hold;
@@ -532,7 +543,12 @@ class HostProfile(DomainModel):
         narrowed = {name for name, command in given if command}
         gone = [*self.role_withheld, *(set(own) - dict(given).keys() | narrowed)]
         rows = [("*_*", "?", "deny"), *((name, "*", "deny") for name in sorted(gone))]
-        rows += [(name, f"{command} *", "allow") for name, command in given if command]
+        rows += [
+            (name, f"{spelt} *", "allow")
+            for name, command in given
+            if command
+            for spelt in self._spellings(command)
+        ]
         for action, resource, effect in rows:
             names = f"action: {json.dumps(action)}, resource: {json.dumps(resource)}"
             yield f"  - {{{names}, effect: {effect}}}\n"
