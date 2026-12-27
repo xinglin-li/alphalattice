@@ -948,7 +948,7 @@ class _PortfolioOperationsCore:
     def day_done(
         self, task: TaskRecord, tasks: Iterable[TaskRecord] | None = None
     ) -> TaskRecord | None:
-        """The later update that published a dated one's own day, by the updates' owner."""
+        """The update that published a dated one's own day, by the updates' owner."""
         updates = self.research_updates
         return None if updates is None else updates.day_done(task, tasks)
 

@@ -927,6 +927,15 @@ def test_a_waiting_day_is_offered_next_wherever_a_host_stopped(
         with pytest.raises(OSError, match="stopped"):
             day.runs(ready)
     assert getattr(owner, name) == kept
+    if stopped == "at-the-list":  # one of a later day that blocked since, and holds no list
+        blocked = day._admitted(day.asked["later-day"])
+        tasks, state_now = day.registry.tasks, {"lifecycle": TaskLifecycle.BLOCKED}
+
+        def seen(task):
+            return task.model_copy(update=state_now) if task.task_id == blocked else task
+
+        monkeypatch.setattr(day.registry, "tasks", lambda: tuple(map(seen, tasks())))
+        day.data.holds_list = lambda _task: False
     again = day.planned()
     assert (again["target_session"], again["latest_session"]) == ("2026-09-30", "2026-10-01")
     if stopped == "after-the-admission":
@@ -1080,7 +1089,15 @@ def test_a_stopped_day_is_over_by_its_own_dates_publication_alone(tmp_path, monk
     monkeypatch.setattr(day.registry, "tasks", lambda: tuple(map(seen, tasks())))
     did = day.app.day_done(day.task())
     assert (did and did.task_id) == (beside if own else None)
+    # Whichever of the two was admitted first.
+    assert day.app.day_done(day.task(), reversed(day.registry.tasks())) == did
     assert day.task().lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    read = day.app.published_day(day.task())  # who ends it is whom its reader is led to
+    assert read.get("publication_task_id") == (str(beside) if own else None)
+    if own:
+        positions = read["next_requests"]["positions"]
+        assert positions["update_publication_hash"] == own[0].content_hash
+        assert day.app.did_instead(day.plan.content_hash) == (beside, positions)
     anew = day.app._ended_as_done("chosen-package", history)
     ended = day.task()
     named = [link.successor_task_id for link in day.registry.recovery_links(day.task_id)]
@@ -1114,8 +1131,7 @@ def test_an_earlier_releases_stopped_day_ends_with_the_next_plan(tmp_path, monke
     assert day.app.did_instead(day.plan.content_hash) == (None, {})  # nothing holds that date yet
     own = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "update_publication_hash": "that day's"}
     dated = {"publication_task_id": str(beside), "next_requests": {"positions": own}}
-    monkeypatch.setattr(day.app, "published_day", lambda _task: dated)
-    monkeypatch.setattr(day.app, "published_by", lambda *_: beside)
+    monkeypatch.setattr(day.app, "published_day", lambda *_: dated)
     assert day.app.did_instead(day.plan.content_hash) == ((beside, own) if done else (None, {}))
     if did == "a-new-books-day":  # which of the two books goes on is the person's to settle
         with pytest.raises(ValueError, match=r"binding_changed:decision_updates"):

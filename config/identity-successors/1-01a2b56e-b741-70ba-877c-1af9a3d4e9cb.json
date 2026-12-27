@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:11c989519b7be1e6c4689ee062da4ef2511dafe9b39b4e951e349b7d9fc7c786",
+   "successor": "blake3:07fcc7cc8cf7363645a1856ad23db44d6c0bd90ce3dd7468237d4c93950de579",
+   "change": "a day is read by the publication that ended it, a blocked update hides no day, and a day another update published is over whichever was admitted first",
+   "reason": "the reading of which update did a day: stored records and published books keep their values"
+  }
+ ]
+}

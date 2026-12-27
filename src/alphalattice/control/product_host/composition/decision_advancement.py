@@ -101,6 +101,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     does_its_work,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
+    GOES_ON,
     continued_by,
     stands_aside,
     task_facts,
@@ -1228,14 +1229,13 @@ class DecisionAdvancementApplication:
         beside: UUID | None,
         history: tuple[PortfolioUpdatePublication, ...],
     ) -> tuple[TaskRecord, date] | None:
-        """The day of the strategy that was written with the end of its Task, that no update has
-        taken since and that can still be done: a Host that stopped before it was planned again
-        owes it first."""
+        """The day of the strategy that was written with the end of its Task, that no update since
+        can go on to do (`GOES_ON`) and that can still be done: a Host that stopped before it was
+        planned again owes it first."""
         registry = self.session.task_control_registry
         tasks = registry.tasks()
         links = registry.recovery_links()
         followed = {link.source_task_id for link in links if link.successor_task_id} | {beside}
-        ended = {TaskLifecycle.CANCELLED, TaskLifecycle.SUCCEEDED}
         for link in links:
             request = link.admission_request
             if (
@@ -1248,7 +1248,10 @@ class DecisionAdvancementApplication:
             if (
                 task.lifecycle is TaskLifecycle.CANCELLED
                 and task.record_hash == link.source_record_hash
-                and all(t.lifecycle in ended for t in updates_since(task, tasks, self.one_history))
+                and not any(
+                    later.lifecycle in GOES_ON
+                    for later in updates_since(task, tasks, self.one_history)
+                )
                 and self.day_done(task, tasks) is None
                 and not self._passed(task, history)
             ):
@@ -1273,27 +1276,26 @@ class DecisionAdvancementApplication:
         *,
         ending: UUID | None = None,
     ) -> TaskRecord | None:
-        """The later update by which a dated one's day is over: its own date is published
-        (`published_by`), and by nothing else. A later session on the same history says only which
-        update may have done it, so the publications are read where there is one; `ending` is one
-        whose success is being written. The producer is named, or, where the date stood published
-        before, the first that went on from it. A record that cannot be read ends no day."""
+        """The update by which a dated one's day is over: the one that published its own date
+        (`published_day`), whichever of the two was admitted first, and by nothing else. The
+        publications are read only where an update that may have done it succeeded; `ending` is one
+        whose success is being written. A record that cannot be read ends no day."""
         since = tasks if tasks is not None else self.session.task_control_registry.tasks()
         succeeded = TaskLifecycle.SUCCEEDED
         may = [
             t
-            for t in updates_since(task, since, self.one_history)
-            if t.lifecycle is succeeded or t.task_id == ending
+            for t in since
+            if (t.lifecycle is succeeded or t.task_id == ending)
+            and t.task_id != task.task_id
+            and does_its_work(task.input, t.input, self.one_history)
         ]
         if not may:
             return None
         try:
-            producer = self.published_by(task, ending)
+            producer = self.published_day(task, ending).get("publication_task_id")
         except (OSError, LookupError, ValueError):
             return None
-        if producer is None:
-            return None
-        return next((t for t in may if t.task_id == producer), may[0])
+        return next((t for t in may if str(t.task_id) == producer), None)
 
     def days_done(self, ending: UUID, continued: Iterable[UUID]) -> tuple[UUID, ...]:
         """Which stopped days are over with the success of the update admitted to go on for them:
@@ -3099,20 +3101,13 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.source_changed_requires_new_plan")
         return cast(UUID, task.task_id)
 
-    def published_day(self, task: TaskRecord) -> dict[str, object]:
+    def published_day(self, task: TaskRecord, ending: UUID | None = None) -> dict[str, object]:
         """The Task and the publication of an update's own day, by its date (empty until it is
-        published), with the request that reads those positions and no later day's."""
+        published), with the request that reads those positions and no later day's: the one that
+        ends a stopped day is the one its reader is led to, positions decided on it or not."""
         plan = self._plan_of(task, current=False)
-        return self._published_positions(self.updates.history(plan.checkpoint_hash), plan.target)
-
-    def published_by(self, task: TaskRecord, ending: UUID | None) -> UUID | None:
-        """The Task that published an update's own date, positions decided on it or not."""
-        plan = self._plan_of(task, current=False)
-        made = (
-            self.publication_task(value.content_hash, ending)
-            for value in _of_day(self.updates.history(plan.checkpoint_hash), plan.target)
-        )
-        return next(filter(None, made), None)
+        values = _of_day(self.updates.history(plan.checkpoint_hash), plan.target)
+        return self._published(values, plan.target, ending)
 
     def overtaken_positions(self, task: TaskRecord) -> dict[str, object]:
         """The published positions that answer a stopped update's original date."""
@@ -3133,12 +3128,21 @@ class DecisionAdvancementApplication:
     def _published_positions(
         self, history: tuple[PortfolioUpdatePublication, ...], target: date
     ) -> dict[str, object]:
-        """An exact day and its producer, even when that Task published other days as well."""
-        for value in reversed(history):
-            if _formed_on(value) != target:
-                continue
+        """The positions decided on an exact day, and their producer."""
+        decided = tuple(v for v in reversed(history) if _formed_on(v) == target)
+        return self._published(decided, target)
+
+    def _published(
+        self,
+        values: tuple[PortfolioUpdatePublication, ...],
+        target: date,
+        ending: UUID | None = None,
+    ) -> dict[str, object]:
+        """The first of a day's publications a succeeded Task made, by its exact read, even when
+        that Task published other days as well."""
+        for value in values:
             proposal = value.pending_proposal
-            task = self.publication_task(value.content_hash)
+            task = self.publication_task(value.content_hash, ending)
             if task is not None:
                 words = str(worded("research_update.positions_already_published"))
                 return {

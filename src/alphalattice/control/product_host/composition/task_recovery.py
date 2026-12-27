@@ -663,7 +663,7 @@ def updates_since(
     return (t for t in later if does_its_work(task.input, t.input, one_history))
 
 
-_GOES_ON: Final = frozenset(
+GOES_ON: Final = frozenset(
     {
         TaskLifecycle.QUEUED,
         TaskLifecycle.RUNNING,
@@ -679,7 +679,7 @@ def stands_aside(task: TaskRecord, fact: TaskAttentionFact) -> bool:
     update, can still go on in its place. Where none can, it is its own recovery again."""
     if fact.resolution == "SUCCESSOR_SUCCEEDED":
         return True
-    return _owes_a_day(task) and fact.successor_lifecycle in _GOES_ON
+    return _owes_a_day(task) and fact.successor_lifecycle in GOES_ON
 
 
 def _owes_a_day(task: TaskRecord) -> bool:
@@ -713,7 +713,7 @@ def task_attention(
     unless another exact-version child succeeded or a resolved incident gives independent evidence.
     A blocked request may also be superseded by a later successful admission with
     its exact Task kind and ResearchPlan.plan_hash. A dated update, blocked or owed its recovery,
-    is over only by the later one its owner names once its own date is published (`day_done`),
+    is over only by the one its owner names once its own date is published (`day_done`),
     never by a link's success; of several links, the one due first that can still go on stands in
     its place. Any other changed plan stays distinct; it needs the owner's explicit recovery link.
     Successful unrelated Tasks are never considered. Ledger-rebuilt Tasks cannot resume and hold
@@ -749,7 +749,7 @@ def task_attention(
             (str(child.input.payload["plan"]["target"]), at): link
             for at, link in enumerate(current_links)
             if (child := successor_records.get(cast(UUID, link.successor_task_id)))
-            and child.lifecycle in _GOES_ON
+            and child.lifecycle in GOES_ON
         }
         current_links = [going[min(going)]] if going else current_links[-1:]
     pending_successor: TaskAttentionFact | None = None
@@ -1445,7 +1445,7 @@ __all__ = [
 
 
 type DayDone = Callable[[TaskRecord], TaskRecord | None]
-"""The later update that published a dated one's own day, as the updates' owner reads it."""
+"""The update that published a dated one's own day, as the updates' owner reads it."""
 
 
 def task_facts(

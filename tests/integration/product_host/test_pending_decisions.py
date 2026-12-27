@@ -754,12 +754,18 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(
     owner = {
         "replan_request": lambda *_: {"operation": "RESEARCH_UPDATE_PLAN"},
         "compatibility": lambda _self, task: compatibility(task.plan),
-        "readback": lambda *_, **__: {"task_id": str(stopped.task_id), "status": stopped.lifecycle},
+        "readback": lambda *_, **__: {
+            "task_id": str(stopped.task_id),
+            "status": stopped.lifecycle,
+            "failure_code": stopped.failure_code,
+        },
     }
     export = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "update_publication_hash": digest("day")}
     made: list[UUID] = []  # who published its own date
-    owner["published_by"] = lambda *_: next(iter(made), None)
-    owner["published_day"] = lambda *_: {"next_requests": {"positions": export}} if made else {}
+    own_day = {"next_requests": {"positions": export}}
+    owner["published_day"] = lambda *_: (
+        own_day | {"publication_task_id": str(made[0])} if made else {}
+    )
     for name, answer in owner.items():
         monkeypatch.setattr(DecisionAdvancementApplication, name, answer)
 
@@ -839,6 +845,27 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(
     assert task_facts(registry, stopped.task_id, operations.day_done)[3] == did.task_id
     now_reads = registry.task(stopped.task_id)
     assert now_reads.lifecycle is TaskLifecycle.CANCELLED if named else now_reads == stopped
+
+    # One asked for after that day's own update, which found the day published, stops over at once.
+    late, code = admitted("2026-12-22T"), "research_update.parent_advanced"
+    said = {"detail": "That day is published.", "next_action": "READ_PUBLISHED_POSITIONS"}
+    monkeypatch.setattr(
+        DecisionAdvancementApplication,
+        "overtaken_positions",
+        lambda *_: own_day | said | {"publication_task_id": str(did.task_id)},
+    )
+    stop = {"expected_task_hash": late.record_hash, "failure_code": code, "observed_at": now}
+    late = registry.refuse_start(task_id=late.task_id, **stop)
+    stopped, recover = late, replace(recover, task_id=late.task_id)
+    assert late.lifecycle is TaskLifecycle.BLOCKED and standing() == (False,) * 4
+    day = operations.execute(replace(recover, operation="RESEARCH_UPDATE_READBACK"))
+    for read in (day, operations.status(late.task_id), operations.execute(recover)):
+        assert read["next_requests"] == led and read["detail"] == said["detail"]
+        assert read["next_action"] == said["next_action"]
+    view = operations.recovery_view(late.task_id)
+    assert not any(a["available"] for a in view["actions"]) and view["next_requests"] == led
+    assert operations.status(late.task_id)["cancel_available"] is False
+    assert task_facts(registry, late.task_id, operations.day_done)[3] == did.task_id  # as its goal
 
 
 def test_a_rebuilt_ledger_task_holds_no_decision_and_keeps_its_stopped_record() -> None:

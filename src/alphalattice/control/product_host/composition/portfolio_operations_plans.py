@@ -474,6 +474,9 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 **cast(dict[str, Any], body.get("next_requests") or {}),
                 **positions,
             }
+            said = self.research_updates.overtaken_positions(task)
+            if "publication_task_id" in said:  # it stopped because that day stood published
+                body.update({k: said[k] for k in ("detail", "next_action") if k in body})
 
     def _advancement_readback(
         self, task_id: UUID, *, publication_hash: str | None = None

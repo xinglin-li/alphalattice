@@ -132,16 +132,10 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "updates are read for the one that did the work",
     (
         "control/product_host/composition/task_recovery.py",
-        "_GOES_ON",
+        "GOES_ON",
         "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
     ): "a stopped day is not started beside an update that can still do it; one blocked or "
     "cancelled cannot, and hides no other",
-    (
-        "control/product_host/composition/decision_advancement.py",
-        "DecisionAdvancementApplication._day_to_plan_again.ended",
-        "CANCELLED,SUCCEEDED",
-    ): "a day written to be planned again waits for no ended update; whether a succeeded one "
-    "published it is asked of its publications",
     (
         "control/product_host/composition/task_supervision.py",
         "TaskSupervisor.attention.doer.stopped",

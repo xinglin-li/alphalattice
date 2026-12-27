@@ -1046,7 +1046,7 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
     )
     data = SimpleNamespace(transition_owner=lambda: None, restored=lambda _cycle_owner: {})
     owner = DecisionAdvancementApplication(updates, data)
-    owner.publication_task = lambda value: winner if value == exact.content_hash else None
+    owner.publication_task = lambda value, _: winner if value == exact.content_hash else None
     operations = SimpleNamespace(
         service=True,
         research_updates=owner,
@@ -1097,7 +1097,7 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
     assert owner.published_day(stopped)["next_requests"] == answer["next_requests"]
 
     owner.updates.history = lambda _checkpoint: (later,)
-    owner.publication_task = lambda _value: winner
+    owner.publication_task = lambda *_: winner
     owner._plan_of = lambda _task, *, current: SimpleNamespace(
         checkpoint_hash=fixture_digest("running book"), target=trade
     )
