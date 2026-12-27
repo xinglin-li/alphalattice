@@ -8,9 +8,8 @@ the existing advancement store until the Portfolio branch is ready to expose.
 
 from __future__ import annotations
 
-import itertools
 import math
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -101,6 +100,12 @@ from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA,
     does_its_work,
 )
+from alphalattice.control.product_host.composition.task_recovery import (
+    continued_by,
+    stands_aside,
+    task_facts,
+    updates_since,
+)
 from alphalattice.control.product_host.maintenance.data_update import (
     _STAGES as DATA_STAGES,
 )
@@ -131,6 +136,10 @@ from alphalattice.control.task_control.contracts import (
     WorkItemDefinition,
     WorkItemLifecycle,
     failure_code_from,
+)
+from alphalattice.control.task_control.registry import (
+    TaskTransitionRejected,
+    TaskVersionStale,
 )
 from alphalattice.control.task_control.runner import (
     StageDisposition,
@@ -258,6 +267,23 @@ def start_refusal(task: TaskRecord, error: ValueError) -> ValueError:
     if task.lifecycle is TaskLifecycle.QUEUED and str(error) in START_REFUSALS:
         refused = TaskStartRefused(str(error))
     return refused
+
+
+def _formed_on(value: PortfolioUpdatePublication) -> date:
+    """The session a publication's newest positions were decided on."""
+    proposal = value.pending_proposal
+    return (value.book if proposal is None else proposal).schedule.formation_session
+
+
+def _of_day(
+    history: tuple[PortfolioUpdatePublication, ...], day: date
+) -> tuple[PortfolioUpdatePublication, ...]:
+    """The publications of one exact day, the newest first: those whose positions were decided on
+    it, or, for a day that only settled what an earlier one decided, its own."""
+    newest = tuple(reversed(history))
+    return tuple(v for v in newest if _formed_on(v) == day) or tuple(
+        v for v in newest if v.observed_through == day
+    )
 
 
 def latest_per_recipe(
@@ -489,16 +515,9 @@ def _work_asked(asked: TaskInputEnvelope) -> dict[str, object]:
     return {**plan, "data_plan": {**data, "request": request | asking} | asking} | asking
 
 
-def _done_since(
-    task: TaskRecord, tasks: Iterable[TaskRecord], *, stands: Container[TaskLifecycle]
-) -> TaskRecord | None:
-    """The first update admitted after a stopped or cancelled one that does its day and stands in
-    one of these states; `tasks` in their admission order."""
-    later = itertools.dropwhile(lambda t: t.task_id != task.task_id, tasks)
-    next(later, None)
-    return next(
-        (t for t in later if t.lifecycle in stands and does_its_work(task.input, t.input)), None
-    )
+def _run_request(plan_hash: str) -> dict[str, object]:
+    """The request that runs a sealed update plan."""
+    return {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": plan_hash}
 
 
 def _blocked_by(result: StageExecutionResult) -> _DataStopped:
@@ -643,7 +662,6 @@ class DecisionAdvancementApplication:
         *,
         selected_sizing: SelectedDailySizing | None = None,
         file_days: StrategyFileDays | None = None,
-        cancel: Callable[..., dict[str, object]] | None = None,
     ) -> None:
         """Compose decision, data, scoring and calibration owners for durable QA updates.
 
@@ -655,11 +673,9 @@ class DecisionAdvancementApplication:
             data: Workspace data transition owner.
             selected_sizing: Composed owner for installed selected Portfolio books.
             file_days: Composed owner that asks a running strategy file for its days.
-            cancel: The Host's own cancel, by which a plan ends a waiting day it takes the place of.
         """
         self.updates, self.data = updates, data
         self.selected_sizing, self.file_days = selected_sizing, file_days
-        self.cancel = cancel
         self.calibration, self.scoring = updates.calibration, updates.calibration.scoring
         self.session, self.clock = updates.session, updates.clock
         self.ledger = AdvancementLedgerStore(self.session.workspace / "runtime" / "artifacts")
@@ -851,7 +867,10 @@ class DecisionAdvancementApplication:
             held[0] = held[0].recheck()
         return held[0].source_identity
 
-    def _plan(self, package_id: str, target: date | None) -> dict[str, object]:
+    def _plan(
+        self, package_id: str, target: date | None, *, beside: UUID | None = None
+    ) -> dict[str, object]:
+        """Plan the strategy's day, `beside` the Task whose own day it plans again."""
         checkpoint = self.updates.running(package_id)
         latest = latest_settled_us_session(self.clock())
         undated = target is None
@@ -867,6 +886,7 @@ class DecisionAdvancementApplication:
             for task in reversed(self.session.task_control_registry.tasks())
             if task.input.input_schema_id == SCHEMA
             and task.lifecycle is not TaskLifecycle.CANCELLED
+            and task.task_id != beside
         ]
         for task in tasks:
             if task.lifecycle is not TaskLifecycle.SUCCEEDED:
@@ -893,13 +913,18 @@ class DecisionAdvancementApplication:
                 "failure_code": "research_update.target_before_publication",
                 **way,
             }
-        if (over := self._ended_as_done(package_id)) is not None:
+        if (over := self._ended_as_done(package_id, history)) is not None:
             return {**self._plan(package_id, None if undated else target), **over}
         owned = self._in_flight(tasks, package_id)
         if owned is not None:
             if undated and str(owned.get("target_session", latest)) < latest.isoformat():
                 owned["latest_session"] = latest.isoformat()
             return owned
+        if (again := self._day_to_plan_again(package_id, beside, history)) and (
+            undated or again[1] == target
+        ):
+            planned = self._in_place_of(again[0], package_id, again[1])
+            return planned | ({"latest_session": latest.isoformat()} if again[1] < latest else {})
         if earlier:
             raise ValueError("research_update.target_before_publication")
         pending = None if previous is None else previous.pending_proposal
@@ -1141,7 +1166,11 @@ class DecisionAdvancementApplication:
                     except ValueError as error:
                         if str(error) not in START_REFUSALS:
                             raise
-                        if (anew := self._planned_anew(prior, task)) is None:
+                        try:
+                            anew = self._planned_anew(prior, task)
+                        except TaskVersionStale:  # it started, or ended, since it was read
+                            anew = None
+                        if anew is None:
                             raise
                         return anew
                     owner = {"task_id": str(task.task_id), "lifecycle": task.lifecycle.value}
@@ -1151,62 +1180,183 @@ class DecisionAdvancementApplication:
     def _planned_anew(
         self, plan: DecisionAdvancementPlan, task: TaskRecord
     ) -> dict[str, object] | None:
-        """End a waiting day whose binding only other work has moved, as a person's cancel does, and
-        plan the same day again: what it kept is taken by content, and the stock list it bound is
-        given back first. The answer names the Task it ended; None while that Task still runs.
+        """Plan again the day of a waiting Task whose binding only other work has moved: what it
+        kept is taken by content. The Task waits on until the new plan is run, whose admission
+        ends it; one that bound the stock list ends first, its day written with its end. None
+        while that Task still runs.
 
         Raises:
             ValueError: The strategy's own row moved, by its name: whether that day is still
                 wanted is for whoever moved it.
         """
-        if self.cancel is None or task.lifecycle is TaskLifecycle.RUNNING:
+        if task.lifecycle is TaskLifecycle.RUNNING:
             return None
         if (row := self._own_row_moved(plan)) is not None:
             raise ValueError(f"research_update.binding_changed:{row}")
-        if (ended := self._ended(task)) is None:
-            return None
-        return {**self._plan(plan.package_id, plan.target), **ended}
+        given: dict[str, object] = {}
+        if self.data.bound_the_list(task, self._cycle_owner):
+            task = self.session.task_control_registry.end_waiting(
+                task, next_request=self.replan_request(task), observed_at=self.clock()
+            )
+            given = self._list_given_back()
+        return {**self._in_place_of(task, plan.package_id, plan.target), **given}
 
-    def _ended(self, task: TaskRecord) -> dict[str, object] | None:
-        """End a waiting Task by the Host's own cancel, the stock list it bound given back: that
-        list and the Task's name, for the plan's answer; None where something holds it still."""
-        if self.cancel is None:
-            return None
-        ended = self.cancel(task.task_id, expected_task_hash=task.record_hash)
-        registry = self.session.task_control_registry
-        if registry.task(task.task_id).lifecycle is not TaskLifecycle.CANCELLED:
-            return None  # its worker, or another request, holds it still
-        given = {k: v for k, v in ended.items() if k == "restored_membership"}
-        given |= self.data.restored(self._cycle_owner)
+    def _in_place_of(self, task: TaskRecord, package_id: str, day: date) -> dict[str, object]:
+        """Plan a day again and write on the Task it waited in which plan is made in its place, so
+        that plan's admission, and no other, ends and names it (`admit`)."""
+        body = self._plan(package_id, day, beside=task.task_id)
+        if (planned := body.get("update_plan_hash")) is None:
+            return body
+        self.session.task_control_registry.record_recovery_link(
+            source_task_id=task.task_id,
+            source_record_hash=task.record_hash,
+            admission_request=_run_request(str(planned)),
+            observed_at=self.clock(),
+        )
+        return {**body, "replaces_task_id": str(task.task_id)}
+
+    def _list_given_back(self) -> dict[str, object]:
+        """The stock list an ended Task had bound, given back, for the plan's answer."""
+        given = self.data.restored(self._cycle_owner)
         if held := _REQUEST_SOURCE.get():
             held.clear()  # read before the list was given back
-        return {**given, "ended_task_id": str(task.task_id)}
+        return given
 
-    def done_since(self, task: TaskRecord) -> UUID | None:
-        """The update that published a stopped one's day since: nothing starts that one again."""
-        if task.lifecycle is not TaskLifecycle.RECOVERY_REQUIRED:
-            return None
-        tasks = self.session.task_control_registry.tasks()
-        done = _done_since(task, tasks, stands={TaskLifecycle.SUCCEEDED})
-        return None if done is None else done.task_id
-
-    def did_instead(self, identity: str) -> UUID | None:
-        """The update that published the day of the plan's own stopped Task since, if any did."""
-        stopped = self._stopped(task_contract(self.prepare(identity))[0])
-        return None if stopped is None else self.done_since(stopped)
-
-    def _ended_as_done(self, package_id: str) -> dict[str, object] | None:
-        """End a stopped update of the strategy whose day another has published since, which would
-        hold every later day, and name that other in it."""
-        for task in self.session.task_control_registry.tasks():
+    def _day_to_plan_again(
+        self,
+        package_id: str,
+        beside: UUID | None,
+        history: tuple[PortfolioUpdatePublication, ...],
+    ) -> tuple[TaskRecord, date] | None:
+        """The day of the strategy that was written with the end of its Task, that no update has
+        taken since and that can still be done: a Host that stopped before it was planned again
+        owes it first."""
+        registry = self.session.task_control_registry
+        tasks = registry.tasks()
+        links = registry.recovery_links()
+        followed = {link.source_task_id for link in links if link.successor_task_id} | {beside}
+        ended = {TaskLifecycle.CANCELLED, TaskLifecycle.SUCCEEDED}
+        for link in links:
+            request = link.admission_request
             if (
-                task.input.input_schema_id == SCHEMA
-                and task.input.payload["plan"]["package_id"] == package_id
-                and self.done_since(task) is not None
-                and (ended := self._ended(task)) is not None
+                request.get("operation") != "RESEARCH_UPDATE_PLAN"
+                or request.get("strategy_package_id") != package_id
+                or link.source_task_id in followed
             ):
-                self._name_the_ended()
-                return ended
+                continue
+            task = registry.task(link.source_task_id)
+            if (
+                task.lifecycle is TaskLifecycle.CANCELLED
+                and task.record_hash == link.source_record_hash
+                and all(t.lifecycle in ended for t in updates_since(task, tasks, self.one_history))
+                and self.day_done(task, tasks) is None
+                and not self._passed(task, history)
+            ):
+                return task, self._plan_of(task, current=False).target
+        return None
+
+    def one_history(self, checkpoint: str, other: str) -> bool:
+        """Whether two of a strategy's checkpoints go on one history of decisions, as a renewed
+        book's do and one started anew does not. One that cannot be read is another history."""
+        if checkpoint == other:
+            return True
+        try:
+            first, second = map(self.updates.store.load_running_book, (checkpoint, other))
+        except (OSError, ValueError):
+            return False
+        return bool(first.history_hash == second.history_hash)
+
+    def day_done(
+        self,
+        task: TaskRecord,
+        tasks: Iterable[TaskRecord] | None = None,
+        *,
+        ending: UUID | None = None,
+    ) -> TaskRecord | None:
+        """The later update by which a dated one's day is over: its own date is published
+        (`published_by`), and by nothing else. A later session on the same history says only which
+        update may have done it, so the publications are read where there is one; `ending` is one
+        whose success is being written. The producer is named, or, where the date stood published
+        before, the first that went on from it. A record that cannot be read ends no day."""
+        since = tasks if tasks is not None else self.session.task_control_registry.tasks()
+        succeeded = TaskLifecycle.SUCCEEDED
+        may = [
+            t
+            for t in updates_since(task, since, self.one_history)
+            if t.lifecycle is succeeded or t.task_id == ending
+        ]
+        if not may:
+            return None
+        try:
+            producer = self.published_by(task, ending)
+        except (OSError, LookupError, ValueError):
+            return None
+        if producer is None:
+            return None
+        return next((t for t in may if t.task_id == producer), may[0])
+
+    def days_done(self, ending: UUID, continued: Iterable[UUID]) -> tuple[UUID, ...]:
+        """Which stopped days are over with the success of the update admitted to go on for them:
+        one read of the publications for each."""
+        task = self.session.task_control_registry.task
+        return tuple(t for t in continued if self.day_done(task(t), ending=ending) is not None)
+
+    def _passed(self, task: TaskRecord, history: tuple[PortfolioUpdatePublication, ...]) -> bool:
+        """Whether an update's day can no longer be done: this history, its own, went on past it,
+        and no publication holds it."""
+        plan = self._plan_of(task, current=False)
+        if not history or history[-1].observed_through <= plan.target:
+            return False
+        its = self.updates.store.load_running_book(plan.checkpoint_hash).history_hash
+        return its == history[-1].checkpoint_hash and not _of_day(history, plan.target)
+
+    def did_instead(self, identity: str) -> tuple[UUID | None, dict[str, object]]:
+        """The update that published the day of the plan's own Task in its place, if any did, and
+        the request that reads that day's positions: its producer by that exact publication."""
+        registry = self.session.task_control_registry
+        envelope = task_contract(self.prepare(identity))[0]
+        own = next((t for t in reversed(registry.tasks()) if t.input == envelope), None)
+        if own is None:
+            return None, {}
+        facts = task_facts(registry, own.task_id, self.day_done)
+        if facts is None or facts[3] is None:
+            return None, {}
+        published = self.published_day(own)
+        if "publication_task_id" not in published:
+            return None, {}
+        ways = cast("dict[str, dict[str, object]]", published["next_requests"])
+        return UUID(str(published["publication_task_id"])), ways["positions"]
+
+    def _ended_as_done(
+        self, package_id: str, history: tuple[PortfolioUpdatePublication, ...]
+    ) -> dict[str, object] | None:
+        """End a stopped update of the strategy that would hold every later day for nothing: one
+        whose day another has published since, naming that other in it, or one whose day has
+        passed, by the code that says so (`overtaken_positions`)."""
+        registry = self.session.task_control_registry
+        for task in registry.tasks():
+            if (
+                task.input.input_schema_id != SCHEMA
+                or task.input.payload["plan"]["package_id"] != package_id
+                or task.lifecycle is not TaskLifecycle.RECOVERY_REQUIRED
+            ):
+                continue
+            if (done := self.day_done(task)) is not None:
+                registry.end_waiting(
+                    task,
+                    next_request=_run_request(done.input.payload["plan"]["content_hash"]),
+                    successor_task_id=done.task_id,
+                    observed_at=self.clock(),
+                )
+                return {**self._list_given_back(), "replaces_task_id": str(task.task_id)}
+            if self._passed(task, history):
+                registry.end_waiting(
+                    task,
+                    next_request=None,
+                    observed_at=self.clock(),
+                    failure_code="research_update.parent_advanced",
+                )
+                return self._list_given_back()
         return None
 
     def _own_row_moved(self, plan: DecisionAdvancementPlan) -> str | None:
@@ -1390,6 +1540,8 @@ class DecisionAdvancementApplication:
         confirmed = self._confirmed.pop(plan.content_hash, None)
         if duplicate is not None and duplicate.record.lifecycle is not TaskLifecycle.DEFERRED:
             active = duplicate.record
+            if (beside := self._in_its_place(active)) is not None:
+                return CommandAdmission(beside.task_id, beside.lifecycle.value, joined=True)
             # The stopped Task `resuming` confirmed, at the version it confirmed: resumed as that
             # Task's confirmed recovery. Any other stopped Task waits for its own recovery.
             resumes = active.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and confirmed == (
@@ -1410,12 +1562,6 @@ class DecisionAdvancementApplication:
                 and task.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING)
                 and _work_asked(task.input) == asked
             )
-
-        def repeated(task: TaskRecord) -> bool:
-            """One under way, which is joined; or one owed its recovery whose day this one does,
-            which ends in the transaction that admits this one."""
-            owed = task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
-            return underway(task) or (owed and does_its_work(task.input, envelope))
 
         # Read before the plan's freshness: the one under way may already have moved the data.
         if duplicate is None and (first := next(filter(underway, registry.tasks()), None)):
@@ -1449,44 +1595,49 @@ class DecisionAdvancementApplication:
             != plan.data_plan.before
         ):
             raise ValueError("research_update.source_changed_before_admission")
-        admitted = registry.admit(
-            input_envelope=envelope,
-            goal=goal,
-            plan=workflow,
-            observed_at=self.clock(),
-            same_work=repeated,
-            supersede_owed=True,
+        run = _run_request(plan.content_hash)
+        replaces = tuple(
+            task
+            for link in registry.recovery_links()
+            if link.successor_task_id is None and link.admission_request == run
+            if (task := registry.task(link.source_task_id)).record_hash == link.source_record_hash
+            and task.lifecycle not in (TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED)
         )
+        # A stopped one holds work: its recovery stands until its day is published.
+        stopped = tuple(
+            task
+            for task in registry.tasks()
+            if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            and does_its_work(task.input, envelope, self.one_history)
+        )
+        try:
+            admitted = registry.admit(
+                input_envelope=envelope,
+                goal=goal,
+                plan=workflow,
+                observed_at=self.clock(),
+                same_work=underway,
+                replaces=replaces,
+                continues=stopped,
+                admission_request=run,
+            )
+        except TaskTransitionRejected as error:  # the Task it goes on for has just started
+            raise ValueError("research_update.source_changed_before_admission") from error
         task = admitted.record
-        if not admitted.duplicate_active:
-            self._name_the_ended()
         return CommandAdmission(
             task.task_id, task.lifecycle.value, joined=admitted.duplicate_active
         )
 
-    def _name_the_ended(self) -> None:
-        """Name in each cancelled update that names none the first one admitted after it that does
-        its day, so whoever waits on that Task is led there (`task_recovery.task_attention`)."""
+    def _in_its_place(self, stopped: TaskRecord) -> TaskRecord | None:
+        """The update that has done a stopped one's day or can still do it, beside which nothing
+        starts that one; none where none can go on."""
+        if stopped.lifecycle is not TaskLifecycle.RECOVERY_REQUIRED:
+            return None
         registry = self.session.task_control_registry
-        tasks = [task for task in registry.tasks() if task.input.input_schema_id == SCHEMA]
-        ended = [task for task in tasks if task.lifecycle is TaskLifecycle.CANCELLED]
-        links = registry.recovery_links() if ended else ()
-        named = {v.source_task_id for v in links if v.successor_task_id}
-        stands = frozenset(TaskLifecycle) - {TaskLifecycle.CANCELLED}
-        for task in ended:
-            successor = None if task.task_id in named else _done_since(task, tasks, stands=stands)
-            if successor is None:
-                continue
-            plan_hash = successor.input.payload["plan"]["content_hash"]
-            run = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": plan_hash}
-            for led_to in (None, successor.task_id):
-                registry.record_recovery_link(
-                    source_task_id=task.task_id,
-                    source_record_hash=task.record_hash,
-                    admission_request=run,
-                    successor_task_id=led_to,
-                    observed_at=self.clock(),
-                )
+        fact = continued_by(registry, stopped, self.day_done)
+        if not stands_aside(stopped, fact):
+            return None
+        return cast(TaskRecord, registry.task(UUID(str(fact.successor_task_id))))
 
     def resuming(self, identity: str) -> DecisionAdvancementPlan:
         """The plan a run names, resuming its stopped Task on its own move's checkpoint once due.
@@ -1497,6 +1648,8 @@ class DecisionAdvancementApplication:
         """
         plan = self.prepare(identity)
         stopped = self._stopped(task_contract(plan)[0])
+        if stopped is not None and self._in_its_place(stopped) is not None:
+            return plan  # its admission joins that one, and nothing here is confirmed
         if stopped is not None and stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
             registry = self.session.task_control_registry
             if not registry.may_start(stopped.task_id):
@@ -2946,6 +3099,21 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.source_changed_requires_new_plan")
         return cast(UUID, task.task_id)
 
+    def published_day(self, task: TaskRecord) -> dict[str, object]:
+        """The Task and the publication of an update's own day, by its date (empty until it is
+        published), with the request that reads those positions and no later day's."""
+        plan = self._plan_of(task, current=False)
+        return self._published_positions(self.updates.history(plan.checkpoint_hash), plan.target)
+
+    def published_by(self, task: TaskRecord, ending: UUID | None) -> UUID | None:
+        """The Task that published an update's own date, positions decided on it or not."""
+        plan = self._plan_of(task, current=False)
+        made = (
+            self.publication_task(value.content_hash, ending)
+            for value in _of_day(self.updates.history(plan.checkpoint_hash), plan.target)
+        )
+        return next(filter(None, made), None)
+
     def overtaken_positions(self, task: TaskRecord) -> dict[str, object]:
         """The published positions that answer a stopped update's original date."""
         if (
@@ -2967,10 +3135,9 @@ class DecisionAdvancementApplication:
     ) -> dict[str, object]:
         """An exact day and its producer, even when that Task published other days as well."""
         for value in reversed(history):
-            proposal = value.pending_proposal
-            schedule = proposal.schedule if proposal is not None else value.book.schedule
-            if schedule.formation_session != target:
+            if _formed_on(value) != target:
                 continue
+            proposal = value.pending_proposal
             task = self.publication_task(value.content_hash)
             if task is not None:
                 words = str(worded("research_update.positions_already_published"))
@@ -2992,11 +3159,12 @@ class DecisionAdvancementApplication:
                 }
         return {}
 
-    def publication_task(self, publication_hash: str) -> UUID | None:
+    def publication_task(self, publication_hash: str, ending: UUID | None = None) -> UUID | None:
         """Find one succeeded advancement task that produced an exact publication.
 
         Args:
             publication_hash: Exact retained update publication identity.
+            ending: A Task whose success is being written, which counts as succeeded.
 
         Returns:
             Unique matching task identity, or None.
@@ -3008,7 +3176,7 @@ class DecisionAdvancementApplication:
             t.task_id
             for t in self.session.task_control_registry.tasks()
             if t.input.input_schema_id == SCHEMA
-            and t.lifecycle is TaskLifecycle.SUCCEEDED
+            and (t.lifecycle is TaskLifecycle.SUCCEEDED or t.task_id == ending)
             and publication_hash in self._need(self._plan_of(t, current=False), STAGES[5]).products
         ]
         if len(matches) > 1:

@@ -148,7 +148,7 @@ def execute(
                     )
                 assert request.update_plan_hash is not None
                 updates = operations.research_updates
-                did = updates.did_instead(request.update_plan_hash)
+                did, its_day = updates.did_instead(request.update_plan_hash)
                 asked = None if did else updates.resuming(request.update_plan_hash)
                 reused_task = did if asked is None else updates.reusable(asked)
                 if asked is None or reused_task is not None:
@@ -157,7 +157,8 @@ def execute(
                         "task_id": None,
                         "publication_task_id": str(reused_task),
                         "next_requests": {
-                            "read": {
+                            "read": its_day
+                            or {
                                 "operation": "RESEARCH_UPDATE_READBACK",
                                 "task_id": str(reused_task),
                             }

@@ -337,8 +337,12 @@ def evidence_reuse_findings(
 
 
 def published_update(answer: dict[str, Any]) -> tuple[str, bool] | None:
-    """The Task whose positions an update's answer says are published, and if it reused them."""
+    """The Task whose positions an update's answer says are published, and if it reused them: its
+    own, or the one a stopped update names, where the workspace's own daily published them first."""
     update = answer.get("data") or {}
+    if update.get("next_action") == "READ_PUBLISHED_POSITIONS":
+        named = (update.get("next_requests") or {}).get("positions") or {}
+        return (named["update_task_id"], True) if named.get("update_task_id") else None
     if answer.get("operation") == "RESEARCH_UPDATE_RUN" and update.get("status") == "REUSED_EXACT":
         held = update.get("publication_task_id")
         return (update.get("task_id") or held, True) if held else None

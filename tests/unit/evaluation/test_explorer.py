@@ -7,7 +7,13 @@ from types import SimpleNamespace
 import pytest
 
 from alphalattice.interface.local_application.request_offers import offered_requests
-from devtools.evaluation.explorer import Explorer, mutations, offers, positions_read
+from devtools.evaluation.explorer import (
+    Explorer,
+    mutations,
+    offers,
+    positions_read,
+    published_update,
+)
 
 TEST_SOURCE = "src/devtools/evaluation/explorer.py"
 NO_WAY = "refusal has no filled way back"
@@ -57,6 +63,22 @@ def test_a_walk_to_a_days_positions_ends_where_it_has_read_them(tmp_path) -> Non
     shown = ["research-update", "show"]
     assert walk.explore([shown])[0]["passed"] and sent == [shown]
     assert not positions_read(answer | {"status": "RECOVERY_REQUIRED"})
+
+
+@pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")
+def test_a_day_is_published_by_its_own_update_or_by_the_one_a_stop_names() -> None:
+    """The workspace's own daily may publish the day a person asked for first: the asked update
+    stops, names whose positions stand, and the walk reviews those."""
+    kind = "portfolio_public_watermark_advancement"
+    own = {"task_kind": kind, "lifecycle": "SUCCEEDED", "task_id": "asked"}
+    stopped = {**own, "lifecycle": "BLOCKED", "next_action": "READ_PUBLISHED_POSITIONS"}
+    first = {"next_requests": {"positions": {"update_task_id": "the-daily's"}}}
+    reused = {"status": "REUSED_EXACT", "publication_task_id": "earlier"}
+    assert published_update({"data": own}) == ("asked", False)
+    assert published_update({"data": {**stopped, **first}}) == ("the-daily's", True)
+    assert published_update({"operation": "RESEARCH_UPDATE_RUN", "data": reused})[0] == "earlier"
+    for open_day in (stopped, {**own, "lifecycle": "RUNNING"}, {**own, "lifecycle": "BLOCKED"}):
+        assert published_update({"data": open_day}) is None
 
 
 @pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")

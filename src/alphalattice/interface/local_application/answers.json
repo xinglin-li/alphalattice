@@ -10222,10 +10222,10 @@
     "meaning": "The latest settled session, as YYYY-MM-DD, when an undated plan answers with the unfinished update of an earlier one; `detail` says so in words."
    },
    {
-    "name": "ended_task_id",
+    "name": "replaces_task_id",
     "kind": "string",
     "required": false,
-    "meaning": "The strategy's waiting update that this plan ended, by its Task: only other work had moved what it was planned on, so it could no longer run, and this plan is of the same session. Once this plan is run, that Task names the new one."
+    "meaning": "The strategy's waiting update that this plan takes the place of, by its Task: only other work had moved what it was planned on, so it could no longer run, and this plan is of the same session. That Task ends, and names the new one, when this plan is run. With another session, it is one that stopped and whose day another update has published since, and it has ended."
    },
    {
     "name": "decision_sessions",

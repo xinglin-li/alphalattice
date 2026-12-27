@@ -1387,6 +1387,15 @@ class WorkspaceDataUpdateApplication:
         holder = stopped_holder(self._registry(), self.session.task_control_registry)
         return holder is not None and holder.task_id == task.task_id
 
+    def bound_the_list(self, task: TaskRecord, derived: Callable[[str], str | None]) -> bool:
+        """Whether the stock list in force is one this unfinished Task bound, which nothing else
+        is planned on until the Task has ended and the list was given back (`restored`)."""
+        from ...data_platform.maintenance.orphaned_bind import (  # lazy: not at start
+            list_holder,
+        )
+
+        return list_holder(self._registry(), derived) == str(task.task_id)
+
     def transition_owner(self) -> TaskRecord | None:
         """The unfinished update that owns the approved membership transition whose onboarding
         has not ended, as one a stop or kill left owed a recovery: its plan's change names the

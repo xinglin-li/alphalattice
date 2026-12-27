@@ -48,9 +48,11 @@ from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
     asked_work,
+    stands_aside,
     task_attention,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord, WorkItemLifecycle
@@ -81,6 +83,10 @@ class _Host(Protocol):
     def recovery_view(self, task_id: UUID, *, inputs: bool = True) -> dict[str, object]: ...
 
     def status(self, task_id: UUID, *, wait_seconds: float | None = None) -> dict[str, object]: ...
+
+    def day_done(
+        self, task: TaskRecord, tasks: Iterable[TaskRecord] | None = None
+    ) -> TaskRecord | None: ...
 
     def execute(
         self,
@@ -349,22 +355,36 @@ class TaskSupervisor:
             except (TaskNotFoundError, OSError):
                 # No readable canonical child means the explicit link cannot prove completion.
                 continue
+
+        def doer(record: TaskRecord) -> TaskRecord | None:
+            """The later Task that did this one's work: a stopped dated update's, the one its owner
+            names by its day's publication; any other's, the newest of the same ask."""
+            if record.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA:
+                stopped = {TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED}
+                if record.lifecycle not in stopped:
+                    return None
+                return self.operations.day_done(record, canonical)
+            newest = completed.get(asked_work(record))
+            order = admission_order.get
+            if newest is None or order(newest.task_id, -1) <= order(record.task_id, len(canonical)):
+                return None
+            return newest
+
         return {
             record.task_id: task_attention(
                 record,
                 successors=successors,
                 links=links,
                 incidents=incidents,
-                superseded_by=completed.get(asked_work(record)),
-                superseded_is_later=(
-                    (candidate := completed.get(asked_work(record))) is not None
-                    and record.task_id in admission_order
-                    and candidate.task_id in admission_order
-                    and admission_order[candidate.task_id] > admission_order[record.task_id]
-                ),
+                superseded_by=(done := doer(record)),
+                superseded_is_later=done is not None,
             )
             for record in records
         }
+
+    def stands_aside(self, task: TaskRecord) -> bool:
+        """Whether nothing starts this stopped Task: a later one did its work, or is about to."""
+        return bool(stands_aside(task, self.attention((task,))[task.task_id]))
 
     def open_incident(self, task_id: UUID) -> IncidentRecord | None:
         """The Task's open incident, as the rules last found it."""

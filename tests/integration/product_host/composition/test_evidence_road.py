@@ -4240,7 +4240,15 @@ _REPLAN: Final = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "B
 
 @pytest.mark.proves("product_host.a_road_ends_where_its_given_task_was_refused_at_start")
 @pytest.mark.parametrize(
-    "when", ["refused-at-its-start", "ended-for-a-new-plan", "blocked-after-it-ran", "rebuilt"]
+    "when",
+    [
+        "refused-at-its-start",
+        "cancelled",
+        "ended-for-a-new-plan",
+        "done-by-another",
+        "blocked-after-it-ran",
+        "rebuilt",
+    ],
 )
 def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
     scripted: Any, tmp_path: Path, when: str
@@ -4252,14 +4260,20 @@ def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
     assert answer["status"] == "STILL_RUNNING", answer
     road = answer["road_id"]
 
-    anew = when == "ended-for-a-new-plan"  # a waiting day's end by the cancel, else at its start
-    host.states[host.update] = "CANCELLED" if anew else "BLOCKED"
+    led = {"operation": "STATUS", "task_id": str(UUID(int=77))}
+    ways = {"ended-for-a-new-plan": {"successor": led, "replan": _REPLAN}}
+    ways |= {"cancelled": {"replan": _REPLAN}, "done-by-another": {"successor": led}}
+    anew = when in ways
+    done = when == "done-by-another"
+    host.states[host.update] = "RECOVERY_REQUIRED" if done else "CANCELLED" if anew else "BLOCKED"
     ran = anew or when == "blocked-after-it-ran"
     host.started[host.update] = "2026-12-07T20:01:00Z" if ran else None
     code = "task_control.ledger_rebuilt" if when == "rebuilt" else _MOVED  # rebuilt: never ran
-    way = {"replan": _REPLAN, "recovery": {"operation": "TASK_RECOVERY"}}  # as STATUS offers
+    way = ways.get(when, {"replan": _REPLAN, "recovery": {"operation": "TASK_RECOVERY"}})
     said = {"failure_code": code, "latest_failure_code": code, "next_requests": way}
     host.stops[host.update] = said | {"task_kind": ADVANCEMENT_TASK_KIND}
+    if done:
+        host.stops[host.update]["attention"] = {"resolution": "SUCCESSOR_SUCCEEDED"}
     host.unread = not (ends := anew or when == "refused-at-its-start")
     assert roads.given(road, {"update_task_id": host.update}) is None
     answer = _ran(roads, road, None)
@@ -4270,6 +4284,9 @@ def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
         return
     ended = (answer["status"], answer["outcome"], answer["failure_code"])
     assert ended == ("ENDED", "REFUSED_AT_START", _MOVED), answer  # as answers.json names it
+    if "successor" in way:  # the Task in its place, whichever way it came to stand there
+        assert answer["next_requests"] == {"successor": led}, answer
+        return
     assert answer["next_requests"] == {"replan": _REPLAN}, answer  # the update's own way on
     assert _MOVED in answer["detail"], answer  # its words name the refusals that are permanent
     (request,) = answer["next_requests"].values()  # the follower sends what it was offered

@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -740,9 +740,13 @@ def test_a_later_update_through_its_session_ends_a_stopped_daily(
 
 
 @pytest.mark.proves("product_host.a_later_update_ends_an_earlier_ones_stop")
-def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(live, monkeypatch) -> None:
-    """An earlier release left it owed its recovery, its incident open: with its day published, no
-    list holds it, each read leads to the other, and neither a start nor a person's resume runs it.
+@pytest.mark.parametrize("named", [True, False], ids=["named-its-successor", "earlier-release"])
+def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(
+    live, monkeypatch, named
+) -> None:
+    """Its incident is open until its own day is published, whatever later one succeeded. From then
+    no list holds it, each read leads to the other, and neither a start nor a person's resume runs
+    it. One that names its successor ends in that very write; an earlier release's, by a next plan.
     """
     registry, dispatcher = live.session.task_control_registry, live.dispatcher
     now, operations = dispatcher.clock(), live.operations
@@ -752,6 +756,10 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(live, m
         "compatibility": lambda _self, task: compatibility(task.plan),
         "readback": lambda *_, **__: {"task_id": str(stopped.task_id), "status": stopped.lifecycle},
     }
+    export = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "update_publication_hash": digest("day")}
+    made: list[UUID] = []  # who published its own date
+    owner["published_by"] = lambda *_: next(iter(made), None)
+    owner["published_day"] = lambda *_: {"next_requests": {"positions": export}} if made else {}
     for name, answer in owner.items():
         monkeypatch.setattr(DecisionAdvancementApplication, name, answer)
 
@@ -762,7 +770,7 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(live, m
         )
         return registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
 
-    stopped, did = admitted("2026-12-21"), admitted("2026-12-22")
+    stopped = admitted("2026-12-21")
     registry.start_next(
         compatibility=compatibility(stopped.plan), worker_instance_id=uuid4(), observed_at=now
     )
@@ -785,17 +793,52 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(live, m
         return tuple(str(stopped.task_id) in str(each) for each in lists)
 
     assert standing() == (True,) * 4 and live.resume_refusal(stopped) is None
+
+    def follows(day: str) -> TaskRecord:
+        """Another update of the strategy through that session, as its run admits it."""
+        study = {"package_id": "synthetic", "target": day, "content_hash": digest(day)}
+        envelope, goal, plan = task_contract(
+            study=study, kind=kind, schema=DECISION_ADVANCEMENT_SCHEMA
+        )
+        return registry.admit(
+            input_envelope=envelope,
+            goal=goal,
+            plan=plan,
+            observed_at=now,
+            continues=(stopped,) if named else (),
+            admission_request={"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": digest(day)},
+        ).record
+
+    short = follows("2026-12-21T")  # on its way, nothing starts the stopped one beside it
+    assert standing() == (True,) * 4 and registry.task(stopped.task_id) == stopped
+    assert not named or live.resume_refusal(stopped) == "task_control.task_superseded"
+    registry.start_next(
+        compatibility=compatibility(short.plan), worker_instance_id=uuid4(), observed_at=now
+    )
+    registry.mark_recovery_required(
+        task_id=short.task_id, failure_code="TASK_INTERRUPTED", observed_at=now
+    )
+    refused = "task_control.task_superseded" if named else None
+    assert standing() == (True,) * 4 and live.resume_refusal(stopped) == refused  # it can go on
+    registry.end_waiting(registry.task(short.task_id), next_request=None, observed_at=now)
+    assert live.resume_refusal(stopped) is None
+    another = run_to_its_end(live, follows("2026-12-22"))  # it published its own date alone
+    assert another.lifecycle is TaskLifecycle.SUCCEEDED and standing() == (True,) * 4
+    assert registry.task(stopped.task_id) == stopped and live.resume_refusal(stopped) is None
+    did = follows("2026-12-23")
+    made.append(did.task_id)
     assert run_to_its_end(live, did).lifecycle is TaskLifecycle.SUCCEEDED
     assert standing() == (False,) * 4
-    led = {"successor": {"operation": "STATUS", "task_id": str(did.task_id)}}
+    led = {"successor": {"operation": "STATUS", "task_id": str(did.task_id)}, "positions": export}
     assert live.resume() == ()  # as a Host's start does
     day = operations.execute(replace(recover, operation="RESEARCH_UPDATE_READBACK"))
     assert day["next_requests"] == led
     for read in (operations.status(stopped.task_id), operations.execute(recover)):
         assert read["next_requests"] == led and read["worker_failure"] is None
         assert read["resume_refusal"] is None and "Continued by" in read["detail"]
-    assert task_facts(registry, stopped.task_id)[3] == did.task_id
-    assert registry.task(stopped.task_id) == stopped  # nothing was written for it
+    assert task_facts(registry, stopped.task_id, operations.day_done)[3] == did.task_id
+    now_reads = registry.task(stopped.task_id)
+    assert now_reads.lifecycle is TaskLifecycle.CANCELLED if named else now_reads == stopped
 
 
 def test_a_rebuilt_ledger_task_holds_no_decision_and_keeps_its_stopped_record() -> None:

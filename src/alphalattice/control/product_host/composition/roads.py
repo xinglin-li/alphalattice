@@ -147,9 +147,9 @@ REFUSED: Final = "REFUSED"
 """A road's end at a refusal no walk of it can pass (`RoadSpec.way_on`, END)."""
 REFUSED_AT_START_DETAIL: Final = (
     "The Task this road was given will never finish: what it was planned against changed before "
-    "it could start, or it is a dated update that was cancelled, as the plan that takes a "
-    "waiting day's place cancels it. The road has ended here. Plan the work again with "
-    "`replan`, which leads to the Task in its place, and review that one. A start refusal ends a "
+    "it could start, or it is a dated update that was cancelled or whose day another one did. The "
+    "road has ended here. Review the Task in its place, which `successor` reads; where none is "
+    "named, plan the work again with `replan`. A start refusal ends a "
     "Task only where its owner names it permanent: a research update's "
     "research_update.binding_changed. Any other start refusal leaves the Task queued for the "
     "worker's retry."
@@ -1830,8 +1830,10 @@ class Roads:
         final = walk.chain.stop(step, ended)
         kind, code = answer_of(final)
         if task in state.inputs.values() and never_finishes(ended):
-            replan = (ended.get("next_requests") or {}).get("replan")
-            owed = {"replan": replan} if isinstance(replan, dict) else {}
+            ways = ended.get("next_requests") or {}
+            # The Task in its place, once one is; the plan that leads to one until then.
+            way = next((name for name in ("successor", "replan") if ways.get(name)), None)
+            owed = {way: ways[way]} if way else {}
             return self._answered(state, "ENDED", code, final, walk, spec, refused=owed)
         return self._answered(state, kind, code, final, walk, spec)
 
@@ -2202,10 +2204,11 @@ class Roads:
 def never_finishes(status: Mapping[str, Any]) -> bool:
     """Whether a Task's STATUS answer names one that no request moves any more. One is refused at
     its start for good: BLOCKED, it never ran (`running_since`), and its owner's code is one that
-    ends a start (`START_REFUSALS`). The other is a dated update cancelled, whose day another
-    Task takes. A lost store's Task listed again is BLOCKED and never ran too, and keeps its own
-    way on."""
-    if status.get("lifecycle") == TaskLifecycle.CANCELLED.value:
+    ends a start (`START_REFUSALS`). The other is a dated update cancelled, or one stopped whose
+    day another Task has published since. A lost store's Task listed again is BLOCKED and never
+    ran too, and keeps its own way on."""
+    done = (status.get("attention") or {}).get("resolution") == "SUCCESSOR_SUCCEEDED"
+    if done or status.get("lifecycle") == TaskLifecycle.CANCELLED.value:
         return status.get("task_kind") == ADVANCEMENT_TASK_KIND
     return (
         status.get("lifecycle") == TaskLifecycle.BLOCKED.value

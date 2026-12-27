@@ -37,11 +37,13 @@ from alphalattice.control.product_host.composition.review_updates import (
     sealed_readback,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
+    DECISION_ADVANCEMENT_SCHEMA,
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_ACTIVATION_TASK_KIND,
     STRATEGY_JUDGE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
+    TaskAttentionFact,
     resolved_read,
     stop_detail,
 )
@@ -307,7 +309,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body.update(self.preparation.activity_readback(record))
         fact = self.supervisor.attention((record,))[task_id]
         body["attention"] = fact.model_dump(mode="json")
-        resolved_read(body, fact)
+        self._led_on(body, record, fact)
         # What the stopped stage's owner saw beside its code.
         cause = next((item.failure_cause for item in items if item.failure_cause), None)
         if cause is not None:
@@ -449,8 +451,29 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         }
         if read.get("status") in _RECOVERY_SOURCES:
             task = self.workspace_session.task_control_registry.task(task_id)
-            resolved_read(body, self.supervisor.attention((task,))[task_id])
+            self._led_on(body, task, self.supervisor.attention((task,))[task_id])
         return body
+
+    def _led_on(
+        self, body: dict[str, object], task: TaskRecord, fact: TaskAttentionFact | None
+    ) -> None:
+        """Lead a read of a stop another Task ended to that Task, and of a dated update's to the
+        positions of its own day beside it: that Task may have published later days as well."""
+        resolved_read(body, fact)
+        if (
+            self.research_updates is None
+            or fact is None
+            or fact.resolution != "SUCCESSOR_SUCCEEDED"
+            or task.input.input_schema_id != DECISION_ADVANCEMENT_SCHEMA
+        ):
+            return
+        with suppress(ValueError):  # a day whose record cannot be read keeps the Task's own read
+            published = self.research_updates.published_day(task)
+            positions = cast(dict[str, Any], published.get("next_requests") or {})
+            body["next_requests"] = {
+                **cast(dict[str, Any], body.get("next_requests") or {}),
+                **positions,
+            }
 
     def _advancement_readback(
         self, task_id: UUID, *, publication_hash: str | None = None

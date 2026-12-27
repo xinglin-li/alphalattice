@@ -122,6 +122,39 @@ REGISTER: dict[tuple[str, str, str], str] = {
     (
         "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication.admit",
+        "BLOCKED,RECOVERY_REQUIRED",
+    ): "a stopped update holds work, so the one in its place names itself in it and never ends it",
+    (
+        "control/product_host/composition/task_recovery.py",
+        "task_facts",
+        "BLOCKED,CANCELLED",
+    ): "these, and a day owed its recovery, may have been continued: their links and the later "
+    "updates are read for the one that did the work",
+    (
+        "control/product_host/composition/task_recovery.py",
+        "_GOES_ON",
+        "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
+    ): "a stopped day is not started beside an update that can still do it; one blocked or "
+    "cancelled cannot, and hides no other",
+    (
+        "control/product_host/composition/decision_advancement.py",
+        "DecisionAdvancementApplication._day_to_plan_again.ended",
+        "CANCELLED,SUCCEEDED",
+    ): "a day written to be planned again waits for no ended update; whether a succeeded one "
+    "published it is asked of its publications",
+    (
+        "control/product_host/composition/task_supervision.py",
+        "TaskSupervisor.attention.doer.stopped",
+        "BLOCKED,RECOVERY_REQUIRED",
+    ): "only a day that stopped short is looked for in the publications",
+    (
+        "control/task_control/registry.py",
+        "_WAITING_TASKS",
+        "BLOCKED,DEFERRED,QUEUED,RECOVERY_REQUIRED",
+    ): "no writer holds these, so their owner may end one in the write that admits its successor",
+    (
+        "control/product_host/composition/decision_advancement.py",
+        "DecisionAdvancementApplication.admit",
         "BLOCKED,SUCCEEDED",
     ): "an exact terminal update can disclose its completed result or its owner's stop and "
     "recovery. Cancelled records cannot be reused, and live joins are decided by Task Control",

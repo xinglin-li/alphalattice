@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Hashable, Iterator, Mapping
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -174,6 +174,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.strategy_scoring import (
         StrategyScoringApplication,
     )
+    from alphalattice.control.product_host.composition.task_recovery import TaskAttentionFact
     from alphalattice.control.product_host.composition.verification_sweep import (
         StudyVerificationSweep,
     )
@@ -555,7 +556,9 @@ class _PortfolioOperationsCore:
             self.dispatcher.clock,
             lambda request, actor: self.execute(request, caller=cast(OperationCaller, actor)),
             lambda task_id: self.workspace_session.task_control_registry.task(task_id).admitted_at,
-            lambda task_id: task_facts(self.workspace_session.task_control_registry, task_id),
+            lambda task_id: task_facts(
+                self.workspace_session.task_control_registry, task_id, self.day_done
+            ),
             workspace=self.workspace_session.workspace,
             roads=lambda: self.roads.ledger,
             tryout=self.workspace_manifest.purpose == "TRYOUT",
@@ -942,6 +945,13 @@ class _PortfolioOperationsCore:
         assert advancement is not None
         return advancement
 
+    def day_done(
+        self, task: TaskRecord, tasks: Iterable[TaskRecord] | None = None
+    ) -> TaskRecord | None:
+        """The later update that published a dated one's own day, by the updates' owner."""
+        updates = self.research_updates
+        return None if updates is None else updates.day_done(task, tasks)
+
     @property
     def research_updates(self) -> DecisionAdvancementApplication | None:
         """Open the decision-advancement owner on first use."""
@@ -968,8 +978,9 @@ class _PortfolioOperationsCore:
                         self.data_update,
                         selected_sizing=DailyPortfolioSizing(updates.session.workspace),
                         file_days=StrategyFileDays(updates.session.workspace, updates.clock),
-                        cancel=self.cancel,
                     )
+                    registry = updates.session.task_control_registry
+                    registry.works_done = self._research_updates.days_done
         return self._research_updates
 
     @property
@@ -1308,6 +1319,10 @@ class _PortfolioOperationsCore:
         ) -> dict[str, object]: ...
 
         def _source_consent(self) -> EvidenceSourceConsent: ...
+
+        def _led_on(
+            self, body: dict[str, object], task: TaskRecord, fact: TaskAttentionFact | None
+        ) -> None: ...
 
         def _data_decisions(self, caller: str) -> str | None: ...
 

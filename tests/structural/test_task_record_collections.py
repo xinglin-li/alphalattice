@@ -17,10 +17,11 @@ PREPARATION = "control/product_host/data_preparation/"
 STRICT_READERS = {
     COMPOSITION + "decision_advancement.py": (
         "DecisionAdvancementApplication",
-        # Admission reads twice: the same day's update under way, then this plan's own ended Task.
-        # A cancelled day that cannot be read would lead nobody to the one in its place.
-        "_plan admit admit _stopped _completed_input reusable publication_task readback "
-        "_cycle_owner expected_minutes running _name_the_ended done_since _ended_as_done",
+        # Admission reads thrice: the same day's update under way, this plan's own ended Task, and
+        # the stopped ones whose day it does, each of which must name it.
+        "_plan admit admit admit _stopped _completed_input reusable publication_task readback "
+        "_cycle_owner expected_minutes running _day_to_plan_again day_done did_instead "
+        "_ended_as_done",
     ),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
@@ -84,8 +85,6 @@ STRICT_READERS = {
         "StrategyScoringApplication",
         "prepare admit _legacy_publications readback",
     ),
-    # A goal reads which later update did a stopped day.
-    COMPOSITION + "task_recovery.py": ("", "task_facts"),
     COMPOSITION + "task_supervision.py": ("TaskSupervisor", "supervise_once"),
     COMPOSITION + "verification_sweep.py": (
         "StudyVerificationSweep",

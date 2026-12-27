@@ -102,6 +102,14 @@ def restore_orphaned_membership(
     return {"restored_membership": {"cycle_id": owed.cycle_id, **details, "words": words}}
 
 
+def list_holder(
+    registry: DuckDbWorkspaceMaintenanceRegistry, derived: Callable[[str], str | None] | None
+) -> str | None:
+    """The Task whose end gives back the stock list it left active, by its id."""
+    owed = _unpublished_bind(registry, derived)
+    return None if owed is None else owed.owner
+
+
 def stopped_holder(registry: DuckDbWorkspaceMaintenanceRegistry, tasks: _Tasks) -> Any | None:
     """The stopped Task whose cancel would return the membership it left active: the restore's own
     proof, of a Task that is blocked and not yet cancelled. None where no cancel would."""

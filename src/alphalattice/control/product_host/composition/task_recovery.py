@@ -28,9 +28,9 @@ codes), and this view does not transplant one.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import datetime
-from itertools import takewhile
+from itertools import dropwhile
 from typing import Any, Final, Literal, cast
 from uuid import UUID
 
@@ -653,6 +653,35 @@ def asked_work(task: TaskRecord) -> tuple[str, str]:
     return task.task_kind, str(task.plan.plan_hash)
 
 
+def updates_since(
+    task: TaskRecord, tasks: Iterable[TaskRecord], one_history: Callable[[str, str], bool]
+) -> Iterator[TaskRecord]:
+    """The updates admitted after a dated one that may do its day (`does_its_work`), in the
+    admission order `tasks` has. Only that day's publication says that one did."""
+    later = dropwhile(lambda t: t.task_id != task.task_id, tasks)
+    next(later, None)
+    return (t for t in later if does_its_work(task.input, t.input, one_history))
+
+
+_GOES_ON: Final = frozenset(
+    {
+        TaskLifecycle.QUEUED,
+        TaskLifecycle.RUNNING,
+        TaskLifecycle.DEFERRED,
+        TaskLifecycle.RECOVERY_REQUIRED,
+    }
+)
+"""The states of an update that can still do the day it was admitted for."""
+
+
+def stands_aside(task: TaskRecord, fact: TaskAttentionFact) -> bool:
+    """Whether nothing starts a stopped Task: a later one has done its work, or, for a dated
+    update, can still go on in its place. Where none can, it is its own recovery again."""
+    if fact.resolution == "SUCCESSOR_SUCCEEDED":
+        return True
+    return _owes_a_day(task) and fact.successor_lifecycle in _GOES_ON
+
+
 def _owes_a_day(task: TaskRecord) -> bool:
     """Whether a Task is a dated update stopped owing its recovery."""
     dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
@@ -660,10 +689,10 @@ def _owes_a_day(task: TaskRecord) -> bool:
 
 
 def _does_its_work(task: TaskRecord, later: TaskRecord) -> bool:
-    """Whether a later Task did this one's work: the same ask, a dated update's through its
-    session at least."""
+    """Whether a later Task did this one's work: the same ask; a dated update's through its
+    session at least, as its owner found it published (`day_done`)."""
     if task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA:
-        return does_its_work(task.input, later.input)
+        return does_its_work(task.input, later.input, lambda *_: True)
     return asked_work(task) == asked_work(later)
 
 
@@ -683,11 +712,12 @@ def task_attention(
     did (`_chain_end`). A pending, failed, unreadable or invalid child keeps the source stopped
     unless another exact-version child succeeded or a resolved incident gives independent evidence.
     A blocked request may also be superseded by a later successful admission with
-    its exact Task kind and ResearchPlan.plan_hash, and a dated update, blocked or owed its
-    recovery, by a later one of its strategy that published its session (`_does_its_work`). Any
-    other changed plan stays
-    distinct; it needs the owner's explicit recovery link. Successful unrelated Tasks are
-    never considered. Ledger-rebuilt Tasks cannot resume and hold no decision.
+    its exact Task kind and ResearchPlan.plan_hash. A dated update, blocked or owed its recovery,
+    is over only by the later one its owner names once its own date is published (`day_done`),
+    never by a link's success; of several links, the one due first that can still go on stands in
+    its place. Any other changed plan stays distinct; it needs the owner's explicit recovery link.
+    Successful unrelated Tasks are never considered. Ledger-rebuilt Tasks cannot resume and hold
+    no decision.
 
     A resolved incident is accepted only when it names this exact Task record hash
     and the same execution. Legacy resolved incidents without that hash are not
@@ -713,6 +743,15 @@ def task_attention(
         ),
         key=lambda link: (link.recorded_at, str(link.successor_task_id)),
     )
+    dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
+    if _owes_a_day(task):
+        going = {
+            (str(child.input.payload["plan"]["target"]), at): link
+            for at, link in enumerate(current_links)
+            if (child := successor_records.get(cast(UUID, link.successor_task_id)))
+            and child.lifecycle in _GOES_ON
+        }
+        current_links = [going[min(going)]] if going else current_links[-1:]
     pending_successor: TaskAttentionFact | None = None
     for link in current_links:
         successor_id = link.successor_task_id
@@ -727,7 +766,9 @@ def task_attention(
         if canonical_child:
             assert child is not None
             front = _chain_end(task, child, successor_records, current_links_all)
-            if front.lifecycle is TaskLifecycle.SUCCEEDED:
+            if front.lifecycle is TaskLifecycle.SUCCEEDED and (
+                not dated or task.lifecycle is TaskLifecycle.CANCELLED
+            ):
                 return TaskAttentionFact(
                     unresolved=False,
                     resolution="SUCCESSOR_SUCCEEDED",
@@ -1403,13 +1444,20 @@ __all__ = [
 ]
 
 
-def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
+type DayDone = Callable[[TaskRecord], TaskRecord | None]
+"""The later update that published a dated one's own day, as the updates' owner reads it."""
+
+
+def task_facts(
+    registry: Any, task_id: UUID, day_done: DayDone = lambda _task: None
+) -> tuple[Any, ...] | None:
     """A Task's kind, lifecycle, update clock, the successor that continued its stop, its
     record's version and its sealed input.
 
     Args:
         registry: Task Control's registry.
         task_id: The Task.
+        day_done: The updates' owner's answer for a dated one.
 
     Returns:
         The facts a goal reads: the fourth the successor that succeeded (read as
@@ -1422,29 +1470,34 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
     except TaskNotFoundError:
         return None
     facts = task.task_kind, task.lifecycle.value, task.updated_at
-    if task.lifecycle is not TaskLifecycle.BLOCKED and not _owes_a_day(task):
+    ended = task.lifecycle in (TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED)
+    if not ended and not _owes_a_day(task):
         return (*facts, None, task.version, task.input.input_hash, task.failure_code)
+    fact = continued_by(registry, task, day_done)
+    did = fact.successor_task_id if fact.resolution == "SUCCESSOR_SUCCEEDED" else None
+    return (
+        *facts,
+        UUID(did) if did else None,
+        task.version,
+        task.input.input_hash,
+        task.failure_code,
+    )
+
+
+def continued_by(registry: Any, task: TaskRecord, day_done: DayDone) -> TaskAttentionFact:
+    """What became of one stopped or ended Task, read from its own links and, for a dated update,
+    from its day's publication."""
     links = registry.recovery_links(task.task_id)
     successors = {}
     for link in links:
         if link.successor_task_id is not None:
             successors[link.successor_task_id] = registry.task(link.successor_task_id)
     dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
-    newest_first = reversed(registry.tasks() if dated else ())
-    later = takewhile(lambda t: t.task_id != task.task_id, newest_first)
-    done = (t for t in later if t.lifecycle is TaskLifecycle.SUCCEEDED and _does_its_work(task, t))
-    fact = task_attention(
+    done = day_done(task) if dated and task.lifecycle is not TaskLifecycle.CANCELLED else None
+    return task_attention(
         task,
         successors=successors,
         links=links,
-        superseded_by=next(done, None),
+        superseded_by=done,
         superseded_is_later=True,
-    )
-    ended = fact.resolution == "SUCCESSOR_SUCCEEDED" and fact.successor_task_id
-    return (
-        *facts,
-        UUID(fact.successor_task_id) if ended else None,
-        task.version,
-        task.input.input_hash,
-        task.failure_code,
     )

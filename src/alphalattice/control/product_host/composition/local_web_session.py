@@ -1142,11 +1142,9 @@ class LocalPortfolioWebSession:
         }:
             return None
         if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
-            self.operations is not None
-            and self.operations.supervisor.attention((task,))[task.task_id].resolution
-            == "SUCCESSOR_SUCCEEDED"
+            self.operations is not None and self.operations.supervisor.stands_aside(task)
         ):
-            return "task_control.task_superseded"  # another did its work: nothing starts it
+            return "task_control.task_superseded"
         if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
             task.failure_code or ""
         ).startswith(RECOVERY_EVIDENCE_INVALID):

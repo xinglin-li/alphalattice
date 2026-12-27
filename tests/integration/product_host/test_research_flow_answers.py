@@ -716,12 +716,12 @@ def test_a_daily_read_waits_for_a_provider_deferred_task_that_was_resumed(monkey
     projection = SimpleNamespace(task_id=task.task_id, lifecycle=task.lifecycle)
     projection.model_copy = lambda *, update: SimpleNamespace(task_id=task.task_id, **update)
     registry.safe_projection = lambda _key: projection
-    nobody_did_it = SimpleNamespace(resolution="STOPPED", successor_task_id=None)
     operations = SimpleNamespace(
         service=True,
         dispatcher=dispatcher,
         research_updates=object(),
-        supervisor=SimpleNamespace(attention=lambda _tasks: {task.task_id: nobody_did_it}),
+        supervisor=SimpleNamespace(attention=lambda _tasks: {task.task_id: None}),
+        _led_on=lambda _body, _task, _nobody_did_it: None,
         workspace_session=SimpleNamespace(task_control_registry=registry),
         _strategy_task=lambda request: request.task_id,
         _advancement_readback=lambda _key: {
@@ -1093,6 +1093,8 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
     )
     assert way["next_requests"] == answer["next_requests"]
     assert way["publication_hash"] == exact.content_hash
+    # A stopped update another did leads there too, never to the later day that one went on to.
+    assert owner.published_day(stopped)["next_requests"] == answer["next_requests"]
 
     owner.updates.history = lambda _checkpoint: (later,)
     owner.publication_task = lambda _value: winner

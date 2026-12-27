@@ -8457,6 +8457,13 @@
       "seconds": 10,
       "lower_layer": "The read is held on the Host's own event while the page's requests say the Workbench is open; a unit test has neither."
     },
+    "product_host.a_waiting_day_is_offered_next_wherever_a_host_stopped": {
+      "description": "If a Host stopped between two writes of a waiting day's new plan, that day would be passed over, or its old Task would lead nobody to the one in its place.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "What stands after a stop is what Task Control's own transactions wrote; only its registry shows that."
+    },
     "product_host.a_waiting_day_only_others_changed_is_planned_anew": {
       "description": "A day put off or stopped would refuse every later day of its strategy for good once another strategy was installed, started or stopped beside it, until somebody cancelled its Task.",
       "owner": "alphalattice.control.product_host",

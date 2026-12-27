@@ -1109,6 +1109,8 @@ class ResearchUpdateAutomation:
                 return
             for package, read in reads.items():
                 self._settle(package, watched[package], read, latest)
+            # One led on to the Task in its place is read at once: that one may have ended too.
+            led = any(self._watched.get(p, task) != task for p, task in watched.items())
             stops = _STOPPED | {"DEFERRED"}
             ended = bool(reads) and not self._watched
             ended = ended and stops.isdisjoint(str(read.get("status")) for read in reads.values())
@@ -1130,7 +1132,8 @@ class ResearchUpdateAutomation:
             for package in owed:
                 del self._retry[package]
             self._pending += [p for p in owed if p not in self._pending]
-            self._arm(min([min(at for _, at in ready if at > now), *self._retry.values()]))
+            due_at = min([min(at for _, at in ready if at > now), *self._retry.values()])
+            self._arm(now if led else due_at)
             package, idles = self._pending.pop(0) if self._pending else "", self._idles
             self._after = [p for p in self._after if p != package]
             self._retry.pop(package, None)
@@ -1152,13 +1155,6 @@ class ResearchUpdateAutomation:
                 plan.get("plan_hash"), schedule_version, plan
             ):
                 return self._next_on_its_list(package, idles)
-            if _before(plan, first) and "in_flight" not in plan:
-                # It was the person's, and this plan ended it (`DecisionAdvancementApplication`).
-                plan = self.execute(
-                    PortfolioResearchOperationRequest(
-                        operation="RESEARCH_UPDATE_PLAN", strategy_package_id=package
-                    )
-                )
         with self._lock:
             # Disabling while PLAN is opening artifacts prevents admission.
             if self._closing or self._schedule_version != schedule_version:
@@ -1167,11 +1163,14 @@ class ResearchUpdateAutomation:
             self._earlier.pop(package, None)
             if _before(plan, first):
                 # An earlier day still open answers for the strategy: it is the person's to finish
-                # or cancel, never the schedule's to run. It is read at each idle until it ends.
+                # or cancel, never the schedule's to run. It is read at each idle until it ends. One
+                # that only other work had moved is offered by its own plan, and waits as it does.
+                waits = cast("dict[str, str]", plan.get("in_flight") or {})
+                waits = waits or {"task_id": str(plan["replaces_task_id"])}
                 result = {
                     **refused(f"research_update.date_behind_update:{plan['target_session']}"),
                     "next_requests": {
-                        **_in_flight_task_step(plan),
+                        **_in_flight_task_step({"in_flight": waits}),
                         "plan": {
                             "operation": "RESEARCH_UPDATE_PLAN",
                             "strategy_package_id": package,
@@ -1179,7 +1178,7 @@ class ResearchUpdateAutomation:
                     },
                 }
                 self._earlier[package] = result
-                self._watched[package] = str(cast("dict[str, str]", plan["in_flight"])["task_id"])
+                self._watched[package] = waits["task_id"]
             elif plan.get("status") == "PLANNED" and self.manifest.manifest_hash == manifest_hash:
                 with self._kept(package, idles, schedule_version):
                     result = self._run(package, plan, settings)
@@ -1354,18 +1353,20 @@ class ResearchUpdateAutomation:
         overtook, as often as a refused day is asked again on a pause: planned beside the update
         that moved the data, it is refused or overtaken once more inside that one bound, and an
         idle asks again however often. An earlier open day it only waited for has ended once it
-        neither moves nor waits, and so has one another update does in its place (`successor`):
-        the newest due session is planned at once, which joins that update or finds its day done.
+        neither moves nor waits: the newest due session is planned at once. Where another update
+        took its place that one is watched from here on: a day is done by what is published,
+        never by a link.
         """
-        status = read.get("status")
-        done = "successor" in cast("dict[str, object]", read.get("next_requests") or {})
-        moves = status in _MOVING | {"REFUSED"} and not done
-        if moves or self._watched.get(package) != task_id:
+        ways = cast("dict[str, dict[str, str]]", read.get("next_requests") or {})
+        if "successor" in ways and self._watched.get(package) == task_id:
+            self._watched[package] = ways["successor"]["task_id"]
             return
-        if package in self._earlier or done:
+        status = read.get("status")
+        if status in _MOVING | {"REFUSED"} or self._watched.get(package) != task_id:
+            return
+        if package in self._earlier:
             if status != "DEFERRED":
-                del self._watched[package]
-                self._earlier.pop(package, None)
+                del self._watched[package], self._earlier[package]
                 self._pending += [package] if package not in self._pending else []
             return
         del self._watched[package]

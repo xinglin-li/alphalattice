@@ -152,7 +152,7 @@ def _exercise_replan(tmp_path, monkeypatch, owner, plan, make_app, expected, tam
 def _planned_run(plan, published=None):
     """An update owner whose plan's day is published, or runs, by that plan's own Task alone."""
     return SimpleNamespace(
-        did_instead=lambda _: None, resuming=lambda _: plan, reusable=lambda _: published
+        did_instead=lambda _: (None, {}), resuming=lambda _: plan, reusable=lambda _: published
     )
 
 
@@ -552,7 +552,8 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
     updates = SimpleNamespace(
         manifest=manifest,
         session=SimpleNamespace(
-            workspace=tmp_path, task_control_registry=SimpleNamespace(tasks=list)
+            workspace=tmp_path,
+            task_control_registry=SimpleNamespace(tasks=list, recovery_links=tuple),
         ),
         clock=lambda: datetime.combine(target + timedelta(days=2), time.min, UTC),
         calibration=SimpleNamespace(scoring=scoring),
@@ -567,6 +568,7 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
     data = SimpleNamespace(
         transition_owner=lambda: None,
         holds_list=lambda task: task.lifecycle is TaskLifecycle.BLOCKED,
+        bound_the_list=lambda task, owner: False,
         resumes=bool,  # any stop a code names
         restored=lambda owner: {},
         plan=lambda fresh: {"status": "PLANNED", "plan_hash": "data"},
@@ -790,7 +792,10 @@ class _WaitingDay:
         clock = self.app.clock
         self.dispatcher = host_dispatcher.LocalBackgroundDispatcher(self.registry, clock=clock)
         self.dispatcher._owned_tasks.add(self.task_id)
-        self.app.cancel = self._cancel
+        self.bound = state == "BLOCKED"  # its data stage stopped with the stock list its own
+        self.data.bound_the_list = lambda task, _owner: self.bound and task == self.task()
+        self.data.restored, planned = self._given_back, self.data.plan
+        self.data.plan = lambda fresh: {} if self.bound else planned(fresh)  # nothing beside it
 
     def _admitted(self, plan):
         sent, goal, work = decision_advancement.task_contract(plan)
@@ -810,15 +815,34 @@ class _WaitingDay:
             self.registry.begin_work_item(**at)
             self.registry.block_work_item(**at, failure_code="a.b", deferred=state == "DEFERRED")
 
-    def _cancel(self, task_id, *, expected_task_hash):
-        self.dispatcher.request_cancel(task_id, expected_task_hash=expected_task_hash)
-        return {"restored_membership": {"owner_task": str(task_id)}}
+    def _given_back(self, _owner):
+        if not self.bound or self.task().lifecycle is not TaskLifecycle.CANCELLED:
+            return {}
+        self.bound = False
+        return {"restored_membership": {"owner_task": str(self.task_id)}}
+
+    def runs(self, plan=None):
+        """The day's plan, admitted as its run does."""
+        return self.app.admit(self.app.prepare(str((plan or self.planned())["update_plan_hash"])))
 
     def task(self):
         return self.registry.task(self.task_id)
 
     def planned(self, target=None):
         return self.app.plan("chosen-package", target)
+
+    def starts_anew(self):
+        """The strategy started from a new book, whose history is without the day; its update."""
+        anew = {"lineage_root_hash": None, "content_hash": fixture_digest("a new book")}
+        book, began = self.book.model_copy(update=anew), self.updates.running
+        self.updates.running = lambda package, current=True: (
+            book if package == "chosen-package" else began(package)
+        )
+        books = {book.content_hash: book, self.book.content_hash: self.book}
+        self.updates.store.load_running_book = books.__getitem__
+        fields = {k: v for k, v in self.asked["later-day"] if k != "content_hash"}
+        fields |= {"checkpoint_hash": book.content_hash}
+        return decision_advancement.DecisionAdvancementPlan.create(**fields)
 
     def meets(self, change):
         """What other work moves while the day waits."""
@@ -845,38 +869,120 @@ class _WaitingDay:
     ["installed", "put-to-work", "rested", "its-place-taken", "its-list-moved", "release-before"],
 )
 def test_a_waiting_day_only_others_moved_is_planned_anew(tmp_path, monkeypatch, state, change):
-    """The next plan ends it as a person's cancel does and plans its day again; the ended Task
-    names that day once admitted. Another strategy's waiting day stays as it is."""
+    """Its next plan is of the same day and ends nothing but one that bound the stock list. That
+    plan's run takes its waiting place and ends it, but one that stopped, which holds work; either
+    names the new one. Another strategy's waiting day stays as it is."""
     before = {"implementation_hash": fixture_digest("0.3.0")} if "before" in change else {}
     day = _WaitingDay(tmp_path, monkeypatch, state, **before)
+    set_tasks_waiting(tmp_path, 2, day.app.clock())  # full, with another strategy's day
     if not before:  # nothing moved: the same day waits
         assert day.planned()["in_flight"]["task_id"] == str(day.task_id)
     day.meets(change)
-    anew = day.planned()
+    waited, anew = day.task(), day.planned()
     assert (anew["status"], anew["target_session"]) == ("PLANNED", "2026-09-30")
     assert anew["latest_session"] == "2026-10-01"  # planned next, as after any earlier day
-    assert anew["ended_task_id"] == anew["restored_membership"]["owner_task"] == str(day.task_id)
-    assert "in_flight" not in anew and anew["update_plan_hash"] != day.plan.content_hash
-    assert day.task().lifecycle is TaskLifecycle.CANCELLED
+    assert anew["replaces_task_id"] == str(day.task_id) and "in_flight" not in anew
+    assert ("restored_membership" in anew) is (state == "BLOCKED")
+    assert (day.task() == waited) is (state != "BLOCKED")
+    new, stopped = day.runs(anew).task_id, state == "RECOVERY_REQUIRED"
+    assert day.task() == waited if stopped else day.task().lifecycle is TaskLifecycle.CANCELLED
     assert day.registry.task(day.other.task_id) == day.other
-    again = day.planned(day.day)  # a Host started again before that plan was run
-    assert again["update_plan_hash"] == anew["update_plan_hash"]
-    new = day.app.admit(day.app.prepare(str(anew["update_plan_hash"]))).task_id
     links = day.registry.recovery_links(day.task_id)
     after = {new: day.registry.task(new)}
     fact = task_recovery.task_attention(day.task(), successors=after, links=links)
     task_recovery.resolved_read(body := {"next_requests": {}}, fact)
-    assert (fact.unresolved, body["next_requests"]["successor"]["task_id"]) == (False, str(new))
+    assert (fact.unresolved, fact.successor_task_id) == (stopped, str(new))
+    assert task_recovery.stands_aside(day.task(), fact) is stopped  # nothing starts it meanwhile
+    assert stopped or body["next_requests"]["successor"]["task_id"] == str(new)
     assert day.planned()["in_flight"]["task_id"] == str(new) != str(day.task_id)
+
+
+@pytest.mark.proves("product_host.a_waiting_day_is_offered_next_wherever_a_host_stopped")
+@pytest.mark.parametrize("state", ["QUEUED", "DEFERRED", "RECOVERY_REQUIRED", "BLOCKED"])
+@pytest.mark.parametrize(
+    "stopped",
+    ["at-the-list", "at-the-plan", "at-its-name", "in-the-admission", "after-the-admission"],
+)
+def test_a_waiting_day_is_offered_next_wherever_a_host_stopped(
+    tmp_path, monkeypatch, state, stopped
+):
+    """Whatever was written, the retry the product itself gives, an undated plan and its run, is of
+    the exact day; the one that waited names the one update that takes its place."""
+    day, stop = _WaitingDay(tmp_path, monkeypatch, state), Mock(side_effect=OSError("stopped"))
+    day.meets("installed")
+    day.bound = day.bound or stopped == "at-the-list"
+    ready = day.planned() if stopped == "in-the-admission" else None
+    owner, name = {
+        "at-the-list": (day.data, "restored"),
+        "at-the-plan": (day.data, "plan"),
+        "at-its-name": (day.registry, "record_recovery_link"),
+        "in-the-admission": (task_store, "TaskAdmissionRequest"),
+        "after-the-admission": (decision_advancement, "CommandAdmission"),
+    }[stopped]
+    kept = getattr(owner, name)
+    if stopped == "at-the-list":  # the plan asks it once before, when nothing has ended
+        stop = Mock(side_effect=[{}, OSError("stopped")])
+    with monkeypatch.context() as host:
+        host.setattr(owner, name, stop)
+        with pytest.raises(OSError, match="stopped"):
+            day.runs(ready)
+    assert getattr(owner, name) == kept
+    again = day.planned()
+    assert (again["target_session"], again["latest_session"]) == ("2026-09-30", "2026-10-01")
+    if stopped == "after-the-admission":
+        new = UUID(again["in_flight"]["task_id"])
+    else:
+        assert again["replaces_task_id"] == str(day.task_id)
+        new = day.runs(again).task_id
+    holds_work = state == "RECOVERY_REQUIRED" and stopped != "at-the-list"
+    ends = TaskLifecycle.RECOVERY_REQUIRED if holds_work else TaskLifecycle.CANCELLED
+    assert (day.task().lifecycle, day.bound) == (ends, False)
+    assert day.registry.recovery_links(day.task_id)[-1].successor_task_id == new
+    sent = day.runs(day.planned())
+    assert (sent.task_id, sent.joined) == (new, True)
+
+
+@pytest.mark.proves("product_host.a_waiting_day_is_offered_next_wherever_a_host_stopped")
+def test_a_waiting_day_that_starts_as_its_new_plan_runs_is_not_replaced(tmp_path, monkeypatch):
+    """The run is refused with its own words, and nothing runs beside the one that started."""
+    day = _WaitingDay(tmp_path, monkeypatch, "QUEUED")
+    day.meets("installed")
+    ready, admit = day.app.prepare(str(day.planned()["update_plan_hash"])), day.registry.admit
+
+    def after_the_other(**asked):
+        day._reach("RUNNING")
+        return admit(**asked)
+
+    monkeypatch.setattr(day.registry, "admit", after_the_other)
+    with pytest.raises(ValueError, match="source_changed_before_admission"):
+        day.app.admit(ready)
+    assert [t.task_id for t in day.registry.tasks()] == [day.task_id, day.other.task_id]
+
+
+@pytest.mark.proves("product_host.a_waiting_day_is_offered_next_wherever_a_host_stopped")
+@pytest.mark.parametrize("cancelled", ["before-its-plan", "after-its-plan"])
+def test_a_day_a_person_cancelled_is_no_ones_predecessor(tmp_path, monkeypatch, cancelled):
+    """It stays as they left it: no undated plan offers its day, and no run names itself in it."""
+    day = _WaitingDay(tmp_path, monkeypatch, "DEFERRED")
+    day.meets("installed")
+    anew = day.planned() if cancelled == "after-its-plan" else None
+    assert day.dispatcher.request_cancel(day.task_id)
+    ended = day.task()
+    newest = day.planned()
+    assert (newest["target_session"], "replaces_task_id" in newest) == ("2026-10-01", False)
+    day.runs(anew or newest)
+    assert day.task() == ended and ended.lifecycle is TaskLifecycle.CANCELLED
+    assert not any(v.successor_task_id for v in day.registry.recovery_links(day.task_id))
 
 
 @pytest.mark.proves("product_host.a_stopped_day_ends_with_the_one_that_does_it")
 @pytest.mark.parametrize(
-    ("state", "asks", "ends", "answer"),
+    ("state", "asks", "names", "answer"),
     [
         ("RECOVERY_REQUIRED", "same-day", True, "admitted"),
         ("RECOVERY_REQUIRED", "later-day", True, "admitted"),
         ("RECOVERY_REQUIRED", "another-strategys", False, "joined"),
+        ("RECOVERY_REQUIRED", "a-new-book", False, "admitted"),
         ("RECOVERY_REQUIRED", "a-full-queue", False, "task_control.queue_full"),
         ("RECOVERY_REQUIRED", "a-list-it-bound", False, "source_changed_before_admission"),
         ("RUNNING", "same-day", False, "joined"),  # its resume came first
@@ -884,11 +990,15 @@ def test_a_waiting_day_only_others_moved_is_planned_anew(tmp_path, monkeypatch, 
         ("BLOCKED", "same-day", False, "admitted"),
     ],
 )
-def test_a_run_ends_the_stopped_day_it_does(tmp_path, monkeypatch, state, asks, ends, answer):
-    """A day owed its recovery ends in the transaction that admits the update doing it, and names
-    that one, whichever asked first; where it cannot be admitted, nothing changes."""
+def test_a_run_names_itself_in_the_stopped_day_it_does(
+    tmp_path, monkeypatch, state, asks, names, answer
+):
+    """A day owed its recovery names the update doing it from the transaction that admits that one,
+    whichever asked first, and keeps all it holds; not admitted, nothing changes."""
     day = _WaitingDay(tmp_path, monkeypatch, state)
     before, plan = day.task(), day.asked.get(asks, day.asked["same-day"])
+    if asks == "a-new-book":
+        plan = day.starts_anew()
     if asks == "a-full-queue":
         set_tasks_waiting(tmp_path, 1, day.app.clock())  # another strategy's day waits in it
     elif asks == "a-list-it-bound":
@@ -900,49 +1010,126 @@ def test_a_run_ends_the_stopped_day_it_does(tmp_path, monkeypatch, state, asks, 
     else:
         with pytest.raises((ValueError, task_store.TaskQueueFull), match=answer):
             day.app.admit(plan)
-    assert (day.task().lifecycle is TaskLifecycle.CANCELLED) is ends
-    assert ends or day.task() == before
+    assert day.task() == before
     named = [link.successor_task_id for link in day.registry.recovery_links(day.task_id)]
-    assert named == ([None, sent.task_id] if ends else [])
+    assert named == ([sent.task_id] if names else [])
     assert day.registry.task(day.other.task_id) == day.other
 
 
 @pytest.mark.proves("product_host.a_stopped_day_ends_with_the_one_that_does_it")
-def test_a_host_that_stopped_before_naming_the_successor_names_it_later(tmp_path, monkeypatch):
-    """The next update admitted names the one that did the day, never itself."""
+@pytest.mark.parametrize("place", ["same-day", "later-day"])
+def test_a_stopped_days_own_run_starts_nothing_beside_the_one_in_its_place(
+    tmp_path, monkeypatch, place
+):
+    """Its own sealed plan, run again while an update in its place can go on, joins that one, of two
+    the one due first; a cancelled one hides no other, and with none left it is its own recovery."""
     day = _WaitingDay(tmp_path, monkeypatch, "RECOVERY_REQUIRED")
-    with monkeypatch.context() as stopped:
-        stopped.setattr(day.registry, "record_recovery_link", Mock(side_effect=OSError("stopped")))
-        with pytest.raises(OSError, match="stopped"):
-            day.app.admit(day.asked["same-day"])
-    did, *_ = (task.task_id for task in reversed(day.registry.tasks()))
-    assert day.registry.recovery_links(day.task_id) == ()
-    day.app.admit(day.asked["later-day"])
-    assert day.registry.recovery_links(day.task_id)[-1].successor_task_id == did
+    before, sent = day.task(), day.app.admit(day.asked[place])
+    again = day.app.admit(day.app.resuming(day.plan.content_hash))
+    assert (again.task_id, again.joined) == (sent.task_id, True)
+    assert again.expected_task_hash is None and day.task() == before
+    newer = day.app.admit(day.asked["later-day" if place == "same-day" else "same-day"])
+    first = {"same-day": sent, "later-day": newer}[place].task_id
+    assert newer.task_id != sent.task_id and day.app.admit(day.plan).task_id == first
+    assert day.dispatcher.request_cancel(newer.task_id)
+    at = {"observed_at": day.app.clock()}
+    fits = compatibility(day.registry.task(sent.task_id).plan)
+    day.registry.start_next(compatibility=fits, worker_instance_id=uuid4(), **at)
+    assert day.app.admit(day.plan).task_id == sent.task_id
+    day.registry.mark_recovery_required(task_id=sent.task_id, failure_code="host.stopped", **at)
+    assert day.app.admit(day.plan).task_id == sent.task_id
+    assert day.dispatcher.request_cancel(sent.task_id)
+    assert day.app.admit(day.plan).task_id == day.task_id
 
 
 @pytest.mark.proves("product_host.a_stopped_day_ends_with_the_one_that_does_it")
-@pytest.mark.parametrize("did", ["same-day", "later-day", "another-strategys", "one-that-failed"])
+@pytest.mark.parametrize("settled", ["its-own-date", "a-later-date"])
+def test_a_stopped_day_is_over_by_its_own_dates_publication_alone(tmp_path, monkeypatch, settled):
+    """A day that only settled what an earlier one formed stopped before it published. The later
+    update's success ends it where that date is published too; otherwise it stays open, and the next
+    plan ends it as a day that has passed, never as done."""
+    day = _WaitingDay(tmp_path, monkeypatch, "RECOVERY_REQUIRED")
+    beside = day._admitted(day.asked["later-day"])
+
+    def publication(on):
+        formed = SimpleNamespace(schedule=SimpleNamespace(formation_session=date(2026, 9, 29)))
+        name = fixture_digest(f"settled on {on}")
+        return SimpleNamespace(
+            pending_proposal=None,
+            book=formed,
+            observed_through=on,
+            content_hash=name,
+            checkpoint_hash=day.book.history_hash,
+        )
+
+    own = [publication(day.day)] if settled == "its-own-date" else []
+    history = (publication(date(2026, 9, 29)), *own, publication(date(2026, 10, 1)))
+    day.updates.history = lambda _hash: history
+    made = tuple(value.content_hash for value in history[1:])
+    day.app._commit(
+        day.asked["later-day"], decision_advancement.STAGES[5], made, fixture_digest("source")
+    )
+    ends = (day.task_id,) if own else ()
+    assert day.app.day_done(day.task()) is None  # the later one has not succeeded
+    assert day.app.days_done(beside, [day.task_id]) == ends  # its success is being written
+    tasks, done = day.registry.tasks, {"lifecycle": TaskLifecycle.SUCCEEDED}
+
+    def seen(task):
+        return task.model_copy(update=done) if task.task_id == beside else task
+
+    monkeypatch.setattr(day.registry, "tasks", lambda: tuple(map(seen, tasks())))
+    did = day.app.day_done(day.task())
+    assert (did and did.task_id) == (beside if own else None)
+    assert day.task().lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    anew = day.app._ended_as_done("chosen-package", history)
+    ended = day.task()
+    named = [link.successor_task_id for link in day.registry.recovery_links(day.task_id)]
+    assert (ended.lifecycle, named) == (TaskLifecycle.CANCELLED, [beside] if own else [])
+    assert ("replaces_task_id" in anew) is bool(own)
+    if not own:
+        said = day.app.overtaken_positions(ended)
+        assert list(said) == ["detail"] and "2026-09-30 close has passed" in said["detail"]
+
+
+@pytest.mark.proves("product_host.a_stopped_day_ends_with_the_one_that_does_it")
+@pytest.mark.parametrize(
+    "did", ["same-day", "later-day", "another-strategys", "one-that-failed", "a-new-books-day"]
+)
 def test_an_earlier_releases_stopped_day_ends_with_the_next_plan(tmp_path, monkeypatch, did):
     """One left open beside the update that published its day holds no later day, and its own
     plan's run is answered with that update; a day nobody did still waits."""
     day = _WaitingDay(tmp_path, monkeypatch, "RECOVERY_REQUIRED")
-    beside = day._admitted(day.asked.get(did, day.asked["same-day"]))
-    tasks, state = day.registry.tasks, "BLOCKED" if "failed" in did else "SUCCEEDED"
+    other = day.asked.get(did, day.asked["same-day"])
+    if did == "a-new-books-day":
+        other = day.starts_anew()
+    beside = day._admitted(other)
+    tasks, state = day.registry.tasks, TaskLifecycle("BLOCKED" if "failed" in did else "SUCCEEDED")
 
     def seen(task):
         return task.model_copy(update={"lifecycle": state}) if task.task_id == beside else task
 
     monkeypatch.setattr(day.registry, "tasks", lambda: tuple(map(seen, tasks())))
     monkeypatch.setattr(day.app, "reusable", lambda _plan: None)
-    done = did.endswith("-day")
-    assert day.app.did_instead(day.plan.content_hash) == (beside if done else None)
+    done = did in {"same-day", "later-day"}
+    assert day.app.did_instead(day.plan.content_hash) == (None, {})  # nothing holds that date yet
+    own = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "update_publication_hash": "that day's"}
+    dated = {"publication_task_id": str(beside), "next_requests": {"positions": own}}
+    monkeypatch.setattr(day.app, "published_day", lambda _task: dated)
+    monkeypatch.setattr(day.app, "published_by", lambda *_: beside)
+    assert day.app.did_instead(day.plan.content_hash) == ((beside, own) if done else (None, {}))
+    if did == "a-new-books-day":  # which of the two books goes on is the person's to settle
+        with pytest.raises(ValueError, match=r"binding_changed:decision_updates"):
+            day.planned()
+        assert day.task().lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+        return
     anew = day.planned()
     if not done:
-        assert anew["in_flight"]["task_id"] == str(day.task_id)
+        waits = beside if "failed" in did else day.task_id  # the newest that still holds a list
+        assert anew["in_flight"]["task_id"] == str(waits)
+        assert day.task().lifecycle is TaskLifecycle.RECOVERY_REQUIRED
         return
     assert (anew["status"], anew["target_session"]) == ("PLANNED", "2026-10-01")
-    assert anew["ended_task_id"] == anew["restored_membership"]["owner_task"] == str(day.task_id)
+    assert anew["replaces_task_id"] == str(day.task_id)
     assert day.task().lifecycle is TaskLifecycle.CANCELLED and "in_flight" not in anew
     assert day.registry.recovery_links(day.task_id)[-1].successor_task_id == beside
 
@@ -1147,13 +1334,15 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
     tmp_path, monkeypatch, authority, moved, followed
 ):
     """A stopped update whose first own move is recorded, as an earlier build left it, plans and
-    resumes on its data stage's last bind; any other last bind leaves its binding changed."""
+    resumes on its data stage's last bind; any other last bind has its day planned in its place."""
     app, plan, updates, data, planned_on = _planned_update(tmp_path, monkeypatch)
     task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle.RECOVERY_REQUIRED)
     updates.session.task_control_registry = SimpleNamespace(
         tasks=lambda: [task],
         task=lambda _id: task,
         may_start=lambda _id: True,
+        recovery_links=lambda *_: (),
+        record_recovery_link=Mock(),
         duplicate_admission=lambda **_scope: SimpleNamespace(record=task, duplicate_active=True),
     )
     planned_on = planned_on.model_copy(update={"ordered_listing_ids": ("held",)})
@@ -1258,8 +1447,11 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         return
     last = bind("last", authority, **moved)
     if not followed:
-        with pytest.raises(ValueError, match=_MOVED):
-            app.plan(plan.package_id, plan.target)
+        anew = app.plan(plan.package_id, plan.target)  # the same day, in its place
+        assert (anew["target_session"], anew["replaces_task_id"]) == (
+            plan.target.isoformat(),
+            str(task.task_id),
+        )
         with pytest.raises(ValueError, match=_MOVED):
             resumed_on()
         return
@@ -1340,8 +1532,14 @@ def test_a_day_already_done_answers_its_run_with_the_read_of_its_positions(done_
 
     published = uuid4()
     updates = _planned_run(object(), published)
+    own = {  # that day's own publication: the one that did it may have published later ones too
+        "operation": "EXPERIMENT_DELIVERY_EXPORT",
+        "update_task_id": str(published),
+        "update_publication_hash": fixture_digest("that day's publication"),
+        "position_basis": "CONDITIONAL_ESTIMATE",
+    }
     if done_by == "another-update":  # after its own Task stopped
-        updates.did_instead, updates.reusable = (lambda _: published), Mock(return_value=None)
+        updates.did_instead = lambda _: (published, own)
     operations: Any = SimpleNamespace(service=True, research_updates=updates)
     request = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": fixture_digest("a plan")}
     answer = portfolio_operations.execute(
@@ -1349,6 +1547,7 @@ def test_a_day_already_done_answers_its_run_with_the_read_of_its_positions(done_
     )
     assert (answer["status"], answer["publication_task_id"]) == ("REUSED_EXACT", str(published))
     read = {"operation": "RESEARCH_UPDATE_READBACK", "task_id": str(published)}
+    read = read if done_by == "its-own-task" else own
     assert answer["next_requests"] == {"read": read}
     _assert_request(answer["next_requests"]["read"], read)
 
@@ -1464,10 +1663,9 @@ def test_one_day_asked_twice_joins_only_the_update_under_way(
     first = _stopped_task(decision_advancement.task_contract(plan), lifecycle)
     new = SimpleNamespace(task_id=uuid4(), lifecycle=TaskLifecycle.QUEUED)
 
-    def admit(*, same_work, supersede_owed, **_sealed):
-        """As the registry asks each Task inside its own transaction: one owed is ended there."""
-        owed = supersede_owed and lifecycle is TaskLifecycle.RECOVERY_REQUIRED
-        joined = same_work(first) and not owed
+    def admit(*, same_work, **_sealed):
+        """As the registry asks each Task inside its own transaction."""
+        joined = same_work(first)
         return SimpleNamespace(record=first if joined else new, duplicate_active=joined)
 
     updates.session.task_control_registry = SimpleNamespace(

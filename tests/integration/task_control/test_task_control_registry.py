@@ -863,6 +863,23 @@ def test_registry_enforces_one_active_one_queued_and_safe_cancel(tmp_path: Path)
     reads = [sql for sql in statements if "FROM workspace_task_execution e" in sql]
     assert len(reads) == 1  # Only the terminal Task's projection needs its execution.
     assert registry.safe_projection(terminal.task_id).task_record_hash == terminal.record_hash
+    # A Task a plan names as the one it replaces ends only at the version that plan read, and never
+    # under a writer: a start between the two wins, and nothing is admitted beside it.
+    named, begun = admitted.record, now + timedelta(seconds=15)
+    registry.start_next(
+        compatibility=compatibility(again[2]), worker_instance_id=uuid4(), observed_at=begun
+    )
+    running, count = registry.task(named.task_id), len(registry.tasks())
+    for read, refused in ((named, TaskVersionStale), (running, TaskTransitionRejected)):
+        with pytest.raises(refused):
+            registry.admit(
+                input_envelope=third[0],
+                goal=third[1],
+                plan=task_contract(salt="in-its-place")[2],
+                observed_at=begun,
+                replaces=(read,),
+            )
+    assert (registry.task(named.task_id), len(registry.tasks())) == (running, count)
 
 
 def test_status_and_cancel_stay_responsive_without_unfencing_admission(tmp_path):

@@ -394,7 +394,9 @@ def test_a_schedule_another_strategy_had_stopped_goes_on_from_the_next_session(
         assert running.close(timeout=None)
 
 
-@pytest.mark.parametrize("ended", ["SUCCEEDED", "CANCELLED", "BY_ITS_OWN_PLAN", "BY_ANOTHER"])
+@pytest.mark.parametrize(
+    "ended", ["SUCCEEDED", "CANCELLED", "BY_ITS_OWN_PLAN", "BY_ANOTHER", "BY_ONE_STOPPED_SHORT"]
+)
 def test_a_schedule_that_goes_on_again_never_runs_an_earlier_day_still_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended: str
 ) -> None:
@@ -406,20 +408,22 @@ def test_a_schedule_that_goes_on_again_never_runs_an_earlier_day_still_open(
 
     def answer(operation: str) -> dict[str, object]:
         """As the plan's owner does, an undated plan answers an open day first."""
-        is_open = state[0] in {"DEFERRED", "BY_ITS_OWN_PLAN"}
+        is_open = state[0] == "DEFERRED"
         target = "2026-09-08" if is_open else hosts.now.date().isoformat()
         if operation == PLAN:
-            owner = {"in_flight": {"task_id": str(open_day), "lifecycle": state[0]}}
+            owner: dict[str, object] = {"replaces_task_id": str(open_day)}  # planned anew
+            if ended != "BY_ITS_OWN_PLAN":
+                owner = {"in_flight": {"task_id": str(open_day), "lifecycle": state[0]}}
             plan = {"update_plan_hash": "a" * 64, "target_session": target}
-            if state[0] == "BY_ITS_OWN_PLAN":  # only other work had moved it: planned anew, once
-                state[0], is_open = "CANCELLED", False
             return {"status": "PLANNED", **plan, **(owner if is_open else {})}
         if operation == RUN:
             ran.append(target)
             return {"status": "REUSED_EXACT", "task_id": None}
-        if state[0] == "BY_ANOTHER":  # it stopped, and another update did its day since
+        if state[0].startswith("BY_"):  # another update did its day, or was run in its place
             led = {"operation": "STATUS", "task_id": str(UUID(int=9))}
-            return {"status": "RECOVERY_REQUIRED", "next_requests": {"successor": led}}
+            stands = "CANCELLED" if state[0] == "BY_ITS_OWN_PLAN" else "RECOVERY_REQUIRED"
+            state[0] = "DEFERRED" if "SHORT" in state[0] else "SUCCEEDED"  # how that one reads
+            return {"status": stands, "next_requests": {"successor": led}}
         return {"status": state[0], "update": {"target_session": "2026-09-08"}}
 
     hosts.answer = answer
@@ -448,6 +452,9 @@ def test_a_schedule_that_goes_on_again_never_runs_an_earlier_day_still_open(
     assert running.readback()["next_due_at"] == hosts.now.isoformat() != due
     for _ in range(3):
         running._cycle()
+    if "SHORT" in ended:  # a link is no published day: the strategy's own plan still holds it
+        assert ran == [] and BOOK in running.held_by_earlier_days()
+        return
     assert (ran, running.held_by_earlier_days()) == (["2026-09-11"], {})
 
 
