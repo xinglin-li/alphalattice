@@ -75,7 +75,11 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.retrieval_pack_setup import pack_command
-from alphalattice.control.product_host.storage.named_files import named_files, unproved
+from alphalattice.control.product_host.storage.named_files import (
+    may_be_taken,
+    named_files,
+    unproved,
+)
 from alphalattice.control.product_host.storage.named_files import place as place_of
 from alphalattice.control.task_control.registry import TASK_CONTROL_DATABASE_FILENAME
 from alphalattice.control.task_control.upgrade import (
@@ -295,9 +299,9 @@ NO_PRICES_HELD: Final = (
 )
 """What a restore says of the prices, by whether the generation holds them."""
 FILES_MISSING: Final = (
-    "The workspace does not open yet: its manifest names files that this backup does not hold, or"
-    " holds with other bytes. Copy each file or folder in missing_files from the same path in the"
-    " old workspace into the restored one, then start it."
+    "The workspace does not open yet: its manifest, or a file the manifest names, is not in this"
+    " backup or is not what it should be. Copy each file or folder in missing_files from the same"
+    " path in the old workspace into the restored one, then start it."
 )
 """What a restore says of a workspace that lacks a file its own manifest names."""
 MODELS_MISSING: Final = (
@@ -1045,12 +1049,20 @@ class WorkspaceBackups:
         held = {entry.path for entry in entries}
         for named in named_files(self.workspace):
             at = place_of(self.workspace, named.path)
-            if named.path in held or at is None or not at.is_file():
+            if at is None or not at.exists():
+                absent.append(named.path)
                 continue
-            ask()
-            digest, size = read_file(at, False)
-            entries.append(BackupEntry(kind="FILE", path=named.path, digest=digest, size=size))
-            held.add(named.path)
+            # A folder is a frozen model's authority, or the retrieval models, which are listed.
+            for path in between(_files(at) if at.is_file() or named.authority else ()):
+                relative = path.relative_to(self.workspace).as_posix()
+                if relative in held:
+                    continue
+                if not may_be_taken(self.workspace, relative, named):
+                    absent.append(relative)
+                    continue
+                digest, size = read_file(path, False)
+                entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
+                held.add(relative)
         for relative in LISTED:
             source = self.workspace / relative
             if not source.exists():

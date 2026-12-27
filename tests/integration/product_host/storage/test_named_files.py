@@ -45,7 +45,14 @@ def test_every_place_a_contract_names_is_followed(contract: Any) -> None:
         if {"path", "file", "folder", "directory"} & set(name.split("_"))
     }
 
+    identities = {
+        name.removesuffix(PLACE) + "hash"
+        for name in _fields(contract.model_json_schema())
+        if name.endswith(PLACE)
+    } & set(_fields(contract.model_json_schema()))
+
     assert said
+    assert identities <= {"authority_hash"}  # which its reader judges; no other goes unread
     assert places - said <= {"file_digest", "profile_file_hash"}
 
 
@@ -71,5 +78,4 @@ def test_names_are_followed_through_the_files_they_lead_to(tmp_path: Path) -> No
     found = {one.path: one.opened for one in named_files(workspace)}
 
     assert found == {"old.json": False, "a.json": True, "../outside.json": True, "b.json": True}
-    assert unproved(workspace) == ["../outside.json", "b.json"]
-    assert unproved(workspace, apart={"b.json"}) == ["../outside.json"]
+    assert unproved(workspace) == ["research-workspace.json"]  # its own reader refuses it
