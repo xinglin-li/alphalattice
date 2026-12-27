@@ -31,7 +31,7 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="{{ w('搜索文档', 'Search the documents') }}">{% include "icons/search.svg" %}<span>{{ w("搜索文档", "Search docs") }}</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">{{ tabs() }}</div>{% for group in nav if config.extra.group_tabs[group.title] == page.meta.tab %}<details open><summary>{{ group.title }}{% include "icons/chev.svg" %}</summary>{% for item in group.children %}<a href="{{ item.url|url }}"{% if item.active %} class="now" aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}</details>{% endfor %}</nav>
-<main>
+<main{% if page.meta.reference_index %} class="reference-index"{% endif %}>
 <div class="ln"><div class="crumb"><a href="{{ nav.homepage.url|url if nav.homepage else '.'|url }}">{{ w("文档", "Docs") }}</a>{% for a in page.ancestors|reverse %}{% include "icons/chev.svg" %}<span>{{ a.title }}</span>{% endfor %}</div>
 <div class="pagecopy"><button id="copyMd" data-md="{{ page.file.src_uri|url }}">{% include "icons/copy.svg" %}<span class="copyword">{{ w("复制本页", "Copy page") }}</span></button><button class="more" aria-expanded="false" aria-label="{{ w('更多', 'More') }}">{% include "icons/chev.svg" %}</button>
 <div class="menu" hidden><button data-copy-page>{{ w("复制本页", "Copy page") }}<small>{{ w("Markdown 格式，可粘贴给智能体", "As Markdown, to paste to an agent") }}</small></button><a href="{{ page.file.src_uri|url }}">{{ w("查看 Markdown", "View as Markdown") }}<small>{{ w("在浏览器中打开本页的纯文本", "Open the plain text of this page") }}</small></a></div></div></div>

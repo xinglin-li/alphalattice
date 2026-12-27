@@ -67,3 +67,17 @@ dialog{color:var(--txt);background:var(--panel);border:1px solid var(--line2);bo
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{header,.rail,.side,.pagecopy,.nextcards{display:none!important}.shell{display:block}main{max-width:none}}
 .light .dk,:root:not(.light) .lt{display:none!important}
+
+.res.reference-result{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 12px}
+.res.reference-result svg{grid-row:1 / span 2;align-self:start}
+.res.reference-result small{grid-column:2;margin-left:0;overflow-wrap:anywhere}
+
+@media(max-width:600px){
+  .reference-index table{table-layout:fixed;overflow-wrap:anywhere}
+  .reference-index th,.reference-index td{padding-right:8px}
+  .reference-index th:first-child{width:50%}
+  .reference-index th:nth-child(2){width:24%}
+  .reference-index table:has(th:nth-child(4)) th:first-child{width:33%}
+  .reference-index table:has(th:nth-child(4)) th:nth-child(2){width:26%}
+  .reference-index table:has(th:nth-child(4)) th:nth-child(3){width:19%}
+}

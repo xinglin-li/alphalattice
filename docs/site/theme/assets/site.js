@@ -26,11 +26,52 @@ g.innerHTML=s;g.setAttribute('viewBox',`0 0 ${w} ${H}`);g.setAttribute('aria-val
 const step=k=>{i=Math.max(0,Math.min(n-1,k));draw()};q('[data-all]').onclick=()=>{all=true;draw()};q('[data-then]').onclick=()=>{all=false;draw()};q('[data-prev]').onclick=()=>step(i-1);q('[data-next]').onclick=()=>step(i+1);
 const pick=e=>step(Math.round((n-1)*((e.clientX-g.getBoundingClientRect().left-34)/(g.clientWidth-34)-.5/n)*n/(n-1)));g.onpointerdown=e=>{g.setPointerCapture(e.pointerId);pick(e)};g.onpointermove=e=>{if(g.hasPointerCapture(e.pointerId))pick(e)};g.onkeydown=e=>{const m={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:n-1};if(e.key in m){e.preventDefault();step(m[e.key])}};new ResizeObserver(draw).observe(g);draw()});
 const sync=()=>{const hs=$$('main h2');if(!hs.length)return;let el=hs.filter(x=>x.getBoundingClientRect().top<=125).pop()||hs[0];if(innerHeight+scrollY>=root.scrollHeight-2)el=hs.at(-1);$$('.side>a').forEach(a=>a.classList.toggle('current',a.hash==='#'+encodeURI(el.id)||a.hash==='#'+el.id))};addEventListener('scroll',sync,{passive:true});sync();
-/* Search: the index the tool writes, matched by part of a word, so Chinese needs no word list. */
-const dialog=$('#dialog'),q=$('#q'),list=$('#results'),flat=x=>x.normalize('NFKD').replace(/[\u0300-\u036f .·_-]/g,'').toLowerCase(),esc=x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;');let index,found=[],at=0;
-const load=()=>index??=fetch(base+'search/search_index.json').then(r=>r.json()).then(j=>{const top={};j.docs.forEach(d=>{if(!d.location.includes('#'))top[d.location]=d.title});return j.docs.map(d=>({...d,up:d.location.includes('#')?top[d.location.split('#')[0]]:'',flat:flat(d.title+' '+d.text),head:flat(d.title)}))});
-function hi(k){at=k;$$('.res').forEach((e,j)=>e.classList.toggle('hi',j===k));$$('.res')[k]?.scrollIntoView({block:'nearest'})}
-async function suggest(){const s=flat(q.value.trim()),all=await load();found=(s?all.filter(d=>d.flat.includes(s)).sort((a,b)=>b.head.includes(s)-a.head.includes(s)):all.filter(d=>!d.up)).slice(0,24);list.innerHTML=found.length?found.map(d=>`<a class="res" href="${base+d.location}">${ic('book')}<span>${esc(d.title)}</span><small>${esc(d.up)}</small></a>`).join(''):`<p>${t('没有找到。可改用方法名、字段或命令检索。','Nothing found. Try a method, a field or a command.')}</p>`;hi(0)}
+/* The search index holds the page text. Reference records supply the reader's questions. */
+const dialog = $('#dialog'), q = $('#q'), list = $('#results');
+const flat = text => text.normalize('NFKD').replace(/[\p{M}\p{P}\s]/gu, '').toLowerCase();
+const esc = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+let index, found = [], at = 0;
+const load = () => index ??= Promise.all([
+  fetch(base + 'search/search_index.json').then(response => response.json()),
+  fetch(base + 'search/reference.json').then(response => response.json()),
+]).then(([{docs}, reference]) => {
+  const titles = Object.fromEntries(docs.filter(doc => !doc.location.includes('#')).map(doc => [doc.location, doc.title]));
+  return docs.flatMap(doc => {
+    const [path, fragment] = doc.location.split('#');
+    const record = reference[path];
+    if (fragment && record) return [];
+    return [{
+      ...doc,
+      subtitle: record?.question ?? (fragment ? titles[path] : ''),
+      reference: Boolean(record),
+      terms: [doc.title, ...(record?.terms ?? [])].map(flat),
+      text: flat(doc.text),
+      root: !fragment,
+    }];
+  });
+});
+function hi(position) {
+  at = position;
+  $$('.res').forEach((row, number) => row.classList.toggle('hi', number === position));
+  $$('.res')[position]?.scrollIntoView({block: 'nearest'});
+}
+function relevance(doc, query) {
+  if (doc.terms.some(term => term === query)) return 3;
+  if (doc.terms.some(term => term.includes(query))) return 2;
+  return Number(doc.text.includes(query));
+}
+async function suggest() {
+  const all = await load();
+  const query = flat(q.value.trim());
+  found = (query
+    ? all.map(doc => ({doc, score: relevance(doc, query)})).filter(match => match.score)
+      .sort((left, right) => right.score - left.score).map(match => match.doc)
+    : all.filter(doc => doc.root)).slice(0, 24);
+  list.innerHTML = found.length
+    ? found.map(doc => `<a class="res${doc.reference ? ' reference-result' : ''}" href="${base + doc.location}">${ic('book')}<span>${esc(doc.title)}</span><small>${esc(doc.subtitle)}</small></a>`).join('')
+    : `<p>${t('没有找到。可改用方法名、字段或命令检索。','Nothing found. Try a method, a field or a command.')}</p>`;
+  hi(0);
+}
 const find=()=>{if(dialog.open)return;dialog.showModal();q.value='';suggest();q.focus()};$('#searchBtn').onclick=find;$('#exit').onclick=()=>dialog.close();q.oninput=suggest;dialog.onclick=e=>{if(e.target===dialog||e.target.closest('a'))dialog.close()};
 q.onkeydown=e=>{if(!found.length)return;if(e.key==='Enter'){e.preventDefault();$$('.res')[at].click()}if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();hi((at+found.length+(e.key==='ArrowDown'?1:-1))%found.length)}};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu(false);open(false)}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'||e.key==='/'&&!/INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();find()}});

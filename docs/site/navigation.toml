@@ -26,13 +26,108 @@ zh = "策略研究"
 
 [groups.commands]
 tab = "command"
-en = "Strategy commands"
-zh = "策略命令"
+en = "Command index"
+zh = "命令索引"
+
+[groups.ask-data]
+tab = "command"
+en = "How do I ask the data?"
+zh = "怎么查询数据？"
+ids = [
+  "workspace show", "data show", "data ask", "data take",
+  "analyze table",
+]
+
+[groups.look-at-shares]
+tab = "command"
+en = "How do I look at one or two shares?"
+zh = "怎么查看或比较股票？"
+ids = [
+  "analyze look", "analyze compare", "analyze relate", "analyze foretell",
+]
+
+[groups.judge-a-strategy]
+tab = "command"
+en = "How do I judge a strategy?"
+zh = "怎么评估策略？"
+ids = [
+  "strategy new", "strategy check", "strategy judge", "strategy watch",
+]
+
+[groups.read-book-risk]
+tab = "command"
+en = "How do I read a book’s risk?"
+zh = "怎么看组合风险？"
+ids = [
+  "portfolio risk",
+]
+
+[groups.read-records]
+tab = "command"
+en = "How do I keep and read the record?"
+zh = "怎么保存和查看研究记录？"
+ids = [
+  "record list", "record show",
+]
 
 [groups.methods]
 tab = "method"
-en = "Strategy methods"
-zh = "策略检验方法"
+en = "Method index"
+zh = "方法索引"
+
+[groups.more-than-luck]
+tab = "method"
+en = "Is it more than luck?"
+zh = "结果只是运气好吗？"
+ids = [
+  "strategy-lead", "block-error", "bar-for-tries", "added-to-earlier-files",
+  "lead-between-two", "mean-over-overlapping-days", "false-discovery-rate", "walk-forward",
+]
+
+[groups.factor-ranks]
+tab = "method"
+en = "Does a factor rank?"
+zh = "因子能排出高低吗？"
+ids = [
+  "rank-correlation", "sorted-groups", "decile-spread", "beyond-known-factors",
+  "cross-section-residual", "regime-difference",
+]
+
+[groups.performance]
+tab = "method"
+en = "How did it do?"
+zh = "表现怎么样？"
+ids = [
+  "total-return", "sharpe-ratio", "annualized-volatility", "usual-volatility",
+  "place-among-its-days", "average-traded-value",
+]
+
+[groups.possible-loss]
+tab = "method"
+en = "How much may it lose?"
+zh = "可能亏多少？"
+ids = [
+  "maximum-drawdown", "value-at-risk", "expected-shortfall", "worst-days-and-months",
+  "sector-factor-risk", "past-falls", "risk-model-check", "diversification-ratio",
+]
+
+[groups.what-moves-it]
+tab = "method"
+en = "What moves it?"
+zh = "受什么影响？"
+ids = [
+  "daily-correlation", "market-beta", "slopes-over-time", "factor-tilts",
+  "principal-directions", "correlation-groups", "when-the-market-falls", "lead-and-lag",
+]
+
+[groups.what-may-come]
+tab = "method"
+en = "What may come?"
+zh = "接下来可能怎样？"
+ids = [
+  "own-past-range", "range-over-a-longer-span", "ewma-volatility", "coverage-of-past-ranges",
+  "traded-value-range", "chance-score", "condition-against-its-like",
+]
 
 [groups.cases]
 tab = "example"
@@ -55,39 +150,9 @@ group = "strategy"
 kind = "prose"
 
 [[pages]]
-path = "reference/commands/strategy-judge.md"
-group = "commands"
-kind = "command"
-record = "strategy judge"
-
-[[pages]]
 path = "examples/momentum-trials.md"
 group = "cases"
 kind = "prose"
-
-[[pages]]
-path = "reference/methods/strategy-lead.md"
-group = "methods"
-kind = "method"
-record = "strategy-lead"
-
-[[pages]]
-path = "reference/methods/block-error.md"
-group = "methods"
-kind = "method"
-record = "block-error"
-
-[[pages]]
-path = "reference/methods/bar-for-tries.md"
-group = "methods"
-kind = "method"
-record = "bar-for-tries"
-
-[[pages]]
-path = "reference/methods/added-to-earlier-files.md"
-group = "methods"
-kind = "method"
-record = "added-to-earlier-files"
 
 [groups.handbook]
 tab = "guide"

@@ -16,6 +16,9 @@ from urllib.parse import urlsplit, urlunsplit
 import yaml
 from verify_reference import glyphs, inventory
 
+from alphalattice.capabilities.knowledge.methods import in_code, library_page, method_told, methods
+from alphalattice.interface.local_application.tool_shelf import method_uses
+
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "docs" / "site"
 PUBLIC_SOURCE = ROOT / "docs" / "public-source"
@@ -33,6 +36,10 @@ TITLES = {
         "examples": "Examples",
         "fields": "Answer fields",
         "name": "Name",
+        "question": "Question",
+        "library": "Library",
+        "command": "Command",
+        "methods": "Methods behind the figures",
         "meaning": "Meaning",
         "kind": "Type",
         "admission": "Admission",
@@ -49,6 +56,10 @@ TITLES = {
         "examples": "示例",
         "fields": "返回字段",
         "name": "名称",
+        "question": "问题",
+        "library": "计算库",
+        "command": "命令",
+        "methods": "结果的计算方法",
         "meaning": "含义",
         "kind": "类型",
         "admission": "要求",
@@ -134,31 +145,53 @@ def answer_fields(key: str, language: str) -> list[str]:
     ]
 
 
-def method(key: str, language: str, pages: dict[str, str]) -> tuple[dict[str, str], str]:
-    """Render the same localized method projection the product supplies."""
-    from alphalattice.capabilities.knowledge.methods import in_code, method_told, methods
+def reference_path(kind: str, key: str) -> str:
+    return f"reference/{kind}s/{key.replace(' ', '-')}.md"
 
+
+def link(label: str, source: str, target: str) -> str:
+    local = posixpath.relpath(target, posixpath.dirname(source))
+    return f"[{label}]({local})"
+
+
+def section(parts: list[str], title: str, anchor: str, *content: str) -> None:
+    if present := [each for each in content if each.strip()]:
+        parts.extend((heading(title, anchor), *present))
+
+
+def method(
+    key: str, language: str, records: dict[str, str], commands: dict[str, str]
+) -> tuple[dict[str, Any], str]:
+    """Render the same localized method projection the product supplies."""
     named, item, words = methods()[key], method_told(key, language), TITLES[language]
     title = item["name"]
+    route = records[key]
     sections = [f"# {title}"]
-    command = "strategy judge" if key == "strategy-lead" else None
-    if command:
-        sections += [
-            heading(words["use"], "in-alphalattice"),
-            fenced("console", f"alphalattice {command} my-idea"),
-            f"[{command}](../commands/strategy-judge.md)",
-            *answer_fields(command, language),
-        ]
-    sections.extend((heading(words["calculation"], "calculation"), item["how"]))
+    uses = method_uses().get(key, ())
+    applications = []
+    for use in uses:
+        command = commands.get(use.command)
+        shown = link(use.command, route, command) if command else f"`{use.command}`"
+        fields = ", ".join(f"`{name}`" for name in use.fields)
+        when = f" ({getattr(use.when, language)})" if use.when else ""
+        applications.append(f"- {shown} — {fields}{when}")
+    section(sections, words["use"], "in-alphalattice", "\n".join(applications))
+    if key == "strategy-lead" and "strategy judge" in commands:
+        sections.extend(answer_fields("strategy judge", language))
+    section(sections, words["calculation"], "calculation", item["how"])
     signatures = []
     for reference in named.code:
         call = in_code(reference)
         if callable(call):
-            signatures.append(f"{call.__name__}{inspect.signature(call, eval_str=False)}")
+            try:
+                signature = inspect.signature(call, eval_str=False)
+            except (TypeError, ValueError):
+                continue  # an object whose library does not publish a Python signature
+            signatures.append(f"{call.__name__}{signature}")
     if signatures:
         sections.append(fenced("python", "\n".join(signatures)))
-    sections.extend((heading(words["returns"], "returns", subsection=True), item["gives"]))
-    sections.extend((heading(words["notes"], "notes"), item["assumes"], item["needs"]))
+    section(sections, words["returns"], "returns", item["gives"])
+    section(sections, words["notes"], "notes", item["assumes"], item["needs"])
     parts = [method_told(part["id"], language) for part in item["parts"]]
     for record in (item, *parts):
         for formula in record["formulas"]:
@@ -170,11 +203,7 @@ def method(key: str, language: str, pages: dict[str, str]) -> tuple[dict[str, st
         sections.append(item["ours"])
     for source in item["sources"]:
         sections.append(f"[{source['cited']}: {source['title']}]({source['address']})")
-    related = [
-        f"[{part['name']}]({Path(pages[part['id']]).name})"
-        for part in item["parts"]
-        if part["id"] in pages
-    ]
+    related = [link(part["name"], route, records[part["id"]]) for part in item["parts"]]
     related.extend(f"[{part['name']}]({part['address']})" for part in item["library"])
     if guide := item.get("guide"):
         related.append(f"[{guide['name']}]({guide['address']})")
@@ -182,46 +211,62 @@ def method(key: str, language: str, pages: dict[str, str]) -> tuple[dict[str, st
         sections.extend((heading(words["see"], "see-also"), " · ".join(related)))
     if example := item.get("example"):
         sections.extend(examples(example, words))
-    return {"title": title, "description": item["question"]}, "\n\n".join(sections)
+    meta = {"title": title, "description": item["question"], "asks": getattr(named.asks, language)}
+    return meta, "\n\n".join(sections)
 
 
-def command(key: str, language: str, declarations: dict[str, Any]) -> tuple[dict[str, str], str]:
+def command(
+    key: str, language: str, declarations: dict[str, Any], behind: tuple[str, ...]
+) -> tuple[dict[str, Any], str]:
     """Render a command's declared use, fields, conditions and recorded example."""
     words = TITLES[language]
     contract = declarations["operations"]
-    reference = declarations["requests"]["commands"][key]["reference"]
-    (operation,) = contract["commands"][key]
-    mandatory = contract["fields"][operation]["required"]
-    permitted = contract["fields"][operation]["allowed"]
-    operand = contract["positional"].get(operation)
-    signature = f"alphalattice {key}" + (f" <{operand}>" if operand else "")
-    rows = [
-        [
-            f"{chr(96)}{field if field == operand else contract['flags'][field]}{chr(96)}",
-            " / ".join(contract["types"][field]),
-            words["required" if field in mandatory else "optional"],
+    declared = declarations["requests"]["commands"][key]
+    reference = declared["reference"]
+    sections = [f"# {key}"]
+    operation = contract["commands"].get(key)
+    if operation:
+        (operation_id,) = operation
+        fields = contract["fields"][operation_id]
+        operand = contract["positional"].get(operation_id)
+        signature = f"alphalattice {key}" + (f" <{operand}>" if operand else "")
+        section(sections, words["use"], "in-alphalattice", fenced("console", signature))
+        rows = [
+            [
+                f"`{field if field == operand else contract['flags'][field]}`",
+                " / ".join(contract["types"][field]),
+                words["required" if field in fields["required"] else "optional"],
+            ]
+            for field in fields["allowed"]
         ]
-        for field in permitted
-    ]
-    sections = [
-        f"# {key}",
-        heading(words["use"], "in-alphalattice"),
-        fenced("console", signature),
-        heading(words["parameters"], "parameters"),
-        grid([words["name"], words["kind"], words["admission"]], rows),
-    ]
+        if rows:
+            sections.extend(
+                (
+                    heading(words["parameters"], "parameters"),
+                    grid([words["name"], words["kind"], words["admission"]], rows),
+                )
+            )
     for group, flags in contract["conditional_arguments"].get(key, {}).items():
         explanation = reference["options"][group][language]
         named = ", ".join(f"{chr(96)}{flag}{chr(96)}" for flag in flags)
         sections.append(f"**{named}**\n\n{explanation}")
     sections.extend(answer_fields(key, language))
-    sections.extend(
-        (
-            heading(words["notes"], "notes"),
-            reference["instead"][language],
-            reference["next"][language],
-        )
+    section(
+        sections,
+        words["notes"],
+        "notes",
+        reference["instead"][language],
+        reference["next"][language],
     )
+    links = [
+        link(
+            method_told(method_id, language)["name"],
+            reference_path("command", key),
+            reference_path("method", method_id),
+        )
+        for method_id in behind
+    ]
+    section(sections, words["methods"], "methods", " · ".join(links))
 
     case = reference["example"]
     fields = [field.removeprefix("data.") for field in case["fields"]]
@@ -236,7 +281,92 @@ def command(key: str, language: str, declarations: dict[str, Any]) -> tuple[dict
             fenced("json", json.dumps(shown, indent=2, ensure_ascii=False)),
         )
     )
-    return {"title": key, "description": reference["when"][language]}, "\n\n".join(sections)
+    meta = {"title": key, "description": reference["when"][language], "asks": declared[language]}
+    return meta, "\n\n".join(sections)
+
+
+def reference_pages(layout: dict[str, Any], kind: str, known: set[str]) -> dict[str, str]:
+    """Give every record one group and one route, refusing incomplete or ambiguous navigation."""
+    memberships: dict[str, list[str]] = {}
+    index_group = kind + "s"
+    for group, entry in layout["groups"].items():
+        if entry["tab"] == kind and group != index_group:
+            for key in entry["ids"]:
+                memberships.setdefault(key, []).append(group)
+    missing = sorted(known - memberships.keys())
+    unknown = sorted(memberships.keys() - known)
+    repeated = {key: groups for key, groups in memberships.items() if len(groups) > 1}
+    if missing or unknown or repeated:
+        raise ValueError(
+            f"{kind} groups: ungrouped {missing}; unknown {unknown}; repeated {repeated}"
+        )
+    layout["pages"].append(
+        {"path": f"reference/{kind}s/index.md", "kind": "index", "group": index_group}
+    )
+    routes = {key: reference_path(kind, key) for key in memberships}
+    layout["pages"].extend(
+        {"path": route, "record": key, "group": memberships[key][0], "kind": kind}
+        for key, route in routes.items()
+    )
+    return routes
+
+
+def command_methods(commands: dict[str, str]) -> dict[str, tuple[str, ...]]:
+    used: dict[str, list[str]] = {key: [] for key in commands}
+    for method_id, uses in method_uses().items():
+        for key in dict.fromkeys(use.command for use in uses):
+            if key in used:
+                used[key].append(method_id)
+    return {key: tuple(ids) for key, ids in used.items()}
+
+
+def library_links(names: tuple[str, ...]) -> str:
+    return " · ".join(f"[{name}]({library_page(name)})" for name in names)
+
+
+def reference_index(
+    kind: str,
+    language: str,
+    layout: dict[str, Any],
+    rendered: dict[str, dict[str, Any]],
+    commands: dict[str, str],
+    behind: dict[str, tuple[str, ...]],
+) -> tuple[dict[str, Any], str]:
+    group_name = kind + "s"
+    title = layout["groups"][group_name][language]
+    route = f"reference/{group_name}/index.md"
+    words = TITLES[language]
+    columns = [words["question"], words["name"], words["library"]]
+    if kind == "method":
+        columns.append(words["command"])
+    sections = [f"# {title}"]
+    for group, entry in layout["groups"].items():
+        if entry["tab"] != kind or group == group_name:
+            continue
+        rows = []
+        for key in entry["ids"]:
+            target = reference_path(kind, key)
+            page = rendered[target]
+            ids = (key,) if kind == "method" else behind[key]
+            libraries = tuple(
+                dict.fromkeys(name for method_id in ids for name in methods()[method_id].library)
+            )
+            row = [
+                page["description"],
+                link(page["title"], route, target),
+                library_links(libraries),
+            ]
+            if kind == "method":
+                names = dict.fromkeys(use.command for use in method_uses().get(key, ()))
+                row.append(
+                    " · ".join(
+                        link(name, route, commands[name]) if name in commands else f"`{name}`"
+                        for name in names
+                    )
+                )
+            rows.append(row)
+        sections.extend((heading(entry[language], group), grid(columns, rows)))
+    return {"title": title, "reference_index": True}, "\n\n".join(sections)
 
 
 def legacy_links(text: str, old: str, route: str, routes: dict[str, str]) -> str:
@@ -325,7 +455,9 @@ def configuration(
         nav.setdefault(name, []).append({titles[path]: path})
         tabs.setdefault(
             tab,
-            path.removesuffix("index.md") if path == "index.md" else path.removesuffix(".md") + "/",
+            path.removesuffix("index.md")
+            if path.endswith("index.md")
+            else path.removesuffix(".md") + "/",
         )
     other = "zh" if language == "en" else "en"
     config = read_yaml(SITE / f"mkdocs.{language}.yml")
@@ -368,7 +500,13 @@ def prepare(
         name: json.loads((command_root / f"{name}.json").read_bytes())
         for name in ("requests", "operations", "command-examples")
     }
-    records = {page["record"]: page["path"] for page in layout["pages"] if page["kind"] == "method"}
+    records = reference_pages(layout, "method", set(methods()))
+    commands = reference_pages(layout, "command", set(declarations["command-examples"]))
+    behind = command_methods(commands)
+    # Put each tab's index before its legacy guide or generated page.
+    layout["pages"].sort(
+        key=lambda page: 0 if page["path"] == "index.md" else 1 if page["kind"] == "index" else 2
+    )
     index = ["# AlphaLattice documentation"]
     for language in LANGUAGES:
         routes = {}
@@ -381,12 +519,35 @@ def prepare(
                 routes[f"docs/public-source/{old}"] = route
         index.append("\n## " + ("English" if language == "en" else "简体中文"))
         titles = {}
+        rendered = {
+            route: method(key, language, records, commands) for key, route in records.items()
+        } | {
+            route: command(key, language, declarations, behind[key])
+            for key, route in commands.items()
+        }
+        search = {}
         for page in layout["pages"]:
             route, kind = page["path"], page["kind"]
-            if kind == "method":
-                metadata, content = method(page["record"], language, records)
-            elif kind == "command":
-                metadata, content = command(page["record"], language, declarations)
+            if kind == "index":
+                metadata, content = reference_index(
+                    layout["groups"][page["group"]]["tab"],
+                    language,
+                    layout,
+                    {key: value[0] for key, value in rendered.items()},
+                    commands,
+                    behind,
+                )
+            elif kind in {"method", "command"}:
+                source, content = rendered[route]
+                metadata = {key: value for key, value in source.items() if key != "asks"}
+                search[route.removesuffix(".md") + "/"] = {
+                    "question": metadata["description"],
+                    "terms": [
+                        metadata["description"],
+                        layout["groups"][page["group"]][language],
+                        *source["asks"],
+                    ],
+                }
             else:
                 metadata, content = manuscript(page, language, routes)
             title, description = metadata["title"], metadata.get("description", "")
@@ -404,6 +565,10 @@ def prepare(
         assets = SITE / "prose" / language / "assets"
         if assets.is_dir():
             shutil.copytree(assets, stage / "input" / language / "assets")
+        write(
+            stage / "input" / language / "search" / "reference.json",
+            json.dumps(search, ensure_ascii=False),
+        )
         configuration(stage, language, site, layout, titles)
     write(stage / "markdown" / "docs" / "llms.txt", "\n".join(index))
     shutil.copyfile(SITE / "NOTICE.md", stage / "markdown" / "docs" / "NOTICE.md")
