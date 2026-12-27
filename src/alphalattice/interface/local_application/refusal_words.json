@@ -804,6 +804,11 @@
   "detail": "A five-minute trial keeps the person's sentence as they gave it, so its goal is not revised, and no goal becomes one. Submit or abandon it; the next trial opens from their next sentence.",
   "next_action": "SUBMIT_OR_ABANDON_THE_TRIAL"
  },
+ "example.port_taken": {
+  "message_id": "example.port_taken.detail",
+  "detail": "The example cannot open on that port; another program may have it. Leave --port out and the system picks a free one.",
+  "next_action": "LEAVE_OUT_THE_PORT"
+ },
  "example.unreadable": {
   "message_id": "example.unreadable.detail",
   "detail": "This build carries no example that opens. Install a release of AlphaLattice, which has one.",

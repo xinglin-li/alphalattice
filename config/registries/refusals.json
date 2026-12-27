@@ -16,6 +16,7 @@
 "goal.first_use_committee_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use committee must close before the Goal can seal."},
 "goal.first_use_review_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use goal requires its recorded review road to publish."},
 "tryout.goal_is_not_revised": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The trial's sentence is the person's yes to its downloads and is kept as given."},
+"example.port_taken": {"owner": "interface", "category": "FAILED_PRECONDITION", "classification_note": "The port the person named is not free on this machine; the system picks one that is."},
 "example.unreadable": {"owner": "interface", "category": "FAILED_PRECONDITION", "classification_note": "This build carries no example that opens; an installed release does."},
 "tryout.not_first_use": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Start first use in a research workspace."},
 "tryout.first_use_workspace": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Use the project's next or open tryout workspace."},

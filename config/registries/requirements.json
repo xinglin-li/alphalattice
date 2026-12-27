@@ -8978,6 +8978,13 @@
       "lower_layer": "The read composes the market, Feature and filing stores, which a unit test may not import.",
       "seconds": 1
     },
+    "product_host.the_example_opens_before_any_folder_is_read": {
+      "description": "If `alphalattice demo` read the folder's project mark, its data root or a session first, a broken one would refuse a page that needs none, and a first look would leave a launch count behind.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "What runs before a command is the installed entry's order over a real folder and the process's own settings; no one module below it shows them together."
+    },
     "product_host.the_first_uses_example_is_entered_whatever_its_years": {
       "description": "If a first use on an early date were refused because its example has too few years to be judged, the person would get no portfolio for want of a judgement nobody asked for.",
       "owner": "alphalattice.control.product_host",

@@ -5,17 +5,17 @@ import json
 import lzma
 import sys
 import threading
-from contextlib import contextmanager
-from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.interface.local_application import example_host
+from alphalattice.interface.local_application.cli_contract import client_refusal, worded
 from alphalattice.interface.local_application.example_host import (
     example_application,
     open_example,
 )
 from alphalattice.interface.local_application.example_pack import (
+    MOST_CHARACTERS,
     SCHEMA,
     ExamplePack,
     example_research,
@@ -23,7 +23,11 @@ from alphalattice.interface.local_application.example_pack import (
     read_example,
     read_key,
 )
-from alphalattice.interface.local_application.web import LocalWebApplication, LocalWebResponse
+from alphalattice.interface.local_application.web import (
+    AdmittedRequest,
+    LocalWebApplication,
+    LocalWebResponse,
+)
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/example_pack.py"
 ADDRESSES = {
@@ -48,12 +52,12 @@ PACK = ExamplePack(
     days={"en": "2026-12-23", "zh": "2026-12-24"},
     research={},
     reads={
-        "en /api/workbench/company?company=APA&date=2026-12-23": "answers/0.json",
-        "en /report/day?update=1": "answers/1.html",
+        "en /api/workbench/company?company=APA&date=2026-12-23": "answers/0.3.1/0.json",
+        "en /report/day?update=1": "answers/0.3.1/1.html",
     },
     files={
-        "answers/0.json": b'{"ticker": "APA"}',
-        "answers/1.html": b"<!doctype html><style>p{}</style><p>Day</p>",
+        "answers/0.3.1/0.json": b'{"ticker": "APA"}',
+        "answers/0.3.1/1.html": b"<!doctype html><style>p{}</style><p>Day</p>",
     },
 )
 
@@ -86,6 +90,37 @@ def test_a_pack_that_is_none_is_refused_by_name(tmp_path):
 
 
 @pytest.mark.proves("local_application.the_example_opens_every_page_from_files")
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../0.json",
+        "answers/0.3.1/../../0.json",
+        "/answers/0.3.1/0.json",
+        "//another.host/0.json",
+        "https://another.host/0.json",
+        "C:/0.json",
+        "index.html",
+        "example.0.3.1.js",
+        "answers/0.3.0/0.json",
+        "answers/0.3.1/0.js",
+    ],
+)
+def test_a_pack_holds_answers_by_their_own_names_alone(tmp_path, name):
+    """A name decides where a file is laid and what the page asks for, so none leads elsewhere or
+    takes the place of a file the example makes itself."""
+    changed = {"reads": {"en /api/session": name}, "files": {name: "{}"}}
+    with pytest.raises(ValueError, match=r"^example\.unreadable$"):
+        read_example(_kept(tmp_path, **changed))
+
+
+@pytest.mark.proves("local_application.the_example_opens_every_page_from_files")
+@pytest.mark.parametrize("version", ["", "../0.3.1", "0.3.1/x", "latest"])
+def test_a_pack_of_no_release_is_refused(tmp_path, version):
+    with pytest.raises(ValueError, match=r"^example\.unreadable$"):
+        read_example(_kept(tmp_path, version=version, reads={}, files={}))
+
+
+@pytest.mark.proves("local_application.the_example_opens_every_page_from_files")
 def test_its_page_stands_in_any_folder():
     """Every address in it is relative, and the script that names its reads comes first."""
     site = example_site(PACK, BUILT)
@@ -94,7 +129,10 @@ def test_its_page_stands_in_any_folder():
     assert scripts[0].startswith("example.") and set(scripts) <= site.keys()
     assert 'src="/' not in page and 'href="/' not in page
     sheet = next(body for name, (body, _) in site.items() if name.endswith(".css")).decode()
-    assert "url(/" not in sheet and site["answers/0.json"][0] == PACK.files["answers/0.json"]
+    assert (
+        "url(/" not in sheet
+        and site["answers/0.3.1/0.json"][0] == PACK.files["answers/0.3.1/0.json"]
+    )
 
 
 def _asked(application, target):
@@ -118,40 +156,80 @@ def test_the_hosts_own_application_serves_the_example_and_takes_no_write():
     assert application.routes.keys() == plain.routes.keys(), "no route of its own, so no write"
 
 
+class _Service:
+    """A service that stands on no port, and passes on what it serves."""
+
+    url = "http://127.0.0.1:1/"
+
+    def __init__(self, application, port):
+        self.application, self.port = application, port
+
+    def start(self):
+        if self.port == 80:
+            raise PermissionError(13, "another program has it")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+
+class _Pipe(io.StringIO):
+    """What an agent reads a command by: it gets what was printed once that is passed on."""
+
+    read = ""
+
+    def flush(self):
+        self.read = self.getvalue()
+
+
 @pytest.mark.proves("local_application.the_example_opens_every_page_from_files")
-def test_the_example_ends_once_nobody_reads_it(monkeypatch, tmp_path):
-    """It stands as long as something was read since it last looked."""
-    looked: list[float] = []
-    kept: list[LocalWebApplication] = []
-
-    @contextmanager
-    def service(application, _port):
-        kept.append(application)
-        yield SimpleNamespace(url="http://127.0.0.1:1/")
-
-    class Pipe(io.StringIO):
-        """What an agent reads a command by: it gets what was printed once that is passed on."""
-
-        read = ""
-
-        def flush(self):
-            self.read = self.getvalue()
+def test_the_example_ends_half_an_hour_after_its_last_read(monkeypatch, tmp_path):
+    """And not after it last looked: read once five seconds in, it ends at 30:05."""
+    clock, service, waited = [0.0], [], []
 
     class Reader(threading.Event):
         def wait(self, timeout=None):
             assert "http://127.0.0.1:1/" in pipe.read
-            looked.append(timeout)
-            kept[0].served += len(looked) < 3  # read twice, then no more
+            if not waited:
+                served = service[0].application
+                served.allowed_hosts = frozenset({"127.0.0.1:1"})
+                clock[0] = 5.0
+                assert _asked(served, "/").status == 200
+                clock[0] = 9.0
+                sent_on = served.dispatch(
+                    AdmittedRequest(None, None, {}, 0, False, launch=True), b""
+                )
+                assert sent_on.status == 303, "which reads nothing"
+                clock[0] = 0.0
+            waited.append(timeout)
+            clock[0] += timeout
             return False
 
+    def stands(application, port):
+        service.append(_Service(application, port))
+        return service[0]
+
+    pipe = _Pipe()
     monkeypatch.setattr(example_host, "built_files", lambda _root: BUILT)
-    monkeypatch.setattr(example_host, "LocalWebService", service)
-    pipe = Pipe()
+    monkeypatch.setattr(example_host, "LocalWebService", stands)
+    monkeypatch.setattr(example_host, "monotonic", lambda: clock[0])
     monkeypatch.setattr(sys, "stdout", pipe)
     assert open_example(browser=False, path=_kept(tmp_path), stopped=Reader()) == 0
-    assert looked == [1800, 1800, 1800]
+    assert waited == [1800, 5] and clock == [1805]
     said = pipe.read.splitlines()
     assert "http://127.0.0.1:1/" in said[0] and "2026-12-23" in said[0] and "30" in said[1]
+
+
+@pytest.mark.proves("local_application.the_example_opens_every_page_from_files")
+def test_a_port_another_program_has_is_refused_by_name(monkeypatch, tmp_path):
+    monkeypatch.setattr(example_host, "built_files", lambda _root: BUILT)
+    monkeypatch.setattr(example_host, "LocalWebService", _Service)
+    with pytest.raises(ValueError, match=r"^example\.port_taken$"):
+        open_example(80, browser=False, path=_kept(tmp_path))
+    refusal = client_refusal("example.port_taken")
+    assert refusal.outcome == "REFUSED" and "--port" in str(worded(refusal.detail))
 
 
 WORK = {
@@ -210,7 +288,15 @@ def test_an_agent_reads_the_research_from_its_question_to_what_it_taught():
 
 @pytest.mark.proves("local_application.an_agent_reads_the_examples_research_whole")
 def test_a_language_whose_own_work_is_open_reads_the_one_that_was_ended():
+    """With the day it was recorded at, and not the reader's own."""
     shown = example_research(_of(WORK), "zh")
-    assert (shown["day"], shown["conclusion"]) == ("2026-12-24", WORK["conclusion"])
+    assert (shown["day"], shown["conclusion"]) == ("2026-12-23", WORK["conclusion"])
     with pytest.raises(ValueError, match=r"^example\.unreadable$"):
         example_research(_of(WORK, research={}), "zh")
+
+
+@pytest.mark.proves("local_application.an_agent_reads_the_examples_research_whole")
+def test_a_research_longer_than_an_agent_should_read_is_shown_to_none():
+    long = WORK | {"found": ["x" * MOST_CHARACTERS]}
+    with pytest.raises(ValueError, match=r"^example\.unreadable$"):
+        example_research(_of(long), "en")

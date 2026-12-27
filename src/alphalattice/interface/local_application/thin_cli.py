@@ -23,7 +23,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Buffer, Callable, Iterator, Mapping
+from collections.abc import Buffer, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    DATA_ROOT_OPTION,
     INSTALLATION_SETTING,
     LAUNCH_SETTING,
     DataRootInvalid,
@@ -638,6 +639,18 @@ def name_the_folders_session() -> None:
     if folder is not None:
         session = f"folder-{workspace_connection_key(folder).rpartition(':')[2][:16]}"
         declare(Change("agent-folder", {unnamed.session_variable: session}))
+
+
+def opens_example(argv: Sequence[str]) -> bool:
+    """Whether a line is the example's: its first word past the global options is `demo`. It has no
+    folder, no data and no session of anybody's, so it is chosen before any of them is read."""
+    words = iter(argv)
+    for word in words:
+        if not word.startswith("-"):
+            return word == "demo"
+        if word in _GLOBAL_VALUES or word == DATA_ROOT_OPTION:
+            next(words, None)  # its value; `--name=value` holds its own
+    return False
 
 
 def caller_settings() -> dict[str, str]:

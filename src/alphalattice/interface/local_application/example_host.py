@@ -6,9 +6,12 @@ from __future__ import annotations
 import threading
 import webbrowser
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
+from http import HTTPStatus
 from pathlib import Path
+from time import monotonic
 from typing import Final
 
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
@@ -38,9 +41,13 @@ class _Example(LocalWebApplication):
 
     reports: dict[bytes, str] = field(default_factory=dict)
     """The policy of each day's report, which the page shows in a frame as the Host's own does."""
+    read_at: float = field(default_factory=lambda: monotonic())
+    """When a file was last read, or since when it stands unread."""
 
     def dispatch(self, admitted: AdmittedRequest, body: bytes) -> LocalWebResponse:
         answer = super().dispatch(admitted, body)
+        if answer.status == HTTPStatus.OK:
+            self.read_at = monotonic()
         policy = self.reports.get(answer.body)
         return (
             answer
@@ -49,7 +56,7 @@ class _Example(LocalWebApplication):
         )
 
 
-def example_application(pack: ExamplePack, built: Mapping[str, bytes]) -> LocalWebApplication:
+def example_application(pack: ExamplePack, built: Mapping[str, bytes]) -> _Example:
     """What answers for a pack: the `built` page at `/`, and each file of its site beside it."""
     application = _Example()
     for name, (body, media) in example_site(pack, built).items():
@@ -72,15 +79,21 @@ def open_example(
     say: Callable[[str], None] = _SAY,
     stopped: threading.Event | None = None,
 ) -> int:
-    """Serve the example until it is stopped or nobody has read it for `idle` seconds.
+    """Serve the example until it is stopped or `idle` seconds after it was last read.
 
     Raises:
         ValueError: `example.unreadable`: this build carries no pack that opens.
+            `example.port_taken`: it cannot stand on the port it was given.
     """
     pack = read_example(path)
     application = example_application(pack, built_files(ROOT))
     stopped = stopped or threading.Event()
-    with LocalWebService(application, port) as service:
+    service = LocalWebService(application, port)
+    try:
+        service.start()
+    except (OSError, OverflowError) as error:  # another program's, or no port at all
+        raise ValueError("example.port_taken") from error
+    with service:
         say(
             str(worded("example.open")).format(
                 url=service.url, day=pack.days[ANSWER_LANGUAGE.get()]
@@ -89,13 +102,10 @@ def open_example(
         say(str(worded("example.ends")).format(minutes=round(idle / 60)))
         if browser:
             webbrowser.open(service.url)
-        read = -1
-        try:
-            while read != application.served and not stopped.is_set():
-                read = application.served  # the pages ask for nothing by themselves
-                stopped.wait(idle)
-        except KeyboardInterrupt:
-            pass
+        with suppress(KeyboardInterrupt):  # the pages ask for nothing by themselves
+            while (left := application.read_at + idle - monotonic()) > 0:
+                if stopped.wait(left):
+                    break
     return 0
 
 

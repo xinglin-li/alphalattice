@@ -551,7 +551,7 @@ const LiveActivity = (() => {
           const page = await Data.readShared('/api/activity?' + query, true);
           absorbPage(page);
           behind = Boolean(page.more);
-          if (!behind || page.disposition === 'UNAVAILABLE') break;
+          if (!behind || page.disposition === 'UNAVAILABLE' || Data.example) break; // the example has its first page alone
         }
         S.error = '';
       } catch (e) { S.error = e.message; }

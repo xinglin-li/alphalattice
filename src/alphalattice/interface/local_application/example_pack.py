@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import lzma
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +28,11 @@ SCHEMA: Final = 1
 MOVING: Final = frozenset({"after", "language", "tz", "wait", "watch"})
 """What a read says of its reader or of where it had read to, which names no other answer: the
 language stands in the key itself."""
+
+RELEASE: Final = re.compile(r"[0-9][0-9A-Za-z.+-]*")
+_ANSWER: Final = re.compile(r"[0-9]+\.(?:json|html)")
+"""An answer's own name, under `answers/` and the release: none leads elsewhere, and none is that
+of a file the example makes itself."""
 
 _JSON: Final = "application/json; charset=utf-8"
 _HTML: Final = "text/html; charset=utf-8"
@@ -66,8 +72,8 @@ def read_example(path: Path = PACK) -> ExamplePack:
     """Open a pack.
 
     Raises:
-        ValueError: `example.unreadable`: there is none, it is of another make, or a read it
-            names has no answer in it.
+        ValueError: `example.unreadable`: there is none, it is of another make, a read it names
+            has no answer in it, or an answer stands under another name than an answer's.
     """
     try:
         said = json.loads(lzma.decompress(path.read_bytes()))
@@ -80,7 +86,17 @@ def read_example(path: Path = PACK) -> ExamplePack:
         )
     except (OSError, lzma.LZMAError, AttributeError, KeyError, TypeError, ValueError) as error:
         raise ValueError("example.unreadable") from error
-    if said.get("schema") != SCHEMA or not set(pack.reads.values()) <= pack.files.keys():
+    under = f"answers/{pack.version}/"
+    if (
+        said.get("schema") != SCHEMA
+        or not RELEASE.fullmatch(pack.version)
+        or not all(
+            name.startswith(under) and _ANSWER.fullmatch(name.removeprefix(under))
+            for name in pack.files
+        )
+        or not set(pack.reads.values()) <= pack.files.keys()
+        or not pack.research.keys() <= pack.days.keys()
+    ):
         raise ValueError("example.unreadable")
     return pack
 
@@ -130,10 +146,12 @@ def example_research(pack: ExamplePack, language: str) -> dict[str, Any]:
     """The example's research as an agent reads it before its own first one: what was asked, each
     file it tried with what was changed, what came of it and why it was left, and what the work
     concluded, taught and left to do. It is as `record show` answers it, without what opens a
-    workspace there is none of. A language whose own example ended none reads another's.
+    workspace there is none of. A language whose own example ended none reads another's, with the
+    day that one stands at.
 
     Raises:
-        ValueError: `example.unreadable`: the pack holds none.
+        ValueError: `example.unreadable`: the pack holds none, or one longer than an agent should
+            read (`MOST_CHARACTERS`).
     """
     told = language if language in pack.research else next(iter(pack.research), language)
     name = pack.reads.get(read_key(f"/api/workbench/record?id={pack.research.get(told)}", told))
@@ -150,12 +168,16 @@ def example_research(pack: ExamplePack, language: str) -> dict[str, Any]:
         "next": entry["next"],
         "not_done": entry["not_done"],
     }
-    return {"day": pack.days[language], **{key: value for key, value in whole.items() if value}}
+    shown = {"day": pack.days[told], **{key: value for key, value in whole.items() if value}}
+    if len(json.dumps(shown, ensure_ascii=False)) > MOST_CHARACTERS:
+        raise ValueError("example.unreadable")
+    return shown
 
 
 __all__ = [
     "MOST_CHARACTERS",
     "PACK",
+    "RELEASE",
     "ExamplePack",
     "example_research",
     "example_site",

@@ -233,9 +233,11 @@ def main(argv: list[str] | None = None) -> int:
 
     from alphalattice.interface.local_application import thin_cli  # lazy: version needs no client
 
-    thin_cli.name_the_folders_session()
+    example = thin_cli.opens_example(line)
+    if not example:
+        thin_cli.name_the_folders_session()
     with thin_cli.one_command():
-        return _run(argv)
+        return _run(argv, example=example)
 
 
 def _require_data_root_log_schema(root: Path) -> None:
@@ -374,17 +376,18 @@ def workspace_read_binding(workspace: Path) -> Iterator[None]:
         yield
 
 
-def _run(argv: list[str] | None) -> int:
+def _run(argv: list[str] | None, *, example: bool) -> int:
     from alphalattice.interface.local_application import thin_cli  # lazy: command dispatch
 
     line = sys.argv[1:] if argv is None else argv
     try:
-        arguments = apply_data_root_option(line)
+        arguments = line if example else apply_data_root_option(line)
     except DataRootInvalid as error:  # refused before the thin path or any command reads it
         from alphalattice.interface.local_application.cli import refuse_usage  # lazy: refusal
 
         return refuse_usage(str(error))
-    hand_on_launch()
+    if not example:
+        hand_on_launch()
     process_config()
     bind_data_root = partial(_bind_workspace_data_root, named=len(arguments) != len(line))
     try:

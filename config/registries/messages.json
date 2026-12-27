@@ -3865,6 +3865,15 @@
       }
     },
     "example.research": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An example of a research done well, from the question to what it taught. It is no evidence for yours.", "zh-CN": "一次完整研究的示例，从提问到结论与经验。它不能作为你研究的依据。"}},
+    "example.port_taken.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The example cannot open on that port; another program may have it. Leave --port out and the system picks a free one.",
+        "zh-CN": "示例无法使用该端口，端口可能已被其他程序占用。请去掉 --port，由系统选择可用端口。"
+      }
+    },
     "example.unreadable.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

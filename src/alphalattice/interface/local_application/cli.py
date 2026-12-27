@@ -128,6 +128,7 @@ from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_OPTION,
     DeliveryLost,
     HostContact,
+    opens_example,
     workspace_absent,
 )
 
@@ -1969,6 +1970,10 @@ def main(
         WORKBENCH_OFFER.reset(workbench)
 
 
+_NO_CALL: Final = frozenset({"demo", "serve"})
+"""The words that call no Host: the Host itself, and the example, which has none."""
+
+
 def _command_line(
     argv: list[str] | None,
     *,
@@ -1999,8 +2004,8 @@ def _command_line(
     started = time.perf_counter()
     arguments = sys.argv[1:] if argv is None else argv
     replay = arguments if original_line is None else original_line
-    # Counted before the arguments are read, so a help launch counts too.
-    launches = SESSION_LAUNCHES.set(count_launch())
+    # Counted before the arguments are read, so a help launch counts too; the example's is nobody's.
+    launches = SESSION_LAUNCHES.set(None if opens_example(arguments) else count_launch())
     # Read before the line parses, so the parser's own refusal reads in it too.
     reading = READ_VIEW.set(("compact", (), summary_display))
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
@@ -2035,7 +2040,7 @@ def _command_line(
         READ_VIEW.set((args.view or "compact", source, summary_display))
         tags = tuple(f"option:{form}/{a.split('=')[0]}" for a in arguments if a.startswith("-"))
         SURFACE_USE.set((f"command:{form}", *tags))
-        if args.noun != "serve":  # the Host itself is no call of its own
+        if args.noun not in _NO_CALL:
             call_span.begin(cli_invocation.environment(), form)
         selected = getattr(args, "client_command", None)
         recovering_backup = selected == ("backup", "restore")
@@ -2919,7 +2924,7 @@ def _begin_refused(parser: argparse.ArgumentParser, arguments: Sequence[str]) ->
             break
         words.append(word)
         level = choices[word]
-    if words[:1] != ["serve"]:  # the Host itself is no call of its own
+    if not _NO_CALL.intersection(words[:1]):
         call_span.begin(cli_invocation.environment(), " ".join(words) or "unknown")
 
 
