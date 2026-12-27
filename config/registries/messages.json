@@ -242,6 +242,7 @@
     },
     "workbench.app.cursor": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cursor", "zh-CN": "Cursor"}},
     "workbench.app.deepseek_harness": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "DeepSeek Harness", "zh-CN": "DeepSeek Harness"}},
+    "workbench.app.opencode": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "OpenCode", "zh-CN": "OpenCode"}},
     "workbench.app.vs_code": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "VS Code", "zh-CN": "VS Code"}},
     "workbench.shown.none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No Workbench page is open.", "zh-CN": "工作台没有打开的页面。"}},
     "workbench.shown.unsaid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A Workbench page is open that does not say what it shows. Reload it to be told.", "zh-CN": "工作台有一个打开的页面没有说明显示内容，重新加载该页面后即可获知。"}},
@@ -5042,6 +5043,18 @@
         "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，未留下独立运行的宿主。请优先使用已声明的 Terminal 面板。若没有可由代理操作的面板，请将这些步骤交给本人在自己的终端执行，并等待本人确认。若答复包含 terminal_environment，请先在该终端设置其中的环境变量，再运行 terminal_command。脱离约束和就绪检查仍然适用，应用可能要求批准。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
+    },
+    "host.start.breakaway_denied.app": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "way"
+      ],
+      "words": {
+        "en": "The launch could not prove that a detached Host would outlive this app's command, so none was left running. Set any variables in terminal_environment, then start the Host as this app can: {way}.",
+        "zh-CN": "本次启动无法证明独立运行的宿主在本应用的命令结束后仍会继续运行，因此没有留下宿主。若答复包含 terminal_environment，请先设置其中的环境变量，再按本应用的方式启动宿主：{way}。"
+      },
+      "description": "Gives an agent whose app keeps a command running itself that app's own way to start the Host."
     },
     "host.open_the_report": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The goal is closed, and its report opens in the Workbench by itself. Open this launch link in your coding app's built-in browser, as at the start, and end your last message with the same link and one sentence in the person's language: the report is open there. Name no file and no other page. Where you have no tool to open it there, give the person the link alone.", "zh-CN": "目标已完成，它的报告会在工作台中自动打开。像开始时一样，在编码应用自带的浏览器中打开这个启动链接，并用同一个链接和一句话结束最后一条消息，用对方的语言说明报告已在那里打开。不要给出文件或其他页面。若你没有工具可以在那里打开它，只把这个链接交给对方。"}},
     "host.open_the_workbench": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Next action OPEN_THE_WORKBENCH: open the Workbench's launch link once, visibly, in your coding app's built-in browser, never a separate system browser: in Claude Code's desktop app, load its browser pane's tools and open it with `preview_start` (url), which shows the person a card in the chat, never `navigate` or a background tab; in Codex, its built-in browser. Then tell the person in one line that the Workbench is open there. A launch link opens once: for the person to open the Workbench elsewhere, run `workbench link` for a fresh one and give them that. Only where you have no tool to open it there (a terminal CLI, or an app whose browser only the person opens, by the link) give the person the launch link alone, unopened, never the Host's bare address or a page's link.", "zh-CN": "下一步 OPEN_THE_WORKBENCH：在编码应用自带的浏览器中可见地打开工作台的启动链接一次，绝不使用单独的系统浏览器：在 Claude Code 桌面应用中，先加载其浏览器面板的工具，再用 `preview_start` 打开该链接，它会在对话中向对方显示一张卡片，绝不使用 `navigate` 或后台标签页；在 Codex 中，用其自带的浏览器。然后用一行话告诉对方工作台已在那里打开。启动链接只能打开一次：若对方要在别处打开工作台，运行 `workbench link` 取得新的链接再交给对方。只有在你没有工具可以在那里打开它时（终端 CLI，或只能由对方点击链接打开的应用内浏览器），才把未打开过的启动链接单独交给对方，绝不给宿主的裸地址或某个页面的链接。"}},

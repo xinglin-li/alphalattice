@@ -237,13 +237,38 @@ def checked_graph(
 
 
 INSTALLED_METADATA = """\
-import importlib.metadata as metadata
+from contextlib import redirect_stdout
+from importlib import import_module, metadata
 import json
+from pathlib import Path
+import sys
 import sysconfig
+
+site = sysconfig.get_path("purelib")
+sys.path.insert(0, site)
+libraries = json.loads((Path(site) / sys.argv[1]).read_bytes())
+with redirect_stdout(sys.stderr):
+    for name, entry in libraries.items():
+        module = entry["module"]
+        try:
+            imported = import_module(module)
+            distribution = metadata.distribution(name)
+        except ImportError as error:
+            raise SystemExit(
+                f"install_smoke.script_library_unavailable: {name}: {error}"
+            ) from error
+        origin = Path(imported.__spec__.origin or "").resolve()
+        location = Path(distribution.locate_file("")).resolve()
+        if (
+            not origin.is_relative_to(location)
+            or metadata.PackagePath(origin.relative_to(location).as_posix())
+            not in (distribution.files or ())
+        ):
+            raise SystemExit(f"install_smoke.script_library_wrong_owner: {name}: {module}")
 
 print(json.dumps([
     dict(name=dist.metadata['Name'], version=dist.version, requires=dist.requires or [])
-    for dist in metadata.distributions(path=[sysconfig.get_path('purelib')])
+    for dist in metadata.distributions(path=[site])
 ]))
 """
 
@@ -321,7 +346,14 @@ def check_packaging(wheel: Path, folder: Path) -> dict[str, object]:
         env=env,
     )
     inventory = run(
-        [str(tools / "alphalattice/Scripts/python.exe"), "-I", "-S", "-c", INSTALLED_METADATA],
+        [
+            str(tools / "alphalattice/Scripts/python.exe"),
+            "-I",
+            "-S",
+            "-c",
+            INSTALLED_METADATA,
+            wheel_build.SCRIPT_LIBRARIES,
+        ],
         folder,
     )
     result = {

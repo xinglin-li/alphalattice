@@ -1,0 +1,45 @@
+{
+  "host_id": "opencode",
+  "title": "OpenCode",
+  "session_variable": "OPENCODE_SESSION_ID",
+  "configuration": ".opencode/opencode.json",
+  "shell": "powershell",
+  "follow": "on OpenCode, run this command once with background true and without --max-wait, then end your turn: it keeps running, and OpenCode starts you again with its answer when it ends. Act on that answer, which leads with its step. A wait that ends early never ends the work: run the continuation it prints, and do not start the work again",
+  "start_member": "subagent(agent=\"{role}\", description=\"Read Analyst bundle\", prompt=<pack assignment>)",
+  "serve": "on OpenCode, run terminal_command once with background true, and with persistent true where your shell tool takes it, and go on with the command that needed the Host when its output shows the Workbench's link. The Host ends when OpenCode does: a later session starts it the same way",
+  "roles": ".opencode/agents",
+  "role_tools": {
+    "Read": "read",
+    "Write": "edit",
+    "Edit": "edit",
+    "Grep": "grep",
+    "Glob": "glob",
+    "Bash": "shell"
+  },
+  "role_form": "permissions",
+  "role_withheld": [
+    "alphalattice_*",
+    "automation_*",
+    "cd",
+    "classify",
+    "generate_*",
+    "machine_*",
+    "opencode_*",
+    "question",
+    "skill",
+    "subagent",
+    "web*"
+  ],
+  "role_model": null,
+  "role_effort": null,
+  "server": {
+    "place": [
+      "mcp",
+      "servers"
+    ],
+    "entry": {
+      "type": "local",
+      "codemode": false
+    }
+  }
+}

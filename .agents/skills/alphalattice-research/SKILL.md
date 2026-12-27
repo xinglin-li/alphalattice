@@ -13,6 +13,8 @@ product needs in English is for its command, never for your reply. What a page w
 the language of their question too: an idea, a label, a change, a conclusion and each lesson, whether
 you write it or a specialist does.
 
+Before writing a research script, check the [installed script libraries](../../../src/alphalattice/foundation/resources/script-libraries.json) for import names and their uses.
+
 <!-- message: first_use.begins_here_codex -->
 A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once with a command of `analyze` or `data`, `analyze look <symbol>` for one, and name `workspaces/my-research`: it opens the workspace and answers. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. A Codex session that can only read finishes the review too, through the server: each bundle says how its reader hands in its answer. After that first command, which the person approves, send your own `strategy-book controls`, `strategy-book review` and `review continue`, and that first command again, as the `step` of a `wait_task` call. An answer gives such a call under `next_requests`: send it as given, and again while the step still runs. Ask for no change of permission, and where a step cannot go on, stop and name it.
 On Windows Codex call the `serve_workspace` tool first, with no arguments, for either: it answers with the

@@ -3,6 +3,17 @@ Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec1
 
 Updates preserve the exact inputs bound by earlier studies. Local Web shows the proposed change, progress and receipt; reusing an exact completed update can return its receipt without another Task. Source terms belong to the [third-party data guide](third-party-and-data.md). The [CLI guide](cli.md) describes commands and continuations. The [research-agent guide](../../AGENTS.md#what-only-a-person-decides) lists choices that need you.
 
+## Where data live
+
+<!-- data-places:start -->
+| Place | What it holds |
+|---|---|
+| Machine data root | The event log, DuckLake tables and files named by content |
+| Workspace database | Tables the workspace still writes locally |
+| Workspace folder | Local records and your strategies, models and outputs |
+| Separate folders in the data root | Rebuildable caches and installs |
+<!-- data-places:end -->
+
 ## Updates and data issues
 
 The Data page in Workbench says how many trading days the prices are behind, how many companies of the list each kind of data covers and to which day, and what each gap changes. A company that is not used is listed with its reason, and one that is opens on its prices, how it was held, each change and why. Beside it stands Daily data health for the latest recorded Daily or the selected update: whether its five checks passed, and by name each one that did not. The Host's update readback carries the same five results. Each result has a stable check ID, a verdict and a failure count when the catalog can be read. The five checks, by ID: `source_freshness`, raw bars for the requested market session; `not_null`, bars with a missing provider, listing or version key; `unique`, bars recorded twice under one key; `accepted_values`, corporate actions of an unknown kind on that date; and `relationships`, bars whose listing is not in the catalog. Unavailable results have no count. The results are advisory and leave the Daily's published inputs and positions intact.

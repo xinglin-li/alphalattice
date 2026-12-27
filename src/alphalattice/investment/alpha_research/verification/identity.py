@@ -353,6 +353,12 @@ def _domain_source_paths(
             / "alpha_research"
             / "scores"
             / "product_replay.py",
+            "alpha_research.scores.training_set_ends": source_root(playpen_root)
+            / "alphalattice"
+            / "investment"
+            / "alpha_research"
+            / "scores"
+            / "training_set_ends.py",
             "playpen.scripts.check_alpha_verification_impact": playpen_root
             / "scripts"
             / "check_alpha_verification_impact.py",

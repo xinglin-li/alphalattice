@@ -38,6 +38,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.interface.local_application import client as local_client
 from alphalattice.interface.local_application.web import OPEN_THE_WORKBENCH
 from alphalattice.kernel.clock import ReplayClock
+from alphalattice.kernel.config import AGENT_HOSTS
 from tests._support.hang_guard import suite_bound
 from tests._support.process_starts import observe_starts
 
@@ -1341,7 +1342,7 @@ def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace
 
 @pytest.mark.parametrize("escape", ["escaped", "denied", "unproven"])
 @pytest.mark.parametrize("lang", ["en", "zh"])
-@pytest.mark.parametrize("panel_host", [None, "claude-code", "codex"])
+@pytest.mark.parametrize("panel_host", [None, "claude-code", "codex", "opencode"])
 def test_a_detached_launch_refuses_what_it_cannot_serve(
     tmp_path, monkeypatch, capsys, escape, lang, panel_host, native_host_services, request
 ):
@@ -1358,6 +1359,8 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
     # contract's).
     monkeypatch.setattr(web_launcher.spawn, "sandboxed_token", lambda: False)
     monkeypatch.setenv("ALPHALATTICE_TERMINAL_PANEL_HOST", panel_host or "")
+    if panel_host == "opencode":  # an app with no panel, which keeps a command of its own running
+        monkeypatch.setenv(AGENT_HOSTS[panel_host].session_variable, "one-session")
     for name in ("TEMP", "TMP", "TMPDIR"):
         monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.setattr(web_launcher.tempfile, "tempdir", None)
@@ -1583,21 +1586,25 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             exited["failure_code"]
         ]["launch_context_schema"]
         assert sorted(exited["launch_context"]) == sorted(context_schema["required"])
-        panel = panel_host == "claude-code"
-        assert exited["next_action"] == (
-            "SERVE_FROM_THE_HOST_TERMINAL_PANEL" if panel else "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
+        panel, by_app = panel_host == "claude-code", panel_host == "opencode"
+        message_id = "host.start.breakaway_denied" + (
+            ".app" if by_app else ".panel" if panel else ""
         )
-        message_id = "host.start.breakaway_denied" + (".panel" if panel else "")
         assert exited["message_id"] == message_id
         words = runtime_json("config/registries/messages.json")["entries"][message_id]["words"]
-        assert exited["detail"] == words["zh-CN" if lang == "zh" else "en"]
+        way = AGENT_HOSTS["opencode"].serve
+        assert exited["detail"] == words["zh-CN" if lang == "zh" else "en"].format(way=way)
         routes = exited.get("terminal_routes", [])
-        assert [r["who_decides"] for r in routes] == ["AGENT", "PERSON"]
-        assert routes[0]["next_action"] == "SERVE_FROM_THE_HOST_TERMINAL_PANEL"
-        assert routes[1]["next_action"] == "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
+        told = {r["next_action"]: r["who_decides"] for r in routes}
+        person = "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
+        if by_app:  # its one way is the app's own, by the command that stays attached
+            assert told == {"SERVE_AS_A_BACKGROUND_COMMAND_OF_THE_APP": "AGENT"}
+        else:
+            assert told == {"SERVE_FROM_THE_HOST_TERMINAL_PANEL": "AGENT", person: "PERSON"}
+        assert exited["next_action"] == (routes[0]["next_action"] if by_app or panel else person)
         assert all(r["command_field"] == "terminal_command" for r in routes)
         command = exited["terminal_command"]
-        assert command[1:] == launch
+        assert command[1:] == (launch[:-1] if by_app else launch)
         assert Path(command[0]).stem.casefold() == "alphalattice"
         resolved = shutil.which(command[0])
         assert resolved and Path(resolved).is_file()

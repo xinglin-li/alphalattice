@@ -92,7 +92,14 @@ from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
 )
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, consume_secret, data_root, declare
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    DATA_ROOT_ENV,
+    Change,
+    consume_secret,
+    data_root,
+    declare,
+)
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Loop
 from alphalattice.kernel.resources import (
@@ -441,15 +448,19 @@ def _detach(
             f"{panel_host}.product-host.terminal-panel", {}
         )
         panel = os.name == "nt" and capability.get("availability") == "probed"
-        message_id = "host.start.breakaway_denied" + (".panel" if panel else "")
+        session = agent_session(process_config().public)
+        own = AGENT_HOSTS[session[0]].serve if session is not None else None
+        by_app = own is not None and not panel
+        message_id = "host.start.breakaway_denied" + (
+            ".app" if by_app else ".panel" if panel else ""
+        )
         win32_error = error.winerror if sys.platform == "win32" else None
-        routes = runtime_json("config/registries/refusals.json")["entries"][
-            DETACHED_BREAKAWAY_DENIED
-        ]
+        known = runtime_json("config/registries/refusals.json")["entries"]
+        routes = known[DETACHED_BREAKAWAY_DENIED]["app_routes" if by_app else "terminal_routes"]
         return _refusal(
             DETACHED_BREAKAWAY_DENIED,
-            str(worded(message_id)),
-            "SERVE_FROM_THE_HOST_TERMINAL_PANEL" if panel else "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
+            str(worded(message_id)).format(way=own),
+            routes[0 if by_app or panel else 1]["next_action"],
             message_id=message_id,
             launch_context={
                 "win32_error": win32_error,
@@ -457,9 +468,12 @@ def _detach(
                 if sys.platform == "win32"
                 else None,
             },
-            terminal_routes=routes["terminal_routes"],
+            terminal_routes=routes,
             terminal_command=terminal_serve_command(
-                arguments.workspace, port=arguments.port, new_research=new_research
+                arguments.workspace,
+                port=arguments.port,
+                new_research=new_research,
+                detach=not by_app,
             ),
             terminal_environment=_terminal_environment(arguments.workspace),
         )

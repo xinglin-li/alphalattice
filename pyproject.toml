@@ -244,13 +244,35 @@ mutation = [
 [tool.deptry.per_rule_ignores]
 # Retrieval has its own pinned, isolated environment; torch is an optional device probe.
 DEP001 = ["tokenizers", "fastembed", "torch"]
-# Wheels loaded by DuckDB, the calendar, timezone database, CVXPY's solver, and
-# the semantic runtimes are consumed dynamically. Keep dotenv and Optuna in the
-# existing install profile for compatibility (Optuna is also a documented research tool).
-DEP002 = ["python-dotenv", "duckdb-extension-ducklake", "duckdb-extension-sqlite-scanner", "exchange-calendars", "tzdata", "pytz", "clarabel", "optuna", "onnxruntime", "sentencepiece", "tokenizers"]
+# Each exception has a use in tool.alphalattice.dependency-uses or the installed script library list.
+DEP002 = [
+    "python-dotenv",
+    "sentencepiece",
+    "duckdb-extension-ducklake",
+    "duckdb-extension-sqlite-scanner",
+    "exchange-calendars",
+    "tzdata",
+    "pytz",
+    "clarabel",
+    "optuna",
+    "onnxruntime",
+    "tokenizers",
+]
 # These imports are in src/devtools, which is not included in the product wheel;
 # they are correctly declared in the development dependency group.
 DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
+
+[tool.alphalattice.dependency-uses]
+python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.1 requirements pin until removal at the 0.3.2 cut." }
+sentencepiece = { use = "The installed encoder reads tokenizer.json through tokenizers. Kept for the published 0.3.1 requirements pin until removal at the 0.3.2 cut." }
+duckdb-extension-ducklake = { use = "Offline DuckLake binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
+duckdb-extension-sqlite-scanner = { use = "Offline SQLite scanner binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
+exchange-calendars = { use = "Market sessions loaded by name by the calendar owner.", loader = "src/alphalattice/capabilities/data/calendar.py", module = "exchange_calendars" }
+tzdata = { use = "Pinned zoneinfo data for strategy evaluation, selected by control/task_control/strategy_guard.py." }
+pytz = { use = "DuckDB loads it to decode TIMESTAMPTZ result values into Python datetimes." }
+clarabel = { use = "CVXPY's Clarabel solver, declared in foundation/resources/package-args/cvxpy-clarabel-v1.2.0.json." }
+onnxruntime = { use = "CPU inference for local retrieval, loaded by name by the encoder.", loader = "src/alphalattice/foundation/data_layer/encoders.py", module = "onnxruntime" }
+tokenizers = { use = "Local retrieval tokenization, loaded by name by the encoder.", loader = "src/alphalattice/foundation/data_layer/encoders.py", module = "tokenizers" }
 
 [tool.uv]
 package = true

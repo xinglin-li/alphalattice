@@ -40,7 +40,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
-from functools import cache
+from functools import lru_cache
 from itertools import chain, pairwise
 from pathlib import Path, PureWindowsPath
 from stat import S_ISDIR
@@ -1165,7 +1165,7 @@ class WorkspaceBackups:
         held: set[str] = set()
         named_as = {one.path: one for one in named_files(self.workspace)}
 
-        @cache
+        @lru_cache(maxsize=4096)
         def way_out(path: Path) -> Path | None:
             """The first folder or file on a path that leads out of the workspace."""
             if path == self.workspace:

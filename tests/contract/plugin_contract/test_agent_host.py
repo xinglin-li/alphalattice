@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import threading
 from dataclasses import replace
+from fnmatch import fnmatchcase
+from functools import partial
 from importlib import metadata
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 from alphalattice.control.product_host.plugins import registry
 from alphalattice.control.product_host.plugins.registry import (
@@ -24,6 +29,7 @@ from alphalattice.interface.local_application import native_setup
 from alphalattice.interface.local_application.native_bridge import HOSTS
 from alphalattice.interface.local_application.native_usage import native_host_scope
 from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
+from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.interface.local_application.thin_cli import (
     AGENT_SESSION_VARIABLES,
     CLI_ENVIRONMENT,
@@ -127,19 +133,38 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     assert not (project / profile.configuration).exists()
 
 
+_BUNDLE = ("bundle submit", "session unbind", "--workspace * session bind")
+CARD_COMMANDS = {
+    "alphalattice_evidence_analyst": _BUNDLE,
+    "alphalattice_cro": _BUNDLE,
+    "alphalattice_committee_cro": ("committee submit", "committee wait"),
+}
+"""Every command a card allows by itself; the page tells the person of each."""
+
+
+def _decided(rules: list[tuple[str, str, str]], action: str, resource: str) -> str:
+    """What an app that reads permissions does: the last rule that fits decides."""
+    return next(
+        effect
+        for name, place, effect in reversed(rules)
+        if fnmatchcase(action, name) and fnmatchcase(resource, place)
+    )
+
+
 @pytest.mark.proves("plugin_contract.a_helpers_card_is_in_its_apps_own_form")
 @pytest.mark.parametrize("host", OWN_CARDS, ids=OWN_CARDS)
 def test_a_folder_set_up_for_an_app_holds_every_helper_in_its_form(
     host: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Each helper has its tools by the app's names on one plain line, which an app that splits it
-    at its commas reads too, the shell it submits with among them; it names no model and reads the
-    same words, and Claude Code's cards are not written."""
+    """Each helper has its tools by the app's names and no other, its shell the commands its shipped
+    card lists, reads the same words and names no model; what the person denied stays so."""
     profile = agent_host_profile(host)
     assert profile.role_tools is not None
     monkeypatch.setattr(native_setup, "INSTALLED", True)
     monkeypatch.setattr(native_setup, "ROOT", tmp_path)
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", host])
+    launch = (str(tmp_path / "our tools (x86)" / "alphalattice"),)
+    monkeypatch.setattr(native_setup, "bundle_tool_command", lambda: launch)
     with native_host_scope(agent_host_profile):
         assert native_setup.main() == 0
         known = shipped_digests()
@@ -152,11 +177,41 @@ def test_a_folder_set_up_for_an_app_holds_every_helper_in_its_form(
         version = {"path": name, "blake3": digest((tmp_path / name).read_bytes())}
         assert whose([version], known) == "ours"
         _, header, role = card.split("---\n", 2)
-        fields = dict(row.split(": ", 1) for row in header.splitlines())
-        assert fields.keys() == {"name", "description", "tools"}
+        fields = yaml.safe_load(header)
         ours = shipped.read_text(encoding="utf-8")
         named = CARD_TOOLS if "Grep" in ours.split("---\n", 2)[1] else ("Read", "Write", "Bash")
-        tools = fields["tools"].split(", ")
+        listed = re.findall(r"Bash\(alphalattice (.*?):\*\)", ours)
+        if profile.role_form == "permissions":
+            assert fields.keys() == {"name", "description", "mode", "permissions"}
+            assert fields["mode"] == "subagent", "a helper, and no agent the person starts"
+            rows = [tuple(row.values()) for row in fields["permissions"]]
+            theirs = [("external_directory", "D:/mine/*"), ("read", "secrets/*"), ("edit", "x")]
+            rules = [("*", "*", "allow"), *((*one, "deny") for one in theirs), *rows]
+            decided = partial(_decided, rules)
+            assert {decided(*one) for one in theirs} == {"deny"}
+            assert decided("external_directory", "D:/bundles/*") == "allow", "as the person left it"
+            commands = CARD_COMMANDS.get(shipped.stem, ())
+            here = native_setup.join(list(native_setup.tool_command()), profile.shell)
+            allowed = [
+                f"{bundle_command(launch) if words[0] in 'bc' else here} {words} *"
+                for words in commands
+            ]
+            assert [row for row in rows if row[2] == "allow"] == [
+                ("shell", place, "allow") for place in allowed
+            ]
+            told = {f"`alphalattice {' '.join(words.split()[-2:])}`" for words in commands}
+            assert not {one for one in told if one not in PAGE.read_text(encoding="utf-8")}
+            refused = partial(_decided, [("*", "*", "allow"), ("shell", "*", "deny"), *rows])
+            assert {refused("shell", place) for place in allowed} <= {"allow"}, "as the page says"
+            others = {("notes_send", "*"), ("subagent", "general"), ("webfetch", "https://a.b/c")}
+            assert {decided(*one) for one in others} == {"deny"}
+            assert decided("shell", "git status") == ("deny" if listed else "allow")
+            tools = {name for name in profile.role_tools.values() if decided(name, "*") == "allow"}
+            tools |= {"shell"} if listed else set()
+        else:
+            assert fields.keys() == {"name", "description", "tools"}
+            assert f"tools: {fields['tools']}\n" in header
+            tools = fields["tools"].split(", ")
         assert sorted(tools) == sorted({profile.role_tools[name] for name in named})
         assert role.splitlines()[-1] == ours.splitlines()[-1]
 
@@ -186,6 +241,48 @@ def test_a_card_the_person_has_is_never_written_over(
             missing = None if installed else "native_bridge.local_environment_missing"
             assert answered.get("failure_code") == missing
             assert theirs.is_file()
+
+
+@pytest.mark.proves("plugin_contract.our_server_stands_in_its_apps_settings")
+@pytest.mark.parametrize("installed", [True, False], ids=["installed", "source-checkout"])
+def test_setup_lists_our_server_and_keeps_every_setting_of_the_persons(
+    installed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """The entry starts this installation's own server. Another that stands under its name stays
+    as it is and is named, for its launch may be the person's own; so does a settings file we
+    cannot read."""
+    monkeypatch.setattr(native_setup, "INSTALLED", installed)
+    monkeypatch.setattr(native_setup, "ROOT", tmp_path)
+    monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "opencode"])
+    settings = tmp_path / ".opencode/opencode.json"
+
+    def after(before: str | None) -> tuple[str, dict[str, Any]]:
+        if before is not None:
+            settings.write_text(before, encoding="utf-8")
+        with native_host_scope(agent_host_profile):
+            native_setup.main()
+        return settings.read_text(encoding="utf-8"), json.loads(capsys.readouterr().out)
+
+    made = json.loads(after(None)[0])
+    ours = made["mcp"]["servers"]["alphalattice"]
+    assert made == {"mcp": {"servers": {"alphalattice": ours}}}
+    assert ours.keys() == {"type", "command", "codemode"} and ours["codemode"] is False
+    assert Path(ours["command"][-1]).stem == "alphalattice-mcp"
+
+    theirs = {"model": "a/b", "mcp": {"timeout": {"startup": 9}, "servers": {"x": {"url": "y"}}}}
+    joined = json.loads(after(json.dumps(theirs))[0])
+    assert joined["mcp"]["servers"].pop("alphalattice") == ours
+    assert joined == theirs
+
+    assert after(json.dumps(made))[0] == json.dumps(made)
+    for another in ({"command": ["mine"]}, {"codemode": True}):
+        kept = json.dumps({"mcp": {"servers": {"alphalattice": ours | another}}})
+        text, refused = after(kept)
+        assert text == kept and refused["configuration_file"] == ".opencode/opencode.json"
+        assert "mcp.servers.alphalattice" in refused["detail"]
+    text, refused = after('{"model": "a/b"} // mine')
+    assert text == '{"model": "a/b"} // mine'
+    assert refused["configuration_file"] == ".opencode/opencode.json"
 
 
 @pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
@@ -223,6 +320,8 @@ def test_an_app_on_the_shared_cards_may_leave_their_model_out() -> None:
         ({"roles": ".my-agent/agents"}, ("role_tools", "cards in another folder", None)),
         (OWN | {"role_suffix": ".toml"}, ("role_suffix", "is .md where setup writes", None)),
         (OWN | {"role_model": "llm"}, ("role_model", "is model as our cards say it", None)),
+        ({"role_form": "permissions"}, ("role_form", "is of the cards setup writes", None)),
+        ({"role_withheld": ["web*"]}, ("role_withheld", "is of a card's permissions", None)),
         ({"role_effort": "depth"}, ("role_effort", "is effort as our cards say it", None)),
         ({"session_variable": "A;B"}, ("session_variable", "no name of an environment", None)),
         ({"configuration": ".codex/x.json"}, ("configuration", "that marks Codex", None)),

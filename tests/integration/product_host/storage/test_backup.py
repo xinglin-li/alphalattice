@@ -591,6 +591,9 @@ def test_an_older_generation_says_its_prices_are_fetched_again(
     with history.own_root(tmp_path / "another"), _served(restored, source) as service:
         _prepared(service)
     assert {symbols[0] for symbols, *_ in source.calls} >= set(SYMBOLS)
+    from tests._support.storage_place_checks import assert_storage_places_known
+
+    assert_storage_places_known(restored, tmp_path / "another")
 
 
 def _prepared(service: Any) -> None:

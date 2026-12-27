@@ -36,6 +36,8 @@ from devtools.architecture.git_inputs import (
     staged_moves,
 )
 from devtools.architecture.nouns import definitions, owner_of
+from devtools.architecture.storage_places import REGISTRY as STORAGE_PLACES
+from devtools.architecture.storage_places import data_places_table, place_growth, read_places
 from devtools.architecture.structural import (
     ImportHygiene,
     PackageArchitectureRegistry,
@@ -1461,6 +1463,16 @@ def census_check(
         return out
     data = {p: json.loads(blobs[stage + p]) for p in fixed}
     base = json.loads(blobs.get("HEAD:" + baseline, blobs[stage + baseline]))
+    place_path = STORAGE_PLACES.as_posix()
+    parent_places, candidate_places = "HEAD:" + place_path, stage + place_path
+    place_inputs = inputs.view([parent_places, candidate_places])
+    if parent_places in place_inputs:
+        if candidate_places not in place_inputs:
+            out.append(f"{place_path} lost its storage inventory")
+        else:
+            before = json.loads(place_inputs[parent_places])["places"]
+            after = json.loads(place_inputs[candidate_places])["places"]
+            out.extend(place_growth(before, after))
     try:
         legacy = ImportHygiene.model_validate(data[legacy_path]).legacy_lazy_imports
     except ValueError as error:
@@ -1596,12 +1608,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--shrink", action="store_true", help="drop entries the tree no longer has")
     mode.add_argument("--seed", action="store_true", help="write the first baselines")
     mode.add_argument("--staged", action="store_true", help="check the staged census delta")
+    mode.add_argument(
+        "--write-data-places", action="store_true", help="refresh the guide's data location table"
+    )
     parser.add_argument("--baseline", default=os.environ.get("ALPHALATTICE_REGISTRY_BASELINE"))
     parser.add_argument("--update", action="store_true", help="refresh the staged census baseline")
     parser.add_argument("files", nargs="*")
     args = parser.parse_args(argv)
     if args.update and not args.staged:
         parser.error("--update requires --staged")
+    if args.write_data_places:
+        guide = args.root / "docs/public-source/data-and-care.md"
+        beginning = "<!-- data-places:start -->\n"
+        ending = "\n<!-- data-places:end -->"
+        before, marker, rest = guide.read_text("utf-8").partition(beginning)
+        if not marker or ending not in rest:
+            parser.error("data-and-care.md needs its data-places markers")
+        content = data_places_table(read_places(args.root))
+        guide.write_text(before + marker + content + ending + rest.split(ending, 1)[1], "utf-8")
+        return 0
     if args.shrink or args.seed:
         # A baseline is the whole tree's: shrinking from a few files would drop the rest.
         print(json.dumps(shrink(args.root, tracked(args.root), seed=args.seed), sort_keys=True))

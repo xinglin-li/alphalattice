@@ -2169,6 +2169,7 @@ const CODE_WORDS = {
   "claude-code": "Claude Code",
   "cursor": "workbench.app.cursor",
   "deepseek-harness": "workbench.app.deepseek_harness",
+  "opencode": "workbench.app.opencode",
   "vs-code": "workbench.app.vs_code",
   "agent": "Agent",
   "codex": "Codex",

@@ -113,6 +113,7 @@ from tests._support.earlier_opening import (
 )
 from tests._support.history_fixtures import native_first_use
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.storage_place_checks import assert_storage_places_known
 from tests._support.workspace_reporting import assert_tryout_page
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _resolved, _Resolver
@@ -437,6 +438,7 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
     ]
     assert breakdown["untraced_flagged_calls"] == len(flagged)
     assert all(c.get("untraced_flagged") for c in flagged)
+    assert_storage_places_known(live.workspace, history.data_root())
 
 
 def _assert_each_command_is_one_call(log: Path, before: int, goal: Any) -> None:
@@ -3842,6 +3844,8 @@ def test_a_new_workspaces_serve_goes_on_in_the_unfinished_first_use(
     printed = capsys.readouterr().out.splitlines()
     if goes_on is None:
         assert served == named and printed == []
+        if case == "outside-the-project":
+            assert_storage_places_known(tmp_path / "outside", root)
         return
     assert served == (release / "workspaces" / goes_on).resolve() and on_root == str(root)
     assert bindings.count(served) == 1  # its manifest answers once for its data root

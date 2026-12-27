@@ -20570,6 +20570,14 @@
 "recovery": "Choose the first applicable terminal_routes entry. Apply terminal_environment when present before running terminal_command. The environment carries the selected root for an unbound workspace.",
 "category": "FAILED_PRECONDITION",
 "classification_note": "web_launcher.py:208-212 starts a child then fails when Windows cannot prove the child escaped Job containment. This tests execution environment, not current caller authority. The admitted design explicitly uses unavailable Job breakaway as FAILED_PRECONDITION and warns that denied in the name does not imply permission. The PermissionError class does not change the tested condition.",
+"app_routes": [
+{
+"next_action": "SERVE_AS_A_BACKGROUND_COMMAND_OF_THE_APP",
+"who_decides": "AGENT",
+"when": "THE_APP_KEEPS_A_COMMAND_RUNNING",
+"command_field": "terminal_command"
+}
+],
 "terminal_routes": [
 {
 "next_action": "SERVE_FROM_THE_HOST_TERMINAL_PANEL",

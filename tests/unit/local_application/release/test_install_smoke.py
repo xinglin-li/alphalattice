@@ -10,9 +10,61 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from scripts.release import install_smoke
+from scripts.release import install_smoke, wheel_build
 
 TEST_SOURCE = "scripts/release/install_smoke.py"
+
+
+@pytest.mark.proves("local_application.release_dependency_loaders_stay_current")
+def test_a_release_refuses_an_excused_library_without_its_named_loader(tmp_path: Path) -> None:
+    """A reason and a matching load keep a dynamic dependency admissible."""
+    (tmp_path / "pyproject.toml").write_text(
+        """
+[project]
+dependencies = ["encoder"]
+[project.optional-dependencies]
+[tool.deptry.per_rule_ignores]
+DEP002 = ["encoder"]
+[tool.alphalattice.dependency-uses.encoder]
+use = "Local inference"
+loader = "src/encoder.py"
+module = "encoder"
+""",
+        encoding="utf-8",
+    )
+    catalog = tmp_path / "src" / wheel_build.SCRIPT_LIBRARIES
+    catalog.parent.mkdir(parents=True)
+    catalog.write_text("{}", encoding="utf-8")
+    loader = tmp_path / "src/encoder.py"
+    loader.write_text(
+        'from importlib import import_module\nimport_module("encoder")\n', encoding="utf-8"
+    )
+    shipped = {"src/encoder.py"}
+    wheel_build.check_dependency_uses(tmp_path, shipped)
+    with pytest.raises(
+        ValueError, match=r"wheel\.dependency_loader_unshipped: encoder: src/encoder.py"
+    ):
+        wheel_build.check_dependency_uses(tmp_path, set())
+    compound_guard = (
+        "from typing import TYPE_CHECKING\n"
+        "from importlib import import_module\n"
+        'if TYPE_CHECKING and enabled:\n    import_module("encoder")\n'
+        'import_module("encoder") if enabled and TYPE_CHECKING else None\n'
+    )
+    for source in (
+        '# import_module("encoder")\n',
+        "from typing import TYPE_CHECKING\n"
+        "from importlib import import_module\n"
+        'if TYPE_CHECKING:\n    import_module("encoder")\n',
+        compound_guard,
+    ):
+        loader.write_text(source, encoding="utf-8")
+        with pytest.raises(
+            ValueError, match=r"wheel.dependency_loader_stale: encoder: src/encoder.py"
+        ):
+            wheel_build.check_dependency_uses(tmp_path, shipped)
+    loader.write_text(compound_guard + 'import_module("encoder")\n', encoding="utf-8")
+    wheel_build.check_dependency_uses(tmp_path, shipped)
 
 
 @pytest.mark.proves("local_application.release_install_checks_exact_package_versions")

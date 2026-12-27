@@ -1591,6 +1591,7 @@ PRIVATE_SCHEMAS = frozenset(
         "alphalattice.test-layout.v1",
         "alphalattice.agent-eval.host-facts",
         "alphalattice.source-ratchet.v1",
+        "alphalattice.storage-places.v1",
     }
 )
 """Private data by what it is: a tracked JSON document carrying one of these schemas is PRIVATE

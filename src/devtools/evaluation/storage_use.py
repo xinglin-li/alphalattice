@@ -19,6 +19,11 @@ Citation = tuple[str, str]
 """A kind of document, by its folder, and the field in it that names a digest."""
 SHOWN_BYTES = 5_000_000
 """A use smaller than this, now and then, is counted in the table's last row."""
+PLACE_ROWS = (
+    ("duckdb_tables", "Workspace DuckDB tables"),
+    ("decision_tables", "Workspace decision tables"),
+    ("paths", "Registered file patterns"),
+)
 
 
 def cited(value: Any, field: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
@@ -90,6 +95,25 @@ def use_lines(uses: dict[str, Any]) -> list[str]:
         "",
         f"On the disk: {megabytes(uses['bytes'])}; {uses['last']} left {megabytes(uses['then'])}"
         f" ({_more(more)}). Read in {uses['seconds']} s.",
+    ]
+    if "old_homes" in uses:
+        lines += [
+            "",
+            f"| Storage place | Count now | Bytes now | Count in {uses['last']} | "
+            f"Bytes in {uses['last']} |",
+            "|---|---:|---:|---:|---:|",
+        ]
+        for key, label in PLACE_ROWS:
+            values = []
+            for reading in (uses["old_homes"], uses["old_homes_then"]):
+                row = reading.get(key, {})
+                count, size = row.get("count"), row.get("bytes")
+                values += [
+                    str(count) if count is not None else "unmeasured",
+                    megabytes(size) if size is not None else "unmeasured",
+                ]
+            lines.append(f"| {label} | " + " | ".join(values) + " |")
+    lines += [
         "",
         f"| Use | Held by | Files | Now | {uses['last']} | More |",
         "|---|---|---:|---:|---:|---:|",
@@ -110,6 +134,7 @@ def use_lines(uses: dict[str, Any]) -> list[str]:
     else:
         lines += ["", f"With no use: {len(unnamed['files'])} files, {megabytes(unnamed['bytes'])}."]
     lines += [f"- Unread: {row['path']}: {row['error']}" for row in uses["unread"]]
+    lines += [f"- Unregistered storage place: {path}" for path in uses.get("unknown_places", ())]
     return lines
 
 

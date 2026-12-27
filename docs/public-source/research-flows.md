@@ -19,6 +19,17 @@ flowchart LR
   P --> E[Evidence and CRO]
 ```
 
+## Before writing a research script
+
+Use the Python environment from the AlphaLattice install. Consult the
+[script library list](../../src/alphalattice/foundation/resources/script-libraries.json)
+for a library's import name and purpose. This is the list checked in the installed release.
+
+<!-- script-libraries -->
+
+Keep the tool calls and outputs needed to reproduce your work. Report how many variants
+your script compared before presenting a result for a formal verdict.
+
 ## Choose the research question
 
 Preparation and updates can publish immutable inputs. Each study retains its input, evaluated sessions, decision cutoff, method and execution bounds; newer data does not revise an earlier result. Controls show completed prerequisites, gaps and offered choices. An available study is not automatically the selected one.

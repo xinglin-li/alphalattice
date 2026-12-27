@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1cba28635e28d6abd92657642034e71a11c753f706a54d74662aa0caf44d61ca",
+   "successor": "blake3:1557bb2d762b504966554af1961470a2e03ccc6449e6d3f6530e267b991b74ab",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1cba28635e28d6abd92657642034e71a11c753f706a54d74662aa0caf44d61ca",
+   "successor": "blake3:1557bb2d762b504966554af1961470a2e03ccc6449e6d3f6530e267b991b74ab",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:d672c463462c77b3587461854ee1a43884ae4d87796469bc8f498ac04cb7cdfd",
+   "successor": "blake3:a81881f05feae2aaaf2539dbe28808c9d3dad8b9e60634c4d3242b0a11cd7c43",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:a779c9c5f844ccd521d31705acb86993c57c2bcd747982a95fe036d572a5c4e5",
+   "successor": "blake3:d64fbbd55df1b52b6071e38c3dfde3614ce7132db6b0f4a8d81872760c287946",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:1a16a3992772595150233a0b866e53499831c30604c7c6ad0fb3c6eb5421e665",
+   "successor": "blake3:d292e77e59ce250d9266933c43696295c0cffd7e0b8c9403dbb538d513ef3b81",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:1c768c9397f90afb1c1d724d7d435d57e68eaafdb2b5acb3f82eee2626e63af9",
+   "successor": "blake3:bc9032b9c361bce9989f8ca7f62f9032457856e0510df18f3f6d0e3e877f4e98",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:11167fde8f24c06704e5378b2bc7d34befe320be8b42c319d8dd7b3b253168b2",
+   "successor": "blake3:3c17fdb5f9f7a3bb77332e7e8604b15e8be392515e4d22b251387fead2006799",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:d890b8f1886570cacec81c721c08b90a40beb77cf12369dfe7cca1a24bd4f374",
+   "successor": "blake3:b3cc1e8fbbed7d21ab1c08186b30d716621f77468ea5b299db695a8c0c09a434",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8ea150f3239abe7a6eb87a9501b003055bfe7f02fcbcb988ea6cdbd30e8c4d3e",
+   "successor": "blake3:ad19b5db0cd9955b0a96a77b643a502f894a208c1c4d5be55eb332d08d7a3e25",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:829e281f1ca0cf5365c2cb6f5e9c82245cd27e35e79d31a32659f564a8a448b3",
+   "successor": "blake3:012cf531eb907bcc7147d6ccfb8e62f36032a1189e06bcde517054ef9bf5d93b",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:9860789f477db4b63363d12165caecc08218cbd0d68aaa4d8efa05776b03e0cd",
+   "successor": "blake3:e249341f6d718424c2623a098b72cbb0a23ea0b3b55c7e23b44a936a7f2b8b8e",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d33fab5ecb7adf664564e3202de62118ac8ab251bd9fa7d75a9a4e9eceb5ead5",
+   "successor": "blake3:fb36d9bc31d10ab865e8d5fac2e50102426371af57c9843f85f01d811d18802d",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:e12541d843d0c1d55998bb62ee8f4f2adff80dbff74c552fb459cd79d4c8187b",
+   "successor": "blake3:f67e2f7da5a0d8a69ea1e9f03df70ed5da1a794b6507b5cc748b9fd9df84fcb9",
+   "change": "configured projects include a guide to the libraries a script can import",
+   "reason": "a declared library that nothing uses is red"
+  }
+ ]
+}

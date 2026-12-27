@@ -36,7 +36,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     read_workspace_inputs,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer.history import held
+from alphalattice.foundation.data_layer.history import data_root, held
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
@@ -60,6 +60,7 @@ from alphalattice.kernel.identity import blake3_filename
 from tests._support import development_universe, sufficient_universe
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import BOOK
+from tests._support.storage_place_checks import assert_storage_places_known
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
@@ -2439,6 +2440,7 @@ def test_an_honoured_cancel_marks_its_cycle_at_the_safe_checkpoint(cancelled_cyc
     assert cycle.failure_code == "workspace_maintenance.cancelled_at_safe_checkpoint"
     assert cycle.phase.value == "market_data" and cycle.retry_after_at is None
     assert cancelled["fetched"]
+    assert_storage_places_known(tmp_path / "workspace", data_root())
 
 
 @pytest.mark.proves("data_platform.recording_a_cancellation_twice_adds_nothing")

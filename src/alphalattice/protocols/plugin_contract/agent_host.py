@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import PurePosixPath
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Field, JsonValue, TypeAdapter, ValidationError
 from pydantic_core import ErrorDetails
@@ -59,6 +59,10 @@ CARD_TOOLS = ("Read", "Write", "Edit", "Grep", "Glob", "Bash")
 
 _ONE_TOOL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 """A tool's name as a card's one plain line can hold it, where a comma parts two of them."""
+
+
+_CARD_TOOL = re.compile(r"(\w+)(?:\((.*?):\*\))?(?:, |$)")
+"""One tool of a shipped card, with the command it is kept to where the card names one."""
 
 
 def _names_every_tool(value: dict[str, str] | None) -> dict[str, str] | None:
@@ -363,6 +367,18 @@ class TomlSetup(DomainModel):
         return "\n".join(lines) + "\n"
 
 
+class AppServer(DomainModel):
+    """Where the app's JSON settings file lists its MCP servers, and what an entry says beside the
+    `command` that setup gives it: the program and its arguments in one list."""
+
+    place: Annotated[tuple[ShortString, ...], Field(min_length=1)]
+    entry: JsonObject
+
+
+OUR_SERVER = "alphalattice"
+"""The name our server has in an app's settings, as its tools' names begin there."""
+
+
 class HostProfile(DomainModel):
     """Read-only declaration of the host file layout and static projection.
 
@@ -376,14 +392,18 @@ class HostProfile(DomainModel):
     follow: Annotated[str, Field(min_length=1, max_length=600)]
     configuration: RelativePath
     start_member: Annotated[ShortString, AfterValidator(_names_the_role)] | None = None
+    serve: Annotated[str, Field(min_length=1, max_length=600)] | None = None
     shell: Literal["posix", "powershell"] = "posix"
     skill: RelativePath = ".agents/skills/alphalattice-research/SKILL.md"
     guide: RelativePath = "AGENTS.md"
     roles: RelativePath = CARD_FOLDER
     role_suffix: Literal[".md", ".toml"] = ".md"
     role_tools: Annotated[dict[str, ShortString] | None, AfterValidator(_names_every_tool)] = None
+    role_form: Literal["tools", "permissions"] = "tools"
+    role_withheld: tuple[ShortString, ...] = ()
     role_model: ShortString | None = "model"
     role_effort: ShortString | None = "effort"
+    server: AppServer | None = None
 
     home_variable: VariableName | None = None
     default_home: RelativePath | None = None
@@ -456,6 +476,25 @@ class HostProfile(DomainModel):
             if name is not None and isinstance(value := fields.get(name), str)
         }
 
+    def with_our_server(
+        self, settings: Mapping[str, Any], command: list[str]
+    ) -> tuple[dict[str, Any], str | None]:
+        """The app's settings with our server among its own, and where another entry already
+        stands under its name, which stays."""
+        if self.server is None:
+            raise ValueError("native_bridge.configuration_path_invalid")
+        joined = dict(settings)
+        listed = joined
+        for name in self.server.place:
+            inner = listed.get(name, {})
+            if not isinstance(inner, dict):
+                raise ValueError("native_bridge.configuration_path_invalid")
+            listed[name] = dict(inner)
+            listed = listed[name]
+        ours = {**self.server.entry, "command": command}
+        another = listed.setdefault(OUR_SERVER, ours) != ours
+        return joined, ".".join((*self.server.place, OUR_SERVER)) if another else None
+
     def member_card(self, card: str) -> str:
         """A shipped card (`CARD_FOLDER`) as this app reads it: its tools by the app's names, and
         no model or effort where the app declares none, so the helper runs on the person's model.
@@ -465,15 +504,38 @@ class HostProfile(DomainModel):
         for row in header.splitlines(keepends=True):
             key, _, value = row.partition(":")
             if key == "tools" and self.role_tools is not None:
-                ours = re.findall(r"(\w+)(?:\([^)]*\))?(?:,|$)", value.strip())
-                named = dict.fromkeys(self.role_tools[name] for name in ours)
-                rows.append(f"tools: {', '.join(named)}\n")
+                told = value.strip()
+                given = [
+                    (self.role_tools[name], command)
+                    for name, command in _CARD_TOOL.findall(
+                        json.loads(told) if told.startswith('"') else told
+                    )
+                ]
+                if self.role_form == "permissions":
+                    rows += ["mode: subagent\n", "permissions:\n", *self._permissions(given)]
+                else:
+                    rows.append(f"tools: {', '.join(dict(given))}\n")
             elif not (
                 (key == "model" and self.role_model is None)
                 or (key == "effort" and self.role_effort is None)
             ):
                 rows.append(row)
         return f"---\n{''.join(rows)}---\n{role}"
+
+    def _permissions(self, given: list[tuple[str, str]]) -> Iterator[str]:
+        """What a card takes from its helper, of which the last row that fits decides. A tool the
+        card names gets no row, so the person's own rules for it and for each folder still hold;
+        one it names with its commands is left those alone, and those rows, the only ones that
+        allow, hold over the person's own rule for the tool. The first row is every MCP server's
+        tools: each has an underscore in its name and a lone `*` for its resource."""
+        own = (self.role_tools or {}).values()
+        narrowed = {name for name, command in given if command}
+        gone = [*self.role_withheld, *(set(own) - dict(given).keys() | narrowed)]
+        rows = [("*_*", "?", "deny"), *((name, "*", "deny") for name in sorted(gone))]
+        rows += [(name, f"{command} *", "allow") for name, command in given if command]
+        for action, resource, effect in rows:
+            names = f"action: {json.dumps(action)}, resource: {json.dumps(resource)}"
+            yield f"  - {{{names}, effect: {effect}}}\n"
 
 
 def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> list[dict[str, str]]:
@@ -499,6 +561,10 @@ def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> li
             problems.append(("role_suffix", "is .md where setup writes the helpers' cards"))
     elif app.role_suffix == ".md" and app.roles != CARD_FOLDER:
         problems.append(("role_tools", "is needed to write the helpers' cards in another folder"))
+    if app.role_form != "tools" and app.role_tools is None:
+        problems.append(("role_form", "is of the cards setup writes: give role_tools too"))
+    if app.role_withheld and app.role_form != "permissions":
+        problems.append(("role_withheld", "is of a card's permissions: give that role_form too"))
     if app.role_suffix == ".md":  # the names a shipped card gives them, which setup keeps
         for field, ours in (("role_model", "model"), ("role_effort", "effort")):
             if getattr(app, field) not in (ours, None):

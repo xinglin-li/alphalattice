@@ -2109,8 +2109,10 @@ def terminal_serve_command(
     *,
     port: int = 0,
     new_research: bool = False,
+    detach: bool = True,
 ) -> list[str]:
-    """The same documented serve action for configure and a Host's terminal refusal."""
+    """The same documented serve action for configure and a Host's terminal refusal; an app that
+    keeps the command itself running takes it without `detach`."""
     prefix = command_prefix()
     if prefix[0] == "alphalattice" and shutil.which("alphalattice") is None:
         sibling = Path(sys.executable).with_name(
@@ -2128,7 +2130,7 @@ def terminal_serve_command(
         "--port",
         str(port),
         "--no-browser",
-        "--detach",
+        *(["--detach"] if detach else []),
         *(["--new-research"] if new_research else []),
     ]
 

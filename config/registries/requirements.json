@@ -689,6 +689,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "architecture.a_release_refuses_expired_storage_places": {
+      "description": "The release candidate refuses each table or path still written at or after its migration deadline and names its migration.",
+      "owner": "devtools.architecture",
+      "layer": "contract",
+      "lower_layer": "The cut reads the candidate version and the private migration inventory together.",
+      "seconds": 1
+    },
     "architecture.a_scan_reads_each_tree_once": {
       "description": "The walk every whole-tree source scan shares leaves out no syntax node a rule looks for, and the garbage collector it pauses runs again after each file, one that cannot be read included.",
       "owner": "devtools.architecture",
@@ -701,12 +708,33 @@
       "layer": "unit",
       "seconds": 1
     },
+    "architecture.a_storage_guide_shows_current_places": {
+      "description": "The public data guide's location table agrees with the current inventory and leaves migration deadlines private.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The drift check reads the checked-in guide and inventory on disk.",
+      "seconds": 1
+    },
     "architecture.a_storage_or_compute_shape_is_a_baseline_row": {
       "description": "If a loop ran SQL per item, a script opened a codec itself, rows became Python objects or a recurrence ran per row, work would grow unseen.",
       "owner": "devtools.architecture",
       "layer": "integration",
       "lower_layer": "The scan reads planted module files and the product's source through the cached per-file facts store, which a unit test cannot reach.",
       "seconds": 2
+    },
+    "architecture.a_storage_place_is_registered_to_its_writer": {
+      "description": "The workspace schemas agree with the inventory of old physical storage places.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The check uses the installed source and authority registry to find writes a small fixture cannot witness.",
+      "seconds": 15
+    },
+    "architecture.a_storage_place_only_shrinks": {
+      "description": "Introducing a second table, writing a new path beside an approved file, relabelling records or removing a deadline is refused individually.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The mutations use the source census with real files and its loaded writer inventory.",
+      "seconds": 1
     },
     "architecture.a_tools_folder_is_whole_or_refused": {
       "description": "If a tool stood without its sentences, its words, its knowledge or a kind it takes, an agent would be offered a command nothing explains, and the next tool would be copied from it.",
@@ -6092,6 +6120,12 @@
       "seconds": 1,
       "lower_layer": "The builder coordinates the destination directory, the uv process boundary and the release asset writer."
     },
+    "local_application.release_dependency_loaders_stay_current": {
+      "description": "The release dependency audit refuses an excused import when its declared source no longer loads it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.release_install_checks_exact_package_versions": {
       "description": "The Windows release install matches all locked versions after the active lock exclusions and refuses an obsolete exclusion.",
       "owner": "alphalattice.interface.local_application",
@@ -7457,6 +7491,13 @@
       "layer": "contract",
       "seconds": 20,
       "lower_layer": "The held proof and source closure cross the real guarded child boundary."
+    },
+    "plugin_contract.our_server_stands_in_its_apps_settings": {
+      "description": "If setup wrote over a person's settings to add our server, or kept starting an older installation's, the app would lose what they chose or read a workspace with the wrong release.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "contract",
+      "seconds": 5,
+      "lower_layer": "The entry is written by setup from the installed declaration, which the unit layer may not load."
     },
     "plugin_contract.records_are_strict_and_keyed_by_their_four_inputs": {
       "description": "The plugin contract's records round-trip, stay frozen and refuse a wrong type or field by name; the idempotency key ignores parameter order and changes with each of its four inputs.",

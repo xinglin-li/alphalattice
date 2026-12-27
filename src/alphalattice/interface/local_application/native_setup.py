@@ -30,7 +30,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from alphalattice.capabilities.domain_contracts import project_layout, spawn
+from alphalattice.capabilities.domain_contracts import project_layout, runtime_resources, spawn
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.environment import (
     offline,
@@ -163,9 +163,16 @@ class _ConfigurationDiffers(NativeBridgeError):
 
     code = "native_bridge.existing_configuration_differs"
 
-    def __init__(self, field: str, file: str | None = None, *, profile: str | None = None) -> None:
+    def __init__(
+        self,
+        field: str,
+        file: str | None = None,
+        *,
+        profile: str | None = None,
+        server: str | None = None,
+    ) -> None:
         super().__init__(self.code)
-        self.field, self.file, self.profile = field, file, profile
+        self.field, self.file, self.profile, self.server = field, file, profile, server
 
     def answer(self) -> dict[str, str]:
         if self.file is None:
@@ -185,6 +192,17 @@ class _ConfigurationDiffers(NativeBridgeError):
                     "of the file in place, then run configure again."
                 ),
                 "next_action": "REMOVE_THE_CONFLICTING_PROFILE_THEN_CONFIGURE",
+            }
+        if self.server is not None:
+            return {
+                "configuration_field": self.field,
+                "configuration_file": self.file,
+                "detail": (
+                    f"The entry {self.server} in {self.file} is not the one this installation "
+                    "writes, so it was left as it is. Save a copy of that entry and remove only "
+                    "it, keeping the rest of the file in place, then run configure again."
+                ),
+                "next_action": "REMOVE_THE_CONFLICTING_SERVER_THEN_CONFIGURE",
             }
         return {
             "configuration_field": self.field,
@@ -1112,9 +1130,10 @@ def _project_role_tools(
     launches: tuple[tuple[str, ...], ...],
     roles: dict[str, bytes],
     rules: HostSetupRules,
+    quoting: str = "posix",
 ) -> dict[tuple[str, ...], dict[str, bytes]]:
     """Apply the verified role rules to the admitted templates and launches."""
-    installed = join(list(prefix), "posix")
+    installed = join(list(prefix), quoting)
     launchers = {launch: bundle_command(launch) for launch in launches}
     changed = tuple(dict.fromkeys(value for value in launchers.values() if value != installed))
     projected: dict[str, dict[str, bytes]] = {installed: roles}
@@ -1209,21 +1228,59 @@ def _guidance_document(
     return path, data, previous
 
 
-def _own_cards(profile: HostProfile) -> dict[str, bytes]:
-    """The members' cards of an app that declares a form of its own, by their place in a project.
+def _own_cards(profile: HostProfile, *prefixes: tuple[str, ...]) -> list[dict[str, bytes]]:
+    """The members' cards of an app that declares a form of its own, by their place in a project:
+    the shipped cards read once, and made with the commands of each installation in `prefixes`.
+    One read as permissions is kept to the commands Claude Code's card is kept to, a bundle's by
+    the launch its README prints.
 
     No release holds them: they are made from the shipped cards as a folder is set up, so an app
     stays the one file that declares it.
     """
     if profile.role_tools is None:
-        return {}
+        return [{} for _ in prefixes]
     from alphalattice.protocols.plugin_contract.agent_host import CARD_FOLDER  # lazy: setup alone
 
-    return {
-        f"{profile.roles}/{path.name}": profile.member_card(path.read_text("utf-8")).encode("utf-8")
+    shipped = {
+        f"{profile.roles}/{path.name}": path.read_text("utf-8").encode()
         for path in sorted((RESOURCE_ROOT / CARD_FOLDER).iterdir())
         if path.name.startswith("alphalattice_")
     }
+
+    def made(prefix: tuple[str, ...]) -> dict[str, bytes]:
+        ordinary = _installed_command_renderer(prefix, profile)
+        cards = {name: ordinary(card, name) for name, card in shipped.items()}
+        if profile.role_form == "permissions":
+            launch, rules = bundle_tool_command(), claude_profile().markdown_setup
+            cards = _project_role_tools(prefix, (launch,), cards, rules, profile.shell)[launch]
+        return {name: profile.member_card(card.decode()).encode() for name, card in cards.items()}
+
+    return [made(prefix) for prefix in prefixes]
+
+
+def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
+    """The app's settings file with our server in it, where its declaration says how it lists one:
+    started as this installation's own command is, by the launch that found it."""
+    if profile.server is None:
+        return {}
+    path = ROOT / profile.configuration
+    if path.is_symlink() or not path.resolve().is_relative_to(ROOT.resolve()):
+        raise NativeBridgeError("native_bridge.configuration_path_invalid")
+    beside = Path(sys.executable).with_name("alphalattice" + (".exe" if os.name == "nt" else ""))
+    *launch, script = project_layout.own_launch() or (str(beside),)
+    named = Path(script).with_stem(f"{Path(script).stem}-mcp")
+    previous = path.read_bytes() if path.exists() else None
+    try:
+        settings = {} if previous is None else json.loads(previous)
+        joined, another = profile.with_our_server(settings, [*launch, str(named)])
+    except (TypeError, ValueError):
+        raise _ConfigurationDiffers("configuration", profile.configuration) from None
+    if another is not None:
+        raise _ConfigurationDiffers("server", profile.configuration, server=another)
+    if previous is not None and joined == settings:
+        return {}
+    text = json.dumps(joined, indent=2, ensure_ascii=False) + "\n"
+    return {path: (text.encode("utf-8"), previous)}
 
 
 def _guidance_still_admitted(path: Path, previous: bytes) -> None:
@@ -1288,8 +1345,20 @@ def shipped_guidance(host: str) -> ShippedGuidance:
     if profile.keeps_settings:
         inputs.append(declaration)
     originals = {name: (RESOURCE_ROOT / name).read_bytes() for name in sorted(set(inputs))}
-    made = _own_cards(profile)
-    rendered = {name: ordinary(data, name) for name, data in (originals | made).items()}
+    made, own = _own_cards(profile, command_prefix(portable=True), prefix)
+    rendered = {name: ordinary(data, name) for name, data in originals.items()} | own
+    if INSTALLED:
+        canonical = runtime_resources.SCRIPT_LIBRARIES_RESOURCE
+        destination = ".agents/script-libraries.json"
+        rendered[destination] = runtime_resources.resource_path(
+            RESOURCE_ROOT, canonical
+        ).read_bytes()
+        for folder in (".agents", ".claude"):
+            guide = f"{folder}/skills/alphalattice-research/SKILL.md"
+            if guide in rendered:
+                rendered[guide] = rendered[guide].replace(
+                    f"../../../{canonical}".encode(), f"../../../{destination}".encode()
+                )
     role_inputs = {
         name: data for name, data in rendered.items() if name.startswith(role_directory + "/")
     }
@@ -1309,11 +1378,12 @@ def _install_declarations(host: str) -> None:
     """Project shipped guidance and match each bundle action to its installed launch."""
     profile = native_profile(host)
     if not INSTALLED and (ROOT != RESOURCE_ROOT or tool_command() == command_prefix(portable=True)):
+        (made,) = _own_cards(profile, command_prefix(portable=True))
         planned = (
-            _guidance_document(name, profile, None, card, (), True)
-            for name, card in _own_cards(profile).items()
+            _guidance_document(name, profile, None, card, (), True) for name, card in made.items()
         )
-        _write_guidance({path: (data, before) for path, data, before in planned})
+        cards = {path: (data, before) for path, data, before in planned}
+        _write_guidance(cards | _own_server(profile))
         return
     shipped = shipped_guidance(host)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
@@ -1327,7 +1397,7 @@ def _install_declarations(host: str) -> None:
             name in shipped.roles,
         )
         documents[path] = data, before
-    _write_guidance(documents)
+    _write_guidance(documents | _own_server(profile))
 
 
 def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostProfile) -> bytes:

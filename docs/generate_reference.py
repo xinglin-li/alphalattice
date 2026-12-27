@@ -550,6 +550,15 @@ def prepare(
                 }
             else:
                 metadata, content = manuscript(page, language, routes)
+            if "<!-- script-libraries -->" in content:
+                catalog = ROOT / "src/alphalattice/foundation/resources/script-libraries.json"
+                libraries = json.loads(catalog.read_bytes())
+                table = [
+                    "| Import | Use |",
+                    "| --- | --- |",
+                    *(f"| `{entry['module']}` | {entry['use']} |" for entry in libraries.values()),
+                ]
+                content = content.replace("<!-- script-libraries -->", "\n".join(table))
             title, description = metadata["title"], metadata.get("description", "")
             if route in titles:
                 raise ValueError(f"{route}: repeated navigation entry")

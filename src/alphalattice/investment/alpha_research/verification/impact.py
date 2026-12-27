@@ -266,6 +266,9 @@ def alpha_verification_domain(path: str) -> AlphaVerificationDomain:
         "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py",
         "src/alphalattice/investment/alpha_research/scores/frozen_inference.py",
         "src/alphalattice/investment/alpha_research/scores/product_replay.py",
+        # Which training sets end once their fits are sealed: it reads the fits' receipts, and
+        # none of what it says reaches a score.
+        "src/alphalattice/investment/alpha_research/scores/training_set_ends.py",
         "scripts/check_playpen.py",
         "scripts/check_alpha_verification_impact.py",
         # The live-closure runners produce the sealed Gate L manifest and Gate M

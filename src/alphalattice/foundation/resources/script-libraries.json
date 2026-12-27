@@ -1,0 +1,38 @@
+{
+  "numpy": {
+    "module": "numpy",
+    "use": "Numerical arrays, linear algebra and result checks."
+  },
+  "pandas": {
+    "module": "pandas",
+    "use": "Table transformations and dated comparisons."
+  },
+  "pyarrow": {
+    "module": "pyarrow",
+    "use": "Read and exchange typed Arrow tables."
+  },
+  "scipy": {
+    "module": "scipy",
+    "use": "Statistical tests, distributions and numerical methods."
+  },
+  "statsmodels": {
+    "module": "statsmodels",
+    "use": "Statistical modeling, diagnostics and inference."
+  },
+  "scikit-learn": {
+    "module": "sklearn",
+    "use": "Preprocessing and held-out model comparisons."
+  },
+  "cvxpy-base": {
+    "module": "cvxpy",
+    "use": "Describe and diagnose constrained optimization problems."
+  },
+  "optuna": {
+    "module": "optuna",
+    "use": "Explore a declared search space on training data. The training-years tuning work will compare counted Optuna trials with simpler search and remove Optuna from the install and this list together if simpler search is as good."
+  },
+  "lightgbm": {
+    "module": "lightgbm",
+    "use": "Fit and inspect gradient-boosted tree models on training data."
+  }
+}

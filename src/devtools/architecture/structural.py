@@ -838,7 +838,11 @@ def _persisting_call(node: ast.Call) -> str:
             return ""  # an in-memory database persists nothing
         return f"{owner.id}.{name}"
     if name == "open" and isinstance(owner, ast.Name) and owner.id == "os":
-        flags = node.args[1] if len(node.args) > 1 else None
+        flags = (
+            node.args[1]
+            if len(node.args) > 1
+            else next((keyword.value for keyword in node.keywords if keyword.arg == "flags"), None)
+        )
         return "" if flags is not None and _read_only_flags(flags) else "os.open"
     return "open" if name == "open" and _opens_to_write(node, builtin=owner is None) else ""
 
@@ -883,6 +887,98 @@ def authority_groups(storage: StorageAuthorityRegistry, artifacts: Any) -> tuple
         *(f"table:{group.tables[0]}" for group in storage.groups),
         *(f"artifacts:{group.path_prefixes[0]}" for group in artifacts.groups),
     )
+
+
+_STORAGE_ROOTS = {
+    "workspace": "workspace:",
+    "workspace_root": "workspace:",
+    "workspace_dir": "workspace:",
+    "workspace_folder": "workspace:",
+    "artifact_root": "workspace:artifacts/",
+    "artifacts_root": "workspace:artifacts/",
+    "data_root": "data-root:",
+}
+
+
+def _storage_address(
+    expression: ast.AST, bindings: Mapping[str, ast.expr], seen: frozenset[str] = frozenset()
+) -> str | None:
+    """Resolve a storage root and literal components, including a local path alias."""
+    if isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Div):
+        base = _storage_address(expression.left, bindings, seen)
+        piece = getattr(expression.right, "value", None)
+        if base and isinstance(piece, str):
+            separator = "" if base.endswith((":", "/")) else "/"
+            return base + separator + piece
+    elif isinstance(expression, ast.Call):
+        call = expression.func
+        if isinstance(call, ast.Attribute) and call.attr in {"resolve", "absolute"}:
+            return _storage_address(call.value, bindings, seen)
+        if isinstance(call, ast.Name) and call.id == "Path" and expression.args:
+            return _storage_address(expression.args[0], bindings, seen)
+        if isinstance(call, ast.Name) and call.id == "data_root" and not expression.args:
+            return _STORAGE_ROOTS["data_root"]
+    elif isinstance(expression, (ast.Name, ast.Attribute)):
+        name = expression.id if isinstance(expression, ast.Name) else expression.attr
+        if name in _STORAGE_ROOTS:
+            return _STORAGE_ROOTS[name]
+        if name in bindings and name not in seen:
+            return _storage_address(bindings[name], bindings, seen | {name})
+    return None
+
+
+def _write_target(call: ast.Call) -> ast.expr | None:
+    """Return the destination of an ordinary or atomic file write."""
+    target = call.func
+    name = getattr(target, "attr", getattr(target, "id", ""))
+    if name in {"write_text", "write_bytes"} and isinstance(target, ast.Attribute):
+        return target.value
+    if name in {"atomic_write", "_atomic_write", "write_new", "write_sealed_file"} and call.args:
+        return call.args[0]
+    if name in {"replace_with_retry", "replace_durably", "replace"} and len(call.args) == 2:
+        return call.args[1]
+    kind = _persisting_call(call)
+    if kind == "os.open":
+        return (
+            call.args[0]
+            if call.args
+            else next((keyword.value for keyword in call.keywords if keyword.arg == "path"), None)
+        )
+    if kind == "open":
+        if isinstance(target, ast.Attribute):
+            return target.value
+        return next(iter(call.args), None)
+    return None
+
+
+def direct_storage_writes(
+    sources: tuple[Path, ...], *, source_root: Path
+) -> tuple[tuple[str, str], ...]:
+    """Find fixed file names passed to workspace and data-root writers."""
+    found: set[tuple[str, str]] = set()
+    for source in sources:
+        module = _logical_module_for_path(source, source_root=source_root)
+        tree = ast.parse(file_text(source.read_bytes()))
+        for scope in ast.walk(tree):
+            if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            members = tuple(ast.walk(scope))
+            bindings = {
+                node.targets[0].id: node.value
+                for node in members
+                if isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+            }
+            for call in members:
+                if (
+                    isinstance(call, ast.Call)
+                    and (target := _write_target(call)) is not None
+                    and (address := _storage_address(target, bindings))
+                    and not address.endswith((":", "/"))
+                ):
+                    found.add((address, f"{module}:{scope.name}"))
+    return tuple(sorted(found))
 
 
 def data_family_violations(
