@@ -1,0 +1,32 @@
+{
+  "name": [
+    "Yahoo Finance",
+    "Yahoo Finance 行情"
+  ],
+  "brings": [
+    "Daily prices, splits and dividends of US stocks.",
+    "美股日线行情、拆股与分红。"
+  ],
+  "markets": [
+    "US equities and ETFs",
+    "美国股票及 ETF"
+  ],
+  "first_day": [
+    "Varies by symbol",
+    "因证券而异"
+  ],
+  "key": [
+    "No API key",
+    "无需 API 密钥"
+  ],
+  "cost": [
+    "The adapter uses an endpoint without a subscription",
+    "适配器使用无需订阅的接口"
+  ],
+  "terms": "https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html",
+  "start": "alphalattice data take --names AAPL --fields close",
+  "setup": [
+    "Approve workspace network access when prompted.",
+    "按提示确认工作区的联网权限。"
+  ]
+}

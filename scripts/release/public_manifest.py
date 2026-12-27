@@ -428,6 +428,7 @@ RULES = [
             "docs/site/**",
             "docs/index.md",
             "docs/generate_reference.py",
+            "docs/check_data_sources.py",
             "docs/reference_hooks.py",
             "docs/verify_reference.py",
             "mkdocs.yml",

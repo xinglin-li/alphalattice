@@ -5386,6 +5386,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_named_source_reads_its_declared_coverage": {
+      "description": "Lookup and the public reference use the same complete bilingual source declarations and show the newest recorded check with its age.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
       "owner": "alphalattice.interface.local_application",

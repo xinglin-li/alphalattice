@@ -6304,6 +6304,7 @@
         "market_data_ops",
         "model_validation",
         "observation_runtime",
+        "plugin_contract",
         "portfolio_strategy_lab",
         "product_host",
         "task_control",

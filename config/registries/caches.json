@@ -2,6 +2,38 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/protocols/plugin_contract/source_reference.py::declarations": {
+      "owner": "alphalattice.protocols.plugin_contract",
+      "defined_by": [
+        "src/alphalattice/protocols/plugin_contract/source_reference.py::declarations"
+      ],
+      "definition_line": 44,
+      "key": "Installed package root or explicit fixture root",
+      "dependency_coverage": "The seven fixed adapter declarations in that package",
+      "invalidation_rule": "A new process reads the installed declarations again",
+      "size_bound": "4 entries",
+      "bound_scope": "Process",
+      "eviction": "LRU",
+      "safe_to_drop": "Yes. The next read validates the declarations again.",
+      "location": {"scope": "Process", "path_expression": "In-memory declarations in source_reference"},
+      "description": "Holds the validated bilingual source facts for the installed package."
+    },
+    "src/alphalattice/protocols/plugin_contract/source_reference.py::latest_checks": {
+      "owner": "alphalattice.protocols.plugin_contract",
+      "defined_by": [
+        "src/alphalattice/protocols/plugin_contract/source_reference.py::latest_checks"
+      ],
+      "definition_line": 75,
+      "key": "Installed receipt file or explicit fixture file",
+      "dependency_coverage": "The dated aggregate checks shipped in that receipt file",
+      "invalidation_rule": "A new process reads the installed receipts again",
+      "size_bound": "4 entries",
+      "bound_scope": "Process",
+      "eviction": "LRU",
+      "safe_to_drop": "Yes. The next read projects the latest receipt again.",
+      "location": {"scope": "Process", "path_expression": "In-memory latest_checks in source_reference"},
+      "description": "Holds the latest aggregate check per source without retaining its display age."
+    },
     "src/alphalattice/kernel/execution/loops.py::<module>._FAILING::failing-loops": {
       "owner": "alphalattice.kernel.execution",
       "defined_by": [

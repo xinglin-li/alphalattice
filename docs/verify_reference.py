@@ -157,6 +157,13 @@ def verify(site: Path, root: str) -> None:
     chinese = {path.removeprefix("docs/zh/") for path in html if path.startswith("docs/zh/")}
     if english != chinese or not english:
         raise ValueError(f"unpaired pages: {', '.join(sorted(english ^ chinese))}")
+    source_page = "guide/handbook/data-sources/"
+    en_sources, zh_sources = (
+        {anchor for anchor in html[f"{prefix}{source_page}"].ids if anchor.startswith("source-")}
+        for prefix in ("docs/", "docs/zh/")
+    )
+    if not en_sources or en_sources != zh_sources:
+        raise ValueError("The data sources reference must have the same rows in both languages")
 
     base = urlsplit(root)
     for path, page in html.items():

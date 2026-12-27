@@ -24,6 +24,11 @@ offline.
 The last command builds HTML and verifies the site under `<output>/site`. The generated source
 tree is checked before and after the builds.
 
+The [data sources reference](https://alphalattice.dev/docs/guide/handbook/data-sources/) reads
+the adapters' declarations and the retained source checks. Run the two live probes explicitly
+with `python docs/check_data_sources.py --output <new-receipt.json> --scratch <probe-cache>`.
+Retain the aggregate receipts in `src/alphalattice/protocols/plugin_contract/source-checks.json`.
+
 If Chinese characters are added or removed, the generator writes the updated
 `noto-docs-glyphs.txt` in the output directory. Use it with FontTools `pyftsubset --flavor=woff2
 --text-file=<output>/noto-docs-glyphs.txt` and the same Noto Sans SC Regular and Medium sources.

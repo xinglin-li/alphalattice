@@ -261,6 +261,15 @@ so it can ask for no other secret. A provider's own name for the key, such as
 `TIINGO_API_KEY`, is not read. The Host adds the key to that host's requests
 alone; the function never sees it.
 
+### Terms for files and endpoints
+
+For a configured source, open `source.terms.page` in the plugin's `plugin.json`.
+Use the terms of the OpenBB vendor named by `source.library.openbb.provider`, or
+the exchange named in the plugin's CCXT `candles` call. For AKShare, check the
+upstream sites for `stock_zh_a_hist_tx` and `stock_history_dividend_detail`
+against the hosts declared in `source.reach`. For your own endpoint, use its
+owner's terms. For a file, consult the original data provider's terms.
+
 ### Let a library do the asking
 
 Where a library already reads the provider, a source needs no code that asks.

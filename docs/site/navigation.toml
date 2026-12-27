@@ -241,6 +241,11 @@ kind = "prose"
 legacy = {en = "temporal-statements.md"}
 
 [[pages]]
+path = "guide/handbook/data-sources.md"
+group = "data"
+kind = "data-sources"
+
+[[pages]]
 path = "guide/handbook/third-party-and-data.md"
 group = "data"
 kind = "prose"

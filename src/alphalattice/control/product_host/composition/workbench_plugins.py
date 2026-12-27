@@ -39,6 +39,7 @@ from alphalattice.interface.local_application.tool_shelf import method_uses, she
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import AGENT_HOSTS, UNNAMED, project_declared
+from alphalattice.protocols.plugin_contract.source_reference import declarations
 from alphalattice.protocols.plugin_contract.tool_declaration import NOTHING_WORKED_OUT
 
 if TYPE_CHECKING:
@@ -415,12 +416,17 @@ def _sources(
     workspace = operations.workspace_session.workspace
     open_now = network_access(workspace, now=operations.dispatcher.clock()).allowed
     stands = {"state": "in_use" if open_now else "offline", "on": open_now}
-    for source, asks in {"prices": ("update", "paid"), "filings": ("risks", "new")}.items():
-        name = _word(f"source_{source}", language)
+    declared = declarations()
+    for source, provider, asks in (
+        ("prices", "yahoo-finance", ("update", "paid")),
+        ("filings", "sec-edgar", ("risks", "new")),
+    ):
+        row = declared[provider][language]
+        name = row["name"]
         yield {
             "id": source,
             "name": name,
-            "says": _word(f"source_{source}_says", language),
+            "says": row["brings"],
             "glyph": source,
             **stands,
             **_of(source, language, name, *asks),

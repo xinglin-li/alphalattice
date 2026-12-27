@@ -48,6 +48,7 @@ from alphalattice.interface.local_application.cli_profile import (
     registered_commands,
 )
 from alphalattice.interface.local_application.tool_shelf import MethodUse, method_uses
+from alphalattice.protocols.plugin_contract.source_reference import named_sources, source_rows
 
 FOUND: Final = 3
 """How many things one answer holds."""
@@ -266,6 +267,7 @@ def ranked(sentence: str, held: Search) -> list[Target]:
     words = runtime_json(REFUSAL_WORDS_RESOURCE)
     held_codes = [code for code in _CODE.findall(sentence) if code in words]
     order: dict[Target, None] = {("refusal", code): None for code in held_codes[:1]}
+    order |= dict.fromkeys(("source", name) for name in named_sources(sentence))
     asked = " ".join([sentence, *(words[code]["detail"] for code in held_codes[:1])])
     shipped, covered = factor_formulas(), entry_of_factor()
     named = [covered[one] if one in shipped else one for one in _ENTRY.findall(sentence)]
@@ -418,6 +420,8 @@ def _entry(
     if kind == "refusal":
         words = refusal_words(name)
         return {"refusal": name, "says": words["detail"], "way_out": words["next_action"]}
+    if kind == "source":
+        return source_rows(language)[name]
     if kind == "knowledge":
         first, *others = nearest
         entries = [one for one in nearest if one in known_entries()][:FOUND]

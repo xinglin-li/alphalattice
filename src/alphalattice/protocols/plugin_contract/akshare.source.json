@@ -1,0 +1,32 @@
+{
+  "name": [
+    "AKShare",
+    "AKShare"
+  ],
+  "brings": [
+    "Daily prices, splits and dividends of Shanghai, Shenzhen and Beijing equities.",
+    "沪深京股票日线行情、拆股及分红。"
+  ],
+  "markets": [
+    "Mainland China equities",
+    "中国内地股票"
+  ],
+  "first_day": [
+    "Varies by security and upstream feed",
+    "因证券和上游数据源而异"
+  ],
+  "key": [
+    "No key in the shipped adapter",
+    "内置适配器无需密钥"
+  ],
+  "cost": [
+    "No subscription configured by the adapter. Upstream terms apply.",
+    "适配器不配置订阅，数据使用以源站条款为准。"
+  ],
+  "terms": "https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints",
+  "start": "alphalattice plugin new my-prices --kind data",
+  "setup": [
+    "Declare AKShare in the source plugin.",
+    "在数据源插件中声明 AKShare。"
+  ]
+}

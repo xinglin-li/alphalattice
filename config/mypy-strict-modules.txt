@@ -277,6 +277,7 @@ src/alphalattice/protocols/plugin_contract/__init__.py
 src/alphalattice/protocols/plugin_contract/contracts.py
 src/alphalattice/protocols/plugin_contract/data_source.py
 src/alphalattice/protocols/plugin_contract/evidence_source.py
+src/alphalattice/protocols/plugin_contract/source_reference.py
 src/alphalattice/foundation/feature_engine/panels/development_input.py
 src/alphalattice/capabilities/quant/cross_section.py
 src/alphalattice/foundation/feature_engine/catalog/authoring_surface.py

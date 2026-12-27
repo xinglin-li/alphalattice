@@ -55,6 +55,7 @@ main .note{color:var(--mid);font-size:13.5px;line-height:1.7}
 main details{border:1px solid var(--line);border-radius:12px;padding:0 18px;margin:18px 0}main summary{cursor:pointer;padding:12px 0;color:var(--ink);font-size:14.5px}main details[open]{padding-bottom:8px}
 .math{font-size:21px;text-align:center;overflow-x:auto;padding:16px 0;color:var(--ink)}math{font-family:"Cambria Math",serif}
 table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.65;margin:20px 0}td,th{text-align:left;padding:11px 14px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mid);font-weight:500;font-size:13px}td{color:var(--txt)}
+.data-source-table table{table-layout:fixed;overflow-wrap:anywhere}.data-source-table th:last-child{width:20%}.data-source-table td br{display:block;content:"";margin-top:5px}
 .highlight{position:relative;margin:18px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}pre{margin:0;padding:16px 19px;color:var(--ink);font-size:13.5px;line-height:1.75;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.highlight .copy{position:absolute;right:11px;top:11px;color:var(--mid);opacity:0;transition:opacity .15s}.highlight:hover .copy,.copy:focus-visible{opacity:1}.highlight+.language-text{margin-top:-19px;border-top:0;border-radius:0 0 12px 12px}.language-text pre{color:var(--mid)}
 .highlight .c1,.highlight .c{color:var(--mid)}.highlight .kn,.highlight .k,.highlight .ow{color:var(--mint)}.highlight .mi,.highlight .mf,.highlight .s2,.highlight .s1{color:var(--txt)}
 dialog{color:var(--txt);background:var(--panel);border:1px solid var(--line2);border-radius:15px;padding:0;box-shadow:var(--shadow);width:min(640px,93vw);margin:13vh auto auto;overflow:hidden}dialog::backdrop{background:#0009;backdrop-filter:blur(3px)}.find{display:flex;gap:12px;padding:15px 19px;border-bottom:1px solid var(--line)}.find input{flex:1;font-size:16px}.find button{color:var(--mid);font-size:12px}#results{max-height:min(54svh,500px);overflow:auto;padding:8px}.res{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:9px;font-size:14px}.res.hi{background:var(--soft);color:var(--ink)}.res small{margin-left:auto;color:var(--mid);font-size:12.5px}#results p{padding:16px 12px;color:var(--mid);margin:0}dialog .row{border-top:1px solid var(--line);padding:10px 19px;color:var(--mid);font-size:12.5px}
@@ -73,6 +74,12 @@ dialog{color:var(--txt);background:var(--panel);border:1px solid var(--line2);bo
 .res.reference-result small{grid-column:2;margin-left:0;overflow-wrap:anywhere}
 
 @media(max-width:600px){
+  .data-source-table table,.data-source-table tbody{display:block}
+  .data-source-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .data-source-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;padding:13px 0;border-bottom:1px solid var(--line)}
+  .data-source-table td{padding:0;border:0}
+  .data-source-table td:nth-child(2){grid-area:2/1/3/3}
+  .data-source-table td:last-child{grid-area:1/2;text-align:right}
   .reference-index table{table-layout:fixed;overflow-wrap:anywhere}
   .reference-index th,.reference-index td{padding-right:8px}
   .reference-index th:first-child{width:50%}

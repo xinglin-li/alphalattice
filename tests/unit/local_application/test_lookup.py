@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from alphalattice.interface.local_application import lookup
 from alphalattice.interface.local_application.cli import needs
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.tool_shelf import method_uses
+from alphalattice.protocols.plugin_contract import source_reference
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/lookup.py"
 EXPIRED = ("refusal", "research_experiment.preview_expired")
@@ -25,6 +27,12 @@ WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
 METHODS, USED = methods(), method_uses()
+SOURCE_ROWS = {language: source_reference.source_rows(language) for language in ("en", "zh")}
+SOURCE_FILES = {
+    path: (source_reference._PACKAGE / path).read_bytes()
+    for name, owner in source_reference._OWNERS.items()
+    if (path := Path(owner).with_name(f"{name}.source.json"))
+}
 
 
 class _Ranked:
@@ -45,6 +53,79 @@ def _told(
     index = _Ranked(len(passages))
     held = lookup.Search(passages, index, False, COMMANDS, {})
     return lookup.told(sentence, held, learned, sent=sent)
+
+
+@pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
+@pytest.mark.parametrize(
+    "language, sentence, source",
+    [
+        ("en", "What does SEC EDGAR cover?", "sec-edgar"),
+        ("zh", "SEC EDGAR 的覆盖范围", "sec-edgar"),
+        ("en", "Yahoo Finance", "yahoo-finance"),
+        ("en", "OpenBB", "openbb"),
+        ("zh", "AKShare 的条款", "akshare"),
+        ("en", "CCXT", "ccxt"),
+        ("zh", "本地文件", "local-file"),
+        ("en", "Your own endpoint", "own-endpoint"),
+    ],
+)
+def test_source_name_finds_the_declared_row(language, sentence, source):
+    """Asking for a source by name returns its declared row in the question's language."""
+    row = _told(sentence)["found"][0]
+    assert row == SOURCE_ROWS[language][source]
+    fixed_terms = {
+        "sec-edgar": "https://www.sec.gov/",
+        "yahoo-finance": "https://legal.yahoo.com/",
+    }
+    locale = "zh/" if language == "zh" else ""
+    plugin_terms = f"https://alphalattice.dev/docs/{locale}guide/handbook/plugins/"
+    assert row["terms"].startswith(fixed_terms.get(source, plugin_terms))
+
+
+@pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
+def test_source_check_uses_the_newest_receipt_and_keeps_bilingual_rows(tmp_path):
+    """Both languages keep the same rows and report the date, result and age of the newest check."""
+    captured = tmp_path / "source-checks.json"
+    captured.write_text(
+        json.dumps(
+            [
+                {"source": "sec-edgar", "day": day, "status": status, "seconds": 1, "rows": rows}
+                for day, status, rows in [("2026-01-02", "failed", 0), ("2026-01-01", "passed", 1)]
+            ]
+        ),
+        encoding="utf-8",
+    )
+    en = source_reference.source_rows("en", receipts=captured, today=date(2026, 2, 2))
+    zh = source_reference.source_rows("zh", receipts=captured, today=date(2026, 2, 2))
+    assert list(en) == list(zh)
+    assert en["sec-edgar"]["check"] == "Failed"
+    assert en["sec-edgar"]["last_checked"] == zh["sec-edgar"]["last_checked"] == "2026-01-02"
+    assert en["sec-edgar"]["check_age"] == "31 days ago"
+    assert zh["sec-edgar"]["check_age"] == "31 天前"
+    assert en["ccxt"]["check"] == "Not checked"
+
+
+@pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
+@pytest.mark.parametrize("invalid", ["missing-file", "missing-field", "empty-field"])
+def test_shipped_source_refuses_missing_or_empty_coverage(tmp_path, invalid):
+    """A missing declaration or missing coverage fails at the adapter's own file."""
+    for path, content in SOURCE_FILES.items():
+        dest = tmp_path / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(content)
+    declaration = tmp_path / "protocols/plugin_contract/ccxt.source.json"
+    row = json.loads(declaration.read_bytes())
+    if invalid == "missing-file":
+        declaration.unlink()
+    elif invalid == "missing-field":
+        del row["markets"]
+        declaration.write_text(json.dumps(row), encoding="utf-8")
+    else:
+        row["markets"][0] = ""
+        declaration.write_text(json.dumps(row), encoding="utf-8")
+    problem = "cannot read" if invalid == "missing-file" else "markets"
+    with pytest.raises(ValueError, match=rf"ccxt\.source\.json: {problem}"):
+        source_reference.declarations(tmp_path)
 
 
 @pytest.mark.proves("local_application.a_lookup_is_short_and_says_where_else")

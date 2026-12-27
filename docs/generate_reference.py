@@ -18,6 +18,7 @@ from verify_reference import glyphs, inventory
 
 from alphalattice.capabilities.knowledge.methods import in_code, library_page, method_told, methods
 from alphalattice.interface.local_application.tool_shelf import method_uses
+from alphalattice.protocols.plugin_contract.source_reference import Language, source_rows
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "docs" / "site"
@@ -287,6 +288,68 @@ def command(
     return meta, "\n\n".join(sections)
 
 
+def data_sources(language: Language) -> tuple[dict[str, str], str]:
+    """The public list, using the same source facts as the Workbench and lookup."""
+    if language == "en":
+        title = "Data sources"
+        description = "What AlphaLattice reads, how to start, and what the last check found."
+        columns = ["Source and coverage", "Access and first command", "Last check"]
+        terms = "Data terms"
+        footer = [
+            "## Add a source",
+            "Use the [data source plugin template](plugins.md#add-a-source-of-data) to declare "
+            "coverage and access, provide a sample, and verify the plugin.",
+            "## Sources wanted",
+            "- Official index archives for dated constituent changes.",
+            "- Economic release archives for the values known on the original release date.",
+            "- Official filings outside the US for company reports and filing dates.",
+        ]
+        note = (
+            "A check is a small sample of the source. Coverage and access depend on the provider. "
+            "Follow the provider's terms."
+        )
+    else:
+        title = "数据来源"
+        description = "列明 AlphaLattice 读取的数据、接入方式和最近一次核验结果。"
+        columns = ["来源与覆盖", "访问条件与起始命令", "最近核验"]
+        terms = "来源条款"
+        footer = [
+            "## 接入数据来源",
+            "按[数据源插件模板](plugins.md#add-a-source-of-data)声明覆盖范围及访问条件。"
+            "提交样本后验证插件。",
+            "## 待补充的数据来源",
+            "- 指数发布方的历史档案可补充按日期记录的成分股变更。",
+            "- 经济指标发布档案可提供首次公布时可见的数值。",
+            "- 美国以外的官方披露渠道可提供公司报告及申报日期。",
+        ]
+        note = "核验采用小样本。覆盖范围和访问条件以来源方条款为准。"
+    rows = []
+    for source, row in source_rows(language).items():
+        check = " · ".join(
+            row[field] for field in ("last_checked", "check", "check_age") if field in row
+        )
+        heading = f'<strong id="source-{source}">{row["name"]}</strong>'
+        rows.append(
+            [
+                "<br>".join((heading, row["brings"], row["markets"], row["first_day"])),
+                "<br>".join(
+                    (
+                        row["key"],
+                        row["cost"],
+                        f"[{terms}]({row['terms']})",
+                        f"`{row['start']}`",
+                        row["setup"],
+                    )
+                ),
+                check,
+            ]
+        )
+    table = f'<div class="data-source-table" markdown="1">\n\n{grid(columns, rows)}\n\n</div>'
+    return {"title": title, "description": description}, "\n\n".join(
+        [f"# {title}", table, note, *footer[:3], "\n".join(footer[3:])]
+    )
+
+
 def reference_pages(layout: dict[str, Any], kind: str, known: set[str]) -> dict[str, str]:
     """Give every record one group and one route, refusing incomplete or ambiguous navigation."""
     memberships: dict[str, list[str]] = {}
@@ -550,6 +613,8 @@ def prepare(
                         *source["asks"],
                     ],
                 }
+            elif kind == "data-sources":
+                metadata, content = data_sources(language)
             else:
                 metadata, content = manuscript(page, language, routes)
             if "<!-- script-libraries -->" in content:
