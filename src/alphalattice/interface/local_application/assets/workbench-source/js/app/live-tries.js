@@ -14,7 +14,7 @@ const LiveTries = (() => {
   const UNTOLD = new Set(['untold', 'repeats']); // it leads, and nobody can tell
   const APART = ['untold', 'repeats', 'short', 'stopped', 'elsewhere', 'lost'], apart = (tries) => APART.map((kind) => [kind, tries.filter((x) => kindOf(x) === kind).length]).filter(([, n]) => n);
   /* The mark a try has to pass today, which every try the workspace made has raised, those of its other researches too. */
-  const counted = (one, x) => say('counted', {mark: fmt(scoreOf(x).today, 2), n: count(one.files_tried_in_all)});
+  const counted = (one, x) => pluralText(one.files_tried_in_all, 'workbench.page.tries_counted_one', 'workbench.page.tries_counted', {mark: fmt(scoreOf(x).today, 2), n: count(one.files_tried_in_all)});
   const best = (tries) => tries.reduce((most, x) => (scoreOf(x).score ?? -Infinity) > (most ? scoreOf(most).score : -Infinity) ? x : most, null);
 
   /* ---- the research in figures ---- */
@@ -226,7 +226,7 @@ const LiveTries = (() => {
     return [
       {title: say('about'), rows: held([[t('workbench.page.record_id'), hashCell(x.trial, Infinity)], [say('at'), exactly(x.asked_at)], [t('workbench.page.record_list'), Window.listsNow().name], [say('span'), x.from && html`<span data-tip="${t('workbench.page.judged_span', {from: x.from, to: x.to})}">${Researches.months(x.from, x.to)}</span>${Researches.biased(x).map((word) => html`<small>${word}</small>`)}`]])},
       {title: say('trades'), rows: held([[say('costs'), v?.basis_points_a_side ? say('a_side', {n: fmt(v.basis_points_a_side, 0)}) : ''], [say('parts'), says?.parts > 1 ? say('in_parts', {n: count(says.parts)}) : ''], [say('names'), figure(v?.strategy, 'names')], [say('largest'), figure(v?.strategy, 'largest')], [say('most'), says?.largest_name ? plain(says.largest_name, 0) : ''], [say('cash'), figure(v?.strategy, 'cash')]])},
-      {title: say('verdict'), rows: judged(x) || ranks(x) ? held([[say('then'), stood(x.word, mark)], [say('now'), stood(x.word_today, today, say('of_all', {n: count(one.files_tried_in_all)}))]]) : []},
+      {title: say('verdict'), rows: judged(x) || ranks(x) ? held([[say('then'), stood(x.word, mark)], [say('now'), stood(x.word_today, today, countText(one.files_tried_in_all, 'workbench.page.tries_of_all_one', 'workbench.page.tries_of_all'))]]) : []},
       {title: say('earlier'), rows: judged(x) ? beside(one, v) : []},
       Researches.robust(v || undefined),
     ];

@@ -276,6 +276,10 @@ def _word(key: str, language: Language, **slots: object) -> str:
     return said.format(**slots)
 
 
+def _sessions(n: int, language: Language) -> str:
+    return _word("held.day" if n == 1 else "held.days", language, n=n)
+
+
 def _day(iso: str, language: Language) -> str:
     at = date.fromisoformat(iso)
     return f"{at.month} 月 {at.day} 日" if language == "zh" else f"{at:%b} {at.day}"
@@ -310,8 +314,7 @@ def _figures(one: Company, market: Market, language: Language) -> list[dict[str,
         figures.append(_figure("year", _percent(year), language, note, year))
     if one.counted:
         note = _word("held.replayed", language, n=one.replayed) if one.replayed else ""
-        held = _word("held.days", language, n=one.counted)
-        figures.append(_figure("held", held, language, note))
+        figures.append(_figure("held", _sessions(one.counted, language), language, note))
     if one.since is not None:
         note = _word("since.note", language, day=_day(one.entered, language))
         figures.append(_figure("since", _percent(one.since), language, note, one.since))
@@ -323,7 +326,7 @@ def _filed(market: Market, language: Language) -> dict[str, str] | None:
     own, index, sessions = market.after or (None, None, 0)
     if own is None:
         return None
-    note = _word("held.days", language, n=sessions)
+    note = _sessions(sessions, language)
     if index is not None:
         note = _word("filed.note", language, held=note, index=_percent(index))
     return _figure("filed", _percent(own), language, note, own)

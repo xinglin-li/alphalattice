@@ -255,6 +255,8 @@ def test_its_prices_are_said_beside_its_industry_and_the_index():
         "12 月 21 日之前为回测",
         "Backtest before Dec 21",
     )
+    first = _told("en", counted=1, replayed=0)["figures"]
+    assert [one["value"] for one in first if one["key"] == "held"] == ["1 session"]
     year = _told(market=replace(MARKET, came={"year": (-0.1, None, 0.147)}))["figures"][1]
     assert (year["value"], year["note"], year["tone"]) == ("\u221210.0%", "标普 14.7%", "loss")
 

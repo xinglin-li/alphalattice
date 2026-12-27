@@ -46,7 +46,7 @@ const LiveRecord = (() => {
   const UNTOLD = new Set(['short', 'untold', 'repeats']); // a verdict nothing gave
   function tested(x) {
     if (x.source === 'file') return joined([t('workbench.page.judged_' + x.word), measured(x)]);
-    const how = UNTOLD.has(x.word) ? joined([t('workbench.page.judged_tries', {n: count(x.tries)}), t('workbench.page.judged_' + x.word)]) : x.passed || x.tries === 1 ? triedOf(x) : say('none_passed', {n: count(x.tries)});
+    const how = UNTOLD.has(x.word) ? joined([countText(x.tries, 'workbench.page.judged_tries_one', 'workbench.page.judged_tries'), t('workbench.page.judged_' + x.word)]) : x.passed || x.tries === 1 ? triedOf(x) : say('none_passed', {n: count(x.tries)});
     const best = x.tries > 1 ? 'best_' : '', came = x.lead !== null ? say(best + 'lead', {excess: Researches.share(x.lead)}) : x.ranking == null ? '' : say(best + 'ranking', {ic: fmt(x.ranking, 3)});
     return joined([how, came]);
   }
