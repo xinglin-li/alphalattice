@@ -16,7 +16,7 @@ import os
 import re
 import shlex
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -334,6 +334,28 @@ def evidence_reuse_findings(
     return [
         {"rule": rule, "loop_part": "reuse", "owner": owner} for rule, f in failures.items() if f
     ]
+
+
+def done_since(
+    record: Any, tasks: Mapping[str, Any], published: Iterable[Mapping[str, Any]]
+) -> Any | None:
+    """The recorded Task that did a stopped one's work, by the product's own rule: for a dated
+    update, the one whose publication (`published`, their selectors) holds that very day, never a
+    successor's success alone; for any other, the newest later success of the same plan."""
+    ended = [t for t in tasks.values() if t.lifecycle.value == "SUCCEEDED"]
+    if day := _day_asked(record):
+        named = {selector["update_task_id"] for selector in published}
+        return next((t for t in ended if str(t.task_id) in named and _day_asked(t) == day), None)
+    asked = (record.task_kind, record.plan.plan_hash)
+    later = [t for t in ended if t.admitted_at > record.admitted_at]
+    same = [t for t in later if (t.task_kind, t.plan.plan_hash) == asked]
+    return max(same, key=lambda t: t.admitted_at, default=None)
+
+
+def _day_asked(task: Any) -> str | None:
+    """The session a dated update's sealed plan names; None for any other Task."""
+    plan = task.input.payload.get("plan")
+    return plan.get("target") if isinstance(plan, dict) else None
 
 
 def published_update(answer: dict[str, Any]) -> tuple[str, bool] | None:

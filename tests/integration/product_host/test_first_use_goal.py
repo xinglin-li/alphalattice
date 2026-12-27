@@ -73,7 +73,7 @@ from alphalattice.control.product_host.publication.goals import (
 from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
 from alphalattice.evidence.alternative_evidence.sources.admission import CONSENT
 from alphalattice.foundation.data_layer import history
-from alphalattice.interface.local_application import cli, client, mcp_stdio
+from alphalattice.interface.local_application import cli, client, mcp_stdio, thin_cli
 from alphalattice.interface.local_application.cli_contract import (
     DELIVERY_LOST,
     REQUEST_PROVENANCE,
@@ -3461,6 +3461,60 @@ def test_a_first_use_stopped_by_a_fault_prints_its_own_line(
         offered, line[3] = answer["next_templates"]["first_use"], "<sentence>"
     sent = shlex.split(offered or "")
     assert sent[-len(line) :] == (line if goes_on else [])
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+@pytest.mark.parametrize("accepted", [1, 0], ids=["after-its-first-request", "before-any"])
+def test_a_first_use_whose_host_is_gone_prints_its_line_once_work_was_sent(
+    tmp_path, monkeypatch, capsys, accepted
+):
+    """The Host dies between two of its requests, where nobody listens for the second: the line
+    goes on, as where a request is cut. Gone before the first, it is started and nothing is sent."""
+    connection = client.LocalResearchConnection(
+        workspace=str(tmp_path),
+        workspace_id="test",
+        url="http://127.0.0.1:40003",
+        instance="0" * 32,
+        token="0" * 32,
+    )
+    taken = []
+
+    class Exchange:
+        def request(self, _verb, _path, *, body, headers):
+            if len(taken) == accepted:
+                raise ConnectionRefusedError
+            taken.append(json.loads(body)["operation"])
+
+        def getresponse(self):
+            answer = {"status": "ACCEPTED", "task_id": TASK["task_id"]}
+            read = lambda: json.dumps(answer).encode("utf-8")
+            return SimpleNamespace(status=200, read=read, getheader=lambda _: None)
+
+        def close(self):
+            pass
+
+    def step(served, _args):
+        for _ in range(2):
+            served.request({"operation": "WORKSPACE_PREPARE"})
+
+    contact = thin_cli.HostContact("SERVING", json.loads(connection.to_json()))
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(client, "connect_current_host", lambda *_, **__: contact)
+    monkeypatch.setattr(client, "loopback_connection", lambda *_: Exchange())
+    monkeypatch.setitem(client.AGENT_STEPS, "first-use", step)
+    line = ["first-use", "prepare", "--sentence", BRIEF, "--date", "2026-10-02"]
+    assert cli.main(["--workspace", str(tmp_path), *line], serve=lambda _: 99) == 4
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == "local_client.service_not_running"
+    assert taken == ["WORKSPACE_PREPARE"] * accepted
+    assert shlex.split(answer.get("next_command") or "")[-len(line) :] == line * accepted
+    if accepted:
+        assert answer["next_requests"]["read"] == {
+            "operation": "STATUS",
+            "task_id": TASK["task_id"],
+        }
+    else:
+        assert {"serve", "retry"} <= answer["next_commands"].keys()
 
 
 @pytest.mark.proves("local_application.a_plan_a_held_file_refused_is_sent_again")

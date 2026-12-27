@@ -176,7 +176,8 @@ Headings attach to their content; no spacing classes exist. The shared stack and
 measure visible neighbours through wrappers and grid columns; templates, scripts, styles and
 hidden children add no step. The page's own heading keeps the heading's step below a line that stands
 under the top row, such as the strip in which the example says what it is; without one it stands close
-under the way back. No words stand over others.
+under the way back. A heading of the side is one of its rows and has a row's height for its room. No
+words stand over others.
 
 *Held by:* the stack (`04-surfaces`, its steps
 `stack-*` in `component.boxes`), `stack_census` (a control 12 after anything, a box 16 before

@@ -2086,6 +2086,16 @@ class _SentWork:
 
 _SENT_WORK: ContextVar[_SentWork | None] = ContextVar("command_sent_work", default=None)
 """The running command's print allowance (`run`); none outside a command."""
+
+
+def _host_may_hold_work(code: object, sent: _SentWork) -> bool:
+    """Whether the Host may hold this command's work, so that its own line goes on with it: a
+    request was cut on its way, or the Host was gone after an earlier one had been sent."""
+    return code == DELIVERY_LOST or (
+        code == "local_client.service_not_running" and sent.latest is not None
+    )
+
+
 _STILL_RUNNING: Final = {
     "status": "STILL_RUNNING",
     "next_action": "READ_ITS_STATUS_AND_WAIT_AGAIN",
@@ -6278,9 +6288,9 @@ def run(
         recovery = None if next_command else body.get("failure_code")
         first_use, asked = args.command == "first-use", document.get("operation")
         detail = None
-        if first_use and recovery == DELIVERY_LOST:
+        if first_use and _host_may_hold_work(recovery, sent_work):
             next_command = _rerun(_entry_of(client), args)
-            prior = body.get("detail") or client_refusal(DELIVERY_LOST).detail
+            prior = body.get("detail") or client_refusal(str(recovery)).detail
             detail = f"{worded(prior)} {worded('local_client.first_use_resume_safe')}"
         elif recovery == "goal.directions_first":  # nothing ran, and the caller's own line does now
             next_command = LINE_AGAIN.get()()
@@ -6700,7 +6710,7 @@ def run(
                     ),
                 )
         elif (
-            code == DELIVERY_LOST
+            _host_may_hold_work(code, sent_work)
             and client is not None
             and args.command == "first-use"
             and "next_requests" in transport
