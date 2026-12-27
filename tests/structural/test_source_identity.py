@@ -1285,6 +1285,9 @@ _ENVIRONMENT_READERS = {
     "src/alphalattice/evidence/alternative_evidence/runtime/execution.py": (
         "the machine a Task ran on, recorded beside its reuse"
     ),
+    "src/alphalattice/interface/local_application/example_pack.py": (
+        "the installed release, set against the one the example was recorded on"
+    ),
 }
 """Every module that reads the interpreter, the platform or an installed version, and why.
 

@@ -2389,15 +2389,37 @@ def _about(floor: Floor, text: str, alias: str) -> str:
     return " ".join(_for_a_person(floor, one) for one in said)
 
 
+_FACTS: Final = (
+    r"\bS[0-9]{1,4}\b(?:(?:\s*[,;\u3001\uff0c]\s*|\s*(?:and|\u548c|\u4e0e)\s*)+\bS[0-9]{1,4}\b)*"
+)
+"""A fact, or several in a row, inside a sentence, which stands on them as on a noun."""
+_HAN: Final = re.compile("[\u4e00-\u9fff]")
+
+
+def _facts_named(text: str) -> str:
+    """A message whose sentences keep a word where they name a fact, so that none loses its
+    subject: the record, in the message's own language."""
+    if _HAN.search(text):
+        return re.sub(rf"[ \t]*{_FACTS}[ \t]*", "\u8d44\u6599", text, flags=re.ASCII)
+
+    def record(found: re.Match[str]) -> str:
+        before = text[: found.start()].rstrip()
+        opens = not before or before[-1] in ".!?:"
+        return ("The" if opens else "the") + " record" + "s" * (len(ALIAS.findall(found[0])) > 1)
+
+    return re.sub(_FACTS, record, text, flags=re.ASCII)
+
+
 def _for_a_person(floor: Floor, text: str) -> str:
     """A message without the floor's own references: a holding, a strategy and whatever else is
-    installed by its name, a message by its author, a point by the holdings it is about, and no
-    fact's number."""
+    installed by its name, a message by its author, a point by the holdings it is about, and a
+    fact as the record, without its number."""
     names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
     points = floor.opened["tension_points"]
     called = names | {p["alias"]: ", ".join(names.get(t, "") for t in p["targets"]) for p in points}
     called |= {m["id"]: m["role"] for m in floor.messages}
-    plain = ALIAS.sub(lambda found: called.get(found.group(0), ""), _CITED.sub("", text))
+    named = _facts_named(_CITED.sub("", text))
+    plain = ALIAS.sub(lambda found: called.get(found.group(0), ""), named)
     return by_name(re.sub(r"[ \t]+([.,;:])", r"\1", re.sub(r"[ \t]{2,}", " ", plain)).strip())
 
 

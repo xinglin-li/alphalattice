@@ -1,5 +1,6 @@
 """A background loop's failed turn ends neither the loop nor its Host."""
 
+import json
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -20,7 +21,7 @@ from alphalattice.control.product_host.maintenance.signals import (
     MaintenanceWakeController,
 )
 from alphalattice.control.task_control import child
-from alphalattice.interface.local_application import dispatcher, web
+from alphalattice.interface.local_application import dispatcher, thin_cli, web
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import (
@@ -30,6 +31,7 @@ from alphalattice.kernel.execution import (
     Timers,
     failing_loops,
 )
+from alphalattice.kernel.storage import host_lease_path, lock_byte
 from tests._support.portfolio_strategy_lab_fixtures import live  # noqa: F401
 from tests.integration.product_host.test_local_web_service import _json, _request
 
@@ -324,3 +326,33 @@ def test_a_persons_input_keeps_the_host_and_moves_no_trim(live, monkeypatch) -> 
     assert held._idle_expired(900, lambda: False)
     status, _, raw = _request(live, "/api/session/reading", method="POST", payload={})
     assert status == 400 and b"local_application.dispatcher_closed" in raw
+
+
+@pytest.mark.proves("product_host.a_host_that_ended_stands_in_no_starts_way")
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_host_that_ended_with_its_app_stands_in_no_starts_way(
+    taken: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Host its app ended leaves its record behind. With its root free the next start is given
+    as the first was; a root taken meanwhile is another start's Host, still to be verified."""
+    root, workspace = tmp_path / "data", (tmp_path / "old").resolve()
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))
+    left = {"schema_id": "local-research-connection", "workspace": str(workspace)}
+    left |= {"workspace_id": "research-old", "url": "http://127.0.0.1:9/", "launch": "foreground"}
+    left |= {"instance": "i" * 32, "token": "t" * 43, "build_version": "0.3.0"}
+    record = thin_cli.endpoint_path(root, workspace)
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps(left | {"build_code": "one", "build_stamp": None}), "utf-8")
+    with host_lease_path(root).open("w+b", buffering=0) as lease:
+
+        def denied(*_: object, **__: object) -> None:
+            if taken:
+                lock_byte(lease)
+            raise PermissionError("local_web.detached_breakaway_denied")
+
+        monkeypatch.setattr(serving.spawn, "detached", denied)
+        asked = SimpleNamespace(workspace=workspace, no_browser=True, port=0)
+        assert serving._detach(cast(Any, asked)) == 2
+    refused = json.loads(capsys.readouterr().out)
+    said = "serving_host_unverified" if taken else "detached_breakaway_denied"
+    assert refused["failure_code"] == f"local_web.{said}"

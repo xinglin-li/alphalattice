@@ -102,6 +102,7 @@ from alphalattice.kernel.resources import (
     safe_intra_op_threads,
     workspace_cpu_ceiling,
 )
+from alphalattice.kernel.storage import host_lease_held
 
 from .composition.process_job import ChildJob
 from .composition.workspace_folder import holds_foreign_files
@@ -430,7 +431,9 @@ def _detach(
     except PermissionError as error:
         os.close(reader)
         raced = connect_current_host(arguments.workspace, READY_SECONDS)
-        if raced.status != "ABSENT" or raced.record is not None:
+        # A record nobody answers for is another start's Host only while its root is held; a Host
+        # that ended with its app leaves the same record.
+        if raced.status != "ABSENT" or (raced.record and host_lease_held(data_root().resolve())):
             return _report_reuse(raced, log_path)
         log_path.unlink(missing_ok=True)
         panel_host = process_config().get("ALPHALATTICE_TERMINAL_PANEL_HOST", "")

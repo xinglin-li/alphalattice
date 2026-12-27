@@ -416,9 +416,9 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
         try:
             descriptor = LocalResearchConnection.path(workspace).read_bytes()
             assert serve_conflict(workspace, monkeypatch) == 2
-            assert (
+            assert (  # its record names a Host that has ended: no Host is in this start's way
                 json.loads(capsys.readouterr().out)["failure_code"]
-                == "local_web.serving_host_unverified"
+                == "local_web.detached_breakaway_denied"
             )
             assert LocalResearchConnection.path(workspace).read_bytes() == descriptor and lease.held
         finally:

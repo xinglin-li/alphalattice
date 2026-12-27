@@ -2444,24 +2444,26 @@ def test_a_holdings_record_says_who_said_what_and_what_it_answers(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
     """One that speaks of another holding alone is none of it, and a message's words are the
-    sentences about the holding, by its name."""
+    sentences about the holding, by its name. One that stands on a fact keeps a word for it."""
     store, now = _floor(tmp_path, readback)
     floor = committee.floor_of(store, TASK)
     assert floor is not None
-    fact = floor.opened["facts"][0]["alias"]
+    fact, another = (one["alias"] for one in floor.opened["facts"][:2])
     first, second = (h["name"] for h in floor.opened["holdings"][:2])
     held = {"H1": "SUPPORT", "H2": "SUPPORT"}
     words = f"H1 stays in BALANCED_G2_G6_EQUAL_CAPITAL ({fact}). H2 too."
     stance = _say(store, now, "PM", "STANCE", positions=held, text=words)
+    in_chinese = f"H2 保留\uff1a{fact}、{another} 显示分差。"
     other = [
-        _say(store, now, role, "STANCE", positions={"H2": "SUPPORT"}, text="H2 stays.")
-        for role in ("ALPHA", "RISK", "CRO")
+        _say(store, now, role, "STANCE", positions={"H2": "SUPPORT"}, text=text)
+        for role, text in (("ALPHA", "H2 stays."), ("RISK", "H2 stays."), ("CRO", in_chinese))
     ]
     now[0] += timedelta(seconds=40)
     due = {"H1": "Its debt falls due"}
     pressed = _say(store, now, "RISK", "CHALLENGE", targets=(stance, "H1"), lines=due)
     now[0] += timedelta(seconds=90)
-    cut = {"positions": {"H1": "RESERVE"}, "text": f"H1 is cut, by {fact}."}
+    by = f"H1 is cut, by {fact}. {fact} and {another} name H1."
+    cut = {"positions": {"H1": "RESERVE"}, "text": by}
     answer = _say(store, now, "PM", "REPLY", reply_to=pressed, **cut)
     floor = committee.floor_of(store, TASK)
     assert floor is not None
@@ -2472,8 +2474,10 @@ def test_a_holdings_record_says_who_said_what_and_what_it_answers(
         (answer, "PM", pressed, 90, "RESERVE"),
     ]
     stays = f"{first} stays in Trend Rebound Book."
-    assert [t.words for t in said[first]][:2] == [stays, "Its debt falls due"]
+    why = f"{first} is cut, by the record. The records name {first}."
+    assert [t.words for t in said[first]] == [stays, "Its debt falls due", why]
     assert said[first][0].whole == f"{stays} {second} too."
+    assert said[second][-1].whole == f"{second} 保留\uff1a资料显示分差。"
     assert [t.id for t in said[second]] == [stance, *other]
 
 
