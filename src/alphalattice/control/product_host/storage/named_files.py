@@ -21,6 +21,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.kernel.identity import blake3_from_filename
 
 PLACE: Final = "relative_path"
 """How the name of a field that holds a file's place in the workspace ends."""
@@ -72,12 +73,17 @@ def unproved(workspace: Path, *, apart: Collection[str] = ()) -> list[str]:
     )
 
 
-def may_be_taken(workspace: Path, path: str, named: Named) -> bool:
-    """Whether a backup may take this file of a named place. One that has another name too is
-    taken only as an Alpha body the stores share, once what names it accepts it."""
-    at = place(workspace, path)
-    if at is None or at.stat().st_nlink == 1:
-        return at is not None
+def may_be_taken(workspace: Path, path: str, named: Named | None) -> bool:
+    """Whether a backup may take a file of the workspace. One that has another name too may be
+    changed from there, so of those it takes only a body the product's own stores share, which
+    they name by its content and never rewrite; and one the manifest names, only as an Alpha body
+    that what names it accepts."""
+    if named is not None and place(workspace, path) is None:
+        return False
+    if (workspace / path).stat().st_nlink == 1:
+        return True
+    if named is None:
+        return blake3_from_filename(Path(path).stem) is not None
     return bool(named.digest or named.authority) and _stands(workspace, named)
 
 

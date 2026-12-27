@@ -3106,8 +3106,9 @@ class DecisionAdvancementApplication:
         published), with the request that reads those positions and no later day's: the one that
         ends a stopped day is the one its reader is led to, positions decided on it or not."""
         plan = self._plan_of(task, current=False)
-        values = _of_day(self.updates.history(plan.checkpoint_hash), plan.target)
-        return self._published(values, plan.target, ending)
+        return self._published(
+            _of_day(self.updates.history(plan.checkpoint_hash), plan.target), ending
+        )
 
     def overtaken_positions(self, task: TaskRecord) -> dict[str, object]:
         """The published positions that answer a stopped update's original date."""
@@ -3130,12 +3131,11 @@ class DecisionAdvancementApplication:
     ) -> dict[str, object]:
         """The positions decided on an exact day, and their producer."""
         decided = tuple(v for v in reversed(history) if _formed_on(v) == target)
-        return self._published(decided, target)
+        return self._published(decided)
 
     def _published(
         self,
         values: tuple[PortfolioUpdatePublication, ...],
-        target: date,
         ending: UUID | None = None,
     ) -> dict[str, object]:
         """The first of a day's publications a succeeded Task made, by its exact read, even when
@@ -3146,7 +3146,7 @@ class DecisionAdvancementApplication:
             if task is not None:
                 words = str(worded("research_update.positions_already_published"))
                 return {
-                    "detail": words.replace("{subject}", target.isoformat()),
+                    "detail": words.replace("{subject}", _formed_on(value).isoformat()),
                     "next_action": "READ_PUBLISHED_POSITIONS",
                     "publication_task_id": str(task),
                     "publication_hash": value.content_hash,

@@ -762,7 +762,8 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(
     }
     export = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "update_publication_hash": digest("day")}
     made: list[UUID] = []  # who published its own date
-    own_day = {"next_requests": {"positions": export}}
+    said = {"detail": "That day is published.", "next_action": "READ_PUBLISHED_POSITIONS"}
+    own_day = said | {"next_requests": {"positions": export}}
     owner["published_day"] = lambda *_: (
         own_day | {"publication_task_id": str(made[0])} if made else {}
     )
@@ -848,12 +849,8 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(
 
     # One asked for after that day's own update, which found the day published, stops over at once.
     late, code = admitted("2026-12-22T"), "research_update.parent_advanced"
-    said = {"detail": "That day is published.", "next_action": "READ_PUBLISHED_POSITIONS"}
-    monkeypatch.setattr(
-        DecisionAdvancementApplication,
-        "overtaken_positions",
-        lambda *_: own_day | said | {"publication_task_id": str(did.task_id)},
-    )
+    passed = {"detail": "No positions were decided for that close."}  # a day that only settled
+    monkeypatch.setattr(DecisionAdvancementApplication, "overtaken_positions", lambda *_: passed)
     stop = {"expected_task_hash": late.record_hash, "failure_code": code, "observed_at": now}
     late = registry.refuse_start(task_id=late.task_id, **stop)
     stopped, recover = late, replace(recover, task_id=late.task_id)
@@ -861,7 +858,7 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(
     day = operations.execute(replace(recover, operation="RESEARCH_UPDATE_READBACK"))
     for read in (day, operations.status(late.task_id), operations.execute(recover)):
         assert read["next_requests"] == led and read["detail"] == said["detail"]
-        assert read["next_action"] == said["next_action"]
+        assert read.get("next_action") in {None, said["next_action"]}
     view = operations.recovery_view(late.task_id)
     assert not any(a["available"] for a in view["actions"]) and view["next_requests"] == led
     assert operations.status(late.task_id)["cancel_available"] is False

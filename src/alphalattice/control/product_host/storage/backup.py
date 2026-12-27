@@ -76,6 +76,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.retrieval_pack_setup import pack_command
 from alphalattice.control.product_host.storage.named_files import (
+    Named,
     may_be_taken,
     named_files,
     unproved,
@@ -527,12 +528,13 @@ def _files(root: Path) -> Iterator[Path]:
 
 
 def _made_to_hold_own(chosen: BackupGeneration) -> bool:
-    """Whether the backup was made by a product that keeps `OWN_FILES`: it holds some of them, or
-    says of each that the workspace had none."""
+    """Whether the backup was made by a product that keeps `OWN_FILES`: it holds some of them,
+    names one it did not take, or says of each that the workspace had none."""
     if set(OWN_FILES) <= set(chosen.absent):
         return True
     folders = tuple(f"{own}/" for own in OWN_FILES)
-    return any(entry.kind == "FILE" and entry.path.startswith(folders) for entry in chosen.entries)
+    files = (entry.path for entry in chosen.entries if entry.kind == "FILE")
+    return any(path.startswith(folders) for path in (*files, *chosen.absent))
 
 
 def _retrieval_models(target: Path) -> dict[str, object]:
@@ -1007,6 +1009,21 @@ class WorkspaceBackups:
                 digest, size = read_file(path, True)
                 relative = path.relative_to(staging).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
+        held: set[str] = set()
+        named_as = {one.path: one for one in named_files(self.workspace)}
+
+        def take(path: Path, named: Named | None = None) -> None:
+            """The one way a file of the workspace reaches the store, whichever pass meets it."""
+            relative = path.relative_to(self.workspace).as_posix()
+            if relative in held:
+                return
+            if not may_be_taken(self.workspace, relative, named or named_as.get(relative)):
+                absent.append(relative)
+                return
+            digest, size = read_file(path, False)
+            entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
+            held.add(relative)
+
         decisions = self.workspace / DECISIONS_DATABASE
         if decisions.exists():
             ask()
@@ -1022,14 +1039,9 @@ class WorkspaceBackups:
                     reader.execute("SELECT id FROM decision LIMIT 1").fetchone()
                     if reader.execute("PRAGMA journal_mode").fetchone() != ("delete",):
                         raise _unreadable("source")
-                    digest, size = read_file(decisions, False)
+                    take(decisions)
             except sqlite3.Error as error:
                 raise _unreadable("source") from error
-            entries.append(
-                BackupEntry(
-                    kind="FILE", path=DECISIONS_DATABASE.as_posix(), digest=digest, size=size
-                )
-            )
         for relative in COPIED:
             ask()
             source = self.workspace / relative
@@ -1037,38 +1049,22 @@ class WorkspaceBackups:
                 absent.append(relative)
                 continue
             for path in between(_files(source)):
-                digest, size = read_file(path, False)
-                entries.append(
-                    BackupEntry(
-                        kind="FILE",
-                        path=path.relative_to(self.workspace).as_posix(),
-                        digest=digest,
-                        size=size,
-                    )
-                )
-        held = {entry.path for entry in entries}
-        for named in named_files(self.workspace):
+                take(path)
+        for named in named_as.values():
             at = place_of(self.workspace, named.path)
             if at is None or not at.exists():
                 absent.append(named.path)
                 continue
             # A folder is a frozen model's authority, or the retrieval models, which are listed.
             for path in between(_files(at) if at.is_file() or named.authority else ()):
-                relative = path.relative_to(self.workspace).as_posix()
-                if relative in held:
-                    continue
-                if not may_be_taken(self.workspace, relative, named):
-                    absent.append(relative)
-                    continue
-                digest, size = read_file(path, False)
-                entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
-                held.add(relative)
+                take(path, named)
         for relative in LISTED:
             source = self.workspace / relative
             if not source.exists():
                 absent.append(relative)
                 continue
             entries.extend(self._listed(source, between, held))
+        absent = list(dict.fromkeys(absent))  # both passes may meet a file neither takes
         return _Captured(entries, absent, monthly_tables, market_store_format, prices)
 
     def _capture_prices(

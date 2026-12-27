@@ -1097,6 +1097,7 @@ def test_a_stopped_day_is_over_by_its_own_dates_publication_alone(tmp_path, monk
     if own:
         positions = read["next_requests"]["positions"]
         assert positions["update_publication_hash"] == own[0].content_hash
+        assert "2026-09-29" in read["detail"]  # where the positions it settled were decided
         assert day.app.did_instead(day.plan.content_hash) == (beside, positions)
     anew = day.app._ended_as_done("chosen-package", history)
     ended = day.task()
