@@ -224,8 +224,12 @@ TASK_CONTROL_TABLES: Final[tuple[str, ...]] = (
     "workspace_task_work_item",
 )
 """The Task Control store's tables, as the storage registry names them."""
+OWN_FILES: Final[tuple[str, ...]] = ("strategies", "models", "artifacts/strategy-judge")
+"""What a person or their agent wrote here and nothing can make again: the strategies' and models'
+files, the exact bytes each check kept, and the scorecards they were judged with."""
 COPIED: Final[tuple[str, ...]] = (
     "research-workspace.json",
+    *OWN_FILES,
     "runtime/artifacts/alternative-evidence",
     "research-experiments",
     "artifacts/product-host",
@@ -237,7 +241,8 @@ COPIED: Final[tuple[str, ...]] = (
     "runtime/artifacts/index",
     "runtime/artifacts/portfolio-strategy-lab",
 )
-"""The records copied as they are: the manifest, the Evidence and CRO records, the research
+"""The records copied as they are: the manifest, the workspace's own strategies and models with
+their scorecards (`OWN_FILES`), the Evidence and CRO records, the research
 programs and evidence, the Host's records (goals, Portfolio research runs), the feature trials,
 the data changes' plans, executions, valuation receipts and their committed index, and the
 Portfolio ledger's records, whose descriptors rebuild the Portfolio results the backup carries."""
@@ -262,6 +267,18 @@ BYTE_ADDRESSED: Final[frozenset[tuple[str, ...]]] = frozenset(
 BLAKE3 of its bytes (`AlphaDevelopmentArtifactStore._publish_packed_bytes`) and its loaders
 re-hash it on every read. A backup that already holds that object records the file by its name
 without reading it again; one it does not hold yet is read and stored as any other file."""
+_PASSING: Final = frozenset({"__pycache__", ".judging"})
+"""Folders of a moment, in no backup: what Python compiled, and the answers of a judgement that has
+not ended, which the next start asks for again."""
+OWN_FILES_HELD: Final = (
+    "The workspace's own strategies and models are in this backup, where they stood, with the"
+    " results they were judged with."
+)
+NO_OWN_FILES_HELD: Final = (
+    "This backup was made before a backup held the workspace's own strategies and models: copy the"
+    " folders strategies and models from the old workspace, where you still have it."
+)
+"""What a restore says of them, by whether the generation was made to hold them."""
 PRICES_HELD: Final = (
     "The prices the workspace had are in this backup, each as it was known on its day; they are"
     " read from the workspace's first start on. Prepare the workspace once: it works out its"
@@ -484,8 +501,18 @@ def _files(root: Path) -> Iterator[Path]:
             yield root
         return
     for path in sorted(root.rglob("*")):
-        if path.suffix != LOCK_SUFFIX and path.is_file() and "__pycache__" not in path.parts:
+        passing = not _PASSING.isdisjoint(path.relative_to(root).parts)
+        if path.suffix != LOCK_SUFFIX and not passing and path.is_file():
             yield path
+
+
+def _made_to_hold_own(chosen: BackupGeneration) -> bool:
+    """Whether the backup was made by a product that keeps `OWN_FILES`: it holds some of them, or
+    says of each that the workspace had none."""
+    if set(OWN_FILES) <= set(chosen.absent):
+        return True
+    folders = tuple(f"{own}/" for own in OWN_FILES)
+    return any(entry.kind == "FILE" and entry.path.startswith(folders) for entry in chosen.entries)
 
 
 class _Objects:
@@ -970,7 +997,7 @@ class WorkspaceBackups:
         for relative in COPIED:
             ask()
             source = self.workspace / relative
-            if not source.exists():
+            if not source.exists() or (relative in OWN_FILES and not any(_files(source))):
                 absent.append(relative)
                 continue
             for path in between(_files(source)):
@@ -1427,6 +1454,7 @@ class WorkspaceBackups:
             "listed": [
                 entry.model_dump(mode="json") for entry in chosen.entries if entry.kind == "LISTED"
             ],
+            "own_files": OWN_FILES_HELD if _made_to_hold_own(chosen) else NO_OWN_FILES_HELD,
             "prices": NO_PRICES_HELD if chosen.prices is None else PRICES_HELD,
             **({"columns_left_out": left_out} if left_out else {}),
             "limitations": [

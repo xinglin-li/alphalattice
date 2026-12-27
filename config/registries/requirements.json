@@ -7433,6 +7433,13 @@
       "seconds": 1,
       "lower_layer": "The generation is a product-host contract; a unit test may not import product-host storage, and the count is read through its own module's digest."
     },
+    "product_host.a_backup_holds_the_workspaces_own_files": {
+      "description": "If a backup left out the strategies and models a person wrote and what they were judged with, a lost computer would take the only copy of that work.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "What is held is what stands in the folders of a workspace, written and restored by the backup owner."
+    },
     "product_host.a_books_controls_name_an_installed_package": {
       "description": "Every offer of a strategy book's controls names an installed package, since controls without one are refused once two are installed.",
       "owner": "alphalattice.control.product_host",
