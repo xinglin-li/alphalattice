@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -391,13 +391,14 @@ const LiveViews = (() => {
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveRanking.shows()) return LiveRanking.page();
     if (LiveModels.pages.has(app.page)) return LiveModels.page() || '';
-    if (LivePlugins.pages.has(app.page)) return LivePlugins.page() || '';
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
     if (LiveTeam.pages.has(app.page)) return html`${LiveTeam.section()}`;
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();
     if(typeof DayReport!=='undefined'&&DayReport.on())return DayReport.page();
     if (LiveVerdict.shows()) return LiveVerdict.page();
     if (LiveRecord.shows()) return LiveRecord.page();
+    if (LiveMembers.shows()) return LiveMembers.page();
+    if (LiveShelf.shows()) return LiveShelf.page();
     if (LiveStrategies.shows()) return LiveStrategies.page();
     if (LiveTries.shows()) return LiveTries.page();
     if (LiveBeside.shows()) return LiveBeside.page();

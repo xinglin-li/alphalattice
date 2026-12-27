@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
+import alphalattice.foundation.data_layer.array_uses as array_uses
 import alphalattice.foundation.data_layer.experiences as experiences
 import alphalattice.foundation.data_layer.governance as governance
 import alphalattice.foundation.data_layer.knowledge as knowledge
@@ -221,7 +222,7 @@ _lifecycle = threading.RLock()
 """Serialize Host start, last close and process-local root switches."""
 CALLS_KEPT: Final = 1024
 """The live CLI calls, and the conversations' last calls, the Host keeps for links."""
-_calls: dict[str, list[str]] = {}
+_calls: dict[str, tuple[list[str], dict[str, Any]]] = {}
 _conversations: dict[str, str] = {}
 _once = threading.Lock()
 _open: dict[str, Any] = {}
@@ -328,13 +329,27 @@ def store() -> StorePort | None:
         from alphalattice.foundation.data_layer.store import StorePort  # lazy: the data extra
 
         port = StorePort.open(
-            root, log, owner=host_duckdb(root), owner_lifetime=True, wal_held=wal_held
+            root,
+            log,
+            owner=host_duckdb(root),
+            owner_lifetime=True,
+            wal_held=wal_held,
+            bound=_renew_readers,
         )
         with _lock:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
     port.started["unheld"] = port.collect_unheld()
     return port
+
+
+def _renew_readers() -> None:
+    """Have the reading processes, the pages' and the statements', open their views again at their
+    next read: a table was declared in the catalog after they opened."""
+    with _lock:
+        readers = [_open[name] for name in ("reading", "asking") if _open.get(name) is not None]
+    for reader in readers:
+        reader.renew()
 
 
 def catalog_root() -> Path:
@@ -1036,6 +1051,33 @@ def remove_workspace_file(workspace_id: str, name: str) -> None:
     kept_files.remove(_kept_file_log(), workspace_id, name)
 
 
+def workspace_files_alone(workspace_id: str, inside: str) -> tuple[int, dict[str, int]]:
+    """How many files the workspace keeps under `inside`, and the bytes of each body that would go
+    with them, by its digest (`kept_files.alone`)."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    with _array_reader() as (_root, read):
+        found = kept_files.alone(read, workspace_id, inside)
+    return len(found.names), dict(found.bodies.values())
+
+
+def forget_workspace_files(workspace_id: str, inside: str) -> int:
+    """Remove the workspace's kept files under `inside` with every body nothing else holds
+    (`kept_files.forget`). Returns how many bodies another reader still has open, which the
+    deletion queue takes at the Host's next start."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+    from alphalattice.foundation.data_layer.store import delete  # lazy: DuckDB
+
+    log, root = _kept_file_log(), Path(_open["root"])
+    with governance.COPYING:
+        gone = [
+            delete(root, log, f"blobs/{one}")
+            for one in kept_files.forget(log, workspace_id, inside)
+        ]
+        log.flush()
+    return gone.count(False)
+
+
 def _kept_file_log() -> HostLog:
     """The log a kept file is written to: the one this process holds, whatever its root, as reads
     take it (`_array_reader`); else the data root's, opened and held."""
@@ -1081,6 +1123,7 @@ def _carry(
         return 0
     workspace_id = str(known[0][0])
     count = int(arrays.carry(read, root, workspace_id, copy, place=place))
+    arrays.carry_uses(read, workspace_id, copy, place=place)
     rows = read(
         "SELECT a.content_digest, json_extract(a.shape, '$.layout'), b.content_digest,"
         " b.body_state, b.type_id = (SELECT definition_id FROM definition_name"
@@ -1093,27 +1136,30 @@ def _carry(
         " AND held.root_kind = 'workspace' AND held.root_id = l.root_id"
         " WHERE l.root_kind = 'workspace' AND l.root_id = ?"
         " AND d.family = 'artifact_type' AND d.name = 'alpha_part'"
-        " ORDER BY a.content_digest, json_extract(a.shape, '$.layout')",
+        " ORDER BY a.content_digest, json_extract(a.shape, '$.layout'),"
+        " b.body_state = 'present' DESC, a.produced_seq DESC",
         (workspace_id,),
     )
     target = copy / arrays.CARRIED / "alpha-parts.json"
+    ended = array_uses.released(read, workspace_id)
     if rows or target.exists():
-        keys: set[tuple[Any, Any]] = set()
+        # A part's own relation comes first: the newest whose body stands, else the newest.
+        parts: dict[tuple[Any, Any], list[Any]] = {}
         for row in rows:
+            gone = row[3] == "collected" or row[2] in ended
             if (
-                (row[0], row[1]) in keys
-                or not row[0]
+                not row[0]
                 or not row[1]
                 or not row[2]
-                or row[3] != "present"
+                or not (gone or row[3] == "present")
                 or row[4] != 1
-                or row[5] is None
+                or (row[5] is None and not gone)
             ):
                 raise DataError(
                     "an Alpha part relation cannot be carried", code="data_layer.part_invalid"
                 )
-            keys.add((row[0], row[1]))
-        payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
+            parts.setdefault((row[0], row[1]), list(row[:3]))
+        payload = json.dumps(list(parts.values()), separators=(",", ":")).encode()
         place(target, payload, partial(_write_index, target, payload))
     _carry_kept_files(read, workspace_id, copy / arrays.CARRIED, place)
     return count
@@ -1772,6 +1818,22 @@ def take_table(
     return {"file": str(table.file), "bytes": table.file.stat().st_size} | found
 
 
+def read_table(
+    *, statement: str, to: Path, at_most: int, waits: Callable[[], str | None] = lambda: None
+) -> dict[str, Any] | None:
+    """Every row of one agent SELECT over the market's views, written as Parquet at `to`, a file
+    in the store's staging, by the process that read them (`sql_read.table`); None if
+    unavailable."""
+    return _search_memory(
+        "table",
+        lambda read: int(read["rows"]),
+        statement=statement,
+        file=to,
+        at_most=at_most,
+        waits=waits,
+    )
+
+
 def read_surface(*, waits: Callable[[], str | None] = lambda: None) -> dict[str, Any] | None:
     """What such a SELECT may read, as it stands (`sql_read.described`); None if unavailable."""
     return _search_memory("surface", lambda read: len(read["market"]), waits=waits)
@@ -1908,7 +1970,7 @@ def _search_memory(
     """The reader's `name` read, as one gen_ai `search_memory` client span over the experience
     store, its record count `count` of the answer; the query and the records stay off it, the
     conventions making both opt-in. None while the history is not open."""
-    asking = name in {"sql", "surface", "take"}
+    asking = name in {"sql", "surface", "take", "table"}
     opened = _reader("asking" if asking else "reading")
     if opened is None:
         return None
@@ -1957,7 +2019,7 @@ def step(
     caller: tuple[str, str] | None = None,
     goal: str | None = None,
     **attributes: str,
-) -> Iterator[None]:
+) -> Iterator[Callable[[str, str], None] | None]:
     """One span for one step the Host serves, in the trace `headers` (W3C) name, working for the
     Host's workspace and `goal` and acting for `caller` (an agent's session), whatever the baggage
     names; every span and record under it carries them. Nothing while the history is deferred."""
@@ -1982,10 +2044,25 @@ def step(
     try:
         with provider.get_tracer("host").start_as_current_span(
             name, attributes=attributes, record_exception=False
-        ):
-            yield
+        ) as span:
+            yield span.set_attribute
     finally:
         context.detach(token)
+
+
+def remember_call_inputs(trace: str, span: str, values: Mapping[str, Any]) -> None:
+    """Keep owner-resolved inputs with a live call until its existing end arrives."""
+    with _lock:
+        if (opened := _calls.get(f"{trace}-{span}")) is not None:
+            for field, value in values.items():
+                opened[1].setdefault(field, value)
+
+
+def call_inputs(trace: str, span: str) -> dict[str, Any]:
+    """Read the resolved inputs for exactly this live call."""
+    with _lock:
+        opened = _calls.get(f"{trace}-{span}")
+        return {} if opened is None else dict(opened[1])
 
 
 def call(
@@ -2005,9 +2082,11 @@ def call(
     if exporter is None:
         return
     trace, span, parent = ids
+    key = f"{trace}-{span}"
     with _lock:
-        links = _calls.pop(span, None) if ended is not None else None
-        if ended is None and span in _calls:
+        opened = _calls.pop(key, None) if ended is not None else None
+        links = None if opened is None else opened[0]
+        if ended is None and key in _calls:
             return
         if links is None:
             previous = _conversations.pop(conversation, None) if conversation else None
@@ -2016,7 +2095,7 @@ def call(
                 _conversations[conversation] = f"{trace}-{span}"
                 _bound(_conversations)
         if ended is None:
-            _calls[span] = links
+            _calls[key] = (links, {})
             _bound(_calls)
     attrs = _attributes(attributes) | ({telemetry.LINKS: links} if links else {})
     attrs |= {} if caller else {telemetry.UNATTRIBUTED: True}

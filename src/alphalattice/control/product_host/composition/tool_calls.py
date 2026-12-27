@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import asdict
+from dataclasses import replace
 from datetime import date
 from functools import partial
 from importlib import import_module
@@ -23,30 +23,41 @@ from uuid import UUID
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.foundation.data_layer import history
+from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     public_failure,
 )
 from alphalattice.interface.local_application.portfolio_research import (
+    OperationCaller,
     PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.strategy_page import worded
 from alphalattice.interface.local_application.tool_table import (
+    EFFECTS,
     FIGURES,
-    FORETELLS,
     KEPT,
     REQUIREMENTS,
     TAKES,
     WORK,
 )
 from alphalattice.kernel.identity import change_xxh3_128_hex
-from alphalattice.protocols.plugin_contract.readers import Course, NotHeld
-from alphalattice.protocols.plugin_contract.tool import Figure, Told
+from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, TableBars
+from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Told, told_lack
 
-from .day_facts import day_ranks, price_history, study_record
+from .agent_tables import bars_of, factors_of, keep_table, look_ahead, rows_of
+from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, needed
+from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
 from .kept_forecasts import keep, said_ranges, session_after
-from .named_courses import book_now, courses, last_filings
+from .named_courses import (
+    book_now,
+    courses,
+    is_sector,
+    last_filings,
+    of_a_list,
+    unknown_name,
+)
 from .operation_route_families import WorkspaceOperationCall
 from .portfolio_result_context import book_day
 from .record_operations import spoken
@@ -55,6 +66,7 @@ READERS: Final[Mapping[str, Callable[..., Any]]] = MappingProxyType(
     {
         "book_day": book_day,
         "book_now": book_now,
+        "keep_table": keep_table,
         "courses": courses,
         "day_ranks": day_ranks,
         "kept_directions": kept_directions,
@@ -64,10 +76,24 @@ READERS: Final[Mapping[str, Callable[..., Any]]] = MappingProxyType(
         "said_ranges": said_ranges,
         "session_after": session_after,
         "study_record": study_record,
+        "table_bars": bars_of,
+        "table_factors": factors_of,
+        "table_look": look_ahead,
+        "table_rows": rows_of,
     }
 )
 """Every question a tool may ask of the Host, by the name its declaration gives. Each answers
 in the form `protocols/plugin_contract/readers.py` holds under that name."""
+
+
+WRITERS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "keep": "KEEPS_A_PREDICTION",
+        "keep_table": "KEEPS_A_TABLE",
+        "table_look": "KEEPS_A_TABLE",
+    }
+)
+"""The readers that write, each by the effect a tool must declare to be handed it."""
 
 
 def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
@@ -78,7 +104,7 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
     asked = {name: getattr(call.request, name) for name in REQUIREMENTS[operation][1]}
     given = {name: value for name, value in asked.items() if value is not None}
     if operation not in KEPT:
-        return _worked_out(operations, tool, named, given)[0]
+        return _worked_out(operations, tool, named, given, call.caller)[0]
     answer = _of_the_day(operations, tool, named, given["task_id"])
     if "beside" not in given or answer["status"] == "REFUSED":
         return answer
@@ -121,7 +147,11 @@ def keep_day(operations: Any, task: UUID) -> None:
 
 
 def _worked_out(
-    operations: Any, tool: str, named: tuple[str, ...], given: Mapping[str, Any]
+    operations: Any,
+    tool: str,
+    named: tuple[str, ...],
+    given: Mapping[str, Any],
+    caller: OperationCaller = "SERVICE_AUTOMATION",
 ) -> tuple[dict[str, object], bool]:
     """The work's answer, its readers read only when it asks for them, and whether it is whole:
     every reader held what it was asked for, and the work names no part as `not_held`."""
@@ -142,13 +172,27 @@ def _worked_out(
 
     readers = {name: reader(name) for name in named}
     operation = next(one for one, (own, _) in WORK.items() if own == tool)
-    assert "keep" not in readers or operation in FORETELLS, "it keeps, and does not declare it"
+    for name in WRITERS.keys() & readers.keys():
+        assert EFFECTS.get(operation) == WRITERS[name], f"it is handed {name} undeclared"
     try:
+        ask = partial(
+            bring,
+            operations=operations,
+            caller=caller,
+            unknown=partial(unknown_name, operations),
+        )
+        if "table_bars" in readers:
+            readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
         if operation in FIGURES:
+            brought = dict[str, Brought]()
             if "courses" in readers:
-                readers["courses"] = partial(_taken, readers["courses"], TAKES[operation])
+                readers["courses"] = partial(
+                    _taken, readers["courses"], TAKES[operation], ask, brought, operations
+                )
             told = work.answer(**given, **readers, say=partial(_said, tool))
-            return tool_answer(operation, told), not lacked
+            return tool_answer(operation, _beside_the_lists(told, brought)), not lacked
+        if operation == "ANALYZE_TABLE":
+            readers["say"] = partial(_said, tool)
         answer: dict[str, object] = work.answer(**given, **readers)
     except NotHeld as error:
         failure = located_failure(error, "services.unanswered")
@@ -159,15 +203,144 @@ def _worked_out(
 def _taken(
     courses: Callable[..., tuple[Course, ...]],
     kinds: tuple[str, ...],
+    ask: Callable[..., dict[str, Brought]],
+    brought: dict[str, Brought],
+    operations: Any,
     names: Sequence[str],
+    *,
+    every: bool = False,
     **asked: bool,
 ) -> tuple[Course, ...]:
-    """The courses of the names asked, each of a kind the tool's declaration takes."""
-    found = courses(names, **asked)
+    """The courses of the names asked, each of a kind the tool's declaration takes. The Host brings
+    the prices that are missing here, never the tool; a name that still has none, or a strategy or
+    an industry that is not here, is left out and kept in `brought`, or, where the tool needs
+    `every` one or none stands, refuses the question.
+    The index they all stand beside comes with them where no list's preparation has brought it."""
+    asks = tuple(dict.fromkeys(name.strip() for name in names))
+    companies = [name for name in asks if is_company(name)]
+    if prepared_index(operations.workspace_session.workspace) is None:
+        if (of_lists := [*filter(of_a_list, asks)]) and not _a_book_stands(operations):
+            brought |= {name: _no_list(operations, name) for name in of_lists}
+        run = next((one.lack for name, one in brought.items() if not is_sector(name)), None)
+        if run is not None:
+            raise needed(run.name, run, [run])
+        if len(brought) < len(asks):
+            companies.append(INDEX)
+    if companies:
+        brought |= ask(companies)
+    stand = [
+        str(brought[name].symbol) if name in brought else name
+        for name in asks
+        if name not in brought or brought[name].first is not None
+    ]
+    missing = [(name, one.lack) for name, one in brought.items() if one.first is None and one.lack]
+    alone = INDEX in brought and brought[INDEX].first is None
+    if missing and (every or not stand or alone):
+        raise needed(*missing[0], [lack for _, lack in missing])
+    if outside := {one.symbol for one in brought.values() if one.first and one.apart}:
+        courses = partial(courses, outside=outside)
+    found: tuple[Course, ...] = ()
+    for _ in range(len(stand)):  # each pass but the last leaves one name out
+        try:
+            found = courses(stand, **asked)
+            break
+        except NotHeld as error:
+            of = str(error.said.get("asked", "")).casefold()
+            name = next((one for one in stand if one.casefold() == of), None)
+            if name is None or every or len(asks) == 1:
+                raise
+            lack = lacking(name, error)
+            brought[name] = Brought(None, lack=lack)
+            stand.remove(name)
+            if not stand:
+                lacks = [one.lack for one in brought.values() if one.lack]
+                raise needed(name, lack, lacks) from error
     for one in found:
         if one.kind not in kinds:
             raise NotHeld("analysis.kind_not_taken", asked=one.name, takes=list(kinds))
     return found
+
+
+def _barred(
+    bars: Callable[..., TableBars],
+    ask: Callable[..., dict[str, Brought]],
+    operations: Any,
+    *asked: Any,
+    beside: bool = False,
+    **how: Any,
+) -> TableBars:
+    """Shares' days, and where the table is set `beside` the index, the index's prices with them:
+    the first such ask brings them where no list's preparation has."""
+    if beside and prepared_index(operations.workspace_session.workspace) is None:
+        index = ask([INDEX])[INDEX]
+        if index.first is None and index.lack is not None:
+            raise needed(INDEX, index.lack, [index.lack])
+    return bars(*asked, **how)
+
+
+def _a_book_stands(operations: Any) -> bool:
+    """Whether a strategy's book was made here, so there has been a list, whatever is lost of it:
+    then what is asked of it is read, and says itself what it lacks."""
+    from .strategy_board import saved_books  # lazy: for a workspace whose list is not here
+
+    try:
+        READERS["book_now"](operations)
+    except NotHeld as error:
+        return str(error) != "analysis.nothing_at_work" or bool(saved_books(operations))
+    except (ValueError, OSError, KeyError, DataError):
+        pass  # a book that cannot be read is one that stands
+    return True
+
+
+def _no_list(operations: Any, asked: str) -> Brought:
+    """That only a prepared list can answer for a name, where none is, with the way on."""
+    from alphalattice.interface.local_application.goals import (  # lazy: for this refusal alone
+        first_use_begins,
+    )
+
+    workspace = operations.workspace_session.workspace
+    begins = first_use_begins(workspace.parent, workspace)
+    detail, step = str(refusal_words(NO_LIST)["detail"]), begins["next_command"]
+    lack = Lack(asked, "a_list", "a prepared list", 0, why=NO_LIST, detail=detail, next_step=step)
+    return Brought(None, lack=lack)
+
+
+def _beside_the_lists(told: Told, brought: Mapping[str, Brought]) -> Told:
+    """An answer with what it lacks of the companies asked, and of a share no list has a price of
+    since when its prices stand, whether they came just now, and what is not known of it."""
+    apart = {
+        one.symbol: one
+        for one in brought.values()
+        if one.first and one.apart and one.symbol != INDEX
+    }
+    lacks = [one.lack for one in brought.values() if one.lack is not None]
+    subjects = []
+    for one in told.subjects:
+        if (own := apart.get(one.name)) is None or own.first is None:
+            subjects.append(one)
+            continue
+        since = {"prices_from": own.first.isoformat(), "fetched_now": own.fetched_now}
+        subjects.append(replace(one, facts={**one.facts, "in_a_list": own.listed, **since}))
+        why = _LACKS if own.listed else _OUTSIDE
+        words = refusal_words(why)
+        lacks.append(
+            Lack(
+                one.name,
+                ", ".join(name for name in _OF_A_LIST if not one.facts.get(name)),
+                "an index list here that has its prices",
+                0,
+                why=why,
+                detail=words["detail"],
+                next_step=words["next_action"],
+            )
+        )
+    return replace(told, subjects=subjects, lacks=[*lacks, *told.lacks])
+
+
+_OUTSIDE: Final = "asked_names.in_no_list"
+_LACKS: Final = "asked_names.list_lacks"
+_OF_A_LIST: Final = ("sector", "place_among_others", "filings")
+"""What only a list's company has here."""
 
 
 def _said(tool: str, key: str, **filled: object) -> str:
@@ -208,8 +381,10 @@ def tool_answer(operation: str, told: Told) -> dict[str, object]:
             }
             for one in told.subjects
         ],
-        "lacks": [asdict(one) for one in told.lacks],
+        "lacks": [told_lack(one) for one in told.lacks],
         "deceives": list(told.deceives),
+        **({"warnings": list(told.warnings)} if told.warnings else {}),
+        **({"checks": list(told.checks)} if told.checks else {}),
         "next_requests": {
             name: {field: value for field, value in request.items() if value is not None}
             for name, request in told.following.items()

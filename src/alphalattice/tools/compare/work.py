@@ -35,7 +35,7 @@ def answer(
     *,
     names: Sequence[str],
     say: Say,
-    courses: Callable[[Sequence[str]], tuple[Course, ...]],
+    courses: Callable[..., tuple[Course, ...]],
     since: str | None = None,
 ) -> Told:
     """Each thing named beside the first: what each came to, over the days every other tool takes,
@@ -48,7 +48,7 @@ def answer(
         since: The day to count all of it from, at its close; where left out, the returns are of the
             last 252 sessions and the leads of every day all of them have.
     """
-    found = [*{one.name: one for one in courses(names)}.values()]
+    found = [*{one.name: one for one in courses(names, every=True)}.values()]
     if len(found) < 2:
         raise NotHeld("analysis.another_name_needed", asked=found[0].name)
     days = together(found).after(since)

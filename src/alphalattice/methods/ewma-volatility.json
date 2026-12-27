@@ -1,0 +1,120 @@
+{
+ "id": "ewma-volatility",
+ "version": 1,
+ "name": {
+  "en": "Fading volatility (EWMA)",
+  "zh": "指数加权波动率（EWMA）"
+ },
+ "question": {
+  "en": "How much does it swing now?",
+  "zh": "它现在的波动有多大？"
+ },
+ "asks": {
+  "en": [
+   "EWMA",
+   "RiskMetrics",
+   "conditional volatility",
+   "volatility forecast",
+   "GARCH"
+  ],
+  "zh": [
+   "指数加权",
+   "条件波动率",
+   "波动率预测"
+  ]
+ },
+ "gives": {
+  "en": "How much it swings now.",
+  "zh": "当前的波动水平。"
+ },
+ "how": {
+  "en": "A running mean of squared daily log returns in which each earlier day keeps {decay} of its weight, begun from the variance of {begin} sessions.",
+  "zh": "对每日对数收益的平方做指数加权平均，衰减系数 {decay}，以前 {begin} 个交易日的方差为初值。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Variance of the next session",
+    "zh": "下一交易日的方差"
+   },
+   "tex": "\\sigma_{t+1}^2 = \\lambda \\sigma_t^2 + (1 - \\lambda) r_t^2",
+   "where": {
+    "en": "λ = {decay}, and rₜ is the log return of day t.",
+    "zh": "λ = {decay}，rₜ 为第 t 日的对数收益。"
+   }
+  }
+ ],
+ "numbers": {
+  "decay": "alphalattice.investment.risk_research.contracts:DEFAULT_EWMA_DECAY",
+  "begin": "alphalattice.tools.foretell.work:BEGIN"
+ },
+ "sources": [
+  "riskmetrics"
+ ],
+ "why": {
+  "en": "It follows a change of calm or storm within weeks, and nothing is fitted.",
+  "zh": "数周内即可反映波动水平的变化，且无需拟合参数。"
+ },
+ "aside": {
+  "en": "A GARCH model, which has more to fit for each share.",
+  "zh": "GARCH 模型：每只股票需拟合更多参数。"
+ },
+ "assumes": {
+  "en": "Swings come in spells, and the average daily return is near nothing.",
+  "zh": "波动具有聚集性，日均收益接近零。"
+ },
+ "fails": {
+  "when": {
+   "en": "The first storm after a long calm.",
+   "zh": "长期平稳后首次剧烈波动。"
+  },
+  "seen": {
+   "en": "Several days in a row end outside their range.",
+   "zh": "连续多日收盘落在预测区间之外。"
+  },
+  "then": {
+   "en": "Read how often the ranges held.",
+   "zh": "查看区间的历史命中率。"
+  }
+ },
+ "needs": {
+  "en": "{begin} sessions to begin from.",
+  "zh": "{begin} 个交易日用于初始化。"
+ },
+ "example": {
+  "given": {
+   "en": "The volatility stood at 1.00% a day, and then the price fell by 4%.",
+   "zh": "原日波动率为 1.00%，随后单日下跌 4%。"
+  },
+  "run": [
+   "import math",
+   "",
+   "decay, before, fall = 0.94, 0.0100, -0.04",
+   "variance = decay * before**2 + (1 - decay) * fall**2",
+   "print(f\"{math.sqrt(variance):.2%}\")"
+  ],
+  "numbers": [
+   "decay"
+  ],
+  "prints": [
+   "1.38%"
+  ],
+  "means": {
+   "en": "One such day lifts it to 1.38%.",
+   "zh": "一次这样的下跌使其升至 1.38%。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "A second working of the risk model that uses it.",
+    "zh": "以独立实现复算风险模型中的同一步骤。"
+   },
+   "test": "tests/unit/risk_research/test_risk_decomposition.py::test_the_promoted_risk_producer_matches_an_independent_reference"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.quant.level_paths:exponential_average",
+  "alphalattice.investment.risk_research.surfaces.producer:_ewma_clock"
+ ]
+}

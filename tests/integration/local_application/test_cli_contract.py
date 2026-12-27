@@ -627,7 +627,7 @@ def test_an_agent_statement_is_answered_through_the_cli(
         assert str(workspace.parent.resolve()).lower() not in json.dumps(body["data"]).lower()
     code, body, _ = ask("data", "show")
     assert (code, body["outcome"], body["operation"]) == (0, "OK", "DATA_SHOW"), body
-    assert set(body["data"]["market"]) == {"price", "company", "member", "filing"}
+    assert set(body["data"]["market"]) == {"price", "company", "member", "filing", "figure"}
 
 
 def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
@@ -1555,6 +1555,7 @@ def _assert_bundle_diagnosis_leaves_hosts_stopped(
     [
         "continuation",
         "parse-posix",
+        "reference-examples",
         pytest.param(
             "parse-powershell",
             marks=pytest.mark.skipif(
@@ -1630,13 +1631,31 @@ def _assert_bundle_diagnosis_leaves_hosts_stopped(
 def test_a_next_command_keeps_the_context_its_answer_came_in(
     tmp_path: Path,
     capsys: Any,
-    fake_host: Any,
+    request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
     action: str
     | tuple[Literal["recover"], str, str]
     | tuple[Literal["boundary"], str, tuple[str, ...], str | None],
 ) -> None:
-    """Next commands parse as printed, keep caller context and admit only bound folders."""
+    """Printed commands parse and the reference's examples return their captured fields."""
+    if action == "reference-examples":
+        from alphalattice.capabilities.domain_contracts.runtime_resources import runtime_json
+        from alphalattice.control.task_control import strategy_authoring
+        from alphalattice.interface.local_application.cli_profile import COMMAND_EXAMPLES
+        from tests._support.command_examples import capture, declarations, example_workspace
+        from tests.integration.task_control.test_strategy_authoring import Here
+
+        # Run the shipped sample on the same inputs without starting two interpreter children.
+        monkeypatch.setattr(
+            strategy_authoring,
+            "check_strategy",
+            partial(strategy_authoring.check_strategy, child=Here),
+        )
+        with example_workspace(tmp_path) as workspace:
+            assert capture(workspace, declarations()) == runtime_json(COMMAND_EXAMPLES)
+        return
+
+    fake_host = request.getfixturevalue("fake_host")
     if isinstance(action, tuple):
         if action[0] == "recover":
             _assert_absent_workspace_recovery(tmp_path, capsys, monkeypatch, *action[1:])

@@ -28,6 +28,7 @@ from alphalattice.foundation.data_layer.panel_storage import (
     read_panel_closure,
 )
 from alphalattice.foundation.data_layer.root import bound_reads, configure_read_cache, sql_path
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_digest, blake3_filename
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/root.py"
@@ -468,3 +469,47 @@ def test_a_staged_body_is_placed_only_once_its_read_has_released_it(
     placing.join(30)
 
     assert placed.is_set() and target.is_file() and not staged.exists()
+
+
+@pytest.mark.proves("data_layer.a_log_made_twice_at_once_stands_once")
+@pytest.mark.parametrize("links", [True, False], ids=["links", "a-volume-without-links"])
+def test_of_two_starts_that_make_a_log_the_first_ones_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, links: bool
+) -> None:
+    """Two questions may start a new folder's Host at once: the second finds the first's log and
+    never puts its own over it, on a volume without links too."""
+
+    def refused(partial: Path, path: Path) -> None:
+        raise OSError("this volume has no links")
+
+    if not links:
+        monkeypatch.setattr(root.os, "link", refused)
+    log, made = tmp_path / "log.sqlite", []
+    for start in (b"the first", b"the second"):
+        partial = tmp_path / "log.partial"
+        partial.write_bytes(start)
+        made.append(root._first_in_place(partial, log))
+
+    assert made == [True, False]
+    assert (log.read_bytes(), [*tmp_path.iterdir()]) == (b"the first", [log])
+
+
+@pytest.mark.proves("data_layer.a_log_made_twice_at_once_stands_once")
+def test_a_start_that_meets_another_making_the_log_is_refused_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without links only one start at a time may look and publish; the next start finds a log."""
+
+    def refused(partial: Path, path: Path) -> None:
+        raise OSError("this volume has no links")
+
+    monkeypatch.setattr(root.os, "link", refused)
+    log, partial = tmp_path / "log.sqlite", tmp_path / "log.partial"
+    partial.write_bytes(b"the second")
+    with (tmp_path / ".log.sqlite.making").open("a+b", buffering=0) as other:
+        storage.lock_byte(other)
+        with pytest.raises(DataError) as told:
+            root._first_in_place(partial, log)
+
+    assert told.value.failure.code == "data_layer.host_running"
+    assert not log.exists() and not partial.exists()

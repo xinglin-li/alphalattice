@@ -35,6 +35,10 @@
     "en": "{a}, {b}",
     "zh": "{a}、{b}"
   },
+  "late": {
+    "en": "The ranges count from the close of {day}, the last that all still trading here have; later prices stand for {further}.",
+    "zh": "区间自 {day} 收盘起算，即仍在交易的各项都有行情的最后一日；行情更新的有：{further}。"
+  },
   "begun": {
     "en": "{title}: the market has opened since the close of {day}, the last one here, so part of what this range spans may be known already, and it is not kept. Ask again once the prices hold the next close; `alphalattice data-update plan` says how to bring them.",
     "zh": "{title}：本地行情只到 {day} 收盘，此后市场已经开盘，区间内的部分走势可能已为人所知，因此本次区间不计入记录。待下一个收盘价入库后再问即可；更新行情请先运行 `alphalattice data-update plan`，再按它给出的步骤执行。"

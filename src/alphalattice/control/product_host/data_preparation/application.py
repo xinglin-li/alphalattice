@@ -130,7 +130,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import UniverseMan
 from alphalattice.foundation.market_data_ops.sources.providers import (
     DEFERRED_PROVIDER_CODES,
     MarketDataProvider,
-    YFinanceMarketDataProvider,
+    fetches_locally,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
     NASDAQ_100_STANDARD,
@@ -624,9 +624,7 @@ class WorkspacePreparationApplication:
 
     def _sources_allowed(self) -> None:
         if not network_access(self.session.workspace, now=self.clock()).allowed and (
-            self.provider is None
-            or isinstance(self.provider, YFinanceMarketDataProvider)
-            or self.source_loader is None
+            self.source_loader is None or not fetches_locally(self.provider)
         ):
             raise ValueError("workspace_preparation.source_access_not_admitted")
 

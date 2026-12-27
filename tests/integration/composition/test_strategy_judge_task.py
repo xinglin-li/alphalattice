@@ -53,6 +53,7 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
+from alphalattice.foundation.data_layer import history, tables
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
@@ -509,6 +510,11 @@ class TestOnOneHost:
             return sent, agent.request({"operation": "STATUS", "task_id": sent["task_id"]})
 
         sent, first = version("base", person_sentence=QUESTION)
+
+        def half_in_cash(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
+            return dict.fromkeys(day.names, 0.5 / len(day.names))
+
+        answers_here(monkeypatch, half_in_cash)
         label = {"strategy_label": "the second"}
         copy, second = version("copy", strategy_change="Half the names.", **label)
 
@@ -519,12 +525,39 @@ class TestOnOneHost:
             assert read["next_action"] == "JUDGE_THE_NEXT_VERSION_OR_CLOSE"
             assert f"goal show {goal} --save-declaration" in read["next_commands"]["close"]
         assert copy["not_given"] == ["--considered"], "its change was from the file it came from"
+        assert "warnings" not in first["scorecard"]
+        card = second["scorecard"]
+        assert card["strategy"]["cash"] == pytest.approx(0.5)
+        assert card["warnings"] == [
+            {
+                "code": "strategy_judge.cash_held",
+                "detail": (
+                    f"This version averaged 50.0% in cash over {card['span']['sessions']} trading "
+                    "sessions. The version it was based on averaged 0.0% in cash. The difference "
+                    "in cash exposure contributes to the differences in return and volatility."
+                ),
+            }
+        ]
+        assert "warnings" not in document(live, card["trial"])
         lines = research(live, f"goal_id={goal}")["tries"]
         assert lines[1]["changed_from"] == lines[0]["trial"]
         code, printed = _cli(live, "--goal", goal, "task", "show", copy["task_id"])
         assert (code, printed["next_commands"]) == (0, second["next_commands"]), "at its head"
-        again = agent.request({"operation": "STRATEGY_JUDGE", "strategy_file": "copy"})
+        parent = file_result(ledger()[0], first["scorecard"]["trial"])
+        assert parent is not None
+        read_document = strategy_documents.read
+        read_digests: list[str] = []
+
+        def read_scorecard(path: Path, digest: str) -> dict[str, Any]:
+            read_digests.append(digest)
+            return read_document(path, digest)
+
+        with monkeypatch.context() as scope:
+            scope.setattr(strategy_documents, "read", read_scorecard)
+            again = agent.request({"operation": "STRATEGY_JUDGE", "strategy_file": "copy"})
         assert (again["status"], again["detail"]) == ("JUDGED", second["detail"])
+        assert again["warnings"] == card["warnings"]
+        assert read_digests and parent.scorecard not in read_digests
         assert _cli(live, "goal", "abandon", goal, "--reason", "Superseded")[0] == 0
         ended = asking(live, None).request({"operation": "STATUS", "task_id": copy["task_id"]})
         assert not ended.get("detail") and not ended.get("next_commands")
@@ -760,8 +793,14 @@ class TestOnOneHost:
         )
         assert not any(name.startswith("attach:") for name in nothing["next_requests"])
 
+        log, workspace = history.opened_log()
+        for ahead in (5, 21):
+            tables.look(log, workspace, tried, ahead)
         file = {"operation": "STRATEGY_JUDGE", "strategy_file": "cited"} | ENTRY
         card = finished(live, asking(live, tried).request(file))["scorecard"]
+        tables.look(log, workspace, tried, 5)  # after it: said of none before it
+        (line,) = research(live, f"goal_id={tried}")["tries"]
+        assert line["looked_before"].startswith("Before this file, this goal took 2 looks")
         said = {"statement_id": "next", "kind": "HYPOTHESIS", "disposition": "OPEN"}
         said |= {"attribution": "Agent", "text": "Hold half of them."}
         noted = {"operation": "GOAL_NOTE", "goal_id": tried, "goal_statement": said}

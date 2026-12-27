@@ -164,12 +164,12 @@ kbd {
   background: var(--sheet);
   transition: transform var(--dur-1) var(--curve-move);
 }
-.switch:checked { background: var(--accent); }
+.switch:is(:checked, [aria-checked="true"]) { background: var(--accent); }
 .switch:disabled { opacity: var(--switch-disabled); }
 .switch:disabled:not(:checked) { background: var(--line-strong); }
 .switch:disabled:checked { background: var(--accent); }
 .switch:disabled::before { box-shadow: none; }
-.switch:checked::before { transform: translateX(calc(var(--switch-width) - var(--switch-height))); }
+.switch:is(:checked, [aria-checked="true"])::before { transform: translateX(calc(var(--switch-width) - var(--switch-height))); }
 ::-webkit-scrollbar-button {
   display: none;
   width: 0;

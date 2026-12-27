@@ -216,6 +216,7 @@ run('workbench_strategies',async()=>{
     const [named]=row.p.LiveStrategies.below();assert.deepEqual([named.name,named.way.page,named.way.extra.strategy],[lone,'strategies',lone]);
     for(const strategies of [answers.strategies,[]]) for(const lang of ['en','zh-CN']) { const r=reader({...answers,strategies,hash:'#page=strategies&strategy='+lone});if(lang!=='en')zh(r);await r.open();const markup=await r.open(),text=words(viewed(markup));
       assert.ok(text.startsWith(lone+' '+r.word('strategies_in_use')+' ')&&text.includes(r.word('strategies_no_backtest')),lang+': '+text.slice(0,200));for(const part of ['line','holds','recent'])assert.ok(!markup.includes(`data-part="${part}"`),'nothing of another strategy: '+part);
+      assert.equal(new URLSearchParams(vm.runInContext('shownAddress()',r.c)).get('strategy'),lone,'and the Host is told the one it shows');
       assert.ok(partOf(markup,'since').includes('plot-usual')&&r.reads.includes('/api/strategy/watch?strategy_package_id='+lone),'its own days in use'); }
     const failed=await reader({...answers,work:Error('fixture.unreadable: Not read.'),hash:'#page=strategies&strategy='+lone}).open();assert.ok(pressed(failed,'watch-again').length===1&&!failed.includes('data-part="line"'),'nor another where it is not known whether it runs');
     const early=await reader({strategies:[PASSED],work:new Promise(()=>{}),hash:'#page=strategies&strategy='+lone}).open();assert.ok(early.includes('aria-busy="true"')&&!words(early).includes('Low volatility'),'nor for a moment, while that is asked');

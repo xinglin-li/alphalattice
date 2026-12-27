@@ -28,7 +28,6 @@ from alphalattice.control.product_host.composition.local_web_session import Loca
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
-from alphalattice.control.product_host.data_preparation import application
 from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
 from alphalattice.foundation.data_layer import history, history_runtime, log
@@ -127,7 +126,6 @@ class _Agent:
         patch.setenv("ALPHALATTICE_NETWORK_DISABLED", "0")  # every source here is recorded
         patch.setattr(evidence_authority_setup, "install_missing_packs", lambda *_, **__: ())
         patch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
-        patch.setattr(application, "YFinanceMarketDataProvider", nasdaq_100.Nasdaq100Provider)
         reports = tuple(nasdaq_100.filings())
         patch.setattr(years_behind_task, "shipped_fund_filings", lambda _: reports)
         patch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)

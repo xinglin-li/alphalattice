@@ -1,0 +1,85 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: external_price
+version: '1'
+status: proposed
+schema:
+- name: external_price
+  physicalType: table
+  dataGranularityDescription: One source's unadjusted daily price bar for the listing, checked
+    against its named market's sessions. 一个来源给出的一只证券的单日未复权价格，交易日按行所注明的市场核验。
+  properties:
+  - name: open
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Unadjusted session open. 未复权开盘价。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  - name: high
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Unadjusted session high. 未复权最高价。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  - name: low
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Unadjusted session low. 未复权最低价。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  - name: close
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Unadjusted session close. 未复权收盘价。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  - name: volume
+    logicalType: number
+    physicalType: DOUBLE
+    description: Shares traded in the session. 当日成交股数。
+    customProperties:
+    - property: unit
+      value: shares
+  - name: prev_close
+    logicalType: number
+    physicalType: DOUBLE
+    description: Previous unadjusted close, supplied when checking a split. 检查拆股时提供的前一交易日未复权收盘价。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  - name: split_ratio
+    logicalType: number
+    physicalType: DOUBLE
+    description: New shares for one old share when a split applies. 拆股时每股旧股对应的新股数。
+    customProperties:
+    - property: unit
+      value: ratio
+  quality:
+  - id: price_range
+    type: custom
+    engine: alphalattice
+    description: A bar must contain its open and close within positive price bounds. 开盘与收盘价须在有效的最高最低价区间内。
+    implementation: unit = 'currency_per_share' AND low > 0 AND low <= least(open, close) AND high
+      >= greatest(open, close) AND high <= 1e8 AND (volume IS NULL OR volume BETWEEN 0 AND 1e15)
+  - id: split_unexplained
+    type: custom
+    engine: alphalattice
+    description: At a split the factor must explain the price discontinuity within a 35% daily move.
+      拆股比例须解释价格跳变，允许拆股后的日变动不超过 35%。
+    implementation: split_ratio IS NULL OR (split_ratio > 0 AND prev_close > 0 AND prev_close <= 1e8
+      AND abs(close * split_ratio / prev_close - 1) <= 0.35)
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: close
+  - property: sessionDate
+    value: date

@@ -1,0 +1,119 @@
+{
+ "id": "chance-score",
+ "version": 1,
+ "name": {
+  "en": "How a stated chance came out (Brier score)",
+  "zh": "预测概率评分（Brier）"
+ },
+ "question": {
+  "en": "How good was the chance given beforehand?",
+  "zh": "事前给出的概率准不准？"
+ },
+ "asks": {
+  "en": [
+   "Brier score",
+   "calibration",
+   "forecast probability"
+  ],
+  "zh": [
+   "概率评分",
+   "预测准确度",
+   "事前判断"
+  ]
+ },
+ "gives": {
+  "en": "How far a chance given before the test stood from what came.",
+  "zh": "事前给出的概率与实际结果的偏差。"
+ },
+ "how": {
+  "en": "The square of the chance given less what came, which is one where the lead, or a model's ranking, was above zero, and nothing where it was not.",
+  "zh": "事前概率与实际结果之差的平方；超额收益（或模型排序能力）大于零时，实际结果记为一，否则记为零。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Brier score",
+    "zh": "Brier 评分"
+   },
+   "tex": "(p - o)^2",
+   "where": {
+    "en": "p is the chance given, and o is one where it came and nothing where it did not.",
+    "zh": "p 为事前概率；结果发生时 o 为一，否则为零。"
+   }
+  }
+ ],
+ "numbers": {},
+ "sources": [
+  "brier"
+ ],
+ "guide": {
+  "distribution": "scikit-learn",
+  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "path": "doc/modules/model_evaluation.rst",
+  "section": "Brier score loss",
+  "address": "https://scikit-learn.org/stable/modules/model_evaluation.html#brier-score-loss"
+ },
+ "why": {
+  "en": "Only an honest chance scores best over many tries.",
+  "zh": "长期来看，如实给出的概率得分最好。"
+ },
+ "aside": {
+  "en": "Counting how often a guess was right, which leaves out how sure it was.",
+  "zh": "仅统计判断正确的次数：未反映把握程度。"
+ },
+ "assumes": {
+  "en": "The chance was written down before the test ran.",
+  "zh": "概率在检验运行之前已记录。"
+ },
+ "fails": {
+  "when": {
+   "en": "One try says little.",
+   "zh": "单次结果说明不了问题。"
+  },
+  "seen": {
+   "en": "The score is of one test alone.",
+   "zh": "得分仅来自一次检验。"
+  },
+  "then": {
+   "en": "Read it over many tries.",
+   "zh": "结合多次检验一并查看。"
+  }
+ },
+ "needs": {
+  "en": "A test long enough to tell.",
+  "zh": "样本足以得出结论的检验。"
+ },
+ "example": {
+  "given": {
+   "en": "A strategy was given a chance of 0.7 to lead, and it led.",
+   "zh": "事前认为某策略领先的概率为 0.7，结果确实领先。"
+  },
+  "run": [
+   "for given in (0.7, 0.5):",
+   "    for came in (1, 0):",
+   "        print(given, came, f\"{(given - came) ** 2:.2f}\")"
+  ],
+  "prints": [
+   "0.7 1 0.09",
+   "0.7 0 0.49",
+   "0.5 1 0.25",
+   "0.5 0 0.25"
+  ],
+  "means": {
+   "en": "The score is 0.09. Had it not led, it would have been 0.49; a chance of one half scores 0.25 either way.",
+   "zh": "得分为 0.09。若未领先则为 0.49；若给出一半的概率，无论结果如何均为 0.25。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Scored by hand, and left unscored by name where the test cannot tell.",
+    "zh": "手工核对得分；无法得出结论时注明不评分。"
+   },
+   "test": "tests/unit/data_layer/test_history_file_results.py::test_a_chance_is_scored_by_the_lead_alone_and_unscored_by_name"
+  }
+ ],
+ "code": [
+  "alphalattice.foundation.data_layer.history_file_results:settled"
+ ]
+}

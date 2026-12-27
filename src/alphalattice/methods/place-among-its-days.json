@@ -1,0 +1,100 @@
+{
+ "id": "place-among-its-days",
+ "version": 1,
+ "name": {
+  "en": "Where a day stands among its days",
+  "zh": "单日收益的历史分位"
+ },
+ "question": {
+  "en": "How rare is a move like today's?",
+  "zh": "今天这样的涨跌有多罕见？"
+ },
+ "asks": {
+  "en": [
+   "percentile",
+   "how rare is this move",
+   "unusual day"
+  ],
+  "zh": [
+   "历史分位",
+   "这种涨跌罕见吗"
+  ]
+ },
+ "gives": {
+  "en": "The part of all its days that returned less than this one.",
+  "zh": "历史上收益低于当日的交易日占比。"
+ },
+ "how": {
+  "en": "The days that returned less, and half of those that returned the same, over all of them.",
+  "zh": "收益低于当日的天数，加上持平天数的一半，除以全部天数。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "A rank; no paper is claimed.",
+  "zh": "排序统计，不引用论文。"
+ },
+ "library": [
+  "scipy.stats.percentileofscore"
+ ],
+ "why": {
+  "en": "It says how rare a move is for this very share.",
+  "zh": "说明该涨跌幅对这只股票而言是否罕见。"
+ },
+ "aside": {
+  "en": "A number of deviations, which a normal curve would misread.",
+  "zh": "以标准差倍数衡量：在正态假设下会误判。"
+ },
+ "assumes": {
+  "en": "Its earlier days are of one kind.",
+  "zh": "历史各日性质相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "A young share.",
+   "zh": "上市时间较短的股票。"
+  },
+  "seen": {
+   "en": "The number of days stands beside it.",
+   "zh": "旁列统计天数。"
+  },
+  "then": {
+   "en": "Compare the move with its Sector's that day.",
+   "zh": "与当日行业涨跌对比。"
+  }
+ },
+ "needs": {
+  "en": "Its last two sessions with a price.",
+  "zh": "最近两个交易日均有价格。"
+ },
+ "example": {
+  "given": {
+   "en": "A share fell by 3% today; of its last eight days this is one.",
+   "zh": "某股票今日下跌 3%，与最近八个交易日比较。"
+  },
+  "run": [
+   "from scipy.stats import percentileofscore",
+   "",
+   "days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]",
+   "print(percentileofscore(days, -3, \"mean\"))"
+  ],
+  "prints": [
+   "18.75"
+  ],
+  "means": {
+   "en": "It stands at 18.75 of 100: one day was worse, and half of the day itself is counted.",
+   "zh": "其分位为 18.75（满分 100）：仅一日更差，当日自身按一半计入。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "SciPy's own function does the work.",
+    "zh": "由 SciPy 函数直接计算。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_moves"
+ ]
+}

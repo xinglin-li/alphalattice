@@ -2351,7 +2351,12 @@ def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
     assert len(admitted) == accepted
     if accepted:
         assert answer["next_action"] == "RECONNECT_AND_INSPECT_SAME_TASK"
-        assert answer["next_requests"] == {"read": {"operation": "STATUS", "task_id": task}}
+        assert list(answer["next_requests"]) == ["serve", "read"]
+        assert answer["next_requests"]["read"] == {"operation": "STATUS", "task_id": task}
+        commands = answer["next_commands"]
+        assert list(commands) == ["serve", "read"]
+        assert shlex.split(commands["serve"])[-3:] == ["serve", "--no-browser", "--detach"]
+        assert shlex.split(commands["read"])[-3:] == ["task", "show", task]
     else:
         assert answer["next_requests"]["retry"]["prefix"]
 
@@ -2617,7 +2622,7 @@ def _assert_first_use_continues_on_the_same_task(
     saved_path = tmp_path / "answer.json"
     if not saved:
         saved_path.write_text("an earlier answer", encoding="utf-8")
-    prefix = ["--workspace", str(tmp_path)]
+    prefix = ["--workspace", str(tmp_path), "--request-timeout", "37"]
     argv = [
         *prefix,
         *(["--view", "summary"] if summary else []),
@@ -2686,6 +2691,7 @@ def _assert_first_use_continues_on_the_same_task(
     else:
         words = shlex.split(printed)
     assert words[words.index("--sentence") + 1] == sentence
+    assert words[words.index("--request-timeout") + 1] == "37"
     goal = host.goal
     assert words[words.index("--goal") + 1] == goal
     resumed = Path(words[words.index("--output") + 1])

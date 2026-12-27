@@ -1,0 +1,73 @@
+{
+ "title": {
+  "en": "Freeze the test and stopping rule",
+  "zh": "预先确定检验方案与停止规则"
+ },
+ "names": {
+  "en": [
+   "preregistration",
+   "stopping rule",
+   "optional stopping",
+   "preanalysis plan",
+   "confirmatory testing",
+   "ending the study early",
+   "moving the cutoff"
+  ],
+  "zh": [
+   "预先登记",
+   "停止规则",
+   "事后调参",
+   "事前分析方案",
+   "提前结束试验",
+   "调整截止日期",
+   "探索性分析"
+  ]
+ },
+ "claim": {
+  "en": "Write the analysis plan before viewing outcomes if a test will support a decision.",
+  "zh": "用于决策的检验，应在查阅结果前形成分析方案。",
+  "by": [
+   "simmons11",
+   "wasserstein16"
+  ]
+ },
+ "ignored": {
+  "en": "Stopping an experiment after a positive result, or changing the end date once returns are known, changes the false-positive rate.",
+  "zh": "在收益表现较好时提前停止，或依据结果调整样本终点，均会改变假阳性率。",
+  "by": [
+   "simmons11",
+   "wasserstein16"
+  ]
+ },
+ "instead": {
+  "en": "Set the comparison, minimum meaningful effect, sample, trial budget and stopping rule. Record the plan with goal note. No command enforces it.",
+  "zh": "预先明确比较对象、最小有意义效应、样本、试验预算和停止条件。可用 goal note 记录方案。系统没有强制执行这些约定的命令。",
+  "by": [
+   "simmons11",
+   "wasserstein16"
+  ],
+  "see": [
+   "trap/a-hold-out-is-not-enough"
+  ]
+ },
+ "fails": {
+  "en": "An ordinary fixed-sample threshold may lose its error control under repeated unplanned looks.",
+  "zh": "未经设计而多次查看结果，固定样本检验的错误率可能偏离标称水平。",
+  "by": [
+   "simmons11",
+   "wasserstein16"
+  ]
+ },
+ "against": {
+  "en": "Treat later changes as exploratory and test the revised plan on fresh evidence.",
+  "zh": "事后变更应列为探索性分析。修订后的方案须用独立样本验证。",
+  "by": [
+   "simmons11",
+   "wasserstein16"
+  ]
+ },
+ "use": [
+  "goal note"
+ ],
+ "checked": "2026-12-26"
+}

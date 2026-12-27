@@ -2,8 +2,9 @@
 
 import os
 import pickle
+import shutil
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import date, timedelta
 from io import BytesIO
@@ -14,8 +15,12 @@ from types import MappingProxyType, SimpleNamespace
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.workspace_runtime.content_store import full_content_proof
+from alphalattice.foundation.data_layer import history, history_arrays
+from alphalattice.foundation.data_layer.array_uses import is_let_go
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
     prepare_frozen_price_volume_features,
@@ -42,8 +47,15 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     resolve_alpha_refit_plan,
 )
 from alphalattice.investment.alpha_research.scores.product_replay import live_vintages
+from alphalattice.investment.alpha_research.scores.training_set_ends import (
+    REASON,
+    training_sets_to_end,
+)
 from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
+
+pytestmark = pytest.mark.usefixtures("recording_history")  # it holds what they publish
 
 COMPONENT = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component("G6_R0_FAST_REBOUND")
 
@@ -132,7 +144,7 @@ def _source(day_count=250):
 
 @pytest.fixture
 def retained_lifecycle_admission(tmp_path):
-    store = AlphaCurrentArtifactStore(tmp_path / "runtime")
+    store = AlphaCurrentArtifactStore(tmp_path / "artifacts")
     source = _source(380)
     snapshot = store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
     args = dict(
@@ -556,7 +568,9 @@ def test_admission_decodes_every_npz_member_without_pickle(
     payload = stream.getvalue()
     identity = blake3_digest(payload)
     assert (
-        store._publish_packed_bytes(category="current/lifecycle-arrays", payload=payload)
+        store._publish_packed_bytes(
+            category="current/lifecycle-arrays", payload=payload, use="score"
+        )
         == identity
     )
     prepared = type(authority.prepared[-1]).create(
@@ -589,6 +603,119 @@ def test_admission_decodes_every_npz_member_without_pickle(
     )
     with pytest.raises(ValueError, match="Object arrays cannot be loaded"):
         admit_component_inference(root, store=store, expected_hash=authority.content_hash)
+
+
+BY_ITS_FIT = "training_set_by_its_fit"
+
+
+def _collected_a_month_later(monkeypatch) -> None:
+    """Take every body no reference holds, by a clock moved past the seven days."""
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer import log as data_log
+
+    log, now = history.holding(), data_log.wall_time_ns()
+    with (
+        monkeypatch.context() as patch,
+        closing(open_store_fixture(Path(history.data_root()), log)) as port,
+    ):
+        patch.setattr(data_log, "wall_time_ns", lambda: now + 30 * 86_400 * 10**9)
+        port.collect_unheld()
+
+
+def _end_training_sets(workspace: Path, working=()) -> bool:
+    """End what no work needs, as the end of a Task that fits does; whether all is settled."""
+    held = history_arrays.arrays_held_for("training-set")
+    ended, settled = training_sets_to_end(workspace, held, working=working)
+    history_arrays.release_arrays("training-set", ended, REASON)
+    return settled
+
+
+@pytest.mark.proves("alpha_research.a_set_let_go_is_proved_by_its_fit")
+def test_a_set_let_go_after_its_fit_is_proved_by_it_and_made_again_for_a_new_one(
+    retained_lifecycle_admission, tmp_path, monkeypatch, recording_history
+):
+    """The strategies' set goes once its fit is sealed, the newest stays. The admission that names
+    both is proved whole, and says one was taken by its fit; without the fit's receipt the proof
+    is refused as let go. A fit that must run again makes the same set from its observations."""
+    store, root, authority, _ = retained_lifecycle_admission
+    early, newest = authority.prepared
+
+    def fit():
+        return fit_alpha_refit_child(
+            store, prepared=early, component=COMPONENT, seed=1729, budget=AlphaRefitBudget(1)
+        )
+
+    def proved() -> int:
+        with collect() as ledger, full_content_proof():
+            admit_component_inference(root, store=store, expected_hash=authority.content_hash)
+        return sum(s["count"] for s in readout(ledger)["spans"] if s["detail"] == BY_ITS_FIT)
+
+    assert not _end_training_sets(tmp_path)  # its fit is still to come
+    assert history.array_held_by(early.array_file_hash, recording_history)
+    child = fit()
+    assert not _end_training_sets(tmp_path, {tmp_path / "artifacts"})  # its score is still owed
+    assert history.array_held_by(early.array_file_hash, recording_history)
+    assert _end_training_sets(tmp_path)
+    assert not history.array_held_by(early.array_file_hash, recording_history)
+    assert history.array_held_by(newest.array_file_hash, recording_history)
+    assert proved() == 0  # its body is still here, so the proof reads it
+    _collected_a_month_later(monkeypatch)
+    assert history_arrays.array_let_go(early.array_file_hash)
+    assert proved() == 1
+    receipt = store.development_category_dir("model-fit-provenance") / (
+        f"{blake3_filename(child.provenance_hash)}.json"
+    )
+    kept = receipt.read_bytes()
+    receipt.unlink()
+    with pytest.raises(DataError) as refused:
+        proved()
+    assert is_let_go(refused.value)
+    receipt.write_bytes(kept)
+    assert fit() == child  # sealed: no value is read
+    store._model_fit_sidecar_path(child.operation_hash).unlink()
+    assert fit().prepared_hash == early.content_hash
+    assert history.array_held_by(early.array_file_hash, recording_history)
+    assert proved() == 0
+
+
+@pytest.mark.proves("alpha_research.a_set_is_held_while_its_work_needs_it")
+def test_a_studys_sets_are_held_until_it_ended_and_a_store_that_shares_one_keeps_its_fit(
+    retained_lifecycle_admission, tmp_path, recording_history
+):
+    """A study that is still at work, or stopped and may be retried, holds the sets it names. One
+    that ended lets go of a set it never fitted; and one the strategies fitted goes with their
+    receipt kept in the study's own folder, which proves alone wherever it is copied."""
+    store, _, authority, _ = retained_lifecycle_admission
+    early, newest = authority.prepared
+    folder = tmp_path / "research-experiments" / "study"
+    study = AlphaCurrentArtifactStore(folder / "alpha-lifecycle")
+    study._publish("lifecycle-prepared-refits", early, "content_hash")
+    unfitted = store._publish_packed_bytes(
+        category="current/lifecycle-arrays", payload=b"never fitted", use="training-set"
+    )
+    study._publish(
+        "lifecycle-prepared-refits",
+        type(early).create(
+            **{
+                **{n: getattr(early, n) for n in type(early).model_fields if n != "content_hash"},
+                "array_file_hash": unfitted,
+            }
+        ),
+        "content_hash",
+    )
+    child = fit_alpha_refit_child(
+        store, prepared=early, component=COMPONENT, seed=1729, budget=AlphaRefitBudget(1)
+    )
+    sets = (early.array_file_hash, unfitted, newest.array_file_hash)
+
+    def held():
+        return tuple(history.array_held_by(digest, recording_history) for digest in sets)
+
+    assert not _end_training_sets(tmp_path, working=[folder])
+    assert held() == (True, True, True)
+    assert _end_training_sets(tmp_path)
+    assert held() == (False, False, True)
+    assert study.development_category_identities("model-fit-provenance") == (child.provenance_hash,)
 
 
 @pytest.mark.parametrize("temporal", (False, True))
@@ -739,6 +866,9 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
     component and for a promoted study's own model."""
     from alphalattice.capabilities.domain_contracts.spans import collect
     from alphalattice.control.product_host.composition import research_authoring
+    from alphalattice.control.product_host.composition.research_experiment_projection import (
+        method_currency,
+    )
     from alphalattice.control.product_host.composition.research_experiments import (
         verify_task_evidence,
     )
@@ -962,12 +1092,27 @@ alpha:
     from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
         CATEGORY,
         AlphaLifecycleResearchReceipt,
+        lifecycle_array_uses,
     )
 
     output_store = AlphaCurrentArtifactStore(tmp_path / "output/alpha-lifecycle")
     identity = output_store._hash_from_uri(evidence.artifact_uris[0], "current/" + CATEGORY)
     receipt = output_store._load(CATEGORY, identity, "content_hash", AlphaLifecycleResearchReceipt)
     assert len(set(receipt.model_sets)) == 2
+    # The study's records say what its arrays are for, read from the workspace's own studies: a
+    # folder of the same names elsewhere is none, and a damaged record leaves the rest told.
+    study, elsewhere = tmp_path / "ws/research-experiments/one", tmp_path / "ws/notes"
+    for place in (study, elsewhere):
+        shutil.copytree(tmp_path / "output/alpha-lifecycle", place / "alpha-lifecycle")
+    uses, whole = lifecycle_array_uses(tmp_path / "ws")
+    assert whole and {uses[digest] for digest in receipt.projection_files} == {"score"}
+    assert "training-set" in uses.values()
+    (damaged,) = (study / "alpha-lifecycle/alpha-research/current" / CATEGORY).glob("*.json")
+    damaged.write_bytes(b"{")
+    left, whole = lifecycle_array_uses(tmp_path / "ws")
+    assert not whole and left == {d: use for d, use in uses.items() if use != "score"}
+    shutil.rmtree(study)
+    assert lifecycle_array_uses(tmp_path / "ws") == ({}, True)
     model_set = output_store._load(
         "lifecycle-model-sets", receipt.model_sets[0], "content_hash", AlphaModelSetPublication
     )
@@ -1113,12 +1258,9 @@ alpha:
 
     seeded = opened[path]
     for readback in range(1, 3):
-        assert (
-            verify_lifecycle_research(
-                program=sealed, evidence=evidence, output_workspace=tmp_path / "output"
-            )
-            == "CURRENT"
-        )
+        assert verify_lifecycle_research(
+            program=sealed, evidence=evidence, output_workspace=tmp_path / "output"
+        ) == ("CURRENT", 0)
         assert opened[path] == (seeded if kept_here else seeded + readback)
 
     before = path.stat()
@@ -1135,6 +1277,20 @@ alpha:
     )
     assert restored.numerical_call_count == 0
     assert restored.artifact_uris == evidence.artifact_uris
+    # Its sets let go since, the study's proof takes their sealed fits, and its answer says so.
+    held = history_arrays.arrays_held_for("training-set")
+    history_arrays.release_arrays("training-set", held, REASON)
+    _collected_a_month_later(monkeypatch)
+    verifier = AlphaEvidenceVerifier()
+    verifier.verify(
+        program=sealed, evidence=evidence, authority=None, output_workspace=tmp_path / "output"
+    )
+    assert held and method_currency(verifier) == {
+        "method_standing": "INSTALLED",
+        "method_refusal": None,
+        "training_sets_proved_by_their_fit": len(held),
+    }
+    assert workflow.replay(document, **actor)[0].artifact_uris == evidence.artifact_uris
 
 
 def test_legacy_panel_and_package_component_identities_do_not_rotate():
@@ -1457,7 +1613,7 @@ def test_a_task_holds_each_published_block_and_a_changed_part_is_refused_after_i
     columns = ("open", "high", "low", "close", "volume", "market_context_values")
     payload = {name: getattr(orphan, name)[:21] for name in (*columns, "sector_trend_values")}
     packed = bytearray(artifacts.stable_npz_bytes(payload))
-    body = history.array_body_path(history.keep_array(packed=bytes(packed)))
+    body = history.array_body_path(history.keep_array(packed=bytes(packed), use="score"))
     packed[-200] ^= 1
     body.write_bytes(bytes(packed))
     with verified_array_read_scope():

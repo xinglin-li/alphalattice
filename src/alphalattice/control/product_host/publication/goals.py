@@ -53,6 +53,7 @@ from alphalattice.kernel.identity import (
     is_blake3,
     read_keyed_file,
 )
+from alphalattice.kernel.telemetry import resolved_input
 
 
 class GoalRefusal(ValueError):
@@ -341,6 +342,8 @@ class GoalStore:
         )
         if value.workspace_id != self.workspace_id:
             raise ValueError("goal.workspace_mismatch")
+        resolved_input("goal_hash", goal_hash, value.goal_hash)
+        resolved_input("goal_id", str(value.goal_id), str(value.goal_id))
         return value
 
     def declaration_of(self, goal_id: UUID | None) -> GoalDeclaration | None:

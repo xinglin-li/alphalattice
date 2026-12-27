@@ -1,0 +1,160 @@
+{
+ "id": "strategy-lead",
+ "version": 1,
+ "name": {
+  "en": "Lead over holding the same list",
+  "zh": "相对持有原股票池的超额收益"
+ },
+ "question": {
+  "en": "Was the choosing worth anything, after costs?",
+  "zh": "扣除成本后，选股有没有价值？"
+ },
+ "asks": {
+  "en": [
+   "alpha",
+   "excess return",
+   "outperformance",
+   "does it beat the market",
+   "statistical significance",
+   "what does it add to my earlier strategies"
+  ],
+  "zh": [
+   "超额收益",
+   "跑赢了吗",
+   "策略是否有效",
+   "显著性",
+   "比之前的策略多了什么"
+  ]
+ },
+ "gives": {
+  "en": "Two things: how far the strategy led holding its own list, and what it adds to the files judged before it.",
+  "zh": "两项结果：相对持有原股票池的超额收益，以及相对此前各文件的增量。"
+ },
+ "how": {
+  "en": "The mean daily return above holding the strategy's own list in equal parts, times the {year:.0f} sessions of a year, on the same days and both after costs. It is held against its block error and the bar for every file tried. A lead that passes is asked once more: what the file adds to the files judged before it has to pass the same bar, by the wider of its own error and the whole lead's. Under {spoken} sessions no word is given, and a lead read on a list of today's companies cannot be told to be better.",
+  "zh": "同一时期、均扣除成本后，策略日收益减去等权持有原股票池的日收益，取均值并按全年 {year:.0f} 个交易日年化；以区块标准误及全部已尝试次数对应的门槛检验。通过后再检验相对此前各文件的增量：采用同一门槛，标准误取增量与整体超额收益中的较大者。不足 {spoken} 个交易日时不下结论；以当前成分股回溯历史时，领先与否无法判断。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Lead a year",
+    "zh": "年化超额收益"
+   },
+   "tex": "L = \\frac{N}{n} \\sum_{t=1}^{n} d_t",
+   "where": {
+    "en": "dₜ is the strategy's return on day t less that of holding its list in equal parts, both after costs; n is the number of sessions and N = {year:.0f} those in a year.",
+    "zh": "dₜ 为第 t 日策略收益减去等权持有原股票池的收益，均已扣除成本；n 为交易日数，N = {year:.0f} 为全年交易日数。"
+   }
+  },
+  {
+   "gives": {
+    "en": "A lead is better where",
+    "zh": "判定领先的条件"
+   },
+   "tex": "n \\ge n_0, \\qquad L > c_m E, \\qquad A > c_m \\max(E_A, E)",
+   "where": {
+    "en": "n is the number of sessions, and n₀ = {spoken} the fewest a word is given over; E is the block error of L a year; cₘ is the bar for the m files tried; A is what the file adds a year to those judged before it, and E with A below its error. All have to hold; where none was judged before it, the last is not asked. On a list of today's companies in earlier years a lead that passes is not called better: it cannot be told.",
+    "zh": "n 为交易日数，n₀ = {spoken} 为下结论所需的最少交易日；E 为 L 的年化区块标准误，cₘ 为 m 次尝试对应的临界值；A 为该文件相对此前各文件的年化增量，下标 A 的 E 为其标准误。各条件须同时满足；此前没有文件时，不检验最后一项。以当前成分股回溯历史时，即使通过也不判为领先，结论为“无法判断”。"
+   }
+  }
+ ],
+ "numbers": {
+  "year": "alphalattice.capabilities.portfolio_backtesting.active_metrics:TRADING_SESSIONS_PER_YEAR",
+  "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM",
+  "together": "alphalattice.capabilities.validation.chance:TOGETHER",
+  "luck": "alphalattice.capabilities.validation.chance:_LUCK"
+ },
+ "sources": [
+  "sensoy"
+ ],
+ "ours": {
+  "en": "The list as the benchmark is our choice; the paper shows what a self-chosen index hides. That what a file adds is held to the wider of the two errors is ours too: by its own error alone, a tiny and steady saving on trading passed.",
+  "zh": "以原股票池为基准为自定规则，文献说明自选基准的偏差；增量采用两者中较大的标准误亦为自定，若仅用自身标准误，微小而稳定的交易成本节省也会通过。"
+ },
+ "why": {
+  "en": "Beating an index may only say what the list was.",
+  "zh": "跑赢指数可能仅反映股票池本身的差异。"
+ },
+ "aside": {
+  "en": "The S&P 500, which stands beside it.",
+  "zh": "标普 500 指数：同时列出，仅供参考。"
+ },
+ "assumes": {
+  "en": "The list is the one known on each past day.",
+  "zh": "每个历史交易日均使用当时已知的股票池。"
+ },
+ "fails": {
+  "when": {
+   "en": "A list of today's companies in earlier years.",
+   "zh": "以当前成分股回溯历史。"
+  },
+  "seen": {
+   "en": "The word is then that it cannot be told.",
+   "zh": "结论为“无法判断”。"
+  },
+  "then": {
+   "en": "Judge it on a list whose members are known for each day.",
+   "zh": "改用逐日成分已知的股票池。"
+  }
+ },
+ "needs": {
+  "en": "{spoken} sessions.",
+  "zh": "{spoken} 个交易日。"
+ },
+ "example": {
+  "given": {
+   "en": "Over 504 sessions a file led by 2.71 points a year, with an error of 1.58; no file was judged before it.",
+   "zh": "504 个交易日内年化超额收益为 2.71 个百分点，标准误为 1.58 个百分点；此前没有检验过的文件。"
+  },
+  "run": [
+   "from scipy.special import stdtrit",
+   "",
+   "lead, error, sessions = 2.71, 1.58, 504",
+   "together, luck = 21, 0.05",
+   "statistic = lead / error",
+   "cutoffs = [stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)) for files in (1, 2)]",
+   "assert statistic > cutoffs[0]",
+   "assert statistic <= cutoffs[1]",
+   "for files, cutoff in enumerate(cutoffs, start=1):",
+   "    print(files, f\"{cutoff:.5f}\", f\"{statistic:.5f}\", f\"{cutoff * error:.2f}\")"
+  ],
+  "numbers": [
+   "together",
+   "luck"
+  ],
+  "prints": [
+   "1 1.71387 1.71519 2.71",
+   "2 2.06240 1.71519 3.26"
+  ],
+  "means": {
+   "en": "As the only file tried it is just better: 1.71387 errors are a little under 2.71 points. Had 2 been tried it would have needed 3.26 points, and the same lead could be luck.",
+   "zh": "若仅尝试 1 个文件，门槛为 1.71387 倍标准误，刚好通过；若已尝试 2 个，则需要 3.26 个百分点，同样的超额收益不再显著。"
+  }
+ },
+ "parts": [
+  "block-error",
+  "bar-for-tries",
+  "added-to-earlier-files"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "Each word a lead can be given.",
+    "zh": "核对每一种结论的判定条件。"
+   },
+   "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_the_word_a_lead_is_given"
+  },
+  {
+   "against": {
+    "en": "A lead that earlier files had shown is not called better.",
+    "zh": "此前文件已体现的超额收益不判为领先。"
+   },
+   "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_a_lead_that_earlier_files_had_shown_is_not_better"
+  }
+ ],
+ "code": [
+  "alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead:lead",
+  "alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead:added_needs",
+  "alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead:word"
+ ]
+}

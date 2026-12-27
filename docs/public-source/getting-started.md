@@ -182,6 +182,8 @@ both supported uses. To see one before you start, ask for the trial:
   the Nasdaq-100 by each stock's return over the past year, its last month left
   out, reviews the first eight and shows a sample report: an illustration, never
   positions to hold.
+- **A question first:** in a new folder, ask about any company by its symbol, such as `How has
+  RKLB done this year?`. It is answered at once and needs no list; the first use can come later.
 - **First use:** start in a new folder with your intent, or
   `Positions for <date>, reviewed.` The agent prepares the Nasdaq-100's data and
   starts one short strategy file, which you can open, ask about and change, then
@@ -229,7 +231,7 @@ abandon it; cancel a running Task separately.
 An answer can name a next step. A refusal can identify a data shortfall, missing
 permission or required decision; read its explanation and permitted continuation.
 A provider deferral retains fetched listings and names when the existing
-preparation can resume. After a fault in a first use, the agent runs the retry it is offered, in the same workspace. After a disconnect, it reads the existing Task.
+preparation can resume. After a fault in a first use, the agent follows the printed continuation in the same workspace. If the Host stopped after accepting work, the answer shows how to restart it and read the existing Task.
 [Data and care](data-and-care.md) explains recovery.
 
 Workspace network access starts closed, and `ALPHALATTICE_NETWORK_DISABLED=1`

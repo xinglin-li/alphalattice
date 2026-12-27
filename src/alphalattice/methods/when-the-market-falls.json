@@ -1,0 +1,82 @@
+{
+ "id": "when-the-market-falls",
+ "version": 1,
+ "name": {
+  "en": "Its return when the market falls hard",
+  "zh": "大盘大跌日的平均收益"
+ },
+ "question": {
+  "en": "What does it do when the market falls hard?",
+  "zh": "大盘大跌时，它会怎样？"
+ },
+ "asks": {
+  "en": [
+   "downside",
+   "tail dependence",
+   "market crash"
+  ],
+  "zh": [
+   "大跌时跌多少",
+   "下行风险"
+  ]
+ },
+ "gives": {
+  "en": "What it returned on the market's worst days, on average.",
+  "zh": "大盘最差交易日的平均收益。"
+ },
+ "how": {
+  "en": "The mean of its returns on the worst one in {worst} of the market's days, {fewest} at the least, beside the market's own.",
+  "zh": "取大盘收益最低的交易日（每 {worst} 日取一日，不少于 {fewest} 个），计算其平均收益，并列出大盘同期均值。"
+ },
+ "numbers": {
+  "worst": "alphalattice.tools.relate.work:WORST",
+  "fewest": "alphalattice.tools.relate.work:FEWEST",
+  "least": "alphalattice.protocols.plugin_contract.readers:LEAST"
+ },
+ "ours": {
+  "en": "A mean over chosen days; no paper is claimed.",
+  "zh": "对选定交易日取均值，不引用论文。"
+ },
+ "why": {
+  "en": "It says what the slope of all days hides.",
+  "zh": "揭示全样本斜率未能反映的情形。"
+ },
+ "aside": {
+  "en": "The slope alone.",
+  "zh": "仅看回归斜率。"
+ },
+ "assumes": {
+  "en": "The next bad days are like these.",
+  "zh": "未来的大跌与样本相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "Few bad days in the span.",
+   "zh": "区间内大跌日较少。"
+  },
+  "seen": {
+   "en": "The number of days and the error stand beside it.",
+   "zh": "旁列天数与标准误。"
+  },
+  "then": {
+   "en": "Ask from an earlier day.",
+   "zh": "从更早日期起计算。"
+  }
+ },
+ "needs": {
+  "en": "{least} sessions they share.",
+  "zh": "共同交易日至少 {least} 个。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The days it rests on are counted.",
+    "zh": "核对所依据的天数。"
+   },
+   "test": "tests/unit/tools/relate/test_work.py::test_the_markets_worst_twentieth_of_days_says_how_many_it_rests_on"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.relate.work:_worst"
+ ]
+}

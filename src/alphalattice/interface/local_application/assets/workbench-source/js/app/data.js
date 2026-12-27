@@ -74,7 +74,7 @@ const Data = (() => {
       wire = {controller, readers: 0, settled: false, pending: null};
       reads.set(key, wire);
       wire.pending = (async () => {
-        const response = await fetch(addressOf(path), {credentials: 'same-origin', headers: {Accept: acceptedMedia, 'X-Alphalattice-Language': language}, ...(controller ? {signal: controller.signal} : {})});
+        const response = await fetch(addressOf(path), {credentials: 'same-origin', headers: {Accept: acceptedMedia, 'X-Alphalattice-Language': language, ...(path.startsWith('/api/activity?') && typeof Shown !== 'undefined' ? {'X-Alphalattice-Page': Shown.says()} : {})}, ...(controller ? {signal: controller.signal} : {})});
         return {ok: response.ok, status: response.status, headers: response.headers, text: await response.text()};
       })().finally(() => {
         wire.settled = true;
@@ -192,7 +192,8 @@ const Data = (() => {
    * A page is one Host's: the instance its session answer names. A Host ends, and another program may take its port. So a
    * page that has heard nothing for a while asks who answers there, with no credentials, before it sends anything that
    * carries its session, and a command always asks first. What leaves in the seconds between may still reach that
-   * program: the session in it opens no other Host, since each draws its own as it starts and holds it in memory alone.
+   * program: the session in it opens no other Host, since each draws its own as it starts and holds it in memory alone;
+   * and the address of the page (`Shown.says`), on the activity read: its name, ids of ours, a day and a ticker, never what was typed.
    * A page that has lost its Host keeps all it has read: its reads wait, no command leaves it, nor what a person's press
    * begins with a read, and the same instance alone ends that (`Window.syncHost` says it in one line). */
   const host = {instance: '', heard: 0, lost: false, stopping: false, asking: null, seeking: null, back: null, found: null, timer: null};

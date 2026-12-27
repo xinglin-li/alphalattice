@@ -189,6 +189,10 @@ def rewrite_in_declaration_dialect(text: str) -> str:
     return dump_declaration(values)
 
 
+DOCUMENT_ERROR: type[Exception] = yaml.YAMLError
+"""What `load_safe_yaml_document` raises for a text that is no YAML."""
+
+
 def load_safe_yaml_document(text: str) -> Any:
     """Interpret a declaration with safe constructors and consistent number types."""
     return yaml.load(text, Loader=_DeclarationLoader)

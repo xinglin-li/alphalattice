@@ -269,6 +269,30 @@ def test_an_answer_relayed_first_stands_over_a_later_click(live: Any) -> None:
 
 
 @pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
+def test_a_question_is_asked_again_by_its_own_id_where_its_goal_was_taken(live: Any) -> None:
+    """The session that took the goal relays the person's answer to what the former one asked; one
+    that did not is refused, and a later relay from the former one meets the answer."""
+    former, stranger, later = Agent(live), Agent(live), Agent(live, "codex")
+    question = former.ask_network()
+    foreign = stranger.relay_network(question, "Yes, go ahead.", on=True)
+    taken = later.send(operation="GOAL_TAKE", record_id=str(former.goal.goal_id))
+    (again,) = taken["person_questions"]
+    before = _network(live)
+
+    answered = later.relay_network(again, "Yes, go ahead.", on=True)
+
+    assert foreign["status"] == "REFUSED" and before is False, "taking opened nothing"
+    assert (again["question_id"], again["words"]) == (question["question_id"], question["words"])
+    assert answered["network_allowed"] is True, answered
+    late = former.relay_network(question, "No, leave it.", on=False)
+    assert late["failure_code"] == "person_confirmation.question_answered", late
+    told = later.send(operation="GOAL_TAKE", record_id=str(former.goal.goal_id))
+    assert "person_questions" not in told
+    (yes,) = told["stands"]["allowed"]
+    assert yes["said"] == "Yes, go ahead."
+
+
+@pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
 def test_no_agent_can_send_the_persons_click(live: Any) -> None:
     """A yes keeps its own request; the click's request takes neither an agent's nor its relay."""
     agent = Agent(live)

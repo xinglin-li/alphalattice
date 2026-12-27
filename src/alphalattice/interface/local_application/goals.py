@@ -33,7 +33,17 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
     seal_scoped_model,
 )
-from alphalattice.interface.local_application.cli_contract import entry, join, shell, worded
+from alphalattice.interface.local_application.cli_contract import (
+    LARGE_LIST as LARGE_LIST,
+)
+from alphalattice.interface.local_application.cli_contract import (
+    first_use_command as first_use_command,
+)
+from alphalattice.interface.local_application.cli_contract import (
+    join,
+    shell,
+    worded,
+)
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     EMBEDDED_OPERATION,
@@ -66,8 +76,6 @@ type GoalKind = Literal["RESEARCH", "DATA", "OPERATIONS", "REVIEW", "FIRST_USE",
 FirstUseList = Literal["nasdaq-100", "large"]
 NASDAQ_100: Final = "nasdaq-100"
 """The list a first use starts on: the Nasdaq-100, with a strategy file the person can read."""
-LARGE_LIST: Final = "large"
-"""The other one, for who names it: the S&P 500, the Nasdaq-100 and the Dow with trained models."""
 
 
 def is_first_use(kind: object) -> bool:
@@ -253,7 +261,11 @@ def _reads(request: Mapping[str, Any]) -> bool:
     return bool(request["operation"] == "ANALYST_READS_SET")
 
 
-_NETWORK_QUESTIONS: Final = ("network.workspace_access", "network.daily_updates")
+_NETWORK_QUESTIONS: Final = (
+    "network.workspace_access",
+    "network.asked_prices",
+    "network.daily_updates",
+)
 
 SETTING_QUESTIONS: Final[dict[str, tuple[str, ...]]] = dict.fromkeys(
     _NETWORK_QUESTIONS, _NETWORK_QUESTIONS
@@ -304,6 +316,7 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
     opens = {
         "network.daily_updates": ({**budget, **named}, *helpers, dict(network)),
         "network.workspace_access": (dict(network),),
+        "network.asked_prices": (dict(network),),
     }.get(code)
     return {} if opens is None else {"approve": opens, "decline": ()}
 
@@ -460,23 +473,6 @@ def first_use_ask(words: str, host: object) -> str:
     if (launch := first_use_launch(host)) == FIRST_USE_LAUNCH:
         return words
     return re.sub(r",? in the foreground \(Bash timeout 600000\)", "", words) + " " + launch
-
-
-def first_use_command(
-    workspace: str | Path,
-    objective: str,
-    named: str,
-    *,
-    new_research: bool = False,
-    starts_on: str | None = None,
-) -> str:
-    """The first use's command for a sentence and date, quoted through the shared CLI grammar. It
-    names the list (`starts_on`) for a new first use on the large one alone: a new one starts on
-    the Nasdaq-100, and one taken up again keeps its own."""
-    fields = ["first-use", "prepare", "--sentence", objective, "--date", named]
-    fields += ["--list", LARGE_LIST] if starts_on == LARGE_LIST else []
-    fields += ["--new-research"] if new_research else []
-    return join([*entry(workspace, tuple(fields), full=True)], shell())
 
 
 def first_use_begins(

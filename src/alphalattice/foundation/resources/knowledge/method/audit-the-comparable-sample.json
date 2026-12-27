@@ -1,0 +1,76 @@
+{
+ "title": {
+  "en": "Audit the dates that enter a paired comparison",
+  "zh": "核查配对比较的样本区间"
+ },
+ "names": {
+  "en": [
+   "common calendar",
+   "missing bars",
+   "stale prices",
+   "align returns",
+   "join observations",
+   "common trading dates",
+   "suspended sessions",
+   "missing close"
+  ],
+  "zh": [
+   "共同交易日",
+   "缺失行情",
+   "陈旧报价",
+   "样本交集",
+   "交易日对齐",
+   "停牌",
+   "收盘价缺失",
+   "缺失收益"
+  ]
+ },
+ "claim": {
+  "en": "Use matched sessions when the question is how two series performed under the same market conditions.",
+  "zh": "比较两个序列在相同市场条件下的表现时，应按交易时段配对。",
+  "by": [
+   "nist_two_sample",
+   "nyse_hours"
+  ]
+ },
+ "ignored": {
+  "en": "An intersection of available returns can omit precisely the sessions where a series was hard to observe.",
+  "zh": "仅采用两组收益均有记录的日期，可能系统性排除其中一组难以观测的时段。",
+  "by": [
+   "nist_two_sample",
+   "nyse_hours"
+  ]
+ },
+ "instead": {
+  "en": "Use analyze compare for the span and count of shared sessions. If the series are stored, use data ask to inspect individual rows and gaps. Separate exchange closures from missing observations on open sessions.",
+  "zh": "用 analyze compare 查看共同样本的起止日期及观测数。若相关序列已入库，用 data ask 检查具体记录和缺口，并区分休市与开市期间缺失的观测。",
+  "by": [
+   "nist_two_sample",
+   "nyse_hours"
+  ],
+  "see": [
+   "data/sessions-not-days"
+  ]
+ },
+ "fails": {
+  "en": "Pairing estimates the difference on the common sample. Informative missingness can make that sample unrepresentative.",
+  "zh": "配对估计只对应共同样本。若缺失与被测结果有关，共同样本可能没有代表性。",
+  "by": [
+   "nist_two_sample",
+   "nyse_hours"
+  ]
+ },
+ "against": {
+  "en": "A carried price can serve a declared valuation convention. It does not establish a fill or a zero return.",
+  "zh": "沿用上一笔价格可作为已声明的估值口径，但不能据此认定成交可行或实际收益为零。",
+  "by": [
+   "nist_two_sample",
+   "nyse_hours"
+  ]
+ },
+ "use": [
+  "analyze compare",
+  "data ask"
+ ],
+ "checked": "2026-12-26"
+}

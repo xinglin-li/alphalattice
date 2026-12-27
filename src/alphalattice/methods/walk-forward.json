@@ -1,0 +1,104 @@
+{
+ "id": "walk-forward",
+ "version": 1,
+ "name": {
+  "en": "Walk-forward with a gap and a year kept shut",
+  "zh": "滚动样本外检验（含隔离期）"
+ },
+ "question": {
+  "en": "Does it hold on days it has not seen?",
+  "zh": "在没见过的数据上还有效吗？"
+ },
+ "asks": {
+  "en": [
+   "walk forward",
+   "out of sample",
+   "purging",
+   "embargo",
+   "cross validation",
+   "holdout"
+  ],
+  "zh": [
+   "样本外",
+   "滚动检验",
+   "隔离期",
+   "前瞻偏差"
+  ]
+ },
+ "gives": {
+  "en": "Whether it holds on days it has not seen.",
+  "zh": "在未见过的数据上是否仍然有效。"
+ },
+ "how": {
+  "en": "Its direction is set on {train} sessions and judged on the next {judged}, {folds} times or more, stepping on by {step}. Days whose outcome reaches into the next part are left out, and the last {shut} sessions stay unread.",
+  "zh": "以 {train} 个交易日确定方向，在随后 {judged} 个交易日检验，每次前移 {step} 日，至少 {folds} 轮；剔除结果跨入下一段的交易日，最后 {shut} 个交易日封存不读。"
+ },
+ "numbers": {
+  "train": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.train_sessions",
+  "judged": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.validation_sessions",
+  "step": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.step_sessions",
+  "folds": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.minimum_folds",
+  "shut": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.sealed_holdout_sessions"
+ },
+ "ours": {
+  "en": "Walk-forward tests with a gap are standard; the spans are ours.",
+  "zh": "含隔离期的滚动检验属通行做法，各段长度为自定。"
+ },
+ "guide": {
+  "distribution": "scikit-learn",
+  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "path": "doc/modules/cross_validation.rst",
+  "section": "Time Series Split",
+  "address": "https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split"
+ },
+ "why": {
+  "en": "A rule chosen on the days it is judged by always looks good.",
+  "zh": "以选择规则所用的数据来检验，结果必然偏好。"
+ },
+ "aside": {
+  "en": "Shuffled folds, which let later days teach earlier ones.",
+  "zh": "随机划分：会以未来数据训练过去。"
+ },
+ "assumes": {
+  "en": "What worked for the years it learned on has a chance in the next.",
+  "zh": "训练期内的规律在随后一段仍可能成立。"
+ },
+ "fails": {
+  "when": {
+   "en": "The market changed between the parts.",
+   "zh": "两段之间市场环境发生变化。"
+  },
+  "seen": {
+   "en": "One fold carries the mean.",
+   "zh": "均值主要来自某一轮。"
+  },
+  "then": {
+   "en": "Read the folds one by one.",
+   "zh": "逐轮查看结果。"
+  }
+ },
+ "needs": {
+  "en": "{folds} folds, and the {shut} sessions kept shut.",
+  "zh": "至少 {folds} 轮，另加封存的 {shut} 个交易日。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Outcomes that reach over are left out.",
+    "zh": "核对跨段样本已剔除。"
+   },
+   "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_factor_walk_forward_purges_labels_and_adjusts_the_full_family"
+  },
+  {
+   "against": {
+    "en": "The direction comes from the training days alone.",
+    "zh": "核对方向仅由训练期确定。"
+   },
+   "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_oos_evidence_freezes_training_orientation_and_uses_full_by_family"
+  }
+ ],
+ "code": [
+  "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy",
+  "alphalattice.foundation.factor_research.evaluation.oos_evidence:_fold_orientation"
+ ]
+}

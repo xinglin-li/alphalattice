@@ -1,0 +1,32 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: linked_news
+version: '1'
+status: proposed
+schema:
+- name: linked_news
+  physicalType: table
+  dataGranularityDescription: One article link about the named subject. 关于该对象的一条新闻链接。
+  properties:
+  - name: url
+    logicalType: string
+    physicalType: VARCHAR
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 3
+    description: The article's original URL. 新闻原文的链接。
+  - name: title
+    logicalType: string
+    physicalType: VARCHAR
+    description: The headline displayed with the link. 链接所附的新闻标题。
+  quality:
+  - id: news_link
+    type: custom
+    engine: alphalattice
+    description: The item is an HTTP or HTTPS address. 新闻条目必须是 HTTP 或 HTTPS 链接。
+    implementation: regexp_full_match(url, 'https?://[^/[:space:]]+[^[:space:]]*') AND unit = 'link'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: url

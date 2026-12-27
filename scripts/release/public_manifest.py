@@ -425,7 +425,7 @@ RULES = [
             ".github/ISSUE_TEMPLATE/feature_request.yml",
             ".github/PULL_REQUEST_TEMPLATE.md",
             "docs/public-source/**",
-            "docs/reference/**",
+            "docs/site/**",
             "docs/index.md",
             "docs/generate_reference.py",
             "docs/reference_hooks.py",
@@ -433,8 +433,8 @@ RULES = [
             "mkdocs.yml",
         ],
         "reason": (
-            "Public product guidance, generated API reference and its "
-            "builders explain the shipped product."
+            "Public product guidance and the bilingual documentation site "
+            "explain the shipped product."
         ),
     },
     {
@@ -1440,6 +1440,8 @@ def _import_names(path: str, raw: bytes) -> frozenset[str]:
 
 
 _TOOL = re.compile(r"src/alphalattice/tools/([a-z][a-z0-9_]*)/tool\.json")
+_EVERY_COMMAND = "src/alphalattice/interface/local_application/requests.json"
+"""Every public command, the Host's operations and the command line's own."""
 _HOST_ROUTES = "src/alphalattice/control/product_host/composition/operation_route_families.py"
 
 
@@ -1499,6 +1501,29 @@ def _capability_names(raw: bytes) -> set[str]:
     return names
 
 
+def _tools_with_work(blobs: Mapping[str, bytes]) -> set[str]:
+    """Each declared tool whose `work.py` goes out with it: every one, but for a tool that is public
+    commands and nothing else.
+
+    Raises:
+        ValueError: A tool of commands names none, or one that is no public command.
+    """
+    public = json.loads(blobs.get(_EVERY_COMMAND, b'{"commands": {}}'))["commands"]
+    found = set()
+    for path, raw in blobs.items():
+        if (tool := _TOOL.fullmatch(path)) is None:
+            continue
+        declared = json.loads(raw)
+        if "commands" in declared:
+            named = declared["commands"]
+            if not named or any(one not in public for one in named):
+                raise ValueError(f"public_release.tool_command_unknown: {path}: {named}")
+            if f"{path.removesuffix('tool.json')}work.py" not in blobs:
+                continue
+        found.add(tool[1])
+    return found
+
+
 def import_closure(
     blobs: dict[str, bytes],
     roots: set[str],
@@ -1537,8 +1562,7 @@ def import_closure(
             _capability_names(blobs["pyproject.toml"]), "capability_target", runtime_modes
         )
     if runtime_modes is not None:  # a tool's work, which the Host finds by its declaration
-        tools = {m[1] for p in blobs if (m := _TOOL.fullmatch(p)) is not None}
-        work = {f"alphalattice.tools.{name}.work" for name in tools}
+        work = {f"alphalattice.tools.{name}.work" for name in _tools_with_work(blobs)}
         roots = roots | public_targets(work, "tool_work", runtime_modes)
     edges = {
         path: imported_paths(_import_names(path, raw))

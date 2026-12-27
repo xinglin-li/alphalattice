@@ -176,6 +176,7 @@ _TASK_TILE: Final[Mapping[str, str]] = {
     "workspace_preparation": "data",
     "workspace_data_update": "data",
     "years_behind": "data",
+    "reported_figures": "filing",
     "model_training_input_preparation": "data",
     "research_feature_materialization": "data",
     "research_input_capture": "data",

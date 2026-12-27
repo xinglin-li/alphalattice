@@ -91,11 +91,22 @@ def checked_runtime_lock(root: Path, embedded: Callable[[str], bytes]) -> None:
 def build_release(output: Path) -> Path:
     """Build the release wheel once and write its recorded sidecars beside it."""
     from scripts.release import install_smoke
+    from scripts.release.method_guides import check_api_sources
+
+    from alphalattice.capabilities.knowledge.methods import methods, missing_library_objects
 
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if any(path.suffix == ".whl" for path in output.iterdir()):
         raise ValueError(f"install_smoke.wheel_already_built: {output}")
+    missing = {
+        key: absent
+        for key, record in methods().items()
+        if (absent := missing_library_objects(record))
+    }
+    if missing:
+        raise ValueError(f"guide.installed_api_missing: {missing}")
+    check_api_sources(ROOT)
     install_smoke.run(
         ["uv", "build", "--offline", "--no-sources", "--wheel", "--out-dir", str(output)],
         ROOT,

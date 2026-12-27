@@ -1,0 +1,46 @@
+{
+  "effect_mode": "READ_ONLY",
+  "lease": {
+    "memory_bytes": 536870912,
+    "threads": 1,
+    "timeout_ms": 30000,
+    "network": false
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "content",
+      "rule"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "content": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 32000000
+      },
+      "rule": {
+        "type": "object",
+        "required": [
+          "forms",
+          "figures"
+        ]
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "points"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "points": {
+        "type": "array"
+      }
+    }
+  },
+  "files": [
+    "evidence/alternative_evidence/sources/figure_points.py"
+  ]
+}

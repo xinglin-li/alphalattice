@@ -106,7 +106,7 @@ def _publish_causal(workspace, storage, quote):
 
 
 @pytest.fixture
-def preparation_storage(tmp_path):
+def preparation_storage(tmp_path, recording_history):
     bindings = tuple(
         ResearchWorkspaceScoreInput(
             strategy_package_id="synthetic-retention",

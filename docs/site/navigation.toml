@@ -1,0 +1,254 @@
+[tabs.guide]
+en = "Guides"
+zh = "使用指南"
+
+[tabs.command]
+en = "Reference"
+zh = "接口参考"
+
+[tabs.example]
+en = "Examples"
+zh = "案例"
+
+[tabs.method]
+en = "Methods"
+zh = "研究方法"
+
+[groups.start]
+tab = "guide"
+en = "Start here"
+zh = "开始"
+
+[groups.strategy]
+tab = "guide"
+en = "Strategy research"
+zh = "策略研究"
+
+[groups.commands]
+tab = "command"
+en = "Strategy commands"
+zh = "策略命令"
+
+[groups.methods]
+tab = "method"
+en = "Strategy methods"
+zh = "策略检验方法"
+
+[groups.cases]
+tab = "example"
+en = "Worked examples"
+zh = "案例与复现"
+
+[[pages]]
+path = "index.md"
+group = "start"
+kind = "prose"
+
+[[pages]]
+path = "guide/strategy-lead.md"
+group = "strategy"
+kind = "prose"
+
+[[pages]]
+path = "guide/spanning.md"
+group = "strategy"
+kind = "prose"
+
+[[pages]]
+path = "reference/commands/strategy-judge.md"
+group = "commands"
+kind = "command"
+record = "strategy judge"
+
+[[pages]]
+path = "examples/momentum-trials.md"
+group = "cases"
+kind = "prose"
+
+[[pages]]
+path = "reference/methods/strategy-lead.md"
+group = "methods"
+kind = "method"
+record = "strategy-lead"
+
+[[pages]]
+path = "reference/methods/block-error.md"
+group = "methods"
+kind = "method"
+record = "block-error"
+
+[[pages]]
+path = "reference/methods/bar-for-tries.md"
+group = "methods"
+kind = "method"
+record = "bar-for-tries"
+
+[[pages]]
+path = "reference/methods/added-to-earlier-files.md"
+group = "methods"
+kind = "method"
+record = "added-to-earlier-files"
+
+[groups.handbook]
+tab = "guide"
+en = "Handbook and setup"
+zh = "手册与启动"
+
+[groups.data]
+tab = "guide"
+en = "Data and workspace"
+zh = "数据与工作区"
+
+[groups.extension]
+tab = "guide"
+en = "Extend AlphaLattice"
+zh = "扩展 AlphaLattice"
+
+[groups.practice]
+tab = "guide"
+en = "Research practice"
+zh = "研究实践"
+
+[[pages]]
+path = "guide/handbook/README.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "README.md"}
+
+[[pages]]
+path = "guide/handbook/agents.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "agents.md"}
+
+[[pages]]
+path = "guide/handbook/cli.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "cli.md"}
+
+[[pages]]
+path = "guide/handbook/getting-started.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "getting-started.md"}
+
+[[pages]]
+path = "guide/handbook/install.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "install.md"}
+
+[[pages]]
+path = "guide/handbook/upgrading.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "upgrading.md"}
+
+[[pages]]
+path = "guide/handbook/release-notes.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "release-notes.md"}
+
+[[pages]]
+path = "guide/handbook/data-and-care.md"
+group = "data"
+kind = "prose"
+legacy = {en = "data-and-care.md"}
+
+[[pages]]
+path = "guide/handbook/privacy.md"
+group = "data"
+kind = "prose"
+legacy = {en = "privacy.md"}
+
+[[pages]]
+path = "guide/handbook/telemetry.md"
+group = "data"
+kind = "prose"
+legacy = {en = "telemetry.md"}
+
+[[pages]]
+path = "guide/handbook/temporal-statements.md"
+group = "data"
+kind = "prose"
+legacy = {en = "temporal-statements.md"}
+
+[[pages]]
+path = "guide/handbook/third-party-and-data.md"
+group = "data"
+kind = "prose"
+legacy = {en = "third-party-and-data.md"}
+
+[[pages]]
+path = "guide/handbook/agent-apps.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "agent-apps.md"}
+
+[[pages]]
+path = "guide/handbook/extending.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "extending.md"}
+
+[[pages]]
+path = "guide/handbook/formula-factors.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "formula-factors.md"}
+
+[[pages]]
+path = "guide/handbook/plugins.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "plugins.md"}
+
+[[pages]]
+path = "guide/handbook/where-a-change-goes.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "where-a-change-goes.md"}
+
+[[pages]]
+path = "guide/handbook/architecture.md"
+group = "practice"
+kind = "prose"
+legacy = {en = "architecture.md"}
+
+[[pages]]
+path = "guide/handbook/design-principles.md"
+group = "practice"
+kind = "prose"
+legacy = {en = "design-principles.md"}
+
+[[pages]]
+path = "guide/handbook/research-flows.md"
+group = "practice"
+kind = "prose"
+legacy = {en = "research-flows.md"}
+
+[[pages]]
+path = "guide/handbook/commands.md"
+group = "commands"
+kind = "prose"
+legacy = {en = "commands.md"}
+
+[[pages]]
+path = "guide/handbook/methods.md"
+group = "methods"
+kind = "prose"
+legacy = {en = "methods.md", zh = "methods.zh-CN.md"}
+
+[[pages]]
+path = "examples/0.2.13/index.md"
+group = "cases"
+kind = "prose"
+legacy = {en = "examples/0.2.13/README.md"}
+
+[[pages]]
+path = "examples/0.2.13/positions-2026-12-08.md"
+group = "cases"
+kind = "prose"
+legacy = {zh = "examples/0.2.13/codex-luna/positions-2026-12-08.md"}

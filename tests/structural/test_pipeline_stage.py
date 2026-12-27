@@ -21,8 +21,10 @@ from tests.structural.pytest_support import child_environment
 ROOT = Path(__file__).resolve().parents[2]
 ROW = 'owner = "devtools.pipeline"\nreason = "r"\nhosts = '
 BOTH = ROW + '["workshop", "public"]\nkind = "command"'
+# Its bound is no case's subject: each child here ends by its own test's hang guard, and the budget
+# case names its own. One minute was spent by a busy machine before the row began (1227-W3-1).
 DEFINITION = f"""schema = "alphalattice.pipeline.v1"\nowner = "devtools.pipeline"
-[stages.commit]\norder = 1\nreason = "r"\ntrigger = "line"\nrange = "card"\nbound_minutes = 1
+[stages.commit]\norder = 1\nreason = "r"\ntrigger = "line"\nrange = "card"\nbound_minutes = 30
 rows = ["ok", "red", "local", "job"]
 [rows.ok]\n{BOTH}\nrun = ["{{python}}", "-c", "pass"]
 [rows.red]\n{BOTH}\nrun = ["{{python}}", "-c", "raise SystemExit(3)"]
@@ -910,7 +912,7 @@ def test_control():
         for stop, wall in ((2, 59), (2, 61), (2, 121), (3, 121)):
             result = "PASS" if wall <= stop * 60 else "ERROR"
             budget = f"target_minutes = 1\nstop_minutes = {stop}"
-            config.write_text(DEFINITION.replace("bound_minutes = 1", budget), "utf-8")
+            config.write_text(DEFINITION.replace("bound_minutes = 30", budget), "utf-8")
             ticks = iter([0, 0, 0, wall])
             monkeypatch.setattr(stage, "time", SimpleNamespace(monotonic=ticks.__next__))
             target = tmp_path / f"budget-{stop}-{wall}"

@@ -243,12 +243,18 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, object]:
     )
 
 
+_ASKED: Final = frozenset(
+    {"kind", "state", "words", "cursor", "id", "day", "tz", "done", "member", "version"}
+)
+"""What the page may ask of the list."""
+
+
 def read_workbench_record(host: _Host, query: Mapping[str, list[str]]) -> dict[str, object]:
     """The page's read: a page of the list, or one entry by its id, each as the commands answer it
     with what its row needs beside (`_faced`); or how many works stand each way (`states`)."""
     if set(query) == {"states"}:
         return _states(host)
-    if set(query) - {"kind", "state", "words", "cursor", "id", "day", "tz", "done"}:
+    if set(query) - _ASKED:
         raise LocalWebError("workbench.query_field_unknown")
     days = _days(query)
     if (last := _optional(query, "done")) is not None:
@@ -271,7 +277,26 @@ def read_workbench_record(host: _Host, query: Mapping[str, list[str]]) -> dict[s
         cursor=asked["cursor"],
         faced=True,
         done_on=days,
+        under=_under(query),
     )
+
+
+def _under(query: Mapping[str, list[str]]) -> dict[str, set[int]] | None:
+    """The works of the member asked for by their ids, each with the versions it had; of one version
+    alone where that is named."""
+    from ....interface.local_application.project_team import project_team  # lazy: on use
+    from .committee import reads_bundles  # lazy: on use
+
+    member, version = _optional(query, "member"), _optional(query, "version")
+    if member is None or (opened := opened_log()) is None:
+        return None
+    if version is not None and not version.isdecimal():
+        raise LocalWebError("local_web.query_parameter_invalid:version")
+    team = project_team(*opened)
+    if (one := team.member(member)) is None:
+        return {}
+    works = team.works(one, reads_bundles(one.key))
+    return {work: at for work, at in works.items() if version is None or int(version) in at}
 
 
 def read_workbench_process(host: _Host, query: Mapping[str, list[str]]) -> dict[str, object]:
@@ -367,6 +392,19 @@ def _done_by_day(host: _Host, last: int, days: _Days) -> dict[str, object]:
     }
 
 
+def goals_listed(log: HostLog, workspace: str) -> tuple[Entry, ...]:
+    """Every goal the list holds, the last moved first."""
+    held = entries(log, holds=_listed, workspace=workspace).entries
+    return tuple(one for one in held if one.source == "goal")
+
+
+def listed_works(log: HostLog, workspace: str) -> frozenset[str]:
+    """The ids of every work the list holds."""
+    return frozenset(
+        one.subject for one in entries(log, holds=_listed, workspace=workspace).entries
+    )
+
+
 def listing(
     host: _Host,
     *,
@@ -377,6 +415,7 @@ def listing(
     limit: int = PAGE,
     faced: bool = False,
     done_on: _Days | None = None,
+    under: Mapping[str, int | None] | None = None,
 ) -> dict[str, object]:
     """A page of this workspace's entries, the last moved first.
 
@@ -389,6 +428,7 @@ def listing(
         limit: How many rows at most.
         faced: Whether each row is for the Workbench's page (`_faced`).
         done_on: The reader's days; where they name one, only what has something done on it.
+        under: Only these works, each with the version of a member it ran under.
 
     Returns:
         The rows, how many of each kind the workspace holds, or the day asked for, whatever else
@@ -404,7 +444,7 @@ def listing(
     log, workspace = opened
     folder = host.workspace_session.workspace
     on = None if done_on is None else done_on.asked
-    sifted = state is not None or bool(words and words.split()) or on is not None
+    sifted = bool(state or (words and words.split()) or on is not None or under is not None)
     page = entries(
         log,
         holds=_listed,
@@ -429,6 +469,12 @@ def listing(
         rows = [found for found in rows if kind in (None, found[0].kind)]
     if sifted:
         rows = [found for found in rows if _asked_for(found[1], state, words)]
+        if under is not None:
+            rows = [
+                (one, row | {"versions": sorted(under[one.subject])})
+                for one, row in rows
+                if one.subject in under
+            ]
         total = len(rows)
         if after is not None:
             rows = [found for found in rows if (found[0].moved_seq, found[0].opened_seq) < after]
@@ -501,6 +547,18 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     if goal is not None:  # its own page, drawn once, with this entry
         document = str(host.goals.exported(goal, "HUMAN", entry=body)["html"])
     return answer | {"html": document or _framed(host, body, record)}
+
+
+def entry_title(work: str) -> tuple[str, str] | None:
+    """The one entry of this workspace with that id, or the end of it: its id and its title."""
+    if len(work) < SHORT or (opened := opened_log()) is None:
+        return None
+    log, workspace = opened
+    page = entries(log, work=work.lower())
+    here = [one for one in page.entries if one.workspace == workspace]
+    if len(here) != 1:
+        return None
+    return here[0].subject, _title(here[0], page) or here[0].subject
 
 
 def goal_entry(goal: Goal, workspace: Path) -> dict[str, Any]:
@@ -1295,5 +1353,5 @@ def _moment(at_us: int) -> str:
     return datetime.fromtimestamp(at_us / 1e6, UTC).isoformat()
 
 
-__all__ = ["PAGE", "STATES", "goal_entry", "listing", "read_workbench_process"]
+__all__ = ["PAGE", "STATES", "entry_title", "goal_entry", "listing", "read_workbench_process"]
 __all__ += ["read_workbench_record", "route", "show"]

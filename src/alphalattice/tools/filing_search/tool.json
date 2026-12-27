@@ -1,0 +1,31 @@
+{
+  "name": {
+    "en": "Filing search",
+    "zh": "公告检索"
+  },
+  "commands": [
+    "evidence search"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Searches the full text of SEC filings across a list of companies, and quotes each company's own sentence.",
+      "zh": "在 SEC 公告全文中检索整份名单，并逐家引用原文。"
+    },
+    "unfit": {
+      "en": "It finds what was disclosed, not what it means for a price. For that, use Factor test.",
+      "zh": "只检索披露内容，不判断对股价的影响。想检验影响，请使用因子检验。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "search",
+    "picture": "found",
+    "reads": [
+      "FILINGS"
+    ],
+    "writes": [
+      "RESULTS"
+    ],
+    "reaches": [
+      "SEC_EDGAR"
+    ]
+  }
+}

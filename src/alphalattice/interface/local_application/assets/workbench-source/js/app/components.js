@@ -1835,7 +1835,7 @@ const CODE_WORDS = {
   SUBMIT_CRO_ASSESSMENT: 'Submit the CRO assessment',
   NOT_ALLOCATION_RISK: 'Separately linked Risk references',
   PREPARING_FEATURE_CLOSURE: 'Preparing features',
-  noop: 'No work needed', completed: 'Completed',
+  noop: 'No work needed', completed: 'Completed', ok: 'Completed', cache_hit: 'Reused', // a capability's run ends in the last two
   REFUSED_INVALID_COMMAND: 'Invalid command refused',
   'research_foundation.not_current': 'This Foundation is no longer current',
   COMPLETE_RECEIPT_AND_SCORE_SUPPORT_REQUIRED: 'Complete receipt and score support required',
@@ -2085,6 +2085,7 @@ const CODE_WORDS = {
   EXPERIENCE_SQL: "experience.label.sql",
   DATA_SHOW: "data_ask.label.show",
   DATA_ASK: "data_ask.label.ask",
+  DATA_FETCH: "data_ask.label.fetch",
   DATA_TAKE: "data_take.label.take",
   EXPERIENCE_BRIEF: "experience.label.brief",
   EXPERIENCE_RECORD: "experience.label.review",
@@ -2275,7 +2276,7 @@ const CODE_WORDS = {
   NO_FINDING_IN_SCOPE: 'No finding in scope', CONCERNS_NOT_ADJUDICATED: 'Concerns not adjudicated', NO_ADVERSE_ISSUE: 'No adverse issue', ISSUE_NOTED_WITHIN_LIMITS: 'Issue noted within limits', EVIDENCE_GAP: 'Evidence gap', HUMAN_REVIEW_REQUIRED: 'Human review required', ISSUE_STANDS: 'Issue stands',
   NO_MATERIAL_OBJECTION: 'No material objection', ACCEPT_WITH_LIMITS: 'Accept with limits', REQUEST_EVIDENCE_REFRESH: 'Request an evidence refresh', MATERIAL_OBJECTION: 'Material objection', RECONSIDER_CANDIDATE: 'Reconsider the candidate',
   COMPLETE: 'complete', PARTIAL: 'partial', UNIQUE_CURRENT: 'the one current analysis', DEVELOPMENT_RESULT: 'Development result', INSTALLED_RESULT: 'Installed result',
-  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', years_behind: 'workbench.page.work_years_behind', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
+  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', years_behind: 'workbench.page.work_years_behind', reported_figures: 'workbench.page.work_reported_figures', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
   'research_workspace.manifest_from_newer_build': 'Written by a newer build', // R13 (B13)
   'research_authoring.section_key_unknown': 'A key its section does not name', // Owner refusal.
   // a formula factor's packet -- what activation adds and does, a trial's outcome and steps, the Alpha study's change, the refusals
@@ -2481,7 +2482,7 @@ const METHOD_WORDS = { // what the label table names (U72: the risk methods, the
   CROSS_SECTIONAL_TOTAL_RETURN_STD_Z: 'cross-sectional total return · standardized z', CROSS_SECTIONAL_STD_Z: 'cross-sectional standardized z',
   SECTOR_RESIDUAL_CROSS_SECTIONAL_STD_Z: 'sector-residual return · standardized z', SECTOR_RESIDUAL_RANK_GAUSS: 'sector-residual return · rank-Gaussian', SECTOR_RESIDUAL_ROBUST_Z: 'sector-residual return · robust z',
   ridge: 'Ridge', lasso: 'Lasso', elastic_net: 'Elastic net',
-  dynamic_panel_lightgbm: 'LightGBM', regularized_linear: 'Regularized linear model',
+  dynamic_panel_lightgbm: 'workbench.page.method_dynamic_panel_lightgbm', regularized_linear: 'workbench.page.method_regularized_linear',
   BENJAMINI_YEKUTIELI_FDR: 'Benjamini–Yekutieli FDR', ABSOLUTE_CORRELATION_CLUSTER: 'absolute-correlation cluster',
   // a Portfolio study's weight rule and catalog policy: its book's name, its facts and the Lab's choices
   TOP_K_EQUAL_WEIGHT: 'top names, equal weight', TOP_K_MINIMUM_VARIANCE: 'top names, minimum variance', TOP_K_SCORE_RISK_COST: 'top names, score against risk and cost', SECTOR_DEVIATION_PENALTY: 'top names, sector deviation penalty',

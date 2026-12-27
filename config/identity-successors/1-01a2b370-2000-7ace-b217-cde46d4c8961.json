@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:072870eecf05bf5fd8304032536f71869d59740ec715e1e7a964d0e886ff8e78",
+   "successor": "blake3:59a0af18b1414822e604791e957c82d7b31c32d56b802de0ab213487aa59db04",
+   "change": "A restored workspace's prices come in beside a share no list holds",
+   "reason": "The market store's module moved in both: its declarations stand apart so that a restore makes the store by them, and a share that no list holds is fetched into a store of its own. Each branch moved these roles by source text alone; joined they compute what either did for its own inputs, and the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:d0699f66f917d03c63ed2ac1c40d470442f8e19351c7ca35518d33cbb557e80d",
+   "successor": "blake3:c35e3ec10a3b2f421eac3a2982b8548103f0300b0145bb67824c36029e026ee6",
+   "change": "A restored workspace's prices come in beside a share no list holds",
+   "reason": "The market store's module moved in both: its declarations stand apart so that a restore makes the store by them, and a share that no list holds is fetched into a store of its own. Each branch moved these roles by source text alone; joined they compute what either did for its own inputs, and the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:1e20be1f104ff63c1e1bfdda061318c8f28b5b90dc3b155966e56066c027e280",
+   "successor": "blake3:dc470f6a412e6759829c0b9ce7aeed06fa9c28e2a46c1271c7d437fa064dced3",
+   "change": "A restored workspace's prices come in beside a share no list holds",
+   "reason": "The market store's module moved in both: its declarations stand apart so that a restore makes the store by them, and a share that no list holds is fetched into a store of its own. Each branch moved these roles by source text alone; joined they compute what either did for its own inputs, and the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:dfb56e5511992f6789d9feac1066764d2f9fe1b34d6e9c44179c76e66fdfbec8",
+   "successor": "blake3:7b39aa9200d8297582b8d51cce407f53901e04d8cc79e219050c788b14e0cc9a",
+   "change": "A restored workspace's prices come in beside a share no list holds",
+   "reason": "The market store's module moved in both: its declarations stand apart so that a restore makes the store by them, and a share that no list holds is fetched into a store of its own. Each branch moved these roles by source text alone; joined they compute what either did for its own inputs, and the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:fc7a8f9dd6329512a977eccdfdd8ba4be14e3157d7409933cc7ad352bdd569ce",
+   "successor": "blake3:6fecb2826a7c83232bff0538a48239113519a303c10dc06d3872fac4e67d600d",
+   "change": "A restored workspace's prices come in beside a share no list holds",
+   "reason": "The market store's module moved in both: its declarations stand apart so that a restore makes the store by them, and a share that no list holds is fetched into a store of its own. Each branch moved these roles by source text alone; joined they compute what either did for its own inputs, and the replay that proves it whole is the landing's."
+  }
+ ]
+}

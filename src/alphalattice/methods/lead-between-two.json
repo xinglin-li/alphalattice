@@ -1,0 +1,87 @@
+{
+ "id": "lead-between-two",
+ "version": 1,
+ "name": {
+  "en": "Lead of one over another",
+  "zh": "两者收益差的检验"
+ },
+ "question": {
+  "en": "Which did better, and is the difference real?",
+  "zh": "哪个更好，差异是真的吗？"
+ },
+ "asks": {
+  "en": [
+   "which did better",
+   "paired difference",
+   "is the difference real"
+  ],
+  "zh": [
+   "哪个更好",
+   "差异是否显著",
+   "配对比较"
+  ]
+ },
+ "gives": {
+  "en": "Which did better, and whether luck alone could make the difference.",
+  "zh": "谁表现更好，差异是否可能源于偶然。"
+ },
+ "how": {
+  "en": "The mean of the daily differences, times the sessions of a year, held against its block error and the bar of every pair asked for, read both ways. From the same figures comes how many more years would tell them apart.",
+  "zh": "取每日收益差的均值并年化，以区块标准误及全部比较对的门槛做双向检验；并据此推算还需多少年方可区分。"
+ },
+ "numbers": {
+  "least": "alphalattice.protocols.plugin_contract.readers:LEAST",
+  "year": "alphalattice.tools.compare.work:YEAR",
+  "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM"
+ },
+ "ours": {
+  "en": "Made of the block error and the bar for tries.",
+  "zh": "由区块标准误与多次尝试校正组合而成。"
+ },
+ "why": {
+  "en": "On the days they share, what moves both falls out of the difference.",
+  "zh": "同一时期内，共同因素在差值中相互抵消。"
+ },
+ "aside": {
+  "en": "Two yearly returns side by side.",
+  "zh": "直接比较两个年化收益率。"
+ },
+ "assumes": {
+  "en": "Neither was picked because it had risen.",
+  "zh": "比较对象并非因此前上涨而选入。"
+ },
+ "fails": {
+  "when": {
+   "en": "A share asked about because it rose.",
+   "zh": "因已经上涨才被关注的股票。"
+  },
+  "seen": {
+   "en": "The question itself names a past winner.",
+   "zh": "提问对象本身即为历史赢家。"
+  },
+  "then": {
+   "en": "Compare from a day after it was noticed.",
+   "zh": "从开始关注之后的日期起比较。"
+  }
+ },
+ "needs": {
+  "en": "{least} sessions they share; {year} for a yearly rate and {spoken} for a word.",
+  "zh": "共同交易日至少 {least} 个；{year} 个方可年化，{spoken} 个方可下结论。"
+ },
+ "parts": [
+  "block-error",
+  "bar-for-tries"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "More names ask each for a larger lead.",
+    "zh": "比较对象越多，所需领先越大。"
+   },
+   "test": "tests/unit/tools/compare/test_work.py::test_the_more_are_compared_the_larger_a_lead_each_needs"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.compare.work:_beside"
+ ]
+}

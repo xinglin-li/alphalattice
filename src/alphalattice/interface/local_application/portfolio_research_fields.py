@@ -2,6 +2,8 @@
 
 from .tool_table import REQUIREMENTS
 
+STRATEGY_JUDGE_ENTRY_FIELDS = ("strategy_idea", "strategy_label", "strategy_chance")
+
 data_issue_fields = frozenset(
     {
         "data_issue_case_token",
@@ -71,7 +73,7 @@ requirements = {
         frozenset({"goal_hash", "task_id"}),
         frozenset({"goal_hash", "task_id", "research_input_id", "input_binding_hash"}),
     ),
-    "GOAL_TAKE": (frozenset({"goal_id"}), frozenset({"goal_id"})),
+    "GOAL_TAKE": (frozenset(), frozenset({"goal_id", "record_id"})),
     "GOAL_SUBMIT": (
         frozenset({"goal_submission"}),
         frozenset({"goal_id", "goal_hash", "goal_submission"}),
@@ -152,6 +154,7 @@ requirements = {
     ),
     "DATA_SHOW": (frozenset(), frozenset()),
     "DATA_ASK": (frozenset({"experience_statement"}),) * 2,
+    "DATA_FETCH": (frozenset({"companies"}),) * 2,
     "DATA_TAKE": (
         frozenset(),
         frozenset(
@@ -286,7 +289,11 @@ requirements = {
         frozenset({"preparation_plan_hash", "data_issue_grant_hash"}),
     ),
     "STORAGE_CAP_SET": (frozenset({"storage_cap_bytes"}), frozenset({"storage_cap_bytes"})),
-    "STORAGE_CONFIRM": (frozenset({"storage_plan_hash"}), frozenset({"storage_plan_hash"})),
+    "STORAGE_PLAN": (frozenset(), frozenset({"source_name"})),
+    "STORAGE_CONFIRM": (
+        frozenset({"storage_plan_hash"}),
+        frozenset({"storage_plan_hash", "source_name"}),
+    ),
     "STORAGE_PIN": (
         frozenset({"input_binding_hash", "input_pinned"}),
         frozenset({"input_binding_hash", "input_pinned"}),
@@ -532,9 +539,7 @@ requirements = {
             {
                 "strategy_file",
                 "file_kind",
-                "strategy_idea",
-                "strategy_label",
-                "strategy_chance",
+                *STRATEGY_JUDGE_ENTRY_FIELDS,
                 "changed_from",
                 "strategy_change",
                 "strategy_considered",

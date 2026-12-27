@@ -63,6 +63,29 @@ alphalattice direction keep --said "Look at small companies more."
 alphalattice direction list
 ```
 
+## Know which instructions a research ran under
+
+Your agents work from files in your project: the guide, each member's card, the
+skills, and what you added in `.alphalattice/user`. When a research opens, a
+daily update is admitted or a review begins, AlphaLattice keeps each of these
+files that changed as a new version, whether you, your agent or an upgrade
+changed it. The work does not wait for this: AlphaLattice looks right after it
+began, and the work names the versions that stood at that look. Where a file, or
+a folder that holds them, was written to in between, the work's record says
+`later`, since it may have begun under the text before. Nothing is written into
+your project.
+
+The texts stay on this computer: a backup has them, and no report, export or
+trace does. A file with a credential in it is kept as its fingerprint alone. A
+file over 256 KB, and what a project has beyond 200 files or 2 MB, is named and
+not kept. The agents and skills in your home folder are not read.
+
+The **Team** page shows each member and skill with what it does and, where its
+part is recorded, how many studies it took part in. Open one to read what it is
+told, to compare two of its versions word by word, and to see the studies done
+under each. The page changes nothing: its menu copies a request, for a change or
+for an earlier version, that you paste into the chat with your agent.
+
 ## Reuse lessons from research
 
 A new research starts with what earlier ones found. As your agent opens it, the
@@ -115,6 +138,10 @@ book has done, how much it swings and what its bad days have cost:
 ```
 alphalattice analyze look NVDA --since 2026-09-22 --amount 10000
 ```
+
+A new folder answers too, before any first use and with no list prepared: the command opens the
+workspace named there and says so once. What only a list gives, a company's industry or its place
+among others, is told as missing.
 
 It takes up to five names and sets them side by side over the days all of them have: a
 symbol, `SPY`, `book`, `strategy:<name>` or `sector:<name>`. With no day named it counts the
@@ -173,6 +200,27 @@ questions already put to it. `data ask` answers one SELECT over them:
 alphalattice data ask "SELECT symbol, name FROM company WHERE name ILIKE '%berkshire%'"
 ```
 
+A company in none of your index lists has no prices here until you ask about it. Every
+`analyze` command and `data take --names` then bring them by themselves, as `data fetch`
+does, and the answer says that no list holds the company, since when it has prices and
+what is not known of it. A SELECT fetches nothing: its `notes` name a symbol that is not
+here with the command that brings it. `data fetch` brings ten years of days from Yahoo
+for up to 20 companies or funds, each by its symbol:
+
+```
+alphalattice data fetch RKLB
+```
+
+Ask by the symbol. A company's name is understood once the workspace has the SEC's file of
+companies, which a research's filings bring; before that, the answer asks for the symbol. Where
+Yahoo has no price of a symbol, the answer says so.
+
+It needs the workspace's network, and asks you once where nobody has turned it on. What
+is here already is not asked for again, and a later fetch brings the days that are
+missing. No list, strategy or daily update reads these companies. When one of your
+index lists takes such a company in, the prices you fetched stand until the list has a
+price of its own for it, and the answer says so.
+
 A price is in today's shares and stands under today's symbol. `total_return` holds
 dividends. The `close` excludes them. Each return starts at `since`, the previous observed bar's day.
 An index list is known from the day your copy first saw
@@ -197,6 +245,55 @@ file, what each column holds, the SELECT behind it and a line of Python that
 opens it: a CSV with Python's own library, a Parquet file with DuckDB. Days are in ISO form, numbers are in full and an empty field is
 no value. A file holds up to 5,000,000 rows in the workspace's `output/taken` folder; it is yours,
 and nothing deletes it. Factors are not here: `strategy days` writes them, up to a year ago.
+
+## Put a question of your own in steps
+
+`analyze table` takes the rows of one SELECT, works on them in steps, and says what came
+after. It answers for one share, a few, or the whole list:
+
+```
+alphalattice analyze table "SELECT day, symbol, sector, total_return FROM price" --steps @steps.json --save-as losers
+```
+
+with `steps.json` holding the question. This one asks whether last month's largest losers come
+back:
+
+```json
+[
+  {"do": "transform", "new": {"past": "ts_sum(log(1 + total_return), 21)"}},
+  {"do": "sort", "by": "past", "outcome": "after_21", "groups": 10}
+]
+```
+
+The next question begins from the table it left: `alphalattice analyze table losers --steps ...`.
+A table is kept for seven days, or for good with `--keep-always true`. The rows may also come from
+a CSV or Parquet file of yours, by its full path.
+
+| A step's `do` | What it takes |
+|---|---|
+| `transform` | `new`: a name and its formula, in the language factor files use. `left`: what is left of a `column` once the columns `of` are taken out, a day at a time, called `new`; `size`, the money traded over 21 days, and `beta` are worked out where asked for. `groups`: a `column` in `count` groups, called `new`. `join`: `columns` of another `table`, each from the day it was known. `after`: a list of how many sessions ahead, with `"less": "market"` to take SPY out. `known`: for a file's own columns, how many sessions after its day each was public; until it is said of one, nothing of the file is a signal |
+| `describe` | `columns`: how each is spread, and for one share where its last value stands among those before |
+| `sort` | `by` one signal or two crossed, the `outcome`, and how many `groups`. `beyond_our_factors` also says what is left of the signal once the factors held here are taken out; over the whole list that takes half a minute |
+| `test` | `when` a condition holds, such as `rank(past) < 0.1`, and the `outcome`. Of 2 to 29 shares, `moves_first` with `total_return` says whether one's day tells anything of another's next |
+
+A signal or a condition is a column or a formula. An outcome is `after_21`, the return of the next
+21 sessions with dividends, or `after_21_less_market`.
+
+What keeps an answer honest:
+
+- Each column says when its value was known. One that a later day may have entered, such as a
+  `LEAD` in the SELECT, can be described and is refused as a signal. So is every column of a table
+  whose rows a later day may have chosen. A formula reads no later day.
+- A row is set beside what is like it: a share's days beside its other days, the names of a day
+  beside each other.
+- A difference comes with its error and with the bar it must pass. The bar counts every look at
+  what came after that this goal has taken, and each look raises it for the next; a question that
+  is refused takes none. Under thirty months of days no word is given.
+- The answer says what would mislead: industries and shares are today's, and a company that failed
+  or was bought is not on the list.
+- Read `warnings` for overlapping returns, work done outside the Host's look counter, and
+  kept tables made before a later market admission. In `checks`, `not_run` means an
+  applicable check was skipped or lacked the data it needed.
 
 ## Find any earlier work
 

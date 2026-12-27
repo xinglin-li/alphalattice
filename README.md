@@ -29,7 +29,7 @@
 <p align="center"><strong>Strategies judged against luck · Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
 <p align="center">
-  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://alphalattice.dev/example/report-en.html"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://alphalattice.dev/example/report-en.html"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="https://alphalattice.dev/docs/"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a>
 </p>
 
 <p align="center">
@@ -264,6 +264,8 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 | **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
 | **Risk analysis** | Which companies and Sectors carry your holdings’ risk, which move together, and what each past fall would have cost |
 | **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step |
+| **Team** | Who does the research and by which instructions: each member and skill, what every version changed and the studies done under it |
+| **Plugins** | Everything AlphaLattice is made of: its tools, strategies, factors, models, data sources and knowledge, with what to ask of each and what it may read, write or reach |
 | **Data** | How recent and complete your prices and filings are |
 
 **Settings** holds the daily update, network access, the language and the appearance. Press Ctrl K to find any other page, task or study by name.
@@ -315,6 +317,8 @@ If you are building an agent app of your own and want to see each step it takes,
 From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-030) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
+
+[Read the documentation site](https://alphalattice.dev/docs/) for guides, method and command reference, and worked examples. The links below open the Markdown on GitHub.
 
 | Guide | Topics |
 | --- | --- |

@@ -49,6 +49,7 @@ from alphalattice.interface.local_application.questions import (
     person_question,
 )
 from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from .operation_route_families import WorkspaceOperationCall
@@ -318,6 +319,7 @@ def _started_by_first_use(host: _Host, request: Any, delegation: str) -> dict[st
     idea and its chance are entered in the workspace's history first."""
     enter_example(host.workspace_session.workspace, example())
     terms = deploy_terms(host, EXAMPLE, first_use=True)
+    resolved_input("strategy_name", EXAMPLE, terms.strategy)
     return host.admit_activation(
         None,
         request.bundle_directory,
@@ -348,6 +350,7 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
         if begins:
             return _started_by_first_use(host, request, str(delegation))
         terms = deploy_terms(host, name)
+        resolved_input("strategy_name", name, terms.strategy)
     except StrategyRefused as error:
         return file_refused(error, name)
     except (DataError, ValueError, OSError, KeyError) as error:
@@ -368,6 +371,8 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
     goes = terms.replaces if chosen is None else (chosen,)
     if len(goes) > 1 or not set(goes) <= set(terms.replaces):
         return refused("strategy_deploy.which_goes")
+    if chosen is not None:
+        resolved_input("strategy_replaced", chosen, chosen)
     at, words = host.dispatcher.clock().isoformat(), request.person_confirmation
     relayed = (
         None

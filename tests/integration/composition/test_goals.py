@@ -29,7 +29,7 @@ from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
-from tests._support.history_fixtures import FILE_ENTRY
+from tests._support.history_fixtures import FILE_ENTRY, instructed
 from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.workspace_reporting import report_workspace
 from tests.portfolio_strategy_lab.goal_support import DECLARATION, NOW, _submission
@@ -199,7 +199,10 @@ def _event(goal: str, kind: str) -> tuple[dict[str, Any], str]:
     return json.loads(attrs), text
 
 
-@pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
+@pytest.mark.proves(
+    "composition.a_works_facts_are_kept_as_they_happen",
+    "composition.a_work_names_its_instructions_as_it_begins",
+)
 @pytest.mark.parametrize("who", [CLAUDE, CODEX], ids=["claude-code", "codex"])
 def test_an_opening_keeps_the_persons_sentence_and_who_opened_it(
     goals: GoalApplication, who: RequestProvenance
@@ -225,6 +228,7 @@ def test_an_opening_keeps_the_persons_sentence_and_who_opened_it(
     assert said["asks"] == ["considered", "taught"] == list(opened["end_asks"])
     goal = goals.store.load(opened["goal_hash"])
     assert SENTENCE not in goal.model_dump_json() and SENTENCE not in json.dumps(opened)
+    assert {"AGENTS.md", "alphalattice_cro"} <= instructed("goal", opened["goal_id"])
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")

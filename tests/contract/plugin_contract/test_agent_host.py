@@ -19,9 +19,11 @@ from alphalattice.control.product_host.plugins.registry import (
     run_agent_host,
 )
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
+from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.interface.local_application import native_setup
 from alphalattice.interface.local_application.native_bridge import HOSTS
 from alphalattice.interface.local_application.native_usage import native_host_scope
+from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
 from alphalattice.interface.local_application.thin_cli import (
     AGENT_SESSION_VARIABLES,
     CLI_ENVIRONMENT,
@@ -140,11 +142,15 @@ def test_a_folder_set_up_for_an_app_holds_every_helper_in_its_form(
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", host])
     with native_host_scope(agent_host_profile):
         assert native_setup.main() == 0
+        known = shipped_digests()
     answer = json.loads(capsys.readouterr().out)
     assert Path(answer["continue_here"]["specialists"]) == tmp_path / profile.roles
     assert not (tmp_path / ".claude").exists()
     for shipped in (native_setup.RESOURCE_ROOT / CARD_FOLDER).glob("*.md"):
-        card = (tmp_path / profile.roles / shipped.name).read_text(encoding="utf-8")
+        name = f"{profile.roles}/{shipped.name}"
+        card = (tmp_path / name).read_text(encoding="utf-8")
+        version = {"path": name, "blake3": digest((tmp_path / name).read_bytes())}
+        assert whose([version], known) == "ours"
         _, header, role = card.split("---\n", 2)
         fields = dict(row.split(": ", 1) for row in header.splitlines())
         assert fields.keys() == {"name", "description", "tools"}

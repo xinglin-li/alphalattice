@@ -46,13 +46,18 @@ def bounded_session() -> spawn.InteractiveSession:
 
 
 def start_reading(
-    session: spawn.InteractiveSession, root: Path, *, taken: Path | None = None
+    session: spawn.InteractiveSession,
+    root: Path,
+    *,
+    what: str = reading.STATEMENTS,
+    taken: Path | None = None,
 ) -> None:
-    """Start the reading process over `root` for statements alone, whole tables going to `taken`.
+    """Start the reading process over `root` for statements alone, whole tables going to `taken`,
+    or for one `reading.FILE`.
     They sum in DuckDB: a pool of NumPy's would commit 25 MB a core for nothing."""
     into = [] if taken is None else [str(taken)]
     session.start(
-        [sys.executable, "-m", reading.__name__, str(root), reading.STATEMENTS, *into],
+        [sys.executable, "-m", reading.__name__, str(root), what, *into],
         stdout=subprocess.PIPE,
         env=process_config().child_environment() | dict.fromkeys(BLAS_THREAD_VARIABLES, "1"),
     )
@@ -88,6 +93,12 @@ class StatementReader:
         self._session: spawn.InteractiveSession | None = None
         self._stopping = False
         self._ended = False
+        self._renewed = False
+
+    def renew(self) -> None:
+        """Have the next statement start another process, whose views are opened then; one under
+        way ends in the views it began with. It waits for nothing."""
+        self._renewed = True
 
     @property
     def pid(self) -> int | None:
@@ -176,6 +187,8 @@ class StatementReader:
         """The session of the process that runs, or of one started now, and whether it is new: its
         views are then not open yet. The turn is held, and its memory reserved."""
         session = self._session
+        if self._renewed:  # taken before the process starts, so a renewal after it is kept
+            self._renewed, session = False, None
         if session is not None and session.child is not None and session.child.poll() is None:
             return session, False
         self._drop()
@@ -259,4 +272,26 @@ def statement_reader(root: Path, workspace: Path | None = None) -> StatementRead
     )
 
 
-__all__ = ["READ_SECONDS", "STATEMENTS_IDLE", "WAIT_SECONDS", "StatementReader", "statement_reader"]
+def read_file(path: Path, *, to: Path, at_most: int) -> Any:
+    """A person's CSV or Parquet written as a table's rows at `to`, by a process that opens that
+    path alone and ends with it, bounded as a statement's is (`table_rows.file_written`)."""
+    reader = StatementReader(
+        path,
+        session=bounded_session,
+        start=partial(start_reading, what=reading.FILE),
+        reserve=reserved_memory,
+    )
+    try:
+        return reader.read("file", to=to, at_most=at_most)
+    finally:
+        reader.close(ended=True)
+
+
+__all__ = [
+    "READ_SECONDS",
+    "STATEMENTS_IDLE",
+    "WAIT_SECONDS",
+    "StatementReader",
+    "read_file",
+    "statement_reader",
+]

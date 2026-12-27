@@ -6,14 +6,17 @@ import hashlib
 import inspect
 import json
 import os
+import struct
 import sys
 import threading
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import httpx
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -36,10 +39,13 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     read_factor_bundle,
 )
 from alphalattice.control.product_host.storage.input_references import ResearchInputStorage
+from alphalattice.control.task_control import library_environment
 from alphalattice.control.workspace_runtime.content_store import full_content_proof
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from alphalattice.protocols.plugin_contract.data_source import Library
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import _manifest
 
@@ -1780,3 +1786,176 @@ def test_the_plan_links_a_retained_retrieval_model_copy_to_the_store(
         assert done["relinked"] == {"evidence-cro-authority/semantic-model": len(b"spm")}
         assert loose.samefile(model_store.pack_directory(store, packs[0]) / loose.name)
         assert "relinks" not in storage.plan()
+
+
+SAID = 987654.328125
+"""What the source answers: no other figure of the test, so any copy of it is the source's."""
+
+
+def _said_in(*folders: Path) -> list[str]:
+    """Every file that holds the figure, as a number or as text."""
+    words = (struct.pack("<d", SAID), str(SAID).encode())
+    files = [path for folder in folders for path in folder.rglob("*") if path.is_file()]
+    return [str(path) for path in files if any(word in path.read_bytes() for word in words)]
+
+
+@pytest.mark.proves("product_host.a_forgotten_source_leaves_no_row_anywhere")
+def test_forgetting_a_source_takes_its_rows_from_everywhere_once_the_person_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the person's yes to its own question no file or backup holds what a source said; an
+    agent's yes, one to another source or plan, newer rows and an unreadable backup delete nothing.
+    """
+    from alphalattice.control.product_host.composition.operation_route_families import host_door
+    from alphalattice.control.product_host.composition.portfolio_research_operations import (
+        PortfolioResearchOperations,
+    )
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceManifest,
+        create_research_workspace_manifest,
+    )
+    from alphalattice.control.product_host.plugins.authoring import new_plugin
+    from alphalattice.control.product_host.plugins.registry import (
+        PluginRefused,
+        PluginRegistry,
+        workspace_plugin,
+    )
+    from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+    from alphalattice.control.task_control import source_authoring, source_rows
+    from alphalattice.control.task_control.runner import TaskHeartbeatReader
+    from alphalattice.control.task_control.source_run import Live
+    from alphalattice.control.workspace_runtime.network_access import set_network_access
+    from alphalattice.foundation.data_layer import backup as machine_backup
+    from alphalattice.interface.local_application import cli, client
+    from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchRequestDocument as Request,
+    )
+    from alphalattice.kernel.config import backup_root
+    from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
+
+    monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "0")  # each answer is this test's own
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(tmp_path / "data"))
+    monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    create_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("t"))
+    set_network_access(workspace, enabled=True, now=datetime.now(UTC))
+    new_plugin(workspace, "rates", kind="data")
+    sample = json.loads((workspace / "plugins/rates/recorded.json").read_text("utf-8"))
+    told = sample["answers"][0]["body"].replace("5.33", str(SAID))
+    assert str(SAID) in told
+    given = httpx.MockTransport(lambda _: httpx.Response(200, json=json.loads(told)))
+    monkeypatch.setattr(source_rows, "Live", partial(Live, transport=given))
+    fingerprint = workspace_plugin(workspace, "rates").spec.code_role_hash
+    (workspace / "plugins.toml").write_text(f'[enabled]\nrates = "{fingerprint}"\n', "utf-8")
+
+    said = {"names": ["RATE"], "first_day": "2024-01-01", "last_day": "2024-03-31"}
+    own = workspace_plugin(workspace, "rates")
+    source_authoring.record(workspace, own, said, allowed=lambda: True)
+    recording = workspace / "plugins/rates/recorded.json"
+    assert _said_in(workspace) == [str(recording)]
+
+    with WorkspaceApplicationSession.acquire(workspace) as session:
+        manifest = read_research_workspace_manifest(workspace)
+        history.open_history(str(manifest.workspace_id), "Test", workspace, tmp_path / "data")
+        try:
+            host = PortfolioResearchOperations(
+                dispatcher=LocalBackgroundDispatcher(status_port=session.task_control_registry),
+                workspace_manifest=manifest,
+                workspace_session=session,
+                heartbeats=TaskHeartbeatReader(session.runtime_path),
+                door=host_door(),
+                plugins=PluginRegistry(workspace),
+            )
+
+            def request(document: dict, caller: str = "INSTALLED_AGENT") -> dict:
+                asked = Request.model_validate(document).to_operation_request()
+                return host.execute(asked, caller=caller)
+
+            run = {"operation": "PLUGIN_INVOKE", "capability": "rates", "params": said}
+            plan = {"operation": "STORAGE_PLAN", "source_name": "rates"}
+            sampled = request(plan)  # nothing was run yet: what was recorded is asked about
+            assert (sampled["files"], sampled["backups"]) == (1, 0)
+            with pytest.raises(PluginRefused) as unconfirmed:
+                host.plugins.guarded("rates", attended=True, records_result=True)
+            assert unconfirmed.value.decision is not None
+            Decisions(workspace / DECISIONS_DATABASE, uuid7).answer(
+                unconfirmed.value.decision, "approve", by_person=True
+            )
+            receipt = request(run)["receipt"]
+            assert receipt["output"]["first"]["value"][0] == SAID
+
+            backups = WorkspaceBackups(workspace, workspace_id=str(manifest.workspace_id))
+            backups.create(reason="REQUEST")
+            repository = backup_root() / "machine"
+            machine_backup.backup_data_root(tmp_path / "data", repository)
+            assert _said_in(tmp_path / "data") and len(_said_in(backup_root())) == 2
+
+            library = Library(packages=("reads-prices==1.0",), sends_by="python")
+            environment = data_root() / library_environment.FOLDER / "installed"
+            environment.mkdir(parents=True)
+            packages = {"python": library.python, "packages": [*library.packages]}
+            installed = {"library": packages, "installed_at": "2026-08-01"}
+            (environment / "library.json").write_text(json.dumps(installed), encoding="utf-8")
+            library_environment.use(library, workspace, "rates")
+
+            offer = request(plan)
+            asked = offer["ask_now"]
+            assert offer["library_bytes"] > 0 and "The library installed for it goes too" in asked
+            assert (offer["files"], offer["backups"]) == (2, 2) and "2 backups" in asked
+            assert request(plan | {"source_name": "nobody"})["status"] == "NOTHING_TO_CLEAN"
+            with pytest.raises(ValueError, match="human_confirmation_required"):
+                request(offer["next_requests"]["confirm"])
+            request(run)  # it brings the same again: another file, so another plan
+            parser = cli.command_parser(frozenset({"source"}))
+
+            def forget(plan: dict, asked: str | None = None, name: str = "rates") -> dict:
+                yes = ["--asked", asked or plan["ask_now"], "--person-said", "Yes, delete them."]
+                line = ["source", "forget", name, "--confirm", plan["plan_hash"]]
+                args = parser.parse_args([*line, *yes])
+                fields = cli._client_fields(parser, args)
+                return client.reclaim_storage(
+                    SimpleNamespace(request=lambda one: request(one, "HUMAN")),
+                    fields["storage_reclaim_confirmation"],
+                    fields["source_name"],
+                )
+
+            stale = "storage.cleanup_plan_stale"
+            assert forget(offer)["failure_code"] == stale
+            offer = request(plan)
+            assert forget(offer, asked)["failure_code"] == stale  # the yes to the first question
+            assert forget(offer, name="others")["failure_code"] == stale
+            sample = recording.read_bytes()
+            recording.write_bytes(sample.replace(str(SAID).encode(), str(SAID)[::-1].encode()))
+            again = request(plan)  # as many files of the same size, and other rows
+            assert (again["files"], again["reclaimable_bytes"]) == (3, offer["reclaimable_bytes"])
+            assert forget(again, offer["ask_now"])["failure_code"] == stale
+            recording.write_bytes(sample)
+            others = {"missing_workspace": {"workspace_id": "elsewhere"}}, {"targets": {}}
+            for other in others:  # a yes about a source applies no other kind of plan
+                kept = {"plan_hash": host.storage.owner.publish_input_plan(other)}
+                assert forget(kept | {"ask_now": asked})["failure_code"] == stale
+            assert recording.exists() and offer["files"] == 3
+            [index] = (backups.root / "generations").glob("*.json")
+            whole = index.read_bytes()
+            index.write_bytes(b"{}")
+            stopped = forget(offer)
+            assert stopped["failure_code"] == "storage.source_backup_unreadable"
+            index.write_bytes(whole)
+            assert len(request({"operation": "PLUGIN_LIST"})["brought"]) == 1
+
+            done = forget(offer)
+            assert (done["status"], done["deleted_paths"], done["backups"]) == ("COMPLETED", 3, 2)
+            assert forget(offer)["status"] == "COMPLETED"  # the same yes, sent twice
+            assert not recording.exists() and recording.with_name("plugin.json").exists()
+            assert request(plan)["status"] == "NOTHING_TO_CLEAN" and not environment.exists()
+            assert "brought" not in request({"operation": "PLUGIN_LIST"})
+            backups.verify()
+            restored = backups.restore(tmp_path / "restored")
+            assert restored
+            [generation] = machine_backup.machine_generations(repository)
+        finally:
+            history.close_history()
+    machine_backup.restore_data_root(generation, tmp_path / "again")
+    assert _said_in(tmp_path) == []

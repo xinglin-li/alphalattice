@@ -1,9 +1,10 @@
 """The front's rows of every tool, made from the tool's own declaration.
 
-Each folder of ``src/alphalattice/tools`` holds a ``tool.json``, in one of two forms: the whole
-declaration, or the short one of a question, whose answer has one form. ``operation_registry``
-writes these rows before the command table made from them, and its check says what differs. A
-name or a field that something else already has is refused by name.
+Each folder of ``src/alphalattice/tools`` holds a ``tool.json``, in one of three forms: the whole
+declaration, the short one of a question, whose answer has one form, and that of a tool which is
+commands of ours already and brings no row. ``operation_registry`` writes these rows before the
+command table made from them, and its check says what differs. A name or a field that something
+else already has is refused by name.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.protocols.plugin_contract.tool_declaration import (
     ANSWER_FORM,
     TOOL_NOUN,
+    CommandsSpec,
     QuestionSpec,
     ToolSpec,
     ToolWords,
@@ -40,6 +42,7 @@ ENTRIES: Final = ("How it is used", "What its answer means", "When it deceives")
 """The three entries of a question's `knowledge.md`; the first is written from its declaration."""
 _USE: Final = ("<!-- use: written from tool.json -->\n", "<!-- /use -->\n")
 TABLE: Final = "src/alphalattice/interface/local_application/tool_table.py"
+_CHINESE: Final = re.compile("[\u4e00-\u9fff]")
 INPUTS: Final = "src/alphalattice/interface/local_application/portfolio_request_fields/tool.py"
 _APP: Final = "src/alphalattice/interface/local_application/assets/workbench-source/js/app"
 PAGES: Final = f"{_APP}/tools.js"
@@ -55,6 +58,8 @@ _MARKS: Final = {
 `READS` as it starts, so it holds their names alone and never loads their table."""
 _WRITE: Final = "python -m devtools.architecture.operation_registry --write"
 _KINDS: Final = {"string": "str", "integer": "int", "number": "float", "boolean": "bool"}
+_EACH: Final = _KINDS | {"object": "dict[str, Any]"}
+"""What an array may be of: an object too, whose own parts its tool reads."""
 
 
 _BY_HAND: Final = frozenset(
@@ -65,7 +70,7 @@ _BY_HAND: Final = frozenset(
     ANALYST_READS ANALYST_READS_SET CANCEL COMMITTEE_DAILY_ASK COMMITTEE_DAILY_SET COMMITTEE_OPEN
     COMMITTEE_READ COMMITTEE_SUBMIT COMPARE CONTROLS CPU_BUDGET_SET CPU_BUDGET_SHOW CRO_REVIEW
     CRO_REVIEW_DOSSIER CRO_REVIEW_FINDING CRO_REVIEW_SUBMIT DATA_ASK DATA_CHANGE_CONFIRM DATA_ISSUES
-    DATA_TAKE DIRECTION_KEEP DIRECTION_TAKE_BACK
+    DATA_FETCH DATA_TAKE DIRECTION_KEEP DIRECTION_TAKE_BACK
     DATA_ISSUE_CONFIRM DATA_ISSUE_DELEGATE DATA_ISSUE_PREVIEW DATA_ISSUE_REVOKE DATA_SHOW
     DATA_UPDATE_PLAN DATA_UPDATE_READBACK DATA_UPDATE_RUN DECISION_ANSWER EVENT_DECLARE
     EVIDENCE_ANALYSIS_SUBMIT
@@ -111,8 +116,8 @@ _BY_HAND: Final = frozenset(
 """The operations the front holds by hand, from before a tool could declare one. A name leaves
 with its operation, and a new operation is a tool. `DATA_ASK` and `DATA_SHOW` alone joined: they
 are `EXPERIENCE_SQL` under the name of what it reads, whose reading process the Host owns, and a
-tool is handed no part of the Host. So did `DIRECTION_KEEP` and `DIRECTION_TAKE_BACK`, which
-write, and `DATA_TAKE`, which writes a file: a tool reads."""
+tool is handed no part of the Host. So did `DIRECTION_KEEP`, `DIRECTION_TAKE_BACK` and
+`DATA_FETCH`, which write, and `DATA_TAKE`, which writes a file: a tool reads."""
 
 
 class ToolRefused(ValueError):
@@ -121,12 +126,12 @@ class ToolRefused(ValueError):
 
 def declared(root: Path) -> dict[str, ToolSpec]:
     """Every tool's declaration, by its folder's name under `TOOLS`: the whole ones first,
-    then the questions, each filled in."""
+    then the questions, each filled in. One that is commands of ours already is not among them."""
     asked = declared_questions(root)
     found = {
         name: _read(root, _whole(root, name, PARTS), ToolSpec)
         for name in _named_folders(root)
-        if name not in asked
+        if name not in asked and not _holds(root / TOOLS / name / "tool.json", "commands")
     }
     return found | {name: question.whole(name) for name, question in asked.items()}
 
@@ -137,18 +142,38 @@ def declared_questions(root: Path) -> dict[str, QuestionSpec]:
     return {
         name: _read(root, _whole(root, name, QUESTION_PARTS), QuestionSpec)
         for name in _named_folders(root)
-        if _asks(root / TOOLS / name / "tool.json")
+        if _holds(root / TOOLS / name / "tool.json", "question")
     }
 
 
-def _asks(path: Path) -> bool:
-    """Whether a declaration is a question's; one that cannot be read is no question's, and is
-    refused where it is read whole."""
+def declared_commands(root: Path) -> dict[str, CommandsSpec]:
+    """Every tool that is commands of ours already, by its folder's name under `TOOLS`: a
+    declaration with its `commands`.
+
+    Raises:
+        ToolRefused: Work stands beside one, which nothing would call.
+    """
+    found = {
+        name: _read(root, name, CommandsSpec)
+        for name in _named_folders(root)
+        if _holds(root / TOOLS / name / "tool.json", "commands")
+    }
+    for name in found:
+        if (root / TOOLS / name / "work.py").exists():
+            raise ToolRefused(
+                f"tools.part_extra: {TOOLS}/{name}/work.py; a tool of commands has no work"
+            )
+    return found
+
+
+def _holds(path: Path, field: str) -> bool:
+    """Whether a declaration has the field that tells its form; one that cannot be read has none,
+    and is refused where it is read whole."""
     try:
         held = json.loads(path.read_bytes())
     except (OSError, ValueError):
         return False
-    return isinstance(held, dict) and "question" in held
+    return isinstance(held, dict) and field in held
 
 
 def _named_folders(root: Path) -> list[str]:
@@ -184,7 +209,9 @@ def _whole(root: Path, name: str, parts: tuple[str, ...]) -> str:
     return name
 
 
-def _read[Spec: (ToolSpec, QuestionSpec)](root: Path, name: str, spec: type[Spec]) -> Spec:
+def _read[Spec: (ToolSpec, QuestionSpec, CommandsSpec)](
+    root: Path, name: str, spec: type[Spec]
+) -> Spec:
     path = root / TOOLS / name / "tool.json"
     try:
         return spec.model_validate_json(path.read_bytes())
@@ -222,6 +249,9 @@ def _front(root: Path) -> dict[str, set[str]]:
         "page": _named(root, "state.js", r"(?m)^  '?([a-z-]+)'?: \['"),
         "row": _named(root, "window.js", r"\['([a-z-]+)', '[a-z]+'\]", "const SIDE = ["),
         "icon": _named(root, "icons.js", r"(?m)^  ([a-z]+): '<path"),
+        "said": set(json.loads((root / ASKED).read_text(encoding="utf-8"))["commands"]),
+        "glyph": _named(root, "glyphs.js", r"(?m)^  '?([a-z-]+)'?: \["),
+        "picture": _named(root, "pictures.js", r"(?m)^  '?([a-z-]+)'?: \("),
     }
 
 
@@ -254,7 +284,16 @@ def rows(tools: dict[str, ToolSpec], front: dict[str, set[str]]) -> dict[str, An
     }
     out: dict[str, Any] = {
         name: {}
-        for name in ("COMMANDS", "REQUIREMENTS", "FIELDS", "ANSWERS", "ROUTES", "WORK", "KEPT")
+        for name in (
+            "COMMANDS",
+            "REQUIREMENTS",
+            "FIELDS",
+            "ANSWERS",
+            "ROUTES",
+            "WORK",
+            "KEPT",
+            "EFFECTS",
+        )
     }
     for tool, spec in tools.items():
         op, command = spec.operation, spec.command
@@ -316,6 +355,8 @@ def rows(tools: dict[str, ToolSpec], front: dict[str, set[str]]) -> dict[str, An
         out["REQUIREMENTS"][op] = (required, tuple(sorted(inputs)))
         out["ANSWERS"][op] = _answer(tool, spec)
         out["WORK"][op] = (tool, spec.readers)
+        if spec.effect_mode != "READ_ONLY":
+            out["EFFECTS"][op] = spec.effect_mode
         if spec.kept is not None:
             if "task_id" not in required:
                 raise ToolRefused(
@@ -326,11 +367,61 @@ def rows(tools: dict[str, ToolSpec], front: dict[str, set[str]]) -> dict[str, An
     return out
 
 
+def shelved(
+    tools: Mapping[str, ToolSpec], groups: Mapping[str, CommandsSpec], front: dict[str, set[str]]
+) -> None:
+    """Check what the Plugins page reads of every tool: its glyph and its picture are drawn, each
+    command a tool is made of has its sentences (`ASKED` names every one, an operation's or the
+    client's), and a command is of one tool, or its uses would count twice. Every tool says
+    itself in both languages, and what it does in one sentence.
+
+    Raises:
+        ToolRefused: The declaration that names what is not there, a command another has, or that
+            leaves a reader of one language without its words.
+    """
+    whose = {f"{one.command.noun} {one.command.verb}": name for name, one in tools.items()}
+    stands = front["said"] | {*whose}
+    for tool, group in groups.items():
+        for command in group.commands:
+            if command not in stands:
+                raise ToolRefused(
+                    f"tools.command_unknown: {command}, in {TOOLS}/{tool}/tool.json, is no command"
+                )
+            if (holder := whose.get(command)) is not None:
+                raise ToolRefused(
+                    f"tools.command_met_twice: {command}, by {TOOLS}/{tool}/tool.json and "
+                    f"{TOOLS}/{holder}/tool.json; its uses count for one tool"
+                )
+            whose[command] = tool
+    for tool, one in (*tools.items(), *groups.items()):
+        told = {"name": one.name, "shelf.does": one.shelf.does, "shelf.unfit": one.shelf.unfit}
+        for field, words in told.items():
+            if not _CHINESE.search(words.zh) or _CHINESE.search(words.en):
+                raise ToolRefused(
+                    f"tools.words_language: {field}, in {TOOLS}/{tool}/tool.json, has its Chinese "
+                    "under zh and none of it under en"
+                )
+        does = one.shelf.does
+        if does.zh.count("\u3002") != 1 or not (
+            does.zh.endswith("\u3002") and does.en.endswith(".")
+        ):
+            raise ToolRefused(
+                f"tools.more_than_a_sentence: shelf.does, in {TOOLS}/{tool}/tool.json, is one "
+                "sentence in each language, with its full stop"
+            )
+        for kind, name in (("glyph", one.shelf.glyph), ("picture", one.shelf.picture)):
+            if name is not None and name not in front[kind]:
+                raise ToolRefused(
+                    f"tools.{kind}_unknown: {name}, in {TOOLS}/{tool}/tool.json; the Workbench "
+                    f"draws: {', '.join(sorted(front[kind]))}"
+                )
+
+
 def _kind(schema: Mapping[str, Any]) -> str | None:
     """A field's type as Python writes it; None for one a request does not take."""
     if schema.get("type") != "array":
         return _KINDS.get(schema.get("type", ""))
-    each = _KINDS.get(dict(schema.get("items", {})).get("type", ""))
+    each = _EACH.get(dict(schema.get("items", {})).get("type", ""))
     return None if each is None else f"tuple[{each}, ...]"
 
 
@@ -438,6 +529,7 @@ def table_text(found: dict[str, Any], questions: Mapping[str, QuestionSpec] | No
         "ROUTES": "dict[str, str]",
         "WORK": "dict[str, tuple[str, tuple[str, ...]]]",
         "KEPT": "dict[str, str]",
+        "EFFECTS": "dict[str, str]",
     }
     says = {
         "COMMANDS": "Each operation's noun, verb, purpose and positional field.",
@@ -447,6 +539,7 @@ def table_text(found: dict[str, Any], questions: Mapping[str, QuestionSpec] | No
         "ROUTES": "The path each operation's page reads.",
         "WORK": "Each operation's folder and the Host's readers it is handed.",
         "KEPT": "What each operation's answer is kept with, where it is.",
+        "EFFECTS": "What an operation leaves behind; no other is handed a reader that writes.",
     }
     answers = dict(found["ANSWERS"])
     if ours := tuple(questions or ()):
@@ -459,25 +552,22 @@ def table_text(found: dict[str, Any], questions: Mapping[str, QuestionSpec] | No
     for name, kind in kinds.items():
         rows = answers if name == "ANSWERS" else found[name]
         lines += [f"{name}: Final[{kind}] = {rows!r}", f'"""{says[name]}"""']
-    units, takes, keeps = {}, {}, []
+    units, takes = {}, {}
     for op, question in (questions or {}).items():
         units[op] = {figure: one.unit for figure, one in question.figures.items()}
         takes[op] = question.takes
-        if question.effect_mode == "KEEPS_A_PREDICTION":
-            keeps.append(op)
     lines += [
         f"FIGURES: Final[dict[str, dict[str, str]]] = {units!r}",
         '"""Each number a question gives, by its operation, with the unit it is in."""',
         f"TAKES: Final[dict[str, tuple[str, ...]]] = {takes!r}",
         '"""The kinds of thing each question can be asked about."""',
-        f"FORETELLS: Final[tuple[str, ...]] = {tuple(keeps)!r}",
-        '"""The questions that may keep a forecast; no other is handed the reader that writes."""',
     ]
     return _formatted(lines, TABLE)
 
 
 def inputs_text(found: dict[str, Any]) -> str:
     """The generated model of the tools' request fields, each with its meaning and bounds."""
+    of_any = any("Any" in str(_kind(schema)) for schema in found["FIELDS"].values())
     lines = [
         '"""The request fields the tools bring, written from src/alphalattice/tools.',
         "",
@@ -485,6 +575,7 @@ def inputs_text(found: dict[str, Any]) -> str:
         f"`{_WRITE}`.",
         '"""',
         "",
+        *(["from typing import Any", ""] if of_any else []),
         *(["from pydantic import Field", ""] if found["FIELDS"] else []),
         "from .contracts import RequestFieldModel",
         "",
@@ -624,7 +715,7 @@ def _words_text(root: Path, tools: dict[str, ToolSpec], asked: Collection[str] =
 
     for name, spec in tools.items():
         say(_word_of(name), spec.name, f"{TOOLS}/{name}/tool.json")
-        if spec.page is None and name not in asked:
+        if spec.page is None and name not in asked and not spec.answer_words:
             continue
         for key, words in json.loads(_part(root, name, "words.json")).items():
             try:
@@ -663,14 +754,18 @@ def _asked_text(root: Path, tools: dict[str, ToolSpec]) -> str:
         )
         for spec in tools.values()
     }
-    held["commands"] = dict(sorted((held["commands"] | own).items()))
+    for name, said in own.items():
+        held["commands"].setdefault(name, {}).update(said)
+    held["commands"] = dict(sorted(held["commands"].items()))
     return json.dumps(held, ensure_ascii=False, indent=1) + "\n"
 
 
 def written(root: Path) -> dict[str, str]:
     """Each file the declarations write, by its path, as it should read."""
     tools, questions = declared(root), declared_questions(root)
-    found = rows(tools, _front(root))
+    front = _front(root)
+    found = rows(tools, front)
+    shelved(tools, declared_commands(root), front)
     return {
         **{
             f"{TOOLS}/{name}/knowledge.md": _knowledge_text(root, name, question)

@@ -4,6 +4,8 @@ Never edited by hand: change the tool's tool.json, then run
 `python -m devtools.architecture.operation_registry --write`.
 """
 
+from typing import Any
+
 from pydantic import Field
 
 from .contracts import RequestFieldModel
@@ -18,6 +20,35 @@ class RequestFields(RequestFieldModel):
             "The Task of another dated update, whose own whole answer stands under `beside`."
         ),
     )
+    rows_from: str | None = Field(
+        default=None,
+        description=(
+            "What the table begins from: the name of one kept here, a SELECT over "
+            "the views `data show` lists with `symbol` and `day` among its "
+            "columns, or the full path of a CSV or Parquet file."
+        ),
+    )
+    steps: tuple[dict[str, Any], ...] | None = Field(
+        default=None,
+        description=(
+            "Steps in order: transform adds columns, describe reads columns and "
+            "optional expected keys, sort groups by a signal and test compares "
+            "outcomes or tests the last sort's spread in a regime."
+        ),
+        max_length=20,
+    )
+    save_as: str | None = Field(
+        default=None,
+        description=(
+            "The name to keep the table under, for a later question to begin "
+            "from. It is kept for seven days."
+        ),
+        pattern="^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+    )
+    keep_always: bool | None = Field(
+        default=None,
+        description=("With --save-as, keep the saved table indefinitely instead of seven days."),
+    )
     ahead: str | None = Field(
         default=None,
         description=(
@@ -29,8 +60,11 @@ class RequestFields(RequestFieldModel):
     names: tuple[str, ...] | None = Field(
         default=None,
         description=(
-            "One to five of: a symbol, `SPY`, `book` (the strategy at work), "
-            "`strategy:<name>`, `sector:<name>`."
+            "One to five of: a company by its symbol, or by its name once the "
+            "SEC's file of companies is here, `SPY`, `book` (the strategy at "
+            "work), `strategy:<name>`, `sector:<name>`. A company no index list "
+            "here holds is fetched from Yahoo as it is asked about, where the "
+            "workspace's network allows it."
         ),
         min_length=1,
         max_length=5,

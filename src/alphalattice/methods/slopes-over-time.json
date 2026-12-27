@@ -1,0 +1,99 @@
+{
+ "id": "slopes-over-time",
+ "version": 1,
+ "name": {
+  "en": "Slopes with errors for time (Newey-West)",
+  "zh": "Newey-West 标准误回归"
+ },
+ "question": {
+  "en": "What does it move with, and how far?",
+  "zh": "它随什么波动，幅度多大？"
+ },
+ "asks": {
+  "en": [
+   "regression",
+   "beta",
+   "Newey-West",
+   "HAC",
+   "R squared",
+   "factor exposure"
+  ],
+  "zh": [
+   "回归",
+   "贝塔",
+   "拟合优度",
+   "随什么波动"
+  ]
+ },
+ "gives": {
+  "en": "What it moves with, how far, and how much of its days that explains.",
+  "zh": "随哪些标的波动、幅度多大、可解释多少。"
+ },
+ "how": {
+  "en": "Least squares of its daily returns on the market, then on its Sector without itself, then on the others named. The errors allow for days that follow each other, over as many lags as the authors' own rule gives. A second fit gives the last {lately} sessions a slope of their own beside the {year} before them.",
+  "zh": "对每日收益做最小二乘回归，依次加入大盘、剔除自身后的行业及其他标的；标准误考虑序列相关，滞后阶数采用原作者给出的规则。另对最近 {lately} 个交易日与此前 {year} 个交易日分别估计斜率。"
+ },
+ "numbers": {
+  "lately": "alphalattice.tools.relate.work:LATELY",
+  "year": "alphalattice.tools.relate.work:YEAR",
+  "least": "alphalattice.protocols.plugin_contract.readers:LEAST"
+ },
+ "sources": [
+  "newey87",
+  "newey94"
+ ],
+ "library": [
+  "statsmodels.regression.linear_model.OLS",
+  "statsmodels.stats.sandwich_covariance.cov_hac"
+ ],
+ "why": {
+  "en": "Daily returns swing in spells, and a plain error is then too small.",
+  "zh": "日收益波动具有聚集性，普通标准误偏小。"
+ },
+ "aside": {
+  "en": "Plain least-squares errors.",
+  "zh": "普通最小二乘标准误。"
+ },
+ "assumes": {
+  "en": "One straight line fits good days and bad.",
+  "zh": "上涨日与下跌日适用同一线性关系。"
+ },
+ "fails": {
+  "when": {
+   "en": "It falls harder with the market than it rises.",
+   "zh": "跌时联动强于涨时。"
+  },
+  "seen": {
+   "en": "Its mean on the market's worst days is far from what the slope would give.",
+   "zh": "大盘最差交易日的平均收益明显偏离斜率推算值。"
+  },
+  "then": {
+   "en": "Read those days by themselves.",
+   "zh": "单独查看大盘大跌日的表现。"
+  }
+ },
+ "needs": {
+  "en": "{least} sessions they share; {lately} and the {year} before them for the change.",
+  "zh": "共同交易日至少 {least} 个；比较斜率变化需最近 {lately} 个及此前 {year} 个。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Worked by hand from the published sum.",
+    "zh": "按论文公式手工复算。"
+   },
+   "test": "tests/unit/validation/test_slopes.py::test_a_slope_and_its_error_are_what_the_formula_gives_by_hand"
+  },
+  {
+   "against": {
+    "en": "The change of a slope that was built in.",
+    "zh": "核对预设的斜率变化。"
+   },
+   "test": "tests/unit/tools/relate/test_work.py::test_a_slope_of_the_last_quarter_is_set_against_the_year_before_it"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.slopes:slopes_over_time",
+  "alphalattice.capabilities.validation.screening_statistics:newey_west_lag"
+ ]
+}

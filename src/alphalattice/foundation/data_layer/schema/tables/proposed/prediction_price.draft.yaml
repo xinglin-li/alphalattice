@@ -1,0 +1,43 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: prediction_price
+version: '1'
+status: proposed
+schema:
+- name: prediction_price
+  physicalType: table
+  dataGranularityDescription: One probability price for an outcome at a quoted moment. 某报价时点的一项结果概率价格。
+  properties:
+  - name: outcome
+    logicalType: string
+    physicalType: VARCHAR
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 3
+    description: The outcome's resolved identity. 该结果解析后的标识。
+  - name: observed_at
+    logicalType: timestamp
+    physicalType: TIMESTAMPTZ
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 4
+    description: The quote's own time. 报价本身的时间。
+  - name: price
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: The quoted price on a zero-to-one probability scale. 以零至一的概率尺度表示的价格。
+    customProperties:
+    - property: unit
+      value: probability
+  quality:
+  - id: prediction_probability
+    type: custom
+    engine: alphalattice
+    description: A probability quote lies between zero and one. 概率报价须在零至一之间。
+    implementation: price BETWEEN 0 AND 1 AND unit = 'probability'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: price

@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:e1c6552a691eb29d69e4c693e0e80bb9918312028339f1615faecb1ff38f74ce",
+   "successor": "blake3:2c8a3ba11e1a44a3ea4869606bb85f09f034c7b0b6df68c5941541f479e5d361",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:948f4153bad9a3430f44252954bbc8a3cede7947b83f4a468868ef9f307d5c17",
+   "successor": "blake3:9c3944b38ddcafd92c7925d1c251b3195d49e3a4481a2291cb663ae762f1b7e8",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:948f4153bad9a3430f44252954bbc8a3cede7947b83f4a468868ef9f307d5c17",
+   "successor": "blake3:9c3944b38ddcafd92c7925d1c251b3195d49e3a4481a2291cb663ae762f1b7e8",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:bb97a4f67aa03ba0212579dea530b49b32d055bff2484fdbf9904868bdc17098",
+   "successor": "blake3:09b1a111e6c8156c057f663ba530a55a93ba8981e4c78661214aa675c9634428",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:7d5f4530e7841af47f49234766e3c4dddd9b78b0794ba64d6e5e606e2cedccb8",
+   "successor": "blake3:f80e11b3e18ec98c7c547b623bb153b8923f6eafb54549c47160f4be566471af",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:db39e3d301cc3c6a76d835bd29de52416bb9c548a83d9dde5269eebf930f8f7e",
+   "successor": "blake3:a779c9c5f844ccd521d31705acb86993c57c2bcd747982a95fe036d572a5c4e5",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:803571724ab7e82e586ee9317bd4f2a15e017eb077d7e52ef44a92699d333787",
+   "successor": "blake3:80433aa0c4025ae771f486059c0c6a77751143e3b452c7d98d4de68377ceb7f1",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:e6d6875dfacfddf7e2926e585ec0eab3d73c06a23e14c848811ba1a017dcb9fc",
+   "successor": "blake3:25161084a5c63883f8a2347c8fd87116ebfca5f9c23d2e140697d19552dcd7f6",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:b6514ffd0cb312b7ad3fba6463c9be5737c9cd7d0d70e9cdfac2741285e6cf3b",
+   "successor": "blake3:0507d8fab187e2ac6c31927c9476e0deffed82a9c8c6276d5fe2683962ad1b00",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:e3dc186b77a0b74571400da987335248c41f540212c79cd429a296063ffba17b",
+   "successor": "blake3:c0df940ab24c6863f92dbce7f03f0ff0bee908c4dc04af4eb12760667041fb36",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:2ed76c0bd57ec15b4e2576f147b1f1af1935580af8a668967f2dff6407b05498",
+   "successor": "blake3:0ec57a79cf758200c991b57fe586a202433d4bfdb0d4a558c3b20af20b96d342",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:0be44eb9f6b26afcc09a4c31c0569b775315b6d226aa2daa0031bd55a040332b",
+   "successor": "blake3:d890b8f1886570cacec81c721c08b90a40beb77cf12369dfe7cca1a24bd4f374",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:6121312724445cd165cd7c95c7084251eff2ff43f59834f4f341ebbe21bf20ec",
+   "successor": "blake3:b1cc2e634b1f27a783cfbd6c93f9bb6610766458144e4f03e5bf9101f998bf6a",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7546dd43626ffc14d13ac4380326dfd357b39ed11452422bbe5a228ea1f1a561",
+   "successor": "blake3:f989dffc7207dd874195cb091dd00ac61d817385dd2f7311b5125890747cc3c1",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d36be8a0b933ace6503e9baa2ed2b9f315bb75013e43d0c8c121f86c990c309c",
+   "successor": "blake3:e1e1fb006ea3e18e40faebbcabcd3b23b50d71387df3e3d85fdbbb575272367d",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:c8167c2b61b8ce57187be98b570169be83ce74e33c150296f876029034f05348",
+   "successor": "blake3:9649f8388c45d43677d0413df061b4f9c3b643fa4c9fa6b017257e452783078a",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:90fd8060e2fd699a734483fbdd3817dce6892bcaf8d2d248e281a856c101b98f",
+   "successor": "blake3:e56283afa396074e9f7f06e2539be21507012f3c954148e6be1e2ef0b9093040",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:3a49fb97efbcb82ebd4b9bd2e69a24c5a5c4bf9b647679473a49da888c052e1c",
+   "successor": "blake3:e05558456f63708eed26dd6ab822afa2c11ec807d56180ad4fb2559aca2efc2f",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:0d94ec70ca770a86ebfc13c7ec578b21b9225b6d903f14ad8a950f7f507a2d04",
+   "successor": "blake3:084183e1e40f08c930f51790c309314cc57b29e4b4e4457412d1c3e4f7889655",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:b09584c38e700e0786340b6e14d820a31b12554470a6e63024c42e98524a5807",
+   "successor": "blake3:00b5a3924af8369f00281a57e42e757b41d7f246ea135f3f4a9f09fbe3b20e65",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:b8f76c185fa1314a5cc95ec161dd333853c637bccbd1be5a59243fa5d1a7f653",
+   "successor": "blake3:9afbcc9c1c6d1ffceb6508b04d11ad3abc67aff4ef4ee59d125d71572d05787d",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:50ee942b3a265e14327bbdc05af310c65dbd4e99ec80a355645f25377bd393eb",
+   "successor": "blake3:7ba942df6de4175a5c7dd0274880e4d8914b09161cb73398669583638b43250b",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  }
+ ]
+}

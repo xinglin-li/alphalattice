@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field
 
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
-from .contracts import RequestFieldModel
+from .contracts import ProductName, RequestFieldModel
 
 
 class ConsideredIdea(RequestFieldModel):
@@ -31,11 +31,11 @@ class RequestFields(RequestFieldModel):
     spec: dict[str, object] | None = None
     """The Portfolio book's controls (`strategy-book controls` lists them); those left out keep
     their defaults."""
-    strategy_package_id: str | None = Field(default=None, min_length=1)
+    strategy_package_id: ProductName | None = Field(default=None, min_length=1)
     """The installed strategy package, by its id."""
-    strategy_name: str | None = Field(default=None, min_length=1, max_length=160)
+    strategy_name: ProductName | None = Field(default=None, min_length=1, max_length=160)
     """The strategy to put to work, by its name."""
-    strategy_replaced: str | None = Field(default=None, min_length=1, max_length=160)
+    strategy_replaced: ProductName | None = Field(default=None, min_length=1, max_length=160)
     """The strategy that goes, by its name, where more than one runs."""
     recovery_task_id: UUID | None = None
     """The stopped Task whose owner replan this existing planner/admission continues."""
@@ -67,7 +67,7 @@ class RequestFields(RequestFieldModel):
     last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     """The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the
     last session held."""
-    strategy_file: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    strategy_file: ProductName | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     """The file to judge: its name in the workspace's folder of its kind, without .py. Where the
     person asked for several versions, judge each in this same turn: each answer counts them and
     gives the command that closes the question with its conclusion and its lesson."""

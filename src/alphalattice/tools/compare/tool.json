@@ -1,7 +1,7 @@
 {
   "name": {
-    "en": "Compare",
-    "zh": "对比"
+    "en": "Comparison",
+    "zh": "对比分析"
   },
   "question": {
     "en": "Which did better, and is the difference real?",
@@ -79,5 +79,55 @@
   },
   "readers": [
     "courses"
-  ]
+  ],
+  "shelf": {
+    "does": {
+      "en": "Compares returns and volatility over the same period, and tests whether the difference is significant.",
+      "zh": "在同一区间比较多个对象的收益与波动，并检验差异是否显著。"
+    },
+    "unfit": {
+      "en": "It does not say who will do better next. To test whether a pattern predicts returns, use Factor test.",
+      "zh": "不判断今后谁更好。想检验规律能否预测收益，请使用因子检验。"
+    },
+    "methods": [
+      {
+        "id": "total-return",
+        "of": [
+          "return"
+        ]
+      },
+      {
+        "id": "maximum-drawdown",
+        "of": [
+          "deepest_fall_since"
+        ]
+      },
+      {
+        "id": "annualized-volatility",
+        "of": [
+          "volatility_annualized"
+        ]
+      },
+      {
+        "id": "lead-between-two",
+        "of": [
+          "lead_a_year",
+          "lead_over_the_days",
+          "lead_needed",
+          "more_years",
+          "verdict"
+        ],
+        "when": {
+          "en": "For each after the first named.",
+          "zh": "第一个以外的每个对象。"
+        }
+      }
+    ],
+    "glyph": "compare",
+    "picture": "courses",
+    "reads": [
+      "PRICES",
+      "BOOK"
+    ]
+  }
 }

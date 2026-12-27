@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
@@ -31,6 +31,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.array_uses import is_let_go
 from alphalattice.foundation.data_layer.arrays import (
     array_sealed,
     immutable_npz_arrays,
@@ -309,6 +310,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         proofs: HistoryProofParts | None = None,
         rebases: tuple[StoredRebase, ...] = (),
         kept_rows: RebaseKeep = MappingProxyType({}),
+        named_elsewhere: Callable[[], Collection[str]] = tuple,
     ) -> WorkspaceObservationHistoryHead:
         """Persist float64 Parquet segments and commit the stable slot's marker last.
 
@@ -316,11 +318,13 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         holds the workspace mutation gate; semantic selection changes rebuild the slot, while
         verified identical complete stable-prefix segments may be reused. ``loaded`` is the
         caller's `load_workspace_observation_history` of the slot, read again only if the
-        marker moved since.
+        marker moved since. A window that no head of any slot needs from then on is let go, but
+        for those of the heads that other records name (``named_elsewhere``).
         """
-        published = _WorkspaceObservationHistoryStore(
+        slots = _WorkspaceObservationHistoryStore(
             self.root, error=AlphaCurrentArtifactReadbackError
-        ).publish(
+        )
+        published = slots.publish(
             scope_hash=scope_hash,
             selection_hash=selection_hash,
             dependency_prefix_hash=dependency_prefix_hash,
@@ -334,6 +338,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             proofs=proofs,
             rebased=(rebases, kept_rows),
         )
+        slots.end_windows(named_elsewhere())
         return cast(WorkspaceObservationHistoryHead, published)
 
     def workspace_observation_history_retention(
@@ -531,7 +536,12 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             assert earlier is not None
             block = earlier.block(index)
             if block is not None:
-                content = self._frozen_payload("frozen-observation-arrays", block)
+                try:
+                    content = self._frozen_payload("frozen-observation-arrays", block)
+                except DataError as error:
+                    if is_let_go(error):  # nothing to compare with: the new values are kept
+                        return None
+                    raise
                 decoded = _close(content, payload, earlier.source.rebase_agreement)
                 if decoded is not None:
                     earlier.kept.append(index)
@@ -896,7 +906,12 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         if predecessor is None or index >= len(predecessor.array_files):
             return None
         block = predecessor.array_files[index]
-        held = self._frozen_observation_part(block)
+        try:
+            held = self._frozen_observation_part(block)
+        except DataError as error:
+            if is_let_go(error):  # nothing to link: the block is written
+                return None
+            raise
         if held.keys() != payload.keys() or any(
             held[name].dtype != values.dtype
             or held[name].shape != values.shape

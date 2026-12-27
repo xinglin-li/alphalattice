@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -22,7 +22,8 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
 )
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer import arrays, history, history_arrays
+from alphalattice.foundation.data_layer.array_uses import OBSERVATION_WINDOW, is_let_go
 from alphalattice.foundation.data_layer.history_alpha_arrays import read_alpha_observation_part
 from alphalattice.foundation.market_data_ops.storage.rebase import PRICES
 from alphalattice.foundation.market_data_ops.storage.rebase import apply as apply_rebase
@@ -410,7 +411,10 @@ class _WorkspaceObservationHistoryStore:
             )
             raise self.error(code) from error
         except DataError as error:
-            code = _MISSING if error.failure.code == "data_layer.part_missing" else _INVALID
+            if is_let_go(error):
+                raise
+            lost = error.failure.code in {"data_layer.part_missing", "data_layer.array_missing"}
+            code = _MISSING if lost else _INVALID
             raise self.error(code) from error
         except (OSError, pa.ArrowException, KeyError, TypeError, json.JSONDecodeError) as error:
             raise self.error(_INVALID) from error
@@ -715,6 +719,35 @@ class _WorkspaceObservationHistoryStore:
         )
         return head
 
+    def end_windows(self, named_elsewhere: Collection[str]) -> None:
+        """End the open workspace's reference to each window that neither the newest head of any
+        slot nor the one before it names, nor a head `named_elsewhere` does. It follows every
+        publish, one that finds its head standing included, and reads every slot's marker, a file
+        written first: an end cut short between the two is found by the next."""
+        held = history_arrays.arrays_held_for(OBSERVATION_WINDOW)
+        if not held:
+            return
+        heads = set()
+        for path in sorted((self.root / _MARKERS).iterdir()):
+            if path.suffix != ".json":
+                continue
+            digest = blake3_from_filename(path.stem)
+            marker = None if digest is None else self._marker(digest)
+            if marker is None:
+                raise self.error(_INVALID)
+            heads |= {marker.current_head_hash, marker.previous_head_hash or ""}
+        kept = {blake3_from_filename(p.stem) for p in (self.root / _HEADS).iterdir()}
+        heads |= kept.intersection(named_elsewhere)
+        needed = set()
+        for head in map(self._head, sorted(heads - {""})):
+            for part in head.parts:
+                shape = (part.stop - part.start, len(head.ordered_listing_ids))
+                category = _part_category(head.column_names, shape)
+                needed.add(history.alpha_part_body_digest(part.content_hash, category))
+        history_arrays.release_arrays(
+            OBSERVATION_WINDOW, set(held) - needed, "no day's update needs it any more"
+        )
+
     def retention(
         self,
         *,
@@ -771,7 +804,11 @@ class _WorkspaceObservationHistoryStore:
                     head = self._head(digest)
                     all_heads.add(head.head_hash)
                     for part in head.parts:
-                        self._part(head, part, {})
+                        try:
+                            self._part(head, part, {})
+                        except DataError as error:  # one an earlier day named is let go
+                            if not is_let_go(error):
+                                raise
                 else:
                     protected.add(path)  # the old files stay as the upgrade's input
                     try:

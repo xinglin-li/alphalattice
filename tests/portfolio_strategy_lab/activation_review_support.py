@@ -108,11 +108,13 @@ from alphalattice.investment.risk_research.surfaces.decomposition import (
     RiskAttributionProjection,
 )
 from alphalattice.kernel.identity import blake3_filename
+from tests._support.history_fixtures import workspace_recorded
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
 
 PACKAGE = REBOUND_RETURN_BOOK_RECIPE.strategy_id
 _HASH = str(canonical_hash("activation review synthetic QA support"))
+_WORKSPACE_ID = "synthetic-activation-review"
 _NOW = datetime(2026, 8, 12, 16, tzinfo=UTC)
 _HISTORY = 522
 _COMPONENT = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component("G6_R0_FAST_REBOUND")
@@ -649,27 +651,28 @@ def activation_review_host(
     live: LocalPortfolioWebSession | None = None
     composing: Any = None
     try:
-        (
-            authority,
-            package,
-            sessions,
-            listings,
-            symbols,
-            decision,
-            execution,
-            returns,
-            adv,
-            attributions,
-            training_binding,
-            study_task_id,
-            study_document,
-        ) = _sealed_score_source(root)
+        with workspace_recorded(_WORKSPACE_ID, root):  # the lanes are its own before its Host opens
+            (
+                authority,
+                package,
+                sessions,
+                listings,
+                symbols,
+                decision,
+                execution,
+                returns,
+                adv,
+                attributions,
+                training_binding,
+                study_task_id,
+                study_document,
+            ) = _sealed_score_source(root)
         artifact_path = (
             f"artifacts/research-strategy-inputs/synthetic/portfolio-strategy-lab/"
             f"{CATEGORY}/{blake3_filename(authority.authority_hash)}.json"
         )
         manifest = ResearchWorkspaceManifest.create(
-            workspace_id="synthetic-activation-review",
+            workspace_id=_WORKSPACE_ID,
             default_strategy_package_id=None,
             default_score_source_mode=None,
             strategy_artifacts=(

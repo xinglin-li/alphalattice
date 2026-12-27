@@ -1,0 +1,99 @@
+{
+ "id": "correlation-groups",
+ "version": 1,
+ "name": {
+  "en": "Holdings that move together (average linkage)",
+  "zh": "同步波动的持仓分组（层次聚类）"
+ },
+ "question": {
+  "en": "Which holdings are really one bet?",
+  "zh": "哪些持仓其实是同一个风险？"
+ },
+ "asks": {
+  "en": [
+   "clustering",
+   "hierarchical clustering",
+   "which holdings are the same bet"
+  ],
+  "zh": [
+   "聚类",
+   "哪些持仓是同一风险",
+   "同涨同跌"
+  ]
+ },
+ "gives": {
+  "en": "Which holdings are really one.",
+  "zh": "哪些持仓实为同一风险来源。"
+ },
+ "how": {
+  "en": "Starting from each name alone, the two groups with the highest mean correlation over the last {year} sessions become one while that mean is {alike} or more.",
+  "zh": "以每只股票为起点，逐步合并最近 {year} 个交易日平均相关系数最高的两组，直至该均值低于 {alike}。"
+ },
+ "numbers": {
+  "year": "alphalattice.tools.book_risk.work:YEAR",
+  "alike": "alphalattice.tools.book_risk.work:ALIKE",
+  "month": "alphalattice.tools.book_risk.work:MONTH"
+ },
+ "sources": [
+  "mantegna"
+ ],
+ "ours": {
+  "en": "The paper groups shares by their correlations; the linkage by the mean and the limit are ours.",
+  "zh": "文献提出按相关性对股票分层，平均连接法与界限为自定。"
+ },
+ "library": [
+  "scipy.cluster.hierarchy.linkage"
+ ],
+ "why": {
+  "en": "It finds groups that Sector names miss.",
+  "zh": "可识别行业分类未能反映的分组。"
+ },
+ "aside": {
+  "en": "The Sectors alone.",
+  "zh": "仅按行业分类。"
+ },
+ "assumes": {
+  "en": "One year of correlation holds next month.",
+  "zh": "过去一年的相关性在近期延续。"
+ },
+ "fails": {
+  "when": {
+   "en": "A tie of one season.",
+   "zh": "阶段性的联动。"
+  },
+  "seen": {
+   "en": "The group's mean correlation is close to the limit.",
+   "zh": "组内平均相关系数接近界限。"
+  },
+  "then": {
+   "en": "Look at the pair in Correlation over a longer span.",
+   "zh": "在相关性分析中以更长区间复核。"
+  }
+ },
+ "needs": {
+  "en": "More than {month} sessions; a name with a gap in its prices is in no group.",
+  "zh": "超过 {month} 个交易日；价格有缺失的持仓不参与分组。"
+ },
+ "parts": [
+  "daily-correlation"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "SciPy's average linkage, cut at the same place: the same groups in 100 made-up books.",
+    "zh": "与 SciPy 平均连接法在相同界限处的结果对照：100 组模拟持仓全部一致。"
+   },
+   "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"
+  },
+  {
+   "against": {
+    "en": "Two made-up paths found as two groups.",
+    "zh": "以两条构造路径核对分组。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_holdings_that_moved_together_are_told_as_a_group"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:groups"
+ ]
+}

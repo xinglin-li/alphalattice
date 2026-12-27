@@ -286,6 +286,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     experience_query: str | None = None
     experience_limit: int | None = None
     experience_statement: str | None = None
+    companies: tuple[str, ...] | None = None
     table_names: str | None = None
     table_list: str | None = None
     table_fields: str | None = None
@@ -316,6 +317,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     data_issue_option_hash: str | None = None
     data_issue_grant_hash: str | None = None
     storage_plan_hash: str | None = None
+    source_name: str | None = None
     input_binding_hash: str | None = None
     input_pinned: bool | None = None
     evidence_index_id: str | None = None
@@ -727,6 +729,11 @@ class PortfolioResearchOperationRequest(ToolInputs):
             or not 1 <= len(self.experience_statement) <= 8192
         ):
             raise LocalApplicationError("experience.sql_invalid")
+        if self.companies is not None and (
+            not 1 <= len(self.companies) <= 20
+            or not all(type(one) is str and 1 <= len(one.strip()) <= 100 for one in self.companies)
+        ):
+            raise LocalApplicationError("asked_names.companies_invalid")
         if self.review_read_at is not None:
             try:
                 parsed = datetime.fromisoformat(str(self.review_read_at))

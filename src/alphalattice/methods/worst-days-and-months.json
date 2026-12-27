@@ -1,0 +1,86 @@
+{
+ "id": "worst-days-and-months",
+ "version": 1,
+ "name": {
+  "en": "Its worst days and months",
+  "zh": "历史最差日与最差月"
+ },
+ "question": {
+  "en": "How bad has it been?",
+  "zh": "最差的时候有多差？"
+ },
+ "asks": {
+  "en": [
+   "expected shortfall",
+   "ES",
+   "CVaR",
+   "tail loss",
+   "worst month",
+   "how bad does it get"
+  ],
+  "zh": [
+   "预期损失",
+   "尾部亏损",
+   "最差的月份",
+   "最坏会亏多少"
+  ]
+ },
+ "gives": {
+  "en": "What its bad days and months have cost.",
+  "zh": "历史上较差的交易日与月份的亏损。"
+ },
+ "how": {
+  "en": "The days at {fall:.0%} or worse, counted; its worst whole month; and the mean of the worst one in {months} of its whole months.",
+  "zh": "统计单日收益在 {fall:.0%} 及以下的天数、收益最低的完整月份，以及最差的若干完整月份（每 {months} 个月取一个）的平均收益。"
+ },
+ "numbers": {
+  "fall": "alphalattice.tools.look.work:FALL",
+  "months": "alphalattice.tools.look.work:MONTHS"
+ },
+ "ours": {
+  "en": "Read from what came; it is no forecast of the loss past a limit.",
+  "zh": "仅统计已发生的结果，不预测超出某一界限后的亏损。"
+ },
+ "why": {
+  "en": "The mean of the bad months says what a bad one costs, where the worst says only the worst.",
+  "zh": "较差月份的均值能说明一般性的亏损，单个最差月份不能。"
+ },
+ "aside": {
+  "en": "A loss worked out from a normal curve.",
+  "zh": "按正态分布推算的亏损。"
+ },
+ "assumes": {
+  "en": "The bad times to come are like those it has had.",
+  "zh": "未来的下跌与历史相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "Ten years hold few bad months.",
+   "zh": "十年中较差的月份并不多。"
+  },
+  "seen": {
+   "en": "The number of months the mean rests on stands beside it.",
+   "zh": "旁列均值所依据的月数。"
+  },
+  "then": {
+   "en": "The past falls of the whole book, in Risk analysis.",
+   "zh": "参考风险分析中的历史下跌情景。"
+  }
+ },
+ "needs": {
+  "en": "{months} whole months.",
+  "zh": "{months} 个完整月份。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Counted by hand on made-up months.",
+    "zh": "以构造的月度数据手工核对。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_young_share_has_no_swing_of_a_year_and_no_return_before_its_first_price"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_moves"
+ ]
+}

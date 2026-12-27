@@ -3049,7 +3049,13 @@ class DecisionAdvancementApplication:
                 record_daily_health,
             )
 
-            record_daily_health(self.session.task_control_registry, task, plan.target, self.clock())
+            record_daily_health(
+                self.session.task_control_registry,
+                task,
+                plan.target,
+                self.clock(),
+                self.session.workspace,
+            )
         if work_item.stage_id == STAGES[3]:  # the last stage that reads a Feature step
             self.scoring.score_registrations.attach(
                 ScoreStagePublication(task.task_id, STAGES[3], step.content_hash, step.products)

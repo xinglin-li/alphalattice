@@ -170,8 +170,7 @@ In other Windows Codex folders, use a serve refusal's
 On Windows Codex, if `serve_workspace` is absent, end your turn with one line: open a new session in this folder
 and send the request; without the plugin, trust the folder first. Then check the network.
 
-Use a new workspace for new research. Read or restore a store this release refuses in its
-original release.
+Read or restore a store this release refuses in its original release.
 
 Create each workspace inside the folder the person opened, as `workspaces/<name>`.
 For shell starts outside the Windows Codex release path, run there:
@@ -194,7 +193,7 @@ When the ready lines end with OPEN_THE_WORKBENCH, or a Session's first answer
 carries `workbench`, open its launch link visibly once in the coding app's built-in
 browser (Claude Code desktop: `preview_start`; Codex: its own), never a system browser,
 and tell the person in one line; `workbench link` gives another; keep `--no-browser` on
-each serve. Do this every session.
+each serve.
 Without that browser, give the person the launch link once the Host serves, and it alone: the
 `/launch?key=` link on serve's `Portfolio Research workspace:` line or `workbench.launch_url`.
 Other Workbench links, a page's too, open only after it.
@@ -207,9 +206,12 @@ toward the floor's or thread's open goal; a committee message never opens one.
 After that goal closes, a member request opens its Session's own goal as usual.
 Name `--workspace` until this Session has a project binding. On Codex the first
 authenticated research request can bind in the workspace without a project declaration.
-If `session_binding` says `BOUND_IN_WORKSPACE`, keep naming `--workspace`. Usage notices
-belong to the selected Session; unverified counts may exceed displayed identifiers.
+If `session_binding` says `BOUND_IN_WORKSPACE`, keep naming `--workspace`.
 Use the [command contract](.agents/skills/alphalattice-research/references/operating.md).
+
+A question about companies or prices by name needs no first use. In a new project run
+`alphalattice --workspace "workspaces/my-research" analyze look RKLB`: it opens the workspace and
+answers. Holdings, or a daily strategy, begin one.
 
 ## Run the first use from the person's sentence
 
@@ -218,8 +220,7 @@ Reads accept `summary`, `compact` and `full`; on both hosts use `--view summary`
 `omitted_sections` names what they leave out.
 Save the whole answer with `--output "<workspace>/output/<session>/answer.json"` for any answer you
 continue, cite or hand on, independently of summary. In summary mode give
-`--output` before reading stdin or sending a write. Goal-profile displays stay
-compact and their output contains the full profile. Follow the pointer for omitted
+`--output` before reading stdin or sending a write. Follow the pointer for omitted
 data; omission is not empty.
 
 For "Show me a five-minute trial.", follow the Skill's trial path; it is no first use.

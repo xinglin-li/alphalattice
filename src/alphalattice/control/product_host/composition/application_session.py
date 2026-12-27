@@ -51,6 +51,7 @@ from alphalattice.control.task_control.registry import (
 from alphalattice.control.task_control.runner import TaskControlRunner, TaskDomainAdapter
 from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
     market_projection_owner,
     release_idle_workspace_databases,
@@ -757,7 +758,11 @@ class WorkspaceApplicationSession:
                 # before it answers: what a stage wrote and committed before a crash, or what was
                 # written outside a Host since its last publish (world.publish_pending)
                 world_backup.admit(root, workspace_id)  # a restored workspace's prices come first
-                world.publish_pending(root / "market-data.duckdb", workspace_id)
+                for store in (
+                    WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
+                    ASKED_NAMES_DATABASE_FILENAME,
+                ):
+                    world.publish_pending(root / store, workspace_id)
                 world.admit_sectors(root / "market-data.duckdb", workspace_id)
                 evidence_world.admit(
                     runtime / "artifacts", runtime / "evidence-knowledge", workspace_id

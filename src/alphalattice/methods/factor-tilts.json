@@ -1,0 +1,79 @@
+{
+ "id": "factor-tilts",
+ "version": 1,
+ "name": {
+  "en": "What the book leans on",
+  "zh": "组合风格偏离"
+ },
+ "question": {
+  "en": "Does the book lean to one kind of company?",
+  "zh": "组合是否偏向某一类公司？"
+ },
+ "asks": {
+  "en": [
+   "style exposure",
+   "factor exposure",
+   "tilt"
+  ],
+  "zh": [
+   "风格暴露",
+   "因子暴露",
+   "偏向哪类公司"
+  ]
+ },
+ "gives": {
+  "en": "Whether it leans to one kind of company.",
+  "zh": "组合是否偏向某类公司。"
+ },
+ "how": {
+  "en": "The holdings' mean rank on each measure inside their own Sectors, by weight, beside the list's plain mean.",
+  "zh": "按权重计算持仓在各项指标上的行业内平均排名，与股票池的简单平均对照。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "A mean of ranks; no paper is claimed.",
+  "zh": "排名均值，不引用论文。"
+ },
+ "why": {
+  "en": "It shows a lean without fitting anything, and no single company moves it far.",
+  "zh": "无需拟合即可显示偏离，且不受个别公司主导。"
+ },
+ "aside": {
+  "en": "The loadings of a regression.",
+  "zh": "回归载荷。"
+ },
+ "assumes": {
+  "en": "A rank says enough of the size of the lean.",
+  "zh": "排名足以反映偏离程度。"
+ },
+ "fails": {
+  "when": {
+   "en": "A lean made of a few extreme names.",
+   "zh": "偏离源于少数极端持仓。"
+  },
+  "seen": {
+   "en": "The holdings' own ranks are far apart.",
+   "zh": "各持仓排名差异较大。"
+  },
+  "then": {
+   "en": "Read the holdings one by one.",
+   "zh": "逐一查看持仓。"
+  }
+ },
+ "needs": {
+  "en": "One day's factors for the holdings.",
+  "zh": "持仓在当日的因子数据。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The mean rank by hand.",
+    "zh": "手工核对平均排名。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_a_tilt_is_the_books_mean_rank_beside_the_lists_plain_mean"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:tilts"
+ ]
+}

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Any, Final, Literal, NamedTuple
 
 HEAD_BYTES: Final = 1_500
@@ -276,18 +276,24 @@ def _of_one_choice(ways: list[tuple[str, str, Any]]) -> tuple[dict[str, Any], se
     return {name: offer}, {name}
 
 
-def _weigh(value: Any, path: str, wanted: Collection[str], sizes: dict[str, int]) -> int:
+def _weigh(
+    value: Any,
+    path: str,
+    wanted: Collection[str],
+    sizes: dict[str, int],
+    measure: Callable[[object], int],
+) -> int:
     """The bytes a part prints as, and into ``sizes`` its own and those of the parts within it
     that may stand alone: each value is encoded once, however often the print is fitted."""
     apart = path in _OFFERED or any(name.startswith(f"{path}.") for name in wanted)
     if isinstance(value, Mapping) and apart:
         members = (
-            size(str(key)) + 2 + _weigh(part, f"{path}.{key}", wanted, sizes)
+            measure(str(key)) + 2 + _weigh(part, f"{path}.{key}", wanted, sizes, measure)
             for key, part in value.items()
         )
         sizes[path] = sum(members) + 2 * max(len(value), 1)  # its braces and separators
     else:
-        sizes[path] = size(value)
+        sizes[path] = measure(value)
     return sizes[path]
 
 
@@ -322,25 +328,31 @@ def _fewer(names: list[str]) -> list[str]:
     return [*[name for name in names if name != WHOLE][:-1], WHOLE]
 
 
-def weigh(body: Mapping[str, Any], head: Head) -> dict[str, int]:
+def weigh(
+    body: Mapping[str, Any], head: Head, *, measure: Callable[[object], int] | None = None
+) -> dict[str, int]:
     """The bytes of each part `draw` may print or leave by its path, for every layout of it."""
+    measure = size if measure is None else measure
     sizes: dict[str, int] = {}
     for part, value in body.items():
-        _weigh(value, str(part), {*head.facts, *_ASKS}, sizes)
+        _weigh(value, str(part), {*head.facts, *_ASKS}, sizes, measure)
     return sizes
 
 
-def addressed(body: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+def addressed(
+    body: Mapping[str, Any], *, measure: Callable[[object], int] | None = None
+) -> tuple[list[dict[str, Any]], list[str]]:
     """The floor's messages addressed to the reader (`for_you`), each whole but for the row its
     page draws it as, in the floor's order while they fit `MESSAGE_BYTES`, and the paths of what
     is left of the first that does not: the wait's cursor stops before it. Where that is the first
     of all, it stands without its words, whose path the next wait reads."""
+    measure = size if measure is None else measure
     wanted, printed, room = set(body.get("for_you") or ()), list[dict[str, Any]](), MESSAGE_BYTES
     for place, message in enumerate(body.get("messages") or ()):
         if not isinstance(message, Mapping) or message.get("id") not in wanted:
             continue
         whole = {key: value for key, value in message.items() if key != "row"}
-        room -= size(whole) + 2
+        room -= measure(whole) + 2
         if room < 0 and printed:
             return printed, [f"messages.{place}"]
         if room < 0:
@@ -399,6 +411,7 @@ def draw(
     asked_already: bool = False,
     template: Mapping[str, Any] | None = None,
     sizes: Mapping[str, int] | None = None,
+    measure: Callable[[object], int] | None = None,
 ) -> dict[str, Any]:
     """The answer as its command prints it: its head, then what else the print holds.
 
@@ -411,11 +424,13 @@ def draw(
         asked_already: Whether a line of the command printed the person's words before it.
         template: The next command's form without its long words, for one the print cannot hold.
         sizes: What `weigh` found of this answer's `data`, where another layout of it was drawn.
+        measure: Bytes the output's serialization takes.
 
     Returns:
         The envelope's own keys and names: those of the head first, then its `data`, then what did
         not fit the head, with `omitted_sections` naming every other part of `data` by its path.
     """
+    measure = size if measure is None else measure
     body = data if isinstance(data := answer.get("data"), Mapping) else {}
 
     asks, words = ("", []) if asked_already else asked(body, language)
@@ -432,7 +447,7 @@ def draw(
         first: dict[str, Any] = {}
         for part, value in step.items():
             alone = part == "next_command_launch" and "next_command" not in first
-            if not alone and size({**first, part: value, "data": {}}) <= HEAD_BYTES:
+            if not alone and measure({**first, part: value, "data": {}}) <= HEAD_BYTES:
                 first[part] = value
         return {
             **first,
@@ -458,8 +473,10 @@ def draw(
     paths = (key, "first_use.continuation") if key and not name else ()
     own = next((path for path in paths if at(body, path) == step[key]), "")
     long = [part for part in ("ask_now", key) if part in step]
-    for part in sorted(long, key=lambda p: (p == key and bool(paths) and not own, -size(step[p]))):
-        if size(laid({}, [WHOLE], needed)) <= room:
+    for part in sorted(
+        long, key=lambda p: (p == key and bool(paths) and not own, -measure(step[p]))
+    ):
+        if measure(laid({}, [WHOLE], needed)) <= room:
             break
         del step[part]
         if part == "ask_now":
@@ -475,14 +492,16 @@ def draw(
         elif not offered & {f"{part}.{name}" for part in _OFFERED}:
             unnamed.add(name or key)
 
-    sizes = weigh(body, head) if sizes is None else sizes
+    sizes = weigh(body, head, measure=measure) if sizes is None else sizes
 
     def holds(kept: Mapping[str, Any], *within: str) -> bool:
         """Whether the head holds these beside its step, ``within`` it that part of the step too,
         and the whole print holds both."""
         printed = laid(kept, [WHOLE], needed)
         first = {key: printed[key] for key in [*printed][: [*printed].index("data") + 1]}
-        return size(first) <= HEAD_BYTES and size(printed) <= room and first.keys() >= {*within}
+        return (
+            measure(first) <= HEAD_BYTES and measure(printed) <= room and first.keys() >= {*within}
+        )
 
     kept: dict[str, Any] = {}
     chosen: list[str] = []
@@ -533,9 +552,9 @@ def draw(
             names.append(path)
     printed = laid(kept, names)
     for part in _GIVES_WAY:
-        if size(printed) > room:
+        if measure(printed) > room:
             printed.pop(part, None)
-    while size(printed) > room and names != [WHOLE]:
+    while measure(printed) > room and names != [WHOLE]:
         printed["omitted_sections"] = names = _fewer(names)
     if messages and messages[0]:
         printed["data"] = {**kept, "messages": messages[0]}

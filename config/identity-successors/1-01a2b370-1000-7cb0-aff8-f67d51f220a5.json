@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:a0718e8c266e72727aaeb612d61fb79a401a8c1d9228ff01ce411449eccbcc45",
+   "successor": "blake3:663ded3dce54db8187a22181f12f410da4b595871dd6dccdb0e26e6dc860e650",
+   "change": "Two changes of one role stand together: a share no list holds is fetched, and a lead on today's companies is never called better",
+   "reason": "Both sources moved these roles, each on its own branch; joined they give one value more. The joined source computes what either computed for its own inputs; the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ff6f6a61a3d93f8cfb98f5870fa180f5e4f6fea32dc44e5f8ba96dc18e6a1a81",
+   "successor": "blake3:e09ec4f6145e9207d398e60dcbb5bdf407a3602bc43c28e83856e96e4657c566",
+   "change": "Two changes of one role stand together: a share no list holds is fetched, and a lead on today's companies is never called better",
+   "reason": "Both sources moved these roles, each on its own branch; joined they give one value more. The joined source computes what either computed for its own inputs; the replay that proves it whole is the landing's."
+  }
+ ]
+}

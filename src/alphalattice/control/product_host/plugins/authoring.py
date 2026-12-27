@@ -23,6 +23,7 @@ cut with it. Both commands require a research workspace manifest. Plugin files s
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import time
@@ -31,8 +32,11 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from pydantic import ValidationError
+
+from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.plugins.registry import (
     PluginRefused,
@@ -41,7 +45,11 @@ from alphalattice.control.product_host.plugins.registry import (
     plugin_name_valid,
     workspace_plugin,
 )
+from alphalattice.control.task_control.source_run import NEXT as SOURCE_NEXT
+from alphalattice.control.task_control.source_run import refused
+from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract import ActionInvocation, CatalogRead, ExecutionContext
+from alphalattice.protocols.plugin_contract.data_source import KIND, DataSource
 
 if TYPE_CHECKING:
     from alphalattice.control.task_control.plugin_staging import StagingRefused
@@ -286,8 +294,9 @@ def _workspace_fault(workspace: Path, code: str) -> _Fault | None:
     )
 
 
-def new_plugin(workspace: Path, name: str) -> dict[str, Any]:
-    """`plugin new`: write a factor plugin's manifest, entry module, sample slice and test.
+def new_plugin(workspace: Path, name: str, kind: str = "factor") -> dict[str, Any]:
+    """`plugin new`: write a plugin's manifest, entry module, sample and test: a factor's, or a
+    data source's (`data_kind`) with a recorded answer beside them.
 
     Returns:
         `WRITTEN`, the files written, and the next step, or `FAILED` if the research workspace
@@ -309,20 +318,15 @@ def new_plugin(workspace: Path, name: str) -> dict[str, Any]:
     folder = _confined(root, relative, outside)
     if folder.exists():
         raise ValueError(f"plugin_new.exists:{name}")
-    manifest = {
-        "effect_mode": "READ_ONLY",
-        "lease": _LEASE,
-        "entry": f"{module}:run",
-        "files": [f"{module}.py"],
-        "input_schema": _INPUT_SCHEMA,
-        "output_schema": _OUTPUT_SCHEMA,
-    }
-    files = {
-        "plugin.json": json.dumps(manifest, indent=2) + "\n",
-        f"{module}.py": _ENTRY_TEXT.format(name=name, module=module),
-        _SAMPLE: json.dumps(_sample(), indent=1) + "\n",
-        f"test_{module}.py": _TEST_TEXT.format(name=name, module=module),
-    }
+    if kind == KIND:
+        from alphalattice.control.task_control.source_authoring import (  # lazy: its template
+            template,
+        )
+
+        texts = template(name, module)
+    else:
+        texts = _factor_template(name, module)
+    files = texts | {f"test_{module}.py": _TEST_TEXT.format(name=name, module=module)}
     folder.mkdir(parents=True)
     for file, text in files.items():
         try:
@@ -332,12 +336,41 @@ def new_plugin(workspace: Path, name: str) -> dict[str, Any]:
                 written.write(text)
         except FileExistsError as error:
             raise ValueError(f"plugin_new.exists:{name}") from error
+    steps = (
+        (
+            "DECLARE_THE_SOURCE_THEN_PLUGIN_RECORD",
+            f"declare the source in plugins/{name}/plugin.json, write fetch() in {module}.py and "
+            f"name what to ask in sample.json; then `plugin record {name}`, which asks the real "
+            f"addresses once, and `plugin verify {name}`",
+        )
+        if kind == KIND
+        else (
+            "WRITE_RUN_THEN_PLUGIN_VERIFY",
+            f"write run() in plugins/{name}/{module}.py, then `plugin verify {name}`",
+        )
+    )
     return {
         "status": "WRITTEN",
         "plugin": name,
         "files": [f"plugins/{name}/{file}" for file in files],
-        "next_action": "WRITE_RUN_THEN_PLUGIN_VERIFY",
-        "next": f"write run() in plugins/{name}/{module}.py, then `plugin verify {name}`",
+        "next_action": steps[0],
+        "next": steps[1],
+    }
+
+
+def _factor_template(name: str, module: str) -> dict[str, str]:
+    manifest = {
+        "effect_mode": "READ_ONLY",
+        "lease": _LEASE,
+        "entry": f"{module}:run",
+        "files": [f"{module}.py"],
+        "input_schema": _INPUT_SCHEMA,
+        "output_schema": _OUTPUT_SCHEMA,
+    }
+    return {
+        "plugin.json": json.dumps(manifest, indent=2) + "\n",
+        f"{module}.py": _ENTRY_TEXT.format(name=name, module=module),
+        _SAMPLE: json.dumps(_sample(), indent=1) + "\n",
     }
 
 
@@ -381,13 +414,17 @@ def verify_plugin(workspace: Path, name: str, *, run: Runner | None = None) -> d
         fingerprint = verified.spec.code_role_hash
         sample = _sample_of(workspace, name)
         _check_input(verified, sample)
-        for check in _runs(workspace / "plugins" / name, verified, sample, run or guarded_run):
+        folder = workspace / "plugins" / name
+        named: Mapping[str, str] = UNPROVED
+        if verified.source is None:
+            found = _runs(folder, verified, sample, run or guarded_run, _look_ahead)
+        else:
+            found, named = _source_runs(folder, verified, sample)
+        for check in found:
             passed.append(check)
     except _Fault as fault:
         return fault.answer(name, fingerprint, passed)
-    unproved = {
-        check: UNPROVED[check] for check in CHECKS if check not in passed and check in UNPROVED
-    }
+    unproved = {check: why for check, why in named.items() if check not in passed}
     return {
         "status": "PASSED",
         "plugin": name,
@@ -397,6 +434,255 @@ def verify_plugin(workspace: Path, name: str, *, run: Runner | None = None) -> d
         "next_action": "ENABLE_IT_IN_PLUGINS_TOML",
         "next": f'add "{name}" = "{fingerprint}" under [enabled] in the workspace\'s plugins.toml',
     }
+
+
+def _network_open(workspace: Path) -> bool:
+    from alphalattice.control.workspace_runtime.network_access import (  # lazy: a source's network
+        network_access,
+    )
+
+    return bool(network_access(workspace, now=utc_now()).allowed)
+
+
+def record_plugin(
+    workspace: Path,
+    name: str,
+    *,
+    say: Callable[[str], object] = print,
+    answers: Callable[[Any], Any] | None = None,
+) -> dict[str, Any]:
+    """`plugin record`: ask a data source's real addresses once for what its sample names and keep
+    the answers beside it, without the person's key. It needs the workspace's network open.
+
+    Args:
+        workspace: The workspace whose `plugins/<name>/` holds the source.
+        name: The source's name.
+        say: Is told the addresses before the first of them is asked.
+        answers: What answers in place of the real addresses.
+
+    Returns:
+        `RECORDED` with how many rows and requests, or `FAILED` with what is wrong and what to
+        change; a recording already there is then left as it was.
+    """
+    from alphalattice.control.task_control import source_authoring  # lazy: a source's recording
+    from alphalattice.control.task_control.plugin_staging import (  # lazy: as above
+        StagingRefused,
+    )
+
+    fingerprint = None
+    try:
+        verified = _verified(workspace, name)
+        fingerprint = verified.spec.code_role_hash
+        if verified.source is None:
+            raise _Fault(
+                "kind",
+                "plugin_record.not_a_source",
+                f"{name} asks no address: it is not a plugin of kind data",
+                f"run `plugin verify {name}`; it needs no recording",
+            )
+        sample = _sample_of(workspace, name)
+        _check_input(verified, sample)
+
+        source = verified.source
+        if _network_open(workspace):
+            say(
+                f"{name} asks {', '.join(source.reach)}: at most {source.limits.requests} "
+                f"requests, {source.pace:g} a second"
+            )
+        try:
+            brought = source_authoring.record(
+                workspace.resolve(),
+                verified,
+                sample,
+                allowed=lambda: _network_open(workspace),
+                answers=answers,
+            )
+        except StagingRefused as error:
+            raise _guard_fault(error, verified) from error
+    except _Fault as fault:
+        return fault.answer(name, fingerprint)
+    return {
+        "status": "RECORDED",
+        "plugin": name,
+        "asked": list(source.reach),
+        "requests": brought.run.requests,
+        "rows": brought.table.num_rows,
+        "absent": list(brought.absent),
+        "file": f"plugins/{name}/{source_authoring.RECORDED}",
+        "next_action": "PLUGIN_VERIFY",
+        "next": f"`plugin verify {name}`",
+    }
+
+
+def library_plugin(
+    workspace: Path, name: str, *, confirm: str | None, said: str | None, asked: str | None
+) -> dict[str, Any]:
+    """`plugin library`: say what a data source's library takes from PyPI and, with the person's
+    yes to that very plan, install it in an environment apart from the product's.
+
+    Args:
+        workspace: The workspace whose `plugins/<name>/` holds the source.
+        name: The source's name.
+        confirm: The plan the person said yes to; None to be told one.
+        said: Their own words.
+        asked: The question as it was put to them.
+
+    Returns:
+        `LIBRARY_PLANNED` with the question to ask and nothing installed, `LIBRARY_INSTALLED`, or
+        `FAILED` with what is wrong and what to change.
+    """
+    from alphalattice.control.task_control import library_environment  # lazy: a library's yes
+    from alphalattice.control.task_control.plugin_staging import (  # lazy: as above
+        StagingRefused,
+    )
+
+    fingerprint = None
+    try:
+        verified = _verified(workspace, name)
+        fingerprint, source = verified.spec.code_role_hash, verified.source
+        if source is None or source.library is None:
+            raise _Fault(
+                "kind",
+                "plugin_library.none_declared",
+                f"{name} declares no library: it asks its own addresses, or is no source of data",
+                "declare `library` in plugin.json's source, or go on without this command",
+            )
+        if confirm is not None and not ((said or "").strip() and (asked or "").strip()):
+            raise _Fault(
+                "yes",
+                "plugin_library.person_required",
+                "an installation needs the person's own yes",
+                "ask them the question the plan gives, then pass their words with --person-said "
+                "and the question with --asked",
+            )
+        try:
+            found = library_environment.held(source.library)
+            if found is None or not found.installed:
+                if not _network_open(workspace):
+                    raise refused("task_control.source_network_closed", "PyPI was not asked")
+                found = (
+                    library_environment.plan(source.library)
+                    if confirm is None
+                    else library_environment.make(
+                        source.library, UUID(confirm), said=said or "", asked=asked or ""
+                    )
+                )
+            library_environment.use(source.library, workspace, name)
+        except StagingRefused as error:
+            raise _guard_fault(error, verified) from error
+        except ValueError as error:
+            raise _Fault(
+                "yes",
+                "plugin_library.plan_unknown",
+                f"{confirm} is no plan",
+                f"run `plugin library {name}` and pass the plan it gives",
+            ) from error
+    except _Fault as fault:
+        return fault.answer(name, fingerprint)
+    packages = found.packages()
+    told = {
+        "plugin": name,
+        "plan": found.folder.name,
+        "python": source.library.python,
+        "packages": packages,
+        "bytes": _bytes(packages),
+        "hosts": list(source.reach),
+        "sends_by": source.library.sends_by,
+    }
+    if found.installed:
+        next_step = {"next_action": "PLUGIN_RECORD", "next": f"`plugin record {name}`"}
+        return {"status": "LIBRARY_INSTALLED", **told, **next_step}
+    return {
+        "status": "LIBRARY_PLANNED",
+        **told,
+        "question": library_question(name, source, packages),
+        "next_action": "ASK_THE_PERSON_THEN_PLUGIN_LIBRARY",
+        "next": (
+            f"ask the person that question as it stands; on a yes, `plugin library {name} "
+            f"--confirm {found.folder.name}` with their words in --person-said and the question "
+            "in --asked; on a no, install nothing"
+        ),
+    }
+
+
+_NO_SIZE = {
+    "en": ("about {size} MB from PyPI", "whose size their index does not say"),
+    "zh-CN": ("从 PyPI 下载约 {size} MB", "所用的软件源没有说明大小"),
+}
+
+
+def _bytes(packages: list[dict[str, Any]]) -> int | None:
+    """What is fetched for them all; None where one's index does not say."""
+    sizes = [one["bytes"] for one in packages]
+    return None if None in sizes else sum(sizes)
+
+
+def library_question(
+    name: str, source: DataSource, packages: list[dict[str, Any]]
+) -> dict[str, str]:
+    """What the person is asked before a library is installed: what it is, how much, where it may
+    go, and where that does not hold it."""
+    assert source.library is not None
+    entries = runtime_json("config/registries/messages.json")["entries"]
+    words = {**entries["plugin_library.question"]["words"]}
+    if source.library.sends_by == "native":
+        native = entries["plugin_library.native"]["words"]
+        words = {language: said + native[language] for language, said in words.items()}
+    if (size := _bytes(packages)) is None:
+        words = {
+            language: words[language].replace(told, unsaid)
+            for language, (told, unsaid) in _NO_SIZE.items()
+        }
+    values = {
+        "name": name,
+        "declared": ", ".join(one.replace("==", " ") for one in source.library.packages),
+        "count": len(packages),
+        "size": math.ceil((size or 0) / 1e6),
+        "python": source.library.python,
+        "hosts": ", ".join(source.reach),
+    }
+    return {language: said.format(**values) for language, said in words.items()}
+
+
+def _source_runs(
+    folder: Path, verified: VerifiedPlugin, sample: Mapping[str, Any]
+) -> tuple[Iterator[str], Mapping[str, str]]:
+    """A data source's checks, each run answered from its recording, and what they may leave
+    unproved."""
+    from alphalattice.control.task_control import source_authoring  # lazy: a source's checks
+    from alphalattice.control.task_control.plugin_staging import (  # lazy: as above
+        StagingRefused,
+    )
+
+    try:
+        answers = source_authoring.recorded(folder.parents[1], verified)
+    except StagingRefused as error:
+        raise _guard_fault(error, verified) from error
+    replay = source_authoring.replayed(verified, answers)
+    first: list[source_authoring.Brought] = []
+
+    def run(_: VerifiedPlugin, params: Mapping[str, Any], cancel: bool) -> Run:
+        if cancel:
+            return Run(None, 0, cancel_seconds(lambda _, started: replay(params, started), None))
+        brought = replay(params, None)
+        first.append(brought)
+        ran = brought.guarded
+        peak = max(ran.receipt.peak_bytes, ran.lifetime_peak_bytes or 0)
+        return Run(brought.staged, peak, lease_proved=ran.lease_proved)
+
+    def own(_: Run, __: Callable[..., Run], params: Mapping[str, Any]) -> Iterator[str]:
+        try:
+            yield from source_authoring.checks(verified, params, answers, first[0])
+        except source_authoring.Unsound as error:
+            raise _Fault(error.check, error.code, error.what, error.change) from error
+        except StagingRefused as error:
+            raise _guard_fault(error, verified) from error
+
+    source = verified.source
+    assert source is not None
+    split = source.serves == "prices" and source.actions != "none"
+    named = {**UNPROVED, **(source_authoring.UNPROVED if split else {})}
+    return _runs(folder, verified, sample, run, own), named
 
 
 def _verified(workspace: Path, name: str) -> VerifiedPlugin:
@@ -416,10 +702,23 @@ def _verified(workspace: Path, name: str) -> VerifiedPlugin:
             "schema",
             "plugin_verify.manifest_invalid",
             f"plugins/{name}/plugin.json is not a plugin's manifest ({error.code})",
-            "give plugin.json effect_mode, lease, input_schema, output_schema, an entry "
+            _manifest_fault(error)
+            or "give plugin.json effect_mode, lease, input_schema, output_schema, an entry "
             '"<module>:run" and files listing that module, each file inside its folder; '
             "`plugin new` writes one",
         ) from error
+
+
+def _manifest_fault(error: PluginRefused) -> str | None:
+    """What to correct in a data source's declaration: each line that is not as its kind has it."""
+    cause = error.__cause__
+    if not isinstance(cause, ValidationError) or cause.title != "_DataManifest":
+        return None
+    lines = [
+        f"{'.'.join(str(step) for step in one['loc'])}: {one['msg']}"
+        for one in cause.errors(include_input=False, include_url=False)[:6]
+    ]
+    return "correct in plugin.json: " + "; ".join(lines)
 
 
 def _confined(root: Path, relative: Path, code: str) -> Path:
@@ -461,9 +760,14 @@ def _check_input(verified: VerifiedPlugin, sample: Mapping[str, Any]) -> None:
 
 
 def _runs(
-    folder: Path, verified: VerifiedPlugin, sample: Mapping[str, Any], run: Runner
+    folder: Path,
+    verified: VerifiedPlugin,
+    sample: Mapping[str, Any],
+    run: Runner,
+    own: Callable[[Run, Callable[..., Run], Mapping[str, Any]], Iterator[str]],
 ) -> Iterator[str]:
-    """Yield each check's name as it passes; raise the first fault."""
+    """Yield each check's name as it passes, those of every plugin and then its kind's `own`;
+    raise the first fault."""
     from alphalattice.control.task_control.plugin_child import (  # lazy: verify only
         lease_memory_refused,
     )
@@ -476,7 +780,7 @@ def _runs(
         try:
             answer = run(verified, params, cancel)
         except StagingRefused as error:
-            raise _guard_fault(error) from error
+            raise _guard_fault(error, verified) from error
         changed = sorted({path for path, _, _ in _tree(folder) ^ before})
         if changed:
             raise _Fault(
@@ -521,6 +825,11 @@ def _runs(
             "outlives run()",
         )
     yield "cancel"
+    yield from own(first, once, sample)
+
+
+def _look_ahead(first: Run, once: Callable[..., Run], sample: Mapping[str, Any]) -> Iterator[str]:
+    """A factor's own check: a session's value is the same without the sessions after it."""
     cut = _cut(sample)
     whole = _answered(first.answer, sample)
     if changed := _looked_ahead(whole, _answered(once(cut).answer, cut)):
@@ -536,7 +845,20 @@ def _runs(
     yield "look_ahead"
 
 
-def _guard_fault(error: StagingRefused) -> _Fault:
+def _guard_fault(error: StagingRefused, verified: VerifiedPlugin | None = None) -> _Fault:
+    if verified is not None and verified.source is not None:
+        from alphalattice.control.task_control.source_rows import (  # lazy: its words
+            SAID,
+        )
+
+        fault = _guard_fault(error)
+        known = SOURCE_NEXT.get(error.code)
+        if known is not None:
+            what = error.next_step.removesuffix(f"; {known}")
+            return _Fault("rows", error.code, what, known)
+        fault.change = SAID.get(error.code, fault.change.replace("run()", "fetch()"))
+        fault.what = fault.what.replace("run()", "fetch()")
+        return fault
     if error.refusals:
         detail = error.refusals[0].get("detail", "")
     else:  # a child's own error carries its detail before its next step
@@ -651,7 +973,7 @@ def guarded_run(verified: VerifiedPlugin, params: Mapping[str, Any], cancel: boo
         return Run(None, 0, cancel_seconds(plugin, context))
 
 
-def cancel_seconds(plugin: Callable[..., object], context: ExecutionContext) -> float | None:
+def cancel_seconds(plugin: Callable[..., object], context: ExecutionContext | None) -> float | None:
     """Seconds from a cancel sent at `plugin`'s started signal (GuardedPlugin's, once its guarded
     child is running) until the stopped run settles, its tree gone; None when no cancel was sent
     at that signal, so a stop during the launch bootstrap is never credited."""
@@ -689,5 +1011,6 @@ __all__ = [
     "cancel_seconds",
     "guarded_run",
     "new_plugin",
+    "record_plugin",
     "verify_plugin",
 ]

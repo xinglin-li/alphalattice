@@ -199,6 +199,19 @@ def files_of(log: HostLog, workspace: str, trial: str) -> tuple[str | None, str 
     return (found[0][0], found[0][1]) if found else (None, None)
 
 
+def parent_result(log: HostLog, workspace: str, trial: str) -> TryResult | None:
+    """What the exact try this version started from came to, in this workspace."""
+    with log.reading() as con:
+        parent = con.execute(
+            "SELECT p.trial_id FROM trial t JOIN selection s ON s.selection_id = t.selection_id"
+            " JOIN trial p ON p.trial_id = json_extract(t.context, '$.parent')"
+            " JOIN selection ps ON ps.selection_id = p.selection_id"
+            " WHERE t.trial_id = ? AND s.workspace_id = ? AND ps.workspace_id = s.workspace_id",
+            (trial, workspace),
+        ).fetchone()
+        return None if parent is None else try_result(con, parent[0])
+
+
 def as_known(row: Mapping[str, Any], begun: Sequence[int], until: int) -> ResearchTry:
     """A try as it stood at the event `until`, before its result is read. `begun` holds where each
     file of the store first started, in order."""
@@ -223,6 +236,7 @@ __all__ = [
     "as_known",
     "files_of",
     "goals_of",
+    "parent_result",
     "research",
     "researched",
 ]

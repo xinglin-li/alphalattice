@@ -21,6 +21,7 @@ RECOVERY_HEADROOM_BYTES = 1_610_612_736
 
 MANAGED_ROOTS = (
     ("market-data.duckdb", "WORKING_DATABASE"),
+    ("asked-names.duckdb", "WORKING_DATABASE"),
     ("research-inputs", "IMMUTABLE_INPUTS"),
     ("artifacts", "ARTIFACTS"),
     ("research-experiments", "RESEARCH_EXPERIMENTS"),

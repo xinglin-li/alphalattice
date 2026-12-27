@@ -79,6 +79,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
+from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.published_day import PublishedDay
@@ -910,6 +911,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             raise LocalApplicationError(
                 f"local_application.strategy_package_not_installed:{strategy_package_id}"
             )
+        resolved_input("strategy_package_id", strategy_package_id, package.strategy_id)
         return package
 
     def _package_controls(

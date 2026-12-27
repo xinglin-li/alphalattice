@@ -35,7 +35,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
-from alphalattice.interface.local_application import answer_heads, cli_invocation
+from alphalattice.interface.local_application import answer_heads, cli_contract, cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_HEADER,
     AGENT_VENDOR_HEADER,
@@ -59,6 +59,8 @@ from alphalattice.interface.local_application.cli_contract import (
     WAIT_EXITS,
     WORKBENCH_LINK_PATH,
     WORKBENCH_OFFER,
+    WORKBENCH_OPEN_PATH,
+    WORKBENCH_SHOW_PATH,
     WORKSPACE_FROM,
     WORKSPACE_HEADER,
     WORKSPACE_PURPOSE_HEADER,
@@ -81,8 +83,11 @@ from alphalattice.interface.local_application.cli_contract import (
     offered_requests,
     outcome_of,
     output_retry,
+    printed_json,
+    printed_size,
     reads_stdin,
     refused,
+    replace_line_option,
     shell,
     task_state,
     wait_event,
@@ -117,6 +122,7 @@ from alphalattice.interface.local_application.review_evidence import (
     review_prepared,
     select_preparation,
 )
+from alphalattice.interface.local_application.shown_pages import told_pages
 from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS as DEFAULT_HTTP_WAIT_SECONDS,
 )
@@ -384,6 +390,17 @@ class LocalResearchClient:
         """Read the serving Host's fresh Workbench offer."""
         return self._exchange(WORKBENCH_LINK_PATH, {})[0]
 
+    def workbench_show(self) -> dict[str, Any]:
+        """What the person has open in the Workbench, in words and by id. Nothing keeps it."""
+        body = self._exchange(WORKBENCH_SHOW_PATH, {})[0]
+        return body if refused(body) else told_pages(body, _entry_of(self))
+
+    def workbench_open(self, record: str, company: str | None = None) -> dict[str, Any]:
+        """Ask the page the person touched last to show a record, and say what the page did."""
+        body = self._exchange(WORKBENCH_OPEN_PATH, {"record": record, "company": company})[0]
+        words = worded("workbench.shown." + str(body.get("status", "")).lower())
+        return body if refused(body) else {**body, "detail": (words or "").format(**body)}
+
     def bind_native_session(self, project: Path, *, usage: str = "read") -> dict[str, Any]:
         """Ask this workspace's Host to write its exact configured project's binding."""
         return self._exchange(
@@ -475,8 +492,11 @@ class LocalResearchClient:
             "GOAL_OPEN",
             "ROAD_RUN",
             "AGENT_BUNDLE_PREPARE",
+            "DATA_FETCH",
+            "DATA_TAKE",
+            *FIGURES,
         }:
-            from alphalattice.interface.local_application.plain_agents import (  # lazy: a review
+            from alphalattice.interface.local_application.plain_agents import (  # lazy: a few
                 session_reads_only,
             )
 
@@ -2189,6 +2209,7 @@ def _headed(
         asked_already=(allowance := _PRINT.get()) is not None and allowance.asked,
         template={"first_use": template} if template else None,
         sizes=sizes,
+        measure=_size,
     )
     if getattr(args, "view", None) != "summary":
         shown = short_references(shown)
@@ -2222,8 +2243,8 @@ _FULL_RESPONSE = (
 
 
 def _size(value: Any) -> int:
-    """The bytes ``value`` prints as in the CLI's JSON (ASCII escapes, default separators)."""
-    return len(json.dumps(value, default=_json_value))
+    """The bytes the CLI prints for this value, before the line ending."""
+    return printed_size(value, default=_json_value)
 
 
 COMPACT_NEXT_BYTES = COMPACT_ANSWER_BYTES // 4
@@ -2405,6 +2426,11 @@ _IMPORTANT: Final = frozenset(
         "limitations",
         "limits",
         "claim_limit",
+        "checks",
+        "deceives",
+        "lacks",
+        "looks",
+        "warnings",
         "coverage",
         "required_actions",
         "missing",
@@ -2746,8 +2772,14 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
         else {}
     )
     if isinstance(body, dict) and not section:
-        payload, marks = step_payload(body, budget - spent)
-        table, left = _table(body, budget - spent - _size(payload) - _size(marks))
+        # Preserve the tool owner's compact signals before drawing its larger evidence.
+        signals = {key: body[key] for key in ("warnings", "checks") if key in body}
+        available = budget - spent
+        if signals and (size := _size(signals)) <= budget // 4:
+            kept.update(signals)
+            available -= size
+        payload, marks = step_payload(body, available)
+        table, left = _table(body, available - _size(payload) - _size(marks))
         kept.update(payload | table)
         omissions.extend(mark for mark in (*marks, *left) if mark not in omissions)
         spent += _size(marks) + _size(left)
@@ -3855,6 +3887,35 @@ def _rerun(
     elif save_answer:
         line += ["--output", str(cli_invocation.unused_answer())]
     return join([*prefix, *line], shell(), native=args.command == "first-use")
+
+
+def _first_use_resume(
+    client: LocalResearchClient,
+    args: argparse.Namespace,
+    *,
+    package: str | None = None,
+    save_answer: bool = False,
+) -> str:
+    """Keep the caller's line, advancing its package or output only when needed."""
+    output = getattr(args, "output", None)
+    if package is None and not (output or save_answer) and (line := LINE_AGAIN.get()()):
+        return line
+    if replay := getattr(args, "replay_line", None):
+        words = list(replay)
+        if goal := getattr(client, "goal", None):
+            replace_line_option(words, "--goal", goal, add_missing=True)
+        if package is not None:
+            replace_line_option(words, "--package", package, add_missing=True)
+        if output or save_answer:
+            path = _next_output(output) if output else cli_invocation.unused_answer()
+            replace_line_option(words, "--output", str(path), add_missing=True)
+        return join([*cli_contract.command_prefix(), *words], shell(), native=True)
+    continuation = {"strategy_package_id": package} if package is not None else None
+    prefix = _entry_of(client)
+    timeout = getattr(args, "request_timeout", DEFAULT_HTTP_WAIT_SECONDS)
+    if timeout != DEFAULT_HTTP_WAIT_SECONDS:
+        prefix = (*prefix, "--request-timeout", str(timeout))
+    return _rerun(prefix, args, continuation=continuation, save_answer=save_answer)
 
 
 def _next_output(output: str | Path) -> Path:
@@ -4974,7 +5035,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if not _at_wait_cap(answer) or outcome_of(answer) != "PENDING":
             return answer
         package = (answer.get(chain.name) or {}).get("strategy_package_id")
-        continuation = {"strategy_package_id": package} if package is not None else {}
         if chain.ended_to_ask:
             answer["detail"] = first_use_ask(FIRST_USE_ON_HOME_NOW, vendor)
             if asks["ask_now"]:  # one step at a time: an agent told to do both did one of them
@@ -4982,8 +5042,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     "next_action": "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION",
                     "detail": first_use_ask(FIRST_USE_ASK_FIRST, vendor),
                 }
-        answer["first_use"]["continuation"] = _rerun(
-            _entry_of(chain.client), args, continuation=continuation, save_answer=True
+        answer["first_use"]["continuation"] = _first_use_resume(
+            chain.client, args, package=package, save_answer=True
         )
         return answer
 
@@ -6097,16 +6157,20 @@ AGENT_STEPS: Final[dict[str, AgentStep]] = {
 
 
 def reclaim_storage(
-    client: LocalResearchClient, confirmation: tuple[str, str, str] | None
+    client: LocalResearchClient,
+    confirmation: tuple[str, str, str] | None,
+    source: str | None = None,
 ) -> dict[str, Any]:
-    """Present the Host's exact plan, then each missing workspace's own, and relay consent only for
-    the request each one offered."""
+    """Present the Host's exact plan, or the one that forgets `source`, then each missing
+    workspace's own, and relay consent only for the request each one offered."""
     from alphalattice.interface.local_application.portfolio_research import (  # lazy: consent
         decision_hash,
     )
 
+    asked_for = {} if source is None else {"source_name": source}
+
     def confirm(plan_hash: str, question: str, words: str) -> dict[str, Any]:
-        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
+        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash, **asked_for}
         return client.request(
             {
                 **offer,
@@ -6126,7 +6190,7 @@ def reclaim_storage(
     def ask(offered: dict[str, Any]) -> dict[str, Any] | None:
         """One offered plan, asked in the terminal; None when it offers no exact confirmation."""
         plan_hash, question = offered.get("plan_hash"), offered.get("ask_now")
-        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
+        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash, **asked_for}
         if offered_requests(offered).get("confirm") != offer or not isinstance(question, str):
             return None
         stderr = cli_invocation.stream(error=True)
@@ -6143,7 +6207,7 @@ def reclaim_storage(
             return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
         return confirm(str(plan_hash), question, words)
 
-    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN"})
+    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN", **asked_for})
     missing, status = plan.get("missing_workspaces") or [], plan.get("status")
     # Nothing to delete, so nothing to ask.
     clean = {"status": status, "plan_hash": plan.get("plan_hash"), "deleted_paths": 0}
@@ -6172,6 +6236,7 @@ _RECLAIM_FIELDS: Final = (
     *("plan_hash", "targets", "relinks", "reclaimable_bytes", "retained_bytes"),
     *("workspace_id", "name", "missing_since", "last_folder"),
     *("results", "results_bytes", "backup_bytes"),
+    *("source", "files", "backups"),
 )
 """What the terminal shows of a plan before its question."""
 
@@ -6289,7 +6354,7 @@ def run(
         first_use, asked = args.command == "first-use", document.get("operation")
         detail = None
         if first_use and _host_may_hold_work(recovery, sent_work):
-            next_command = _rerun(_entry_of(client), args)
+            next_command = _first_use_resume(client, args)
             prior = body.get("detail") or client_refusal(str(recovery)).detail
             detail = f"{worded(prior)} {worded('local_client.first_use_resume_safe')}"
         elif recovery == "goal.directions_first":  # nothing ran, and the caller's own line does now
@@ -6300,7 +6365,9 @@ def run(
             and not templates
         ):  # the same line goes on once the file is let go; a read would only read the stop again
             prefix = _entry_of(client)
-            next_command = _rerun(prefix, args) if first_use else command(document, prefix=prefix)
+            next_command = (
+                _first_use_resume(client, args) if first_use else command(document, prefix=prefix)
+            )
         repair = body.get("next_templates")  # the owner's own whole request, sent as printed
         repair = repair if isinstance(repair, dict) else {}
         told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body
@@ -6387,7 +6454,7 @@ def run(
                 cut = compact_display(selected["value"], budget=room, section=selected["section"])
                 answer.update({**cut, "data": {**selected, "value": cut["data"]}})
         messages = (
-            answer_heads.addressed(body)
+            answer_heads.addressed(body, measure=_size)
             if head is not None and args.command == "committee-wait"
             else None
         )
@@ -6414,7 +6481,7 @@ def run(
             answer = by_server(answer, first_use=args.command == "first-use")
         if head is not None:
             held = answer["data"] if isinstance(answer.get("data"), Mapping) else {}
-            sizes = answer_heads.weigh(held, head)  # once, for both layouts below
+            sizes = answer_heads.weigh(held, head, measure=_size)  # once for both layouts
             shown = _headed(answer, head, args, messages, sizes)
             if (
                 head.kept_by
@@ -6431,7 +6498,7 @@ def run(
                 saved_output[0] = path
                 answer.update(output_fields(path))
                 shown = _headed(answer, head, args, messages, sizes)
-            print(json.dumps(shown, default=_json_value))
+            print(printed_json(shown, default=_json_value))
             return EXIT_CODES[answer["outcome"]]
         shown = display_answer(
             (short_references if compact else _same)(answer), default=_json_value
@@ -6452,7 +6519,7 @@ def run(
             saved_output[0] = path
             answer.update(output_fields(path))
             shown = display_answer(answer, default=_json_value)
-        print(json.dumps(_within_print(shown, args), default=_json_value))
+        print(printed_json(_within_print(shown, args), default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
     sent_work = _SentWork()
@@ -6505,7 +6572,7 @@ def run(
         if args.command == "activity-wait":
             body = _wait(client, args)
         elif args.command == "storage-reclaim":
-            body = reclaim_storage(client, args.storage_reclaim_confirmation)
+            body = reclaim_storage(client, args.storage_reclaim_confirmation, args.source_name)
         elif args.command == "tryout":
             body = _tryout(client, args)
         elif args.command in AGENT_STEPS:
@@ -6668,11 +6735,17 @@ def run(
             )
         if code == ROAD_WAIT_EXPIRED and client is not None:
             prefix = _entry_of(client)
-            continuation = (
-                _rerun(prefix, args, save_answer=args.command == "first-use")
-                if args.command in AGENT_STEPS
-                else command(document, prefix=prefix)
-            )
+            if args.command == "first-use":
+                # The server's next call returns the whole answer itself.
+                continuation = (
+                    _first_use_resume(client, args, save_answer=True)
+                    if LEAD_STEP.get() is None
+                    else None
+                )
+            elif args.command in AGENT_STEPS:
+                continuation = _rerun(prefix, args)
+            else:
+                continuation = command(document, prefix=prefix)
             body = {
                 "status": "MAX_WAIT_REACHED",
                 "failure_code": code,
@@ -6696,7 +6769,11 @@ def run(
                 else cast(dict[str, Any], transport["next_requests"]["read"])
             )
             transport["next_command"] = (
-                _rerun(prefix, args) if flow else command(read, prefix=prefix)
+                _first_use_resume(client, args)
+                if args.command == "first-use"
+                else _rerun(prefix, args)
+                if flow
+                else command(read, prefix=prefix)
             )
             if flow or (again and operation not in READ_OPERATIONS):
                 transport["next_requests"] = {"retry" if again else "read": read}
@@ -6713,9 +6790,9 @@ def run(
             _host_may_hold_work(code, sent_work)
             and client is not None
             and args.command == "first-use"
-            and "next_requests" in transport
+            and "read" in transport.get("next_requests", {})
         ):
-            transport["next_command"] = _rerun(_entry_of(client), args)
+            transport["next_command"] = _first_use_resume(client, args)
             refusal = refusal._replace(
                 detail=f"{refusal.detail} {worded('local_client.first_use_resume_safe')}"
             )

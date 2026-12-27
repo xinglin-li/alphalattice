@@ -20,6 +20,7 @@ from setuptools.command.egg_info import egg_info
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
+from scripts.release.method_guides import check_guides  # noqa: E402
 from scripts.release.wheel_build import (  # noqa: E402
     MANIFEST,
     RELEASE_DESCRIPTION,
@@ -95,6 +96,7 @@ class BuildPy(build_py):
         if not self.editable_mode:
             from scripts.build_local_web_ui import render_outputs, stale_outputs
 
+            check_guides(ROOT)
             if stale := stale_outputs(render_outputs()):
                 raise ValueError(
                     f"install_smoke.assets_stale: local_web.assets_stale: {', '.join(stale)}. "

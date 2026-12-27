@@ -1658,6 +1658,29 @@
     }
    }
   },
+  "component.glyphs": {
+   "about": "The hue of a glyph by what the thing is for, on the Plugins page: each is the hue a kind of work has already, and none is green, since green is what rose. Its paler tones are the shared opacities.",
+   "tokens": {
+    "glyph-look": {
+     "base": "var(--work-research)",
+     "about": "looking at data"
+    },
+    "glyph-study": {
+     "base": "var(--work-backtest)",
+     "about": "a test, a factor and what filings are read for"
+    },
+    "glyph-strategy": {
+     "base": "var(--work-factor)"
+    },
+    "glyph-lesson": {
+     "base": "var(--work-model)",
+     "about": "what was learned, and risk"
+    },
+    "glyph-model": {
+     "base": "var(--try-4)"
+    }
+   }
+  },
   "component.kinds": {
    "about": "The ground and the ink of a chip that says what kind a thing is: six, in both themes. None is a state's colour, and there is no green, since green is what rose. NOTICE names its source.",
    "tokens": {

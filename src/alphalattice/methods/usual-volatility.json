@@ -1,0 +1,88 @@
+{
+ "id": "usual-volatility",
+ "version": 1,
+ "name": {
+  "en": "This month beside its earlier months",
+  "zh": "近月波动的历史分位"
+ },
+ "question": {
+  "en": "Is it wilder than usual?",
+  "zh": "最近的波动比平时大吗？"
+ },
+ "asks": {
+  "en": [
+   "wilder than usual",
+   "volatility percentile",
+   "unusual volatility"
+  ],
+  "zh": [
+   "波动比平时大吗",
+   "波动率分位",
+   "异常波动"
+  ]
+ },
+ "gives": {
+  "en": "Whether it swings more now than it used to.",
+  "zh": "近期波动是否高于平时。"
+ },
+ "how": {
+  "en": "The volatility of the last {month} sessions beside that of each earlier whole block of {month}, none sharing a day: the middle of those, the quarter points, the ratio, and its place among them where enough lie on each side.",
+  "zh": "将最近 {month} 个交易日的波动率与此前各个互不重叠的 {month} 日区块比较，给出中位数、四分位数及比值；两侧区块足够时，另给出分位。"
+ },
+ "numbers": {
+  "month": "alphalattice.tools.look.work:MONTH",
+  "blocks": "alphalattice.tools.look.work:MONTHS"
+ },
+ "ours": {
+  "en": "Set beside its own past, block by block.",
+  "zh": "与自身历史逐区块比较。"
+ },
+ "library": [
+  "scipy.stats.percentileofscore"
+ ],
+ "why": {
+  "en": "What is wild for one share is quiet for another.",
+  "zh": "同样的波动，对不同股票含义不同。"
+ },
+ "aside": {
+  "en": "Overlapping months, which count each day many times.",
+  "zh": "重叠窗口：同一交易日被反复计入。"
+ },
+ "assumes": {
+  "en": "Its earlier months are a fair measure of it.",
+  "zh": "此前各月能代表其常态。"
+ },
+ "fails": {
+  "when": {
+   "en": "A company that has changed, or a short history.",
+   "zh": "公司业务已发生变化，或历史较短。"
+  },
+  "seen": {
+   "en": "The number of blocks stands beside it.",
+   "zh": "旁列区块数量。"
+  },
+  "then": {
+   "en": "Compare it with its Sector.",
+   "zh": "与所属行业对比。"
+  }
+ },
+ "needs": {
+  "en": "{blocks} earlier blocks with a price on every session.",
+  "zh": "此前至少 {blocks} 个价格完整的区块。"
+ },
+ "parts": [
+  "annualized-volatility"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "Earlier blocks that do not overlap, in the exchange's order.",
+    "zh": "核对区块互不重叠且按交易日顺序排列。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_latest_swing_uses_earlier_nonoverlapping_windows_in_exchange_order"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_relative_volatility"
+ ]
+}

@@ -1,4 +1,76 @@
 {
+ "asked_names.companies_invalid": {
+  "detail": "Name one to 20 companies, each by its symbol, or by its name in at most 100 characters.",
+  "next_action": "NAME_1_TO_20_COMPANIES"
+ },
+ "asked_names.in_no_list": {
+  "detail": "No index list here holds this company, so its Sector, its place among others and its filings are not kept here: its prices alone are.",
+  "next_action": "SAY_WHAT_IS_NOT_KNOWN_OF_IT"
+ },
+ "asked_names.list_lacks": {
+  "detail": "An index list here has taken this company in and has no price of its own for it yet. Until the list's daily update brings one, the prices fetched for it here are the ones a question reads.",
+  "next_action": "UPDATE_THE_LIST"
+ },
+ "asked_names.lookup_busy": {
+  "detail": "Whether a company here had this symbol before could not be read just now, so nothing was asked of Yahoo. Ask again in a minute.",
+  "next_action": "ASK_AGAIN_IN_A_MINUTE"
+ },
+ "asked_names.network_not_allowed": {
+  "detail": "The prices of a company in no list come from Yahoo over the network, which this workspace does not allow; a person allows it (`network set`), then ask again.",
+  "next_action": "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
+ },
+ "asked_names.not_a_company": {
+  "detail": "This is a word of our own for a strategy, its book or an industry, and none of them has a price to fetch. `analyze look` tells how one has done; to bring prices, name a company or a fund by its symbol.",
+  "next_action": "NAME_A_COMPANY_BY_ITS_SYMBOL"
+ },
+ "asked_names.no_prices": {
+  "detail": "Yahoo has no daily prices under this symbol. Check it; the same symbol is asked for again only after the next session closes.",
+  "next_action": "CHECK_THE_SYMBOL"
+ },
+ "asked_names.no_such_company": {
+  "detail": "No company here goes by this name, now or before: names are known here once the workspace has the SEC's file of companies. Give its symbol, which always finds it.",
+  "next_action": "GIVE_THE_SYMBOL"
+ },
+ "asked_names.prices_unusable": {
+  "detail": "What Yahoo gives of this company did not pass the checks every list's prices pass, so none of it was kept; it is asked for again after the next session closes.",
+  "next_action": "ASK_AFTER_THE_NEXT_CLOSE"
+ },
+ "asked_names.session_reads_only": {
+  "detail": "Who asks here may only read, or is a program that nobody attends, and a fetch keeps what it brings: give the person the command in `command` to run in their own terminal, then ask your question again.",
+  "next_action": "GIVE_THE_PERSON_THE_COMMAND"
+ },
+ "asked_names.several_fit": {
+  "detail": "More than one company or share class fits this name, so none was taken. Ask again with the symbol of the one that is meant.",
+  "next_action": "ASK_WITH_ONE_SYMBOL"
+ },
+ "asked_names.too_many_to_fetch": {
+  "detail": "More than 20 of the companies named have no prices here yet, so none was sent for. Name 20 of them at a time.",
+  "next_action": "NAME_20_AT_A_TIME"
+ },
+ "asked_names.source_busy": {
+  "detail": "Yahoo is busy or did not answer. Nothing half read was kept; ask again in five minutes.",
+  "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+ },
+ "asked_names.source_lacks_history": {
+  "detail": "This workspace takes its prices from files of its own, which bring no other company's: add the company's file beside the others and prepare the workspace again.",
+  "next_action": "ADD_THE_COMPANYS_PRICE_FILE"
+ },
+ "company_reports.not_a_filer": {
+  "detail": "No company in the SEC's file goes by this symbol: a fund, or a share the file does not list. It has no reported figures here.",
+  "next_action": "USE_THE_PRICES_ALONE"
+ },
+ "company_reports.not_reached": {
+  "detail": "There was no time left in this call to read this company's reports. Ask for the same companies again: what has come in is kept, and it goes on from there.",
+  "next_action": "ASK_THE_SAME_COMPANIES_AGAIN"
+ },
+ "company_reports.sec_did_not_answer": {
+  "detail": "The SEC did not answer for this company. What came in before is kept: ask again in a few minutes.",
+  "next_action": "ASK_AGAIN_IN_A_FEW_MINUTES"
+ },
+ "company_reports.unreadable": {
+  "detail": "What the SEC gave of this company is not in the form read here, or its names are of two companies already. None of its figures was kept.",
+  "next_action": "ASK_WITHOUT_ITS_FIGURES"
+ },
  "observation.question_open": {
   "message_id": "observation.question_open",
   "detail": "observation.question_open",
@@ -74,12 +146,14 @@
  "upgrade.acknowledged": {"detail": "This upgrade plan is already acknowledged and running. Read its progress on /api/upgrade.", "next_action": "READ_THE_UPGRADE_PLAN"},
  "upgrade.plan_changed": {"detail": "The upgrade plan named is not the one shown now. Read /api/upgrade again and acknowledge the plan it shows.", "next_action": "READ_THE_UPGRADE_PLAN"},
  "upgrade.backup_space": {"detail": "Writing this upgrade's backups would leave less free space than the floor, so nothing was written. Free space where the plan names, then start the Host again.", "next_action": "FREE_SPACE_AND_START_AGAIN"},
+ "workbench.record_unknown": {"detail": "This workspace has no record of that ID or name with a page of its own, or the strategy does not hold that company. Read the list for what there is.", "next_action": "READ_THE_RECORD"},
  "workspace_database.runtime_extension_refused": {"detail": "Workspace connections use the installed data dependencies. Runtime extension installation and loading through a workspace connection are unavailable.", "next_action": "RESTORE_LOCKED_DATA_DEPENDENCIES"},
  "data_layer.extension_unavailable": {"detail": "An installed data extension could not load. Reinstall the product the way it was installed, then retry.", "next_action": "RESTORE_LOCKED_DATA_DEPENDENCIES"},
  "data_layer.file_entry_invalid": {"detail": "The strategy file's entry is not in its form, so nothing was written and the file was not judged. The answer names the field at fault.", "message_id": "data_layer.file_entry_invalid", "next_action": "CORRECT_THE_NAMED_FIELD_AND_SEND_IT_AGAIN"},
  "data_layer.file_change_repeated": {"detail": "Another version of this research already says this change, so nothing was written and the file was not judged. Say the one thing this file changes, with its new and its old value.", "message_id": "data_layer.file_change_repeated", "next_action": "SAY_THE_ONE_THING_THIS_FILE_CHANGES"},
  "data_layer.file_ledger_closed": {"detail": "The Host's research history is not open, so this strategy file could not be entered and was not judged.", "message_id": "data_layer.file_ledger_closed", "next_action": "RESTORE_THE_HOST_HISTORY"},
  "data_layer.file_try_not_open": {"detail": "This run has no open entry for these bytes in this workspace, so no day was judged. Judge the file again: the same command enters it or goes on with its try.", "message_id": "data_layer.file_try_not_open", "next_action": "JUDGE_THE_FILE_AGAIN"},
+ "data_layer.array_collected": {"detail": "A stored array this work names ({subject}) was let go to keep the disk small. It is neither missing nor changed: its recipe, its axes and its hashes stand in the record that names it. Run the same work again to make it, or read it from a backup taken before that day (`alphalattice backup list`). `alphalattice storage show` counts what is kept and what was let go.", "next_action": "RUN_THE_SAME_WORK_AGAIN"},
  "data_layer.history_unavailable": {"detail": "The Host's history is unavailable, so this Portfolio result cannot be published. Restore the Host history and try again.", "next_action": "RESTORE_THE_HOST_HISTORY"},
  "experience.trial_unknown": {"detail": "That trial is not in the Host's history.", "next_action": "NAME_A_TRIAL_FROM_AN_EXPERIENCE_READ"},
  "experience.class_width_unknown": {"detail": "A class's width is recipe, method_version or method.", "next_action": "NAME_THE_CLASS_WIDTH"},
@@ -97,6 +171,7 @@
  "experience.sql_invalid": {"detail": "One SELECT of 1 to 8,192 characters is read.", "next_action": "GIVE_ONE_SELECT"},
  "experience.sql_names_a_path": {"detail": "The answer held a path of this machine, which is never given.", "next_action": "SELECT_THE_HISTORY_NOT_THE_MACHINE"},
  "experience.sql_off_the_surface": {"detail": "The statement reads something `data show` does not list.", "next_action": "SELECT_FROM_A_LISTED_VIEW"},
+ "experience.no_market": {"detail": "The market has nothing to read yet.", "next_action": "PREPARE_THE_DATA"},
  "experience.sql_refused": {"detail": "The statement was not answered.", "next_action": "CORRECT_THE_STATEMENT"},
  "experience.sql_too_long": {"detail": "The question ran out of time.", "next_action": "ASK_A_SMALLER_QUESTION"},
  "experience.sql_too_large": {"detail": "The question ran out of memory.", "next_action": "ASK_A_SMALLER_QUESTION"},
@@ -138,6 +213,10 @@
  "strategy_judge.years_not_in_yet": {"detail": "The prices of the earlier years are still being read, so nothing can be judged on them yet.", "next_action": "WAIT_FOR_THE_PREPARATION"},
  "strategy_judge.too_few_prices": {"detail": "Too many of the list's companies have no price in one of its years, so it is not judged.", "next_action": "JUDGE_THE_FILE_ON_ANOTHER_LIST"},
  "strategy_judge.learns_without_sectors": {"detail": "A file that learns reads ranks inside sectors, and the sectors of this list's earlier days are not known.", "next_action": "WORK_FROM_FACTORS_RANKS_AND_RETURNS"},
+ "reported_figures.gave_way": {"detail": "Other work is running; the companies' reports are read on after it.", "next_action": "NONE"},
+ "reported_figures.not_permitted": {"detail": "The companies' reports need the network and your yes to SEC filings; they are read on once both stand.", "next_action": "NONE"},
+ "reported_figures.sec_did_not_answer": {"detail": "The SEC did not answer; the companies' reports are read on in a quarter of an hour.", "next_action": "NONE"},
+ "reported_figures.stopped": {"detail": "The reading of the companies' reports stopped; what was read is kept.", "next_action": "READ_THE_HOST_LOG"},
  "years_behind.gave_way": {"detail": "Other work is running; the earlier years are read on after it.", "next_action": "NONE"},
  "years_behind.not_permitted": {"detail": "The earlier years need the network, and it is not allowed now; they are read on once it is.", "next_action": "NONE"},
  "years_behind.split_not_settled": {"detail": "A company's share split is still being settled; the earlier years are read on after it.", "next_action": "NONE"},
@@ -174,7 +253,7 @@
  "strategy_days.day_invalid": {"detail": "A day of the span is not a date.", "next_action": "GIVE_DAYS_AS_YYYY_MM_DD"},
  "data_take.asked_two_ways": {"detail": "The table is asked in one way.", "next_action": "ASK_BY_ONE_SELECT_OR_BY_NAMES_OR_BY_A_LIST"},
  "data_take.history_view": {"detail": "Only the market's data is taken to a file.", "next_action": "ASK_IT_WITH_DATA_ASK"},
- "data_take.name_unknown": {"detail": "A company asked for is not here.", "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"},
+ "data_take.name_unknown": {"detail": "A company asked for is not here by this name. Give its symbol, which always finds it: names are known here once the workspace has the SEC's file of companies.", "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"},
  "data_take.list_unknown": {"detail": "The index list asked for is not here.", "next_action": "ASK_AGAIN_WITH_A_LIST_THAT_STANDS"},
  "data_take.field_unknown": {"detail": "A field asked for is not here.", "next_action": "ASK_AGAIN_WITH_A_FIELD_THAT_STANDS"},
  "data_take.field_is_a_factor": {"detail": "A field asked for is a factor.", "next_action": "WRITE_THE_FACTORS_WITH_STRATEGY_DAYS"},
@@ -754,6 +833,10 @@
   "message_id": "goal.already_open_revise_it.detail",
   "detail": "This Goal ID already has a declaration. Read the existing Goal before revising it, or open a new Goal for different work.",
   "next_action": "READ_THE_GOAL_BEFORE_REVISING_OR_OPEN_A_NEW_GOAL"
+ },
+ "goal.agent_session_required_name_the_goal_instead": {
+  "detail": "This app names no conversation the Host could bind to the goal. Name the goal in each command instead, `alphalattice --goal <goal-id> ...`: its requests are then recorded under it. `stands` says where the work is.",
+  "next_action": "NAME_THE_GOAL_IN_EACH_COMMAND"
  },
  "goal.closed_open_a_follow_up": {
   "detail": "This goal is closed; its sealed record is unchanged. Read the goal with its offered request. Where a retry is offered, send it without the global --goal selector to use the session's own goal. For an operation on the closed goal itself, use the schema to open a follow-up with `parent_goal_id`.",
@@ -1592,6 +1675,11 @@
   "detail": "The approved cleanup stopped at a file the system would not release (held by another program, or not removable); it is journalled where it stopped, and a person resumes it (`alphalattice storage confirm` on its plan) once the file is free.",
   "next_action": "ASK_A_PERSON_TO_RESUME_THE_CLEANUP"
  },
+ "storage.source_backup_unreadable": {
+  "message_id": "storage.source_backup_unreadable",
+  "detail": "storage.source_backup_unreadable",
+  "next_action": "MAKE_THE_BACKUP_READABLE_THEN_CONFIRM_AGAIN"
+ },
  "storage.cleanup_plan_stale": {
   "detail": "What the cleanup would release changed since it was planned (a reference moved, or an input went); plan the cleanup again (`alphalattice storage plan`) for a person to confirm.",
   "next_action": "PLAN_THE_CLEANUP_AGAIN"
@@ -1748,7 +1836,8 @@
   "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION"
  },
  "workspace_data_update.not_configured": {
-  "detail": "The workspace's data update has no available binding. A fresh workspace gets that binding through its first preparation. Read `preparation show` and follow its next request; if no preparation has started, use `preparation plan`, which acquires nothing. Complete the preparation through its required confirmation before planning a data update.",
+  "message_id": "workspace_data_update.not_configured",
+  "detail": "workspace_data_update.not_configured",
   "next_action": "WORKSPACE_PREPARE_READBACK"
  },
  "workspace_data_update.installed_binding_mismatch": {
@@ -2780,21 +2869,169 @@
   "detail": "None of the companies this book holds are in the strategy's risk model, so nothing in it can be weighed.",
   "next_action": "READ_THE_UPDATE"
  },
+ "table.beyond_is_of_a_list": {
+  "detail": "What is left once our factors are taken out is asked of one signal over a list of thirty names or more; this table has `names`.",
+  "next_action": "ASK_IT_OF_ONE_SIGNAL_OVER_A_LIST"
+ },
+ "table.block_unknown": {
+  "detail": "A step's `do` is `describe`, `transform`, `sort` or `test`; `asked` is none of them, and `nearest` is the closest.",
+  "next_action": "USE_A_BLOCK_IN_NEAREST"
+ },
+ "table.by_too_many": {
+  "detail": "A sort is by one signal, or two crossed; `asked` names more.",
+  "next_action": "SORT_BY_ONE_OR_TWO"
+ },
+ "table.column_stands": {
+  "detail": "The table already has a column `asked`. Give the new one another name.",
+  "next_action": "GIVE_THE_COLUMN_ANOTHER_NAME"
+ },
+ "table.column_unknown": {
+  "detail": "The table has no column `asked`; `columns` lists those it has.",
+  "next_action": "NAME_A_COLUMN_IT_HAS"
+ },
+ "table.day_unreadable": {
+  "detail": "`day` holds `asked`, which is no date. Write days as YYYY-MM-DD.",
+  "next_action": "WRITE_DAYS_AS_YYYY_MM_DD"
+ },
+ "table.driver_known_later": {
+  "detail": "`asked` was known only `sessions` sessions after its row's close, so it is an outcome and cannot be a signal. For a value that was public later, `join` it, which gives each row what was public by then.",
+  "next_action": "JOIN_IT_OR_USE_ANOTHER_SIGNAL"
+ },
+ "table.driver_unsaid": {
+  "detail": "Nothing says that `asked` was known at its row's close, so it may hold what came later and cannot be a signal. Date the rows of filings and figures by their `known_day`, in a SELECT that groups, joins and limits nothing. Make any other with `transform`, whose formulas read no later day; for a file's own column, say with `known` how many sessions after the day it was public.",
+  "next_action": "MAKE_IT_WITH_TRANSFORM"
+ },
+ "table.empty": {
+  "detail": "No row is left: nothing met the conditions, or no day of it is a trading day.",
+  "next_action": "WIDEN_THE_CONDITIONS"
+ },
+ "table.file_missing": {
+  "detail": "No file stands at `asked`. Give its full path, from the drive or the root.",
+  "next_action": "GIVE_THE_FILES_FULL_PATH"
+ },
+ "table.file_unreadable": {
+  "detail": "The file could not be read as rows: `statement_error` says where it stopped.",
+  "next_action": "REPAIR_THE_FILE_AND_ASK_AGAIN"
+ },
+ "table.formula": {
+  "detail": "The formula in `formula` is not read: `why` says what stopped it, and `nearest` gives the form that works. Formulas are written in the language a factor file uses.",
+  "next_action": "WRITE_IT_AS_IN_NEAREST"
+ },
+ "table.groups_invalid": {
+  "detail": "A sort makes 2 to 10 groups a signal; `asked` is outside that.",
+  "next_action": "ASK_FOR_2_TO_10_GROUPS"
+ },
+ "table.known_invalid": {
+  "detail": "`known` gives, for `asked`, a whole number of sessions after the row's day, from 0 to 252.",
+  "next_action": "GIVE_A_NUMBER_OF_SESSIONS"
+ },
+ "table.known_is_not_told": {
+  "detail": "When `asked` was known follows from how it was made and cannot be told. Only a column of a person's own file takes `known`.",
+  "next_action": "LEAVE_KNOWN_OUT"
+ },
+ "table.name_invalid": {
+  "detail": "A table's name begins with a letter and holds letters, digits, `_` and `-`, 64 at most.",
+  "next_action": "GIVE_A_PLAIN_NAME"
+ },
+ "table.name_taken": {
+  "detail": "The name `asked` stands for a table made by other steps. Keep this one under another name.",
+  "next_action": "KEEP_IT_UNDER_ANOTHER_NAME"
+ },
+ "table.no_key": {
+  "detail": "Each row must say its share and its day: the column in `asked` is missing. Select `symbol` and `day` too.",
+  "next_action": "SELECT_SYMBOL_AND_DAY"
+ },
+ "table.no_outcome": {
+  "detail": "`asked` is no return ahead. An outcome is `after_21`, the return of the next 21 sessions, or `after_21_less_market`; 1 to 252 sessions may be named.",
+  "next_action": "NAME_AN_OUTCOME_LIKE_AFTER_21"
+ },
+ "table.not_a_few": {
+  "detail": "Which moves first is asked of 2 to 29 shares; this table has `names`.",
+  "next_action": "SELECT_2_TO_29_SHARES"
+ },
+ "table.one_side": {
+  "detail": "The condition in `asked` held in `held` rows that have the outcome, with none beside them where it did not, or none at all. Loosen it, or tighten it.",
+  "next_action": "CHANGE_THE_CONDITION"
+ },
+ "table.coverage_keys_differ": {
+  "detail": "Provide one row for each day and listing, with listing IDs on both tables if a symbol was reused.",
+  "next_action": "KEEP_ONE_ROW_A_SHARE_A_DAY"
+ },
+ "table.coverage_prices_not_held": {
+  "detail": "Price coverage is unavailable for the requested sessions. Check the date range and the workspace's market data.",
+  "next_action": "PREPARE_MARKET_DATA"
+ },
+ "table.expected_unreadable": {
+  "detail": "Give the expected symbols, a dated roster, or the workspace list over sessions for which membership is recorded.",
+  "next_action": "GIVE_THE_EXPECTED_ROWS"
+ },
+ "table.regime_needs_sort": {
+  "detail": "Put a one-column sort across shares before the regime test, so the test has a daily group spread to compare.",
+  "next_action": "SORT_BEFORE_THE_TEST"
+ },
+ "table.regime_not_daily_binary": {
+  "detail": "Use a state known by the close that is 0 or 1 and has the same value across the shares on each session.",
+  "next_action": "GIVE_A_DAILY_BINARY_STATE"
+ },
+ "table.row_key_missing": {
+  "detail": "Every row needs a trading day and a symbol.",
+  "next_action": "GIVE_A_DAY_AND_SYMBOL"
+ },
+ "table.pair_alike": {
+  "detail": "On the days these shares have in common, the two in `asked` move alike, or one of them never moves, so neither can be said to move first. Leave one of them out.",
+  "next_action": "LEAVE_ONE_OF_THEM_OUT"
+ },
+ "table.rows_twice": {
+  "detail": "`asked` has two rows on `day`, and a table holds a share once a day. Group them first, or keep one.",
+  "next_action": "KEEP_ONE_ROW_A_SHARE_A_DAY"
+ },
+ "table.source_unreadable": {
+  "detail": "`rows_from` is a kept table's name, one SELECT, or the full path of a file that ends in .csv or .parquet; `asked` is none of them.",
+  "next_action": "GIVE_A_NAME_A_SELECT_OR_A_FILE"
+ },
+ "table.step_lacks": {
+  "detail": "This step needs `asked`: a name, or a list of them where it takes several.",
+  "next_action": "ADD_THE_PART_IN_ASKED"
+ },
+ "table.step_unread": {
+  "detail": "This step does not take `asked`; `takes` lists what it does, and `nearest` the closest.",
+  "next_action": "USE_A_PART_IN_TAKES"
+ },
+ "table.too_far": {
+  "detail": "A return ahead runs 1 to 252 sessions; `asked` is outside that.",
+  "next_action": "ASK_FOR_1_TO_252_SESSIONS"
+ },
+ "table.too_large": {
+  "detail": "The rows take more than the 512 MB one table may. Name the columns you need instead of all, or fewer days.",
+  "next_action": "NAME_FEWER_COLUMNS_OR_DAYS"
+ },
+ "table.too_short": {
+  "detail": "The shares have `sessions` days in common, and this needs `needs`.",
+  "next_action": "SELECT_MORE_DAYS"
+ },
+ "table.unknown": {
+  "detail": "No table here is called `asked`; `tables` lists those kept, the newest first. To begin from the data, give a SELECT or the full path of a CSV or Parquet file.",
+  "next_action": "NAME_A_KEPT_TABLE_OR_GIVE_A_SELECT"
+ },
  "analysis.kind_not_taken": {
   "detail": "This tool is not asked about the kind of thing in `asked`; `takes` lists the kinds it is asked about.",
   "next_action": "ASK_ABOUT_A_KIND_IT_TAKES"
  },
  "analysis.name_unknown": {
-  "detail": "Nothing here has the name in `asked`. A name is a ticker, `SPY`, `book`, `strategy:<name>` or `sector:<name>`; `nearest` holds the closest ones that stand.",
+  "detail": "Nothing here has the name in `asked`. Give a company's symbol, which always finds it: names are known here once the workspace has the SEC's file of companies. Or give `SPY`, `book`, `strategy:<name>` or `sector:<name>`; `nearest` holds the closest ones that stand.",
   "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"
  },
  "analysis.share_not_held": {
-  "detail": "The company in `asked` is listed, but it is not on this workspace's list, so there is no price of it here. Ask about a company on the list.",
-  "next_action": "ASK_ABOUT_A_COMPANY_ON_THE_LIST"
+  "detail": "No price of what `asked` names stands here. Ask about a company that has one.",
+  "next_action": "ASK_ABOUT_A_COMPANY_WITH_A_PRICE"
  },
  "analysis.prices_not_held": {
   "detail": "This workspace holds no prices yet. Prepare its data first.",
   "next_action": "PREPARE_THE_WORKSPACES_DATA"
+ },
+ "analysis.no_list_prepared": {
+  "detail": "No list of companies is prepared here, and only one answers for what `asked` names: a strategy, its book, an industry, or a place among others. A question about companies by name needs none. A first use prepares a list; begin one when the person wants holdings or a strategy that runs each day.",
+  "next_action": "ASK_ABOUT_COMPANIES_BY_NAME_OR_BEGIN_A_FIRST_USE"
  },
  "analysis.nothing_at_work": {
   "detail": "No strategy is at work, so there is no book to look at. Name a saved one as `strategy:<name>`, or put one to work.",

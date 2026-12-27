@@ -1,0 +1,25 @@
+{
+  "name": {
+    "en": "New strategy",
+    "zh": "新建策略"
+  },
+  "commands": [
+    "strategy new"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Creates a strategy file that runs as it is, ready for your rule.",
+      "zh": "生成可直接运行的策略文件，规则由你填写。"
+    },
+    "unfit": {
+      "en": "It does not say whether a rule works. For that, use Strategy test.",
+      "zh": "不判断规则是否有效。想检验规则，请使用策略检验。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "new-strategy",
+    "reads": [],
+    "writes": [
+      "FILES"
+    ]
+  }
+}

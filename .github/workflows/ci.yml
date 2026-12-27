@@ -64,6 +64,44 @@ jobs:
           uv run python scripts/pipeline.py run commit --host public --base HEAD --workers 4
           --out "${{ runner.temp }}/pipeline"
 
+  documentation:
+    name: Bilingual documentation
+    if: ${{ !github.event.repository.private && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+      - name: Install the locked environment for the examples
+        run: uv sync --locked --all-extras
+      - name: Generate the two languages and verify the examples
+        env:
+          UV_OFFLINE: "1"
+        run: |
+          uv run --locked --no-sync python docs/generate_reference.py "${{ runner.temp }}/docs"
+          uv run --locked --no-sync python docs/verify_reference.py "${{ runner.temp }}/docs" --examples-only
+      - name: Replay the documented CLI examples
+        env:
+          UV_OFFLINE: "1"
+          ALPHALATTICE_DATA_ROOT: ${{ runner.temp }}/docs-test-data
+          ALPHALATTICE_CACHE_ROOT: ${{ runner.temp }}/docs-test-cache
+          ALPHALATTICE_MODEL_STORE: ${{ runner.temp }}/docs-test-models
+          ALPHALATTICE_BACKUP_ROOT: ${{ runner.temp }}/docs-test-backup
+        run: >-
+          uv run --locked --no-sync python -m pytest
+          'tests/integration/local_application/test_cli_contract.py::test_a_next_command_keeps_the_context_its_answer_came_in[reference-examples]'
+      - name: Install the locked documentation tools
+        run: uv sync --locked --only-group docs
+      - name: Build and verify the site
+        env:
+          UV_OFFLINE: "1"
+        run: uv run --locked --no-sync --only-group docs python docs/verify_reference.py "${{ runner.temp }}/docs"
+
   wheel:
     name: Installed wheel
     if: ${{ !github.event.repository.private && github.event_name != 'schedule' }}

@@ -19,6 +19,7 @@ from packaging.version import Version
 from alphalattice.capabilities.domain_contracts import spawn
 from devtools.pipeline import definition
 from release.public_manifest import (
+    _EVERY_COMMAND,
     _HOST_ROUTES,
     INTERNAL_ID_BASELINE,
     RULES,
@@ -145,7 +146,7 @@ def test_the_copied_scanner_imports_the_callers_product_source(tmp_path):
         ("docs/images/research-positions-dark.png", "PUBLIC", "PUBLIC_ASSET"),
         ("docs/images/research-conversation-light.png", "PUBLIC", "PUBLIC_ASSET"),
         ("docs/images/research-conversation-dark.png", "PUBLIC", "PUBLIC_ASSET"),
-        ("docs/generate_reference.py", "PUBLIC", "PUBLIC_DOC"),
+        ("docs/site/navigation.toml", "PUBLIC", "PUBLIC_DOC"),
         ("scripts/run_alphalattice.py", "PUBLIC", "PUBLIC_USER_SCRIPT"),
         ("config/some-rule-baseline-private.json", "PRIVATE", "PRIVATE_ALLOWANCE"),
         ("scripts/antipattern_rules.yml", "PUBLIC", "PUBLIC_VERIFICATION"),
@@ -1067,6 +1068,47 @@ def test_public_runtime_closure_follows_the_registered_door_routes(
         public = {row["path"]: row["rule"] for row in manifest["public"]}
         assert public[handler] == public[dependency] == "PUBLIC_RUNTIME"
         assert unlisted not in public
+
+
+@pytest.mark.proves("pipeline.public_manifest_follows_registered_host_routes")
+@pytest.mark.parametrize(
+    ("declared", "work_mode", "refusal"),
+    [
+        pytest.param({"commands": ["task list"]}, None, None, id="public-commands"),
+        pytest.param({"commands": ["task list"]}, "100644", None, id="commands-and-its-work"),
+        pytest.param({"question": {}}, "100644", None, id="its-work"),
+        pytest.param({"question": {}}, None, "tool_work_untracked", id="no-work"),
+        pytest.param(
+            {"commands": ["task list"]}, "120000", "tool_work_untracked", id="commands-and-a-link"
+        ),
+        pytest.param(
+            {"commands": ["task list", "task lost"]}, None, "tool_command_unknown", id="no-command"
+        ),
+        pytest.param({"commands": []}, None, "tool_command_unknown", id="none-named"),
+    ],
+)
+def test_a_tools_work_goes_out_with_it_unless_it_is_public_commands_alone(
+    declared, work_mode, refusal
+):
+    """A tool's declaration without its work is refused by name."""
+    folder = "src/alphalattice/tools/listing"
+    blobs = {
+        **_runtime_census(_HOST_ROUTES),
+        _HOST_ROUTES: b"_ROUTES = ()\n",
+        _EVERY_COMMAND: b'{"commands": {"task list": {}}}',
+        f"{folder}/tool.json": json.dumps(declared).encode(),
+    }
+    modes = dict.fromkeys(blobs, "100644")
+    if work_mode is not None:
+        blobs[f"{folder}/work.py"] = b"answer = 1\n"
+        modes[f"{folder}/work.py"] = work_mode
+    if refusal:
+        with pytest.raises(ValueError, match=f"public_release\\.{refusal}: .*listing"):
+            generate("a" * 40, blobs, modes)
+        return
+    public = {row["path"] for row in generate("a" * 40, blobs, modes)[0]["public"]}
+    assert f"{folder}/tool.json" in public
+    assert (f"{folder}/work.py" in public) is (work_mode is not None)
 
 
 @pytest.mark.proves("pipeline.public_manifest_settles_every_file_by_rule")

@@ -1,2 +1,43 @@
 /* A picture's own words stand apart from it. */
 body[data-page="risk-analysis"] :is(.page-picture, .table) + .page-note { margin-top: var(--space-3); }
+
+.book-tail-loss { max-width: 38rem; }
+.book-tail-loss table { width: 100%; border-collapse: collapse; margin-bottom: var(--space-2); }
+.book-tail-loss :is(th, td) { padding: var(--space-1) var(--space-2); text-align: right; }
+.book-tail-loss th:first-child { padding-inline-start: 0; text-align: left; }
+.book-tail-loss thead { border-bottom: 1px solid var(--line-strong); }
+/* ---- what the day's figures rest on, opened from the head ---- */
+.basis-way[aria-expanded="true"] > .icon { transform: rotate(180deg); }
+.basis { container-type: inline-size; border: 1px solid var(--line-strong); border-radius: var(--radius-block); }
+html body[data-page] #main .basis :is(h2, h3) { margin: 0; color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-strong); }
+.basis small { margin-left: var(--space-2); color: var(--muted); font-size: var(--style-aside-size); font-weight: var(--weight-body); }
+.basis p { margin: 0; color: var(--muted); }
+.basis .basis-said { margin: var(--space-2) 0 var(--space-1); color: var(--text); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
+.basis-lead { display: grid; gap: var(--space-5); padding: var(--space-4) var(--space-5); }
+.basis-lead header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-1); }
+.basis-lead header > .text-btn { margin-right: calc(-1 * var(--space-2)); }
+.basis .side-props > .kv { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-4); border: 0; }
+.basis .side-props > .kv > dd { text-align: right; white-space: normal; }
+.basis-curve { margin: var(--space-3) 0 0; }
+.basis-curve > div { position: relative; height: calc(var(--space-16) + var(--space-6)); border-bottom: 1px solid var(--line-strong); }
+.basis-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.basis-line { fill: none; stroke: var(--muted); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.basis-line.is-tail { stroke: var(--accent); }
+.basis-under { fill: color-mix(in srgb, var(--muted) var(--tint-wash), transparent); }
+.basis-under.is-tail { fill: var(--accent); }
+.basis-curve i { position: absolute; bottom: 0; height: 60%; border-left: 1.5px solid var(--accent); }
+.basis-curve :is(b, figcaption) { font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; }
+.basis-curve b { position: absolute; color: var(--accent); font-weight: var(--weight-strong); }
+.basis-curve > div > b { bottom: 62%; margin-left: var(--space-1); }
+.basis-curve > figcaption { position: relative; display: flex; justify-content: space-between; margin-top: var(--space-1); color: var(--muted); }
+.basis-curve > figcaption > [style] { position: absolute; transform: translateX(-50%); }
+.basis-ways { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-4); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--line); }
+.basis-ways > :is(h3, p) { grid-column: 1; }
+.basis-ways > details { display: contents; }
+.basis-ways summary { grid-area: 1 / 2 / 3 / 3; display: flex; align-items: center; gap: var(--space-1); }
+.basis-ways details[open] > summary > .icon { transform: rotate(180deg); }
+.basis-ways details > p { grid-column: 1 / -1; margin-top: var(--space-2); }
+@container (width >= 640px) {
+  .basis-lead { grid-template-columns: minmax(0, 1fr) minmax(calc(3 * var(--space-16) + var(--space-12)), 32%); gap: var(--space-6); }
+  .basis-lead > :last-child { padding-left: var(--space-6); border-left: 1px solid var(--line); }
+}

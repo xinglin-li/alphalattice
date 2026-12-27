@@ -1,0 +1,82 @@
+{
+ "id": "mean-over-overlapping-days",
+ "version": 1,
+ "name": {
+  "en": "Test of a mean over overlapping days (Newey-West)",
+  "zh": "重叠收益的均值检验（Newey-West）"
+ },
+ "question": {
+  "en": "Is this mean more than luck, though its days overlap?",
+  "zh": "收益区间重叠时，这个均值是否显著？"
+ },
+ "asks": {
+  "en": [
+   "Newey-West t",
+   "t statistic",
+   "overlapping returns"
+  ],
+  "zh": [
+   "t 统计量",
+   "重叠收益",
+   "显著性检验"
+  ]
+ },
+ "gives": {
+  "en": "Whether a mean rank correlation, or a mean spread between the end groups, is more than luck.",
+  "zh": "平均秩相关或平均多空收益差是否显著。"
+ },
+ "how": {
+  "en": "The mean over an error that allows for days that share a return: over the span less one as lags, or as many as the authors' own rule gives where that is more. The chance is read from the normal curve.",
+  "zh": "以考虑收益重叠的标准误检验均值；滞后阶数取“持有期减一”与原作者规则中的较大者，p 值按正态分布计算。"
+ },
+ "numbers": {},
+ "sources": [
+  "newey87",
+  "newey94"
+ ],
+ "library": [
+  "statsmodels.stats.sandwich_covariance.cov_hac"
+ ],
+ "why": {
+  "en": "A return over many days, taken every day, shares most of them with the next.",
+  "zh": "逐日计算多日收益时，相邻样本大部分重叠。"
+ },
+ "aside": {
+  "en": "A plain t-test, which found something in 68 of 100 empty sets.",
+  "zh": "普通 t 检验：在 100 组无效应数据中有 68 组误报。"
+ },
+ "assumes": {
+  "en": "It stands on many days.",
+  "zh": "样本天数较多。"
+ },
+ "fails": {
+  "when": {
+   "en": "Long spans: it still finds something in 12 of 100 empty sets.",
+   "zh": "持有期较长时：100 组无效应数据中仍有 12 组误报。"
+  },
+  "seen": {
+   "en": "The span is more than a few days.",
+   "zh": "持有期超过数日。"
+  },
+  "then": {
+   "en": "Ask for a higher bar, or the block error.",
+   "zh": "提高门槛，或改用区块标准误。"
+  }
+ },
+ "needs": {
+  "en": "The walk-forward's own days.",
+  "zh": "以滚动检验的样本为准。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "statsmodels' own error: equal to rounding.",
+    "zh": "与 statsmodels 结果对照：在舍入误差内一致。"
+   },
+   "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.screening_statistics:newey_west_mean_test"
+ ]
+}

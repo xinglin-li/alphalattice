@@ -338,6 +338,8 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
         registry.parent.mkdir(parents=True)
         table = json.loads((root / interface_registry.COMMAND_TABLE).read_text(encoding="utf-8"))
         registry.write_text(json.dumps(table), encoding="utf-8")
+        for name in (interface_registry.REQUESTS_RESOURCE, interface_registry.COMMAND_EXAMPLES):
+            (tmp_path / name).write_bytes((root / name).read_bytes())
         page = tmp_path / interface_registry.COMMAND_REFERENCE
         page.parent.mkdir(parents=True)
         published = (root / interface_registry.COMMAND_REFERENCE).read_text(encoding="utf-8")
@@ -347,6 +349,12 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
 
         cancel = entry("task cancel")
         assert "- Required `<task>`." in cancel and "`--task`" not in cancel
+        judge = entry("strategy judge")
+        option_line = next(line for line in judge.splitlines() if line.startswith("- Optional "))
+        assert all(flag not in option_line for flag in ("--idea", "--label", "--chance"))
+        assert "Supply all three to enter a new judgement" in judge
+        assert "alphalattice strategy new example --like hold-the-list" in entry("strategy new")
+        assert "alphalattice strategy check example" in entry("strategy check")
         for command in ("declaration convert", "study plan", "handoff preview"):
             assert entry(command).count("`--file`") == 1
         page.write_text(published + "\nStale.\n", encoding="utf-8", newline="\n")
@@ -772,6 +780,7 @@ def test_every_documented_command_line_parses(
             "risk-kind": "risk-covariance-development",
             "tickers": "AAPL",
             "names": "AAPL",
+            "companies": "AAPL",
             "unit": "u01",
             "cro-folder": "cro",
             "session": "2026-12-03-documentation",

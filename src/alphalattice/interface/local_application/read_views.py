@@ -61,7 +61,7 @@ def emit_owner(
     reading = contract.READ_VIEW.set((view or "compact", line, summary_display))
     try:
         print(
-            json.dumps(result, indent=indent, default=str)
+            contract.printed_json(result, indent=indent, default=str)
             if view is None
             else contract.answer_json(result, default=str)
         )
@@ -80,7 +80,7 @@ def summary_display(
     budget = client.answer_budget()  # what this command's progress lines left
 
     def size(value: object) -> int:
-        return len(json.dumps(value, default=default).encode("utf-8"))
+        return contract.printed_size(value, default=default)
 
     body = answer.get("data", answer)
     data = body if isinstance(body, dict) else {}

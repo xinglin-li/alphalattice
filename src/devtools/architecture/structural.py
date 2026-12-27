@@ -1158,8 +1158,9 @@ _OWNED_THREAD_SITES = {
         "_worker_started",
         "_await_retiring",
     },
-    "control/task_control/plugin_child.py": {"_held"},
+    "control/task_control/plugin_child.py": {"_answering", "_held"},
     "foundation/data_layer/log.py": {"HostLog._arm"},
+    "kernel/egress/gate.py": {"Gate.__enter__"},
     "interface/local_application/client.py": {"LocalResearchClient._exchange"},
     "interface/local_application/web.py": {"_Server.process_request", "LocalWebService.start"},
     "devtools/testing/sizes.py": {"SessionFootprint.__init__"},
@@ -2366,6 +2367,8 @@ _LAWFUL_BYPASSES: Final[Mapping[str, Mapping[str, str]]] = {
                 "plugin_staging::read_slice_arrays",
                 "plugin_staging::read_slice_column",
                 "plugin_guard::read_slice",
+                "source_child::write_rows",
+                "source_child::read_rows",
             )
         },
     },
@@ -2441,6 +2444,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             "StorePort._derived",  # derive's insert, inside its BEGIN and commit message
             "StorePort._collect",  # collect's delete of unrooted cache parts, one snapshot
             "StorePort._carried",
+            "StorePort._stand",  # a declared table's own replaced versions, under its new id
             "remove_bodies",
         )
     ),
@@ -3971,8 +3975,8 @@ def _logical_module_name(module: str) -> str:
     if parts[:3] == ["alphalattice", "kernel", "resources"]:
         # The shipped product resources keep their existing logical package ID.
         parts = ["kernel_resources", *parts[3:]]
-    elif parts[:2] == ["alphalattice", "tools"]:
-        # One package that holds every tool's folder, not a group of packages.
+    elif len(parts) >= 2 and parts[0] == "alphalattice" and parts[1] in {"tools", "methods"}:
+        # One package that holds every tool's folder, or every method's record, not a group.
         parts = parts[1:]
     elif len(parts) >= 3 and parts[0] == "alphalattice" and parts[1] in _PHYSICAL_NAMESPACE_GROUPS:
         parts = parts[2:]

@@ -321,7 +321,7 @@ def test_research_plan_names_the_same_source_need_its_stage_refuses(
     assert safe_failure_code(code) == code
 
 
-@pytest.mark.parametrize("provider_kind", ("default", "yfinance", "fixture"))
+@pytest.mark.parametrize("provider_kind", ("default", "yfinance", "fixture", "silent"))
 @pytest.mark.parametrize("missing", (False, True))
 def test_plan_label_and_admission_share_the_actual_provider_boundary(
     tmp_path,
@@ -337,7 +337,8 @@ def test_plan_label_and_admission_share_the_actual_provider_boundary(
     owner.provider = {
         "default": None,
         "yfinance": YFinanceMarketDataProvider(tmp_path / "provider-cache"),
-        "fixture": object(),
+        "fixture": SimpleNamespace(fetches_locally=True),
+        "silent": object(),  # one that does not say so reaches the network
     }[provider_kind]
     plan = _plan((1, 1, 1) if missing else (2, 2, 2))
     assert owner.source_access(plan) == (

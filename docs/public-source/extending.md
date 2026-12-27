@@ -21,6 +21,7 @@ Extend the existing declaration and execution path. A new file alone does not re
 |---|---|---|
 | `portfolio risk` | Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right. | [book_risk](../../src/alphalattice/tools/book_risk/tool.json) |
 | `direction list` | Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back. | [directions](../../src/alphalattice/tools/directions/tool.json) |
+| `analyze table` | Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it. | [table](../../src/alphalattice/tools/table/tool.json) |
 | `analyze compare` | Which did better, and is the difference real? | [compare](../../src/alphalattice/tools/compare/tool.json) |
 | `analyze foretell` | How far may it move next, and how sure is that? | [foretell](../../src/alphalattice/tools/foretell/tool.json) |
 | `analyze look` | How has it done, and how does it move? | [look](../../src/alphalattice/tools/look/tool.json) |
@@ -223,18 +224,21 @@ A tool is one folder under [tools](../../src/alphalattice/tools/__init__.py), an
 
 | Step | File | How you know it is right |
 |---|---|---|
-| 1. Write the question, three ways a person would ask it in English and three in Chinese, what it can be asked about, its options, and each number it gives with its unit: `fraction`, `usd`, `count`, `ratio` or `years`. An option another tool has, such as `names` or `since`, is written `{}` and keeps its meaning. | `tool.json` | Step 5 names a missing part, a taken name or a field it does not know. |
-| 2. Work the answer out. `answer` takes the options and the Host's readers by name, and returns a `Told`. | `work.py`, and one line in `__init__.py` | Its tests, step 6. |
-| 3. Write the words of its sentence in both languages. | `words.json` | Step 5 compares the two languages. |
-| 4. Say what the answer means and when it deceives. | `knowledge.md` | Step 5 refuses an empty entry, and writes "How it is used" from the declaration. |
-| 5. Bring it into the product, and again after each change of the declaration or the words: `python -m devtools.architecture.operation_registry --write`, then `python scripts/build_local_web_ui.py`. | None by hand | The first command prints nothing. The tool stands beside `look` in `alphalattice analyze --help`. |
-| 6. Test it on prices you can work out in your head. Each test names what it proves, [registered first](../../tests/README.md). | `tests/unit/tools/<question>/test_work.py` | It fails when you change the arithmetic. |
-| 7. Ask it of real data, and work each number out a second way, from the stored prices alone. | None | The two agree. |
-| 8. Tell the agent when to ask it: one row with a person's words, the command and what to say of the answer. | `references/intents.md` of the research skill, in `.agents` and in `.claude` alike | An agent given one of your three sentences asks your tool. |
+| 1. Write the question, three ways a person would ask it in English and three in Chinese, what it can be asked about, its options, and each number it gives with its unit: `fraction`, `usd`, `count`, `ratio` or `years`. An option another tool has, such as `names` or `since`, is written `{}` and keeps its meaning. Its `shelf` is what the **Plugins** page says of it: what it does in one sentence, what it is not for, its glyph, and what it may read, write and reach. | `tool.json` | Step 6 names a missing part, a taken name or a field it does not know. |
+| 2. Work the answer out. `answer` takes the options and the Host's readers by name, and returns a `Told`. | `work.py`, and one line in `__init__.py` | Its tests, step 7. |
+| 3. Write the words of its sentence in both languages. | `words.json` | Step 6 compares the two languages. |
+| 4. Say what the answer means and when it deceives. | `knowledge.md` | Step 6 refuses an empty entry, and writes "How it is used" from the declaration. |
+| 5. Name the method each number rests on: `methods` in the `shelf` joins the answer's fields to [records of methods](#a-record-of-a-method), with `when` where a method is used only sometimes. A tool of several commands says in `given_by` which of them give a field, where it is not the first alone. A tool that works nothing out says `"NOTHING_WORKED_OUT"`. What an answer gives that rests on no method stands in `as_held`. | `tool.json`, and a file in `src/alphalattice/methods/` for a method that has none | `pytest tests/structural/test_method_records.py` names each number left without one. |
+| 6. Bring it into the product, and again after each change of the declaration or the words: `python -m devtools.architecture.operation_registry --write`, then `python scripts/build_local_web_ui.py`. | None by hand | The first command prints nothing. The tool stands beside `look` in `alphalattice analyze --help`. |
+| 7. Test it on prices you can work out in your head. Each test names what it proves, [registered first](../../tests/README.md). | `tests/unit/tools/<question>/test_work.py` | It fails when you change the arithmetic. |
+| 8. Ask it of real data, and work each number out a second way, from the stored prices alone. | None | The two agree. |
+| 9. Tell the agent when to ask it: one row with a person's words, the command and what to say of the answer. | `references/intents.md` of the research skill, in `.agents` and in `.claude` alike | An agent given one of your three sentences asks your tool. |
+
+**Work that commands do already** needs no code to stand on the Plugins page as a tool. Its folder has only a `tool.json`, with a name, the `commands` and a `shelf`, as [strategy_test](../../src/alphalattice/tools/strategy_test/tool.json) has. A command belongs to one tool, so each use counts once.
 
 **What the Host hands it.** Name the readers you need in `tool.json`:
 
-- `courses(names)` gives what a dollar in each thing came to, a row a session. A name is a symbol, `SPY`, `book`, `strategy:<name>` or `sector:<name>`; the symbols and industries are those `data ask` reads. The Host refuses an unknown name and offers the nearest. `courses(names, beside=True)` adds SPY and the first company's own Sector, in the same read.
+- `courses(names)` gives what a dollar in each thing came to, a row a session. A name is a symbol, `SPY`, `book`, `strategy:<name>` or `sector:<name>`; the symbols and industries are those `data ask` reads. A company is asked for by its symbol; its name is understood once the workspace has the SEC's file of companies. The Host refuses an unknown name and offers the nearest. `courses(names, beside=True)` adds SPY and the first company's own Sector, in the same read. A company no list holds is brought here first: its course says `listed` false, and a name that has no price, or a strategy or an industry that is not here, is left out and told in `lacks`. `courses(names, every=True)` refuses instead, for a tool that needs every name.
 - `book_now()` gives what the strategy at work holds.
 - `last_filings(symbol)` gives a company's last filings.
 - `session_after`, given a day and a count, names the session so many after it; and `said_ranges(of)` gives the ranges foretold before of a listing or a Sector.
@@ -253,6 +257,19 @@ A tool is one folder under [tools](../../src/alphalattice/tools/__init__.py), an
 - **It changes nothing.** One that forecasts says so with `"effect_mode": "KEEPS_A_PREDICTION"` and names the reader `keep`, which no other tool is handed. `keep(forecast)` writes it down once, so the market can mark it, and gives back the one that stands: the first of its thing, day and span, or none where the market has opened since. The answer says which. A forecast says how often it is meant to hold, and how often such ones held before. [foretell](../../src/alphalattice/tools/foretell/tool.json) is the example.
 
 **A second method** for the same question is one more file in a `methods/` folder beside `work.py`. With one method, it stands in `work.py`.
+
+### A record of a method
+
+A record says how a number is worked out: one JSON file in [methods](../../src/alphalattice/methods/__init__.py) for each result reached by one recipe, however many tools give it. The **Plugins** page opens it under each tool that uses it, and `alphalattice lookup "VaR"` answers with it, as it does when asked by the number's name or in a person's own words. [value-at-risk](../../src/alphalattice/methods/value-at-risk.json) is the one to copy, and [`methods.py`](../../src/alphalattice/capabilities/knowledge/methods.py) says each field.
+
+- **Give it an `id`,** which is its file's name. A tool's declaration, another record and a question name it by that, so it stays when the words change.
+- **Write it in both languages,** as a professional report would say it.
+- **Type no number the code holds.** `numbers` names the constant, as in `alphalattice.tools.book_risk.work:ONE_IN_TWENTY`, and the sentence holds its place: `{quantile:.4f}`. When the code changes, the sentence follows.
+- **Set a formula in `formulas`** where it says more than the sentence: what it gives, its TeX, and in `where` what each letter is, the code's numbers among them.
+- **Say where it comes from:** the keys of its papers in `sources.json`, or in `ours` why we chose it ourselves; the library's own object in `library`; and in `guide` the section of that library's user guide that explains it, at one commit of its source.
+- **Say where it fails:** when, how one sees it, and what to do then.
+- **Say what it was checked against,** with the test that does so, or `null` where none does yet.
+- **Work one small case through** in `example`, with the libraries alone: a test runs its lines and compares what they print and the numbers in its words. A number of the recipe stands in its lines as a variable of its name in `numbers`, and the example lists it in `numbers` of its own (`quantile = ndtri(0.95)`), so the example fails when the code's number moves. Every other number is the case's, and `given` tells it.
 
 How long `look` took an agent, once this form stood: about 5 minutes for the declaration, 6 for the work with its words and knowledge, 10 for the tests, and 5 to ask it of real data and check 112 numbers a second way.
 

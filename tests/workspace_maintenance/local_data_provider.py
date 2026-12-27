@@ -116,6 +116,7 @@ class HeldDataProvider:
     """
 
     name = "yfinance"
+    fetches_locally = True
 
     def __init__(self, workspace: Path, *, through: date, window_days: int = 70) -> None:
         market = MarketDataRepository(workspace)

@@ -94,18 +94,25 @@ def plugin(
     workspace: Path, command: tuple[str, str], name: str, **chosen: str
 ) -> dict[str, object]:
     """Write or check a workspace's own code, with no Host and no confirmation: a plugin
-    (`plugin new`, `plugin verify`), a strategy or a model (`strategy new`, `model check`)."""
+    (`plugin new`, `plugin library`, `plugin record`, `plugin verify`), a strategy or a model
+    (`strategy new`, `model check`)."""
     if command[0] in {"strategy", "model"}:
         return _own_file(workspace, command, name, **chosen)
     from alphalattice.control.product_host.plugins.authoring import (  # lazy: a plugin call only
+        library_plugin,
         new_plugin,
+        record_plugin,
         verify_plugin,
     )
 
     _bound_module(new_plugin.__module__)
-    answer: dict[str, object] = (new_plugin if command[1] == "new" else verify_plugin)(
-        workspace, name
-    )
+    runs: dict[str, Callable[..., dict[str, object]]] = {
+        "new": new_plugin,
+        "library": library_plugin,
+        "record": record_plugin,
+        "verify": verify_plugin,
+    }
+    answer: dict[str, object] = runs[command[1]](workspace, name, **chosen)
     return answer
 
 

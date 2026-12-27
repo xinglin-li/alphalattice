@@ -81,7 +81,11 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
     goals = GoalApplication(
         GoalStore(workspace / "artifacts", "synthetic-lead-usage"),
         lambda: AT,
-        lambda *_args: pytest.fail("This lead-usage seam performs no research reads."),
+        lambda request, _: (  # taking a goal reads its tries; it has none
+            {}
+            if request.operation == "EXPERIENCE_RESEARCH"
+            else pytest.fail("This lead-usage seam performs no research reads.")
+        ),
         lambda _task: AT,
         lambda _task: None,
         workspace=workspace,

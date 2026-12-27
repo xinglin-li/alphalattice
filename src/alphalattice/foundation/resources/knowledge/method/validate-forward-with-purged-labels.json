@@ -1,0 +1,74 @@
+{
+ "title": {
+  "en": "Validate forward with purged labels",
+  "zh": "剔除跨界标签后进行前推验证"
+ },
+ "names": {
+  "en": [
+   "walk-forward",
+   "purged split",
+   "overlapping labels",
+   "rolling forecasts",
+   "scaling within the fold",
+   "training gap",
+   "prediction windows overlap"
+  ],
+  "zh": [
+   "滚动样本外",
+   "标签区间剔除",
+   "隔离期",
+   "窗口重叠",
+   "折内标准化",
+   "训练测试间隔",
+   "滚动预测"
+  ]
+ },
+ "claim": {
+  "en": "For each forward evaluation, train only on information available at the cutoff, and remove recent training observations whose labels cross it.",
+  "zh": "前推验证只使用当时已知的训练信息，并剔除结果窗口延伸至测试期的训练标签。",
+  "by": [
+   "sklearn_time_split",
+   "skfolio_purging"
+  ]
+ },
+ "ignored": {
+  "en": "Sorting feature rows by date still leaks if a training row's label needs future observations.",
+  "zh": "即使特征记录按日期排序，只要训练标签依赖测试期观测，仍会发生信息泄漏。",
+  "by": [
+   "sklearn_time_split",
+   "skfolio_purging"
+  ]
+ },
+ "instead": {
+  "en": "Declare fold cutoffs and label end dates, purge overlapping labels and fit preprocessing inside each fold. study plan and study run handle declared studies. No command guarantees this check for arbitrary label intervals.",
+  "zh": "明确各折的截点和标签终止日期，剔除跨界标签，并在折内拟合预处理步骤。可用 study plan 与 study run 编排研究。系统没有为任意标签窗口保证此项核查的命令。",
+  "by": [
+   "sklearn_time_split",
+   "skfolio_purging"
+  ],
+  "see": [
+   "trap/a-model-that-knows-the-future"
+  ]
+ },
+ "fails": {
+  "en": "A fixed gap in rows can be too short when label horizons or observation spacing vary.",
+  "zh": "标签窗口或观测间隔不等长时，按固定行数留空可能不足以防止泄漏。",
+  "by": [
+   "sklearn_time_split",
+   "skfolio_purging"
+  ]
+ },
+ "against": {
+  "en": "Clean folds support the held-period comparison. Input vintages and trading assumptions still need verification.",
+  "zh": "切分合规可支持各留出期的比较。数据版本与交易假设仍须独立核查。",
+  "by": [
+   "sklearn_time_split",
+   "skfolio_purging"
+  ]
+ },
+ "use": [
+  "study plan",
+  "study run"
+ ],
+ "checked": "2026-12-26"
+}

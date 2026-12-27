@@ -27,6 +27,7 @@ MANIFEST = {
     "databases": list(backup.DATABASES),
     "head": HEAD,
     "files": [FILE],
+    "let_go": [],
 }
 
 
@@ -41,6 +42,18 @@ def test_a_manifest_keeps_its_saved_head_and_relative_file_set(tmp_path):
 
 
 @pytest.mark.proves("data_layer.backup_manifest_is_portable")
+def test_a_manifest_names_the_arrays_let_go_and_an_earlier_one_reads_without_them(tmp_path):
+    """A body let go before the backup is named by its digest and use; a generation of the version
+    before has no such list and restores as it did."""
+    gone = [{"digest": LANE.content_digest, "use": "training-set", "size": 4}]
+    (tmp_path / "manifest.json").write_text(json.dumps(MANIFEST | {"let_go": gone}), "utf-8")
+    assert backup.read_manifest(tmp_path)["let_go"] == gone
+    earlier = {key: value for key, value in MANIFEST.items() if key != "let_go"} | {"version": 3}
+    (tmp_path / "manifest.json").write_text(json.dumps(earlier), "utf-8")
+    assert backup.read_manifest(tmp_path)["files"] == [FILE]
+
+
+@pytest.mark.proves("data_layer.backup_manifest_is_portable")
 @pytest.mark.parametrize(
     "change",
     [
@@ -48,6 +61,7 @@ def test_a_manifest_keeps_its_saved_head_and_relative_file_set(tmp_path):
         pytest.param({"version": True}, id="a boolean is not a version"),
         pytest.param({"databases": ["log.sqlite"]}, id="missing database"),
         pytest.param({"head": HEAD | {"head": "bad"}}, id="unbound head"),
+        pytest.param({"let_go": [{"digest": "bad", "use": "score"}]}, id="unnamed body let go"),
         pytest.param({"files": [FILE | {"path": "../outside"}]}, id="parent traversal"),
         pytest.param({"files": [FILE | {"path": "data/invalid\0"}]}, id="null byte"),
         pytest.param({"files": [FILE | {"path": "C:/outside"}]}, id="absolute drive"),

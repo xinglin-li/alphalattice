@@ -1,0 +1,116 @@
+{
+ "id": "market-beta",
+ "version": 1,
+ "name": {
+  "en": "Beta to the index",
+  "zh": "贝塔系数"
+ },
+ "question": {
+  "en": "How far does the book move when the market moves?",
+  "zh": "大盘涨跌时，组合会跟着动多少？"
+ },
+ "asks": {
+  "en": [
+   "beta",
+   "market exposure",
+   "CAPM"
+  ],
+  "zh": [
+   "贝塔",
+   "大盘敏感度",
+   "市场敞口"
+  ]
+ },
+ "gives": {
+  "en": "How far the whole book moves when the index moves by one.",
+  "zh": "指数变动 1% 时，组合平均变动的幅度。"
+ },
+ "how": {
+  "en": "The covariance of the book's daily returns with the index's over the index's variance, over the last {year} sessions, its cash counted as still.",
+  "zh": "最近 {year} 个交易日内，组合日收益与指数日收益的协方差除以指数方差；现金按零收益计入。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Beta",
+    "zh": "贝塔"
+   },
+   "tex": "\\beta = \\frac{\\mathrm{cov}(r_p, r_m)}{\\mathrm{var}(r_m)}",
+   "where": {
+    "en": "rₚ is the book's daily return and rₘ the index's, over the last {year} sessions.",
+    "zh": "rₚ 为组合日收益，rₘ 为指数日收益，取最近 {year} 个交易日。"
+   }
+  }
+ ],
+ "numbers": {
+  "year": "alphalattice.tools.book_risk.work:YEAR",
+  "month": "alphalattice.tools.book_risk.work:MONTH"
+ },
+ "sources": [
+  "sharpe"
+ ],
+ "why": {
+  "en": "It says how much of a fall of the market reaches the book.",
+  "zh": "衡量大盘下跌对组合的传导。"
+ },
+ "aside": {
+  "en": "The strategy's own past returns, which came from other holdings.",
+  "zh": "策略历史收益：对应的持仓不同于当前。"
+ },
+ "assumes": {
+  "en": "Today's holdings are read through the year as they stand now.",
+  "zh": "以当前持仓回溯过去一年。"
+ },
+ "fails": {
+  "when": {
+   "en": "A book that has just changed its kind.",
+   "zh": "组合风格近期发生变化。"
+  },
+  "seen": {
+   "en": "Its lean to the Sectors has moved.",
+   "zh": "行业分布明显变化。"
+  },
+  "then": {
+   "en": "Read the risk model's own shares.",
+   "zh": "参考风险模型的行业贡献。"
+  }
+ },
+ "needs": {
+  "en": "More than {month} sessions with a price.",
+  "zh": "超过 {month} 个有价格的交易日。"
+ },
+ "example": {
+  "given": {
+   "en": "Four days of the index and of a book that holds half its money in cash.",
+   "zh": "指数与一个半仓组合四个交易日的收益。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "index = np.array([1.0, -2.0, 1.5, -0.5])",
+   "book = np.array([0.6, -1.1, 0.8, -0.2])",
+   "both = np.cov(book, index)",
+   "print(f\"{both[0, 1] / both[1, 1]:.2f}\")"
+  ],
+  "prints": [
+   "0.55"
+  ],
+  "means": {
+   "en": "The beta is 0.55: when the index moves by 1%, the book moves by about 0.55%.",
+   "zh": "贝塔为 0.55：指数变动 1% 时，组合约变动 0.55%。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Worked by hand with cash and a missing price.",
+    "zh": "以含现金及缺失价格的样例手工核对。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_a_book_beside_the_index_holds_its_cash_and_skips_a_day_without_a_price"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:beside_index",
+  "alphalattice.capabilities.portfolio_backtesting.active_metrics:beta"
+ ]
+}

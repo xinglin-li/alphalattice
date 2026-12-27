@@ -21,14 +21,54 @@ const BookRisk = (() => {
   }
 
   /* ---- the figures ---- */
+  function tailLoss(x) {
+    const history = x.historical_tail_loss;
+    const historical = history?.status === 'ESTIMATED';
+    const fromHistory = (field) => historical ? share(history[field]) : '—';
+    const unpriced = history?.without_a_price?.map(({name, weight}) => name + ' ' + share(weight)).join(within());
+    return html`<div class="book-tail-loss"><table>
+      <thead><tr><th scope="col">${say('tail_horizon')}</th><th scope="col">${say('tail_normal')}</th><th scope="col">${say('tail_history')}</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">${say('tail_var')}</th><td class="num">${share(x.loss_one_day_in_twenty)}</td><td class="num">${fromHistory('loss_one_day_in_twenty')}</td></tr>
+        <tr><th scope="row">${say('tail_es')}</th><td class="num">${share(x.expected_shortfall_one_day_in_twenty)}</td><td class="num">${fromHistory('expected_shortfall_one_day_in_twenty')}</td></tr>
+      </tbody>
+    </table>
+    <p class="page-note">${historical ? say('tail_sample', {tail: count(history.tail_sessions), n: count(history.sessions)}) : say('tail_unavailable')}</p>
+    ${unpriced ? html`<p class="page-note">${say('tail_unpriced', {names: unpriced})}</p>` : ''}</div>`;
+  }
+
   function lead(x) {
-    const beside = x.beside_index;
-    return Board.strip([
+    const beside = x.beside_index, hasTail = Number.isFinite(x.expected_shortfall_one_day_in_twenty);
+    const strip = Board.strip([
       {name: say('swing'), tip: say('swing_tip'), value: share(x.volatility_annualized), note: beside ? say('swing_note', {value: share(beside.index_volatility_annualized)}) : ''},
       beside && {name: say('beta'), tip: say('beta_tip'), value: fmt(beside.beta, 2), note: say('beta_note')},
-      {name: say('loss'), value: share(x.loss_one_day_in_twenty), note: say('loss_note')},
+      !hasTail && {name: say('loss'), value: share(x.loss_one_day_in_twenty), note: say('loss_note')},
       {name: say('alike'), tip: say('alike_tip'), value: say('alike_value', {n: fmt(x.as_many_as, 0)}), note: say('alike_note', {n: count(x.companies)})},
     ], t('workbench.tools.book_risk'));
+    return hasTail ? html`${strip}${tailLoss(x)}` : strip;
+  }
+
+  /* ---- what the day's figures rest on, opened from the head: all of it read from the day's own record ---- */
+  /* One day's loss under the normal curve, across \u00b13.7 volatilities, its last twentieth in colour. */
+  const BASIS = 'basis', REACH = 3.7, HILL = 88, across = (z) => 100 * (z + REACH) / (2 * REACH);
+  function curve(at, lost) {
+    const road = (from, to) => Array.from({length: 61}, (_, i) => { const z = from + (to - from) * i / 60; return `${i ? 'L' : 'M'}${across(z).toFixed(2)} ${(100 - HILL * Math.exp(-z * z / 2)).toFixed(2)}`; }).join('');
+    const half = (from, to, cls) => html`<path class="basis-under ${cls}" d="${road(from, to)}V100H${across(from).toFixed(2)}Z"/><path class="basis-line ${cls}" d="${road(from, to)}"/>`, left = `left:${across(at).toFixed(2)}%`;
+    return html`<figure class="basis-curve" role="img" aria-label="${say('basis_said', {loss: lost})}"><div><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${half(-REACH, at, '')}${half(at, REACH, 'is-tail')}</svg><i style="${left}"></i><b style="${left}">${say('basis_tail')}</b></div><figcaption aria-hidden="true"><span>${say('basis_gain')}</span><span style="left:50%">0</span><b style="${left}">${lost}</b><span>${say('basis_lost')}</span></figcaption></figure>`;
+  }
+  const several = (rows) => { const told = rows.slice(0, 3).map((row) => row.name).join(within()), weight = share(sum(rows, 'weight')); return rows.length > 3 ? say('falls_more', {names: told, n: count(rows.length - 3), weight}) : `${told} \u00b7 ${weight}`; };
+  /* The number of separate directions, or why the day has none. */
+  const WHY = new Set(['NO_PRICES', 'TOO_LITTLE_HISTORY', 'TOO_FEW_MOVING_HOLDINGS', 'NEAR_ZERO_VARIANCE']);
+  function ways(x) {
+    const {status, reason, sessions, needed, missing = [], effective_directions: n, largest_share: most} = x.directions, short = needed - sessions;
+    const why = reason === 'TOO_LITTLE_HISTORY' && !(short > 0) ? 'ONE_HOLDING' : WHY.has(reason) ? reason : 'NOT_READ';
+    const said = status === 'HELD' ? say('ways_held', {n: fmt(n, 1), sessions: count(sessions), share: share(most, 0)}) : say('ways_' + why.toLowerCase(), {names: missing.length ? several(missing) : '', sessions: count(sessions || 0), needed: count(needed || 0)});
+    return html`<div class="basis-ways"><h3>${say('ways')} <small>${say('ways_by')}</small></h3><p>${said}</p>${why === 'TOO_LITTLE_HISTORY' ? html`<details><summary>${say('ways_needs')}${icon('chevron')}</summary><p>${say('ways_needs_said', {needed: count(needed), short: count(short)})}</p></details>` : ''}</div>`;
+  }
+  function basis(x) {
+    const lost = share(x.loss_one_day_in_twenty, 2), at = x.loss_one_day_in_twenty / x.volatility_per_session;
+    const rows = [[say('basis_day'), x.risk_as_of], [say('basis_session'), share(x.volatility_per_session, 4)], [say('basis_quantile'), fmt(at, 4)], [say('basis_loss'), lost], x.uncovered.length && [say('basis_uncovered'), several(x.uncovered)]].filter(Boolean);
+    return html`<section class="basis" id="risk-basis" aria-label="${say('basis')}"><div class="basis-lead"><div><h2>${say('basis_loss')} <small>${say('basis_normal')}</small></h2><p class="basis-said">${say('basis_said', {loss: lost})}</p><p>${say(x.uncovered.length ? 'basis_covered' : 'basis_beyond')}</p>${curve(at, lost)}</div><div><header><h3>${say('basis_now')}</h3>${link(say('basis_methods'), 'plugins', 'text-btn', {card: 'tool:book_risk'})}</header>${kv(rows, 'side-props')}</div></div>${x.directions ? ways(x) : ''}</section>`;
   }
   const uncovered = (x) => !x.uncovered.length ? '' : html`<p class="page-note">${say('uncovered', {names: x.uncovered.map((row) => row.name).join(I18N.zh ? '、' : ', '), weight: share(x.uncovered.reduce((sum, row) => sum + row.weight, 0))})}</p>`;
 
@@ -91,7 +131,7 @@ const BookRisk = (() => {
   }
 
   function page() {
-    const {value: v, loading, error} = Data.today(), headed = (note = '') => objectHead(t('workbench.tools.book_risk'), '', '', html`${note}${LiveToday.days(v)}`), head = headed();
+    const {value: v, loading, error} = Data.today(), headed = (note = '', way = '') => objectHead(t('workbench.tools.book_risk'), '', way, html`${note}${LiveToday.days(v)}`), head = headed();
     if (error) return html`${head}${LiveToday.refused(error)}`;
     if (!v || loading) return html`${head}${skeleton('rows')}`;
     if (v.status !== 'TODAY') return html`${head}${v.date ? LiveToday.missed(v) : emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')})}`;
@@ -99,8 +139,9 @@ const BookRisk = (() => {
     const {value: x, refused} = S;
     if (refused) return html`${head}${notRead(say('not_read'), refused, '', btn(t('Try again'), 'today-again'))}`;
     if (!x) return html`${head}${skeleton('rows')}`;
+    const open = Board.opened() === BASIS, way = btnAttrs(html`${say('basis')}${icon('chevron')}`, 'card', BASIS, 'button basis-way', html`aria-expanded="${open}"${open ? html` aria-controls="risk-basis"` : ''}`);
     const names = new Map(v.holdings.map((row) => [row.ticker, row.name])), called = (ticker) => names.get(ticker) || ticker;
-    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`)}<div class="page-column">${lead(x)}${uncovered(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
+    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`, way)}<div class="page-column">${lead(x)}${open ? basis(x) : ''}${uncovered(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
   }
   return {page};
 })();

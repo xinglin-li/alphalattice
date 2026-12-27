@@ -1,5 +1,25 @@
 {
 "entries": {
+"src/alphalattice/capabilities/knowledge/library_guides.py::_COMPACT_EXCERPT_LENGTH::260": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep a complete shorter passage available when the first method and its source share the answer budget."
+},
+"src/alphalattice/capabilities/knowledge/library_guides.py::_MAX_EXCERPT_LENGTH::1000": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit candidate passages so a whole source paragraph can fit the finder reply."
+},
+"src/alphalattice/capabilities/knowledge/library_guides.py::_MIN_EXCERPT_LENGTH::60": {
+"class": "METHOD",
+"count": 1,
+"description": "Exclude short fragments such as section titles from the source passages."
+},
+"src/alphalattice/capabilities/knowledge/library_guides.py::_MIN_EXCERPT_TERMS::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Require enough distinct terms for a passage to have explanatory text to match."
+},
 "src/alphalattice/capabilities/domain_contracts/project_layout.py::_BUNDLE_LOCATOR_BYTES::1024": {
 "class": "LIMIT",
 "count": 1,
@@ -9,6 +29,16 @@
 "class": "LIMIT",
 "count": 1,
 "description": "Keep the existing 128 KiB limit for bundle workspace locators and earlier README markers."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/company_figures.py::FIGURES_BYTES::32000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most read of a company's figures; a large bank's file is about 8 MB."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/company_figures.py::LIST_BYTES::5000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most read of one page of a company's list of filings."
 },
 "src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::FIRST_YEAR::2001": {
 "class": "METHOD",
@@ -84,6 +114,16 @@
 "class": "LIMIT",
 "count": 1,
 "description": "Match the compact Companyfacts accession's maximum length."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/reported_figures.py::_SHOWN_FROM::6": {
+"class": "METHOD",
+"count": 1,
+"description": "The hour in New York from which the SEC shows a day's filings: EDGAR runs from 06:00 to 22:00."
+},
+"src/alphalattice/foundation/data_layer/governance.py::TABLES_CAP_BYTES::2000000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The bytes all of the agents' tables nobody pinned may take together, before the oldest are collected."
 },
 "src/alphalattice/foundation/data_layer/result_receipts.py::_VALUE_BATCH_ROWS::4096": {
 "class": "LIMIT",
@@ -410,10 +450,15 @@
 "count": 1,
 "description": "Tantivy divides its default 128 MB writer arena across admitted workers and requires 15 MB per worker; eight is the largest valid width without growing the arena."
 },
-"src/alphalattice/foundation/data_layer/backup.py::MANIFEST_VERSION::3": {
+"src/alphalattice/foundation/data_layer/backup.py::MANIFEST_VERSION::4": {
 "class": "METHOD",
 "count": 1,
-"description": "Version three introduces tagged BLAKE3 seals in the backup manifest."
+"description": "Version four names the arrays that were let go before the backup, with their uses."
+},
+"src/alphalattice/foundation/data_layer/backup.py::READ_VERSIONS::3": {
+"class": "METHOD",
+"count": 1,
+"description": "Version three, which introduced tagged BLAKE3 seals, still reads: it names no array let go."
 },
 "src/alphalattice/foundation/data_layer/backup.py::GENERATIONS_KEPT::7": {
 "class": "LIMIT",
@@ -2815,6 +2860,26 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/evidence/alternative_evidence/sources/reported_figures.py::_THREE_QUARTERS::245": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest days three quarters of a year hold: 35 weeks."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/reported_figures.py::_THREE_QUARTERS::291": {
+"class": "METHOD",
+"count": 1,
+"description": "One more than the most days three quarters of a year hold."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/reported_figures.py::_YEAR::340": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest days a reported year holds."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/reported_figures.py::_YEAR::381": {
+"class": "METHOD",
+"count": 1,
+"description": "One more than the most days a reported year holds: 53 weeks and some."
+},
 "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::__init__::15.0": {
 "class": "METHOD",
 "count": 1
@@ -3031,19 +3096,16 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/factor_research/evaluation/oos_evidence.py::build_factor_evidence_policy::100": {
+"src/alphalattice/foundation/factor_research/evaluation/__init__.py::MINIMUM_CROSS_SECTION_OBSERVATIONS::100": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The default daily paired listing minimum shared by the factor evidence policy and its method records."
 },
 "src/alphalattice/foundation/factor_research/evaluation/oos_evidence.py::default::0.05": {
 "class": "METHOD",
 "count": 1
 },
 "src/alphalattice/foundation/factor_research/evaluation/oos_evidence.py::default::0.8": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/factor_research/evaluation/oos_evidence.py::default::100": {
 "class": "METHOD",
 "count": 1
 },
@@ -5008,6 +5070,16 @@
 "class": "LIMIT",
 "count": 2
 },
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::AT_ONCE::4": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many asked names are sent for at once, so a few answer in seconds and the source is not pressed."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::days::45": {
+"class": "METHOD",
+"count": 1,
+"description": "Calendar days before the last held one that are read again with the missing ones, so a corrected day and a new action are seen."
+},
 "src/alphalattice/foundation/market_data_ops/runtime/diagnostics.py::absolute_divergence_bound::0.05": {
 "class": "LIMIT",
 "count": 1
@@ -5173,6 +5245,11 @@
 "count": 1,
 "description": "Revision one names the workspace list and revision two is its first admitted filing."
 },
+"src/alphalattice/foundation/market_data_ops/sources/manifest.py::_ASKED_AS_OF::1970": {
+"class": "METHOD",
+"count": 1,
+"description": "An asked name's symbol stands from before any price of it."
+},
 "src/alphalattice/foundation/market_data_ops/sources/membership.py::_membership_clocks::2": {
 "class": "METHOD",
 "count": 1
@@ -5268,7 +5345,27 @@
 "count": 1,
 "description": "The calendar days before the first known members the market reference is read from: past the year their factors read."
 },
-"src/alphalattice/control/product_host/composition/years_behind_task.py::_AGAIN::15": {
+"src/alphalattice/control/product_host/composition/reported_figures_task.py::_REQUESTS::2000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most requests one run sends the SEC: a list of 500 companies read whole takes some 1,700."
+},
+"src/alphalattice/control/product_host/composition/reported_figures_task.py::_BYTES::4000000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most one run reads, unpacked: 500 companies whole are some 2 GB."
+},
+"src/alphalattice/control/product_host/composition/reported_figures_task.py::_LOOK::6": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The hours after a list is up to date the Host looks whether another session has closed."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/company_figures.py::days::7": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The days a report without a figure here is looked for again, since the SEC's file of figures may come after the report."
+},
+"src/alphalattice/control/product_host/composition/behind_task.py::_AGAIN::15": {
 "class": "EXECUTION",
 "count": 1,
 "description": "The minutes a source that did not answer is left alone before it is asked again."
@@ -13441,7 +13538,7 @@
 },
 "src/alphalattice/foundation/data_layer/backup.py::indent::2": {
 "class": "METHOD",
-"count": 1,
+"count": 2,
 "description": "The two-space JSON indent the backup manifest is written with, which sets the manifest's exact bytes."
 },
 "src/alphalattice/foundation/data_layer/backup.py::pages::128": {
@@ -13774,7 +13871,12 @@
 "count": 1,
 "description": "The most rows one taken table may hold; ten years of the S&P 500 take a quarter of them."
 },
-"src/alphalattice/foundation/data_layer/sql_read.py::take::1000000.0": {
+"src/alphalattice/foundation/data_layer/sql_read.py::table::1000000.0": {
+"class": "EXECUTION",
+"count": 2,
+"description": "Bytes to megabytes, in the words of a table that is too large: its own and the most one may take."
+},
+"src/alphalattice/foundation/data_layer/sql_read.py::take_with_tree::1000000.0": {
 "class": "EXECUTION",
 "count": 1,
 "description": "Bytes to megabytes, to say how much room the disk has in a refusal."
@@ -13796,8 +13898,8 @@
 },
 "src/alphalattice/foundation/data_layer/reading.py::threads::4": {
 "class": "LIMIT",
-"count": 1,
-"description": "The share of the cores a statement's session may use: one in four, so that the pages keep the rest."
+"count": 2,
+"description": "For a statement's session, and for a person's own file's, the share of the cores a statement's session may use: one in four, so that the pages keep the rest."
 },
 "src/alphalattice/foundation/data_layer/reading.py::YEAR_SESSIONS::252": {
 "class": "METHOD",
@@ -14463,6 +14565,16 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "Maintenance can use one quarter of the registered Host tree budget, leaving the remainder to the Host's other work."
+},
+"src/alphalattice/foundation/data_layer/table_rows.py::AT_ONCE::100000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many rows of a table are written to its file at a time."
+},
+"src/alphalattice/foundation/data_layer/table_rows.py::within::1000000.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Bytes to megabytes, in the words of a table that is too large."
 },
 "src/alphalattice/foundation/data_layer/telemetry.py::_IDS::16": {
 "class": "METHOD",

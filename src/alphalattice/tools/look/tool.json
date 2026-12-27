@@ -1,7 +1,7 @@
 {
   "name": {
-    "en": "Look",
-    "zh": "概览"
+    "en": "Performance",
+    "zh": "行情查看"
   },
   "question": {
     "en": "How has it done, and how does it move?",
@@ -11,12 +11,12 @@
     "en": [
       "How much is Nvidia up this year?",
       "If I had put $10,000 in Microsoft three months ago, what is it worth?",
-      "How many stocks do I hold, and how big is the largest?"
+      "Is Nvidia more volatile than usual?"
     ],
     "zh": [
       "英伟达今年涨了多少？",
       "三个月前买一万美元微软，现在值多少？",
-      "特斯拉一天跌超过 5% 常见吗？"
+      "英伟达最近的波动比平时大吗？"
     ]
   },
   "takes": [
@@ -39,7 +39,7 @@
         },
         "minItems": 1,
         "maxItems": 5,
-        "description": "One to five of: a symbol, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`."
+        "description": "One to five of: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`. A company no index list here holds is fetched from Yahoo as it is asked about, where the workspace's network allows it."
       },
       "since": {
         "type": "string",
@@ -130,6 +130,30 @@
     "last_price": {
       "unit": "usd",
       "meaning": "Its last close; with a strategy among the names, its last open"
+    },
+    "volatility_21_sessions": {
+      "unit": "fraction",
+      "meaning": "Annualized volatility over the last 21 exchange sessions"
+    },
+    "usual_volatility_21_sessions": {
+      "unit": "fraction",
+      "meaning": "Median volatility of earlier complete 21-session blocks that do not overlap"
+    },
+    "volatility_21_sessions_q25": {
+      "unit": "fraction",
+      "meaning": "Lower quartile of the earlier complete blocks"
+    },
+    "volatility_21_sessions_q75": {
+      "unit": "fraction",
+      "meaning": "Upper quartile of the earlier complete blocks"
+    },
+    "volatility_21_sessions_ratio": {
+      "unit": "ratio",
+      "meaning": "Recent annualized volatility divided by the earlier median"
+    },
+    "volatility_21_sessions_percentile": {
+      "unit": "fraction",
+      "meaning": "Recent volatility's midrank where at least five earlier blocks lie on each side"
     }
   },
   "facts": {
@@ -152,11 +176,100 @@
     "positions_for": {
       "type": "string",
       "description": "The session the book's positions are for."
+    },
+    "volatility_history": {
+      "type": "object",
+      "description": "Complete and omitted earlier 21-session windows, with counts above and below the recent one when available."
     }
   },
   "readers": [
     "book_now",
     "courses",
     "last_filings"
-  ]
+  ],
+  "shelf": {
+    "does": {
+      "en": "Returns, volatility and drawdown of a stock, sector, index or strategy.",
+      "zh": "查看股票、行业、指数或策略的涨跌、波动与回撤。"
+    },
+    "unfit": {
+      "en": "It does not forecast. For how far a price may move next, use Range forecast.",
+      "zh": "不作预测。想了解未来的波动范围，请使用区间预测。"
+    },
+    "methods": [
+      {
+        "id": "total-return",
+        "of": [
+          "return",
+          "return_by_price",
+          "return_this_year",
+          "index_return",
+          "worth",
+          "worth_by_price",
+          "last_day"
+        ]
+      },
+      {
+        "id": "maximum-drawdown",
+        "of": [
+          "deepest_fall",
+          "deepest_fall_since"
+        ]
+      },
+      {
+        "id": "annualized-volatility",
+        "of": [
+          "volatility_annualized"
+        ]
+      },
+      {
+        "id": "usual-volatility",
+        "of": [
+          "volatility_21_sessions",
+          "usual_volatility_21_sessions",
+          "volatility_21_sessions_q25",
+          "volatility_21_sessions_q75",
+          "volatility_21_sessions_ratio",
+          "volatility_21_sessions_percentile"
+        ]
+      },
+      {
+        "id": "place-among-its-days",
+        "of": [
+          "last_day_stands"
+        ]
+      },
+      {
+        "id": "worst-days-and-months",
+        "of": [
+          "falls_of_5pct",
+          "share_of_falls_of_5pct",
+          "worst_month",
+          "mean_of_worst_months"
+        ]
+      },
+      {
+        "id": "average-traded-value",
+        "of": [
+          "traded_a_day"
+        ],
+        "when": {
+          "en": "For a share or SPY.",
+          "zh": "个股或 SPY。"
+        }
+      }
+    ],
+    "as_held": [
+      "last_price",
+      "holdings",
+      "largest_weight"
+    ],
+    "glyph": "look",
+    "picture": "course",
+    "reads": [
+      "PRICES",
+      "BOOK",
+      "FILINGS"
+    ]
+  }
 }

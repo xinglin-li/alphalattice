@@ -1,0 +1,634 @@
+"""One question put to a table in steps: what each block makes of it, and the table it leaves."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date
+from difflib import get_close_matches
+from typing import Any, Final
+
+import numpy as np
+
+from alphalattice.foundation.feature_engine.producers.factors.formula_language import signatures
+from alphalattice.protocols.plugin_contract.readers import (
+    FactorDay,
+    NotHeld,
+    TableBars,
+    TableColumn,
+    TableKept,
+    TableRows,
+)
+from alphalattice.protocols.plugin_contract.tool import CheckState, Say
+
+from . import blocks
+from .frame import BY_A_FILE, DAY, NAME, OF_A_FILE, Shape, Table, table
+
+TAKES: Final[Mapping[str, tuple[str, ...]]] = {
+    "transform": ("known", "join", "new", "left", "groups", "after", "less"),
+    "describe": ("columns", "expected", "outcome"),
+    "sort": ("by", "outcome", "groups", "beyond_our_factors"),
+    "test": ("when", "outcome", "moves_first", "regime"),
+}
+"""What each block is asked with, a transform's in the order they are done."""
+FURTHEST: Final = 252
+"""How many sessions ahead a return may run."""
+_AHEAD: Final = re.compile(r"after_(\d{1,3})(_less_market)?")
+_OFTEN: Final = {
+    "avg": "ts_mean",
+    "mean": "ts_mean",
+    "sma": "ts_mean",
+    "std": "ts_std",
+    "stddev": "ts_std",
+    "stdev": "ts_std",
+    "volatility": "ts_std",
+    "sum": "ts_sum",
+    "corr": "ts_corr",
+    "cov": "ts_cov",
+    "beta": "ts_beta",
+    "shift": "lag",
+    "delay": "lag",
+    "ts_delay": "lag",
+    "ts_delta": "delta",
+    "diff": "delta",
+    "pct_change": "delta",
+    "ema": "ewm",
+    "ln": "log",
+    "if": "where",
+    "iff": "where",
+    "percentile": "rank",
+    "percent_rank": "rank",
+    "neutralize": "sector_demean",
+}
+"""The language's word for one written from another's habit."""
+_DECEIVES: Final = {
+    "shares_today": (
+        "{columns}: in today's shares, so its level on an earlier day knows of the splits since."
+        " Ask a price level with `close_as_traded`."
+    ),
+    "industry_today": (
+        "{columns}: the industry is today's on every day, not the one a company was in then."
+    ),
+    BY_A_FILE: (
+        "{columns}: from a file, and when it was known is as this question said; nothing here"
+        " checks it, nor how the file's rows were chosen."
+    ),
+    OF_A_FILE: "{columns}: worked out from a file's columns, and right only as far as they are.",
+}
+_LEFT_THE_LIST: Final = (
+    "The shares are those held here today: one that failed or was bought before is not among them,"
+    " which flatters whatever buys what has fallen."
+)
+
+
+@dataclass(slots=True)
+class _Host:
+    """What the Host is asked for while the steps are done."""
+
+    rows: Callable[..., TableRows]
+    bars: Callable[..., TableBars]
+    look: Callable[[int], int]
+    factors: Callable[[Sequence[date]], Iterable[FactorDay]]
+    looks: int | None = None
+    last_sort: blocks.Sorted | None = None
+    prices_through: str | None = None
+    overlapping: bool = False
+    market_advanced: bool = False
+    market_from_seq: int | None = None
+    checks: dict[str, CheckState] = field(default_factory=dict)
+
+    def checked(self, name: str, state: CheckState) -> None:
+        order = ("not_applicable", "passed", "not_run", "failed")
+        if name not in self.checks or order.index(state) > order.index(self.checks[name]):
+            self.checks[name] = state
+
+    def looked(self, spans: int) -> int:
+        self.looks = self.look(spans)
+        self.overlapping |= spans > 1
+        return self.looks
+
+
+@dataclass(frozen=True, slots=True)
+class _Done:
+    """A step that nothing refuses any more."""
+
+    found: Table
+    step: Mapping[str, Any]
+    """As it is kept: a second table with what makes it, since its name may come to stand for
+    nothing."""
+    say: Callable[[], dict[str, Any]] | None = None
+    """What it says, worked out already: each look at returns ahead is counted, and its bar set.
+    None of a transform."""
+
+
+def answer(
+    *,
+    rows_from: str,
+    table_rows: Callable[..., TableRows],
+    table_bars: Callable[..., TableBars],
+    table_look: Callable[[int], int],
+    table_factors: Callable[[Sequence[date]], Iterable[FactorDay]],
+    keep_table: Callable[..., TableKept],
+    say: Say,
+    steps: Sequence[Mapping[str, Any]] = (),
+    save_as: str | None = None,
+    keep_always: bool = False,
+) -> dict[str, object]:
+    """What each step says, and the table they leave.
+
+    Args:
+        rows_from: A table's name, a SELECT, or a file's path.
+        table_rows: The Host's reader of one's rows.
+        table_bars: The Host's reader of shares' days as the prices hold them, SPY's with them
+            where they are set `beside` it.
+        table_look: Counts one look at returns ahead, and says how many there are.
+        table_factors: The Host's reader of where each name stood on each factor.
+        keep_table: Keeps a table's rows under a name.
+        say: The answer's warning and check words in the request language.
+        steps: The blocks, each with what it is asked.
+        save_as: The name the table is kept under; None keeps none.
+        keep_always: Hold it for good, not for seven days.
+    """
+    host = _Host(table_rows, table_bars, table_look, table_factors)
+    begun = table_rows(rows_from)
+    host.prices_through = begun.through
+    found, remade = _whole(host, begun)
+    again = None
+    if remade:
+        again = keep_table(
+            begun.name,
+            found.columns,
+            begun.steps,
+            begun.through,
+            market_from_seq=host.market_from_seq,
+        )
+    done, says = list(begun.steps["do"]), []
+    for at, step in enumerate(steps, 1):
+        try:
+            made = _done(host, found, _checked(step))
+        except NotHeld as error:
+            error.said |= {"step": at}
+            raise
+        found = made.found
+        if made.say is None:
+            done.append(made.step)
+        else:
+            says.append((step["do"], made.say))
+    kept = None
+    if save_as is not None:
+        lineage = {"from": begun.steps["from"], "do": done}
+        kept = keep_table(
+            save_as,
+            found.columns,
+            lineage,
+            begun.through,
+            always=keep_always,
+            market_from_seq=host.market_from_seq,
+        )
+    card, first, deceives = _card(found), _first(found), [*begun.notes, *_deceives(found)]
+    # all is worked out and nothing refuses the question from here: a look counted is a look told
+    said = [{"do": do, **tell()} for do, tell in says]
+    warnings = []
+    if host.overlapping or any(column.spans > 1 for column in found.columns.values()):
+        warnings.append("overlapping_forward_returns")
+    if host.market_advanced:
+        warnings.append("kept_table_predates_market_data")
+    if any({BY_A_FILE, OF_A_FILE}.intersection(one.hides) for one in found.columns.values()):
+        warnings.append("external_trials_not_counted")
+    told: dict[str, object] = _plain(
+        {
+            "status": "ANALYZE_TABLE",
+            "found": said,
+            "table": {
+                "name": save_as,
+                **card,
+                "prices_through": begun.through,
+                "made_by": {"from": begun.steps["from"], "steps": len(done)},
+                **({} if kept is None else {"kept": kept.kept, "moved": kept.moved}),
+                **({} if again is None else {"remade": rows_from, "moved": again.moved}),
+            },
+            "first_rows": first,
+            "looks": host.looks,
+            "deceives": deceives,
+            "warnings": [{"code": code, "detail": say(code)} for code in warnings],
+            "checks": [
+                {"name": name, "state": state, "reason": say(f"{name}_{state}")}
+                for name, state in host.checks.items()
+            ],
+        }
+    )
+    return told
+
+
+def _whole(host: _Host, begun: TableRows) -> tuple[Table, bool]:
+    """The table, and whether its rows were gone and are made again by its own steps."""
+    if begun.columns is not None:
+        host.market_advanced |= begun.market_advanced
+        source_seq = begun.market_from_seq
+        if source_seq is not None and (
+            host.market_from_seq is None or source_seq < host.market_from_seq
+        ):
+            host.market_from_seq = source_seq
+        return table(begun.columns, begun.sessions), False
+    first = host.rows(str(begun.steps["from"]))
+    found, _ = _whole(host, first)
+    for step in begun.steps["do"]:
+        found = _done(host, found, step).found
+    return found, True
+
+
+def _checked(step: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A step of a block there is, asked with nothing it does not take."""
+    if (do := str(step.get("do"))) not in TAKES:
+        near = get_close_matches(do, TAKES, 1) or list(TAKES)
+        raise NotHeld("table.block_unknown", asked=do, nearest=near)
+    if odd := [one for one in step if one != "do" and one not in TAKES[do]]:
+        near = get_close_matches(odd[0], TAKES[do], 1)
+        raise NotHeld("table.step_unread", asked=odd[0], nearest=near, takes=list(TAKES[do]))
+    return step
+
+
+def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
+    if step["do"] == "transform":
+        return _transformed(host, found, step)
+    if step["do"] == "describe":
+        if "expected" in step:
+            expected, ahead = _coverage(host, found, step)
+            names = _listed(step, "columns") if "columns" in step else []
+            return _Done(found, step, _described(host, found, names, expected, ahead))
+        names = [name for name in _listed(step, "columns") if found.column(name)]
+        return _Done(found, step, _described(host, found, names))
+    if step["do"] == "test" and "moves_first" in step:
+        column = _asked(step, "moves_first")
+        if found.shape is not Shape.SEVERAL:
+            raise NotHeld("table.not_a_few", names=len(found.names))
+        found.driver(column)
+        market = host.bars(*_span(found), beside=True).market
+        pairs = blocks.moves_first(found, column, market)
+        return _Done(found, step, lambda: pairs(host.looked(1)))
+    if step["do"] == "test" and "regime" in step:
+        regime = _asked(step, "regime")
+        if host.last_sort is None:
+            raise NotHeld("table.regime_needs_sort", asked=regime)
+        made, names = _with_formulas(host, found, [regime])
+        told = blocks.regimes(made, host.last_sort, names[0])
+        spans = host.last_sort.spans
+        return _Done(found, step, lambda: told(host.looked(spans)))
+    outcome = _asked(step, "outcome")
+    seen = _with_outcome(host, found, outcome)
+    drivers = _listed(step, "by" if step["do"] == "sort" else "when")
+    seen, drivers = _with_formulas(host, seen, drivers)
+    for name in drivers:
+        seen.driver(name)
+    spans = seen.outcome(outcome).spans
+    beside = {"shape": found.shape, "outcome": outcome}
+    if step["do"] == "test":
+        told = blocks.test(seen, drivers[0], outcome)
+        return _Done(found, step, lambda: beside | told(host.looked(spans)))
+    if len(drivers) > 2:
+        raise NotHeld("table.by_too_many", asked=drivers)
+    groups = int(step.get("groups", min(5, len(found.names)) if len(found.names) > 1 else 5))
+    if not 2 <= groups <= 10:
+        raise NotHeld("table.groups_invalid", asked=groups)
+    sorts = blocks.sort(seen, drivers, outcome, groups=groups)
+    host.last_sort = sorts
+    beyond = _beyond(host, seen, drivers, outcome) if step.get("beyond_our_factors") else None
+
+    def say() -> dict[str, Any]:
+        looks = host.looked(spans)
+        result = sorts(looks)
+        list_sort = seen.shape is Shape.LIST and len(drivers) == 1
+        industry = result.get("highest_group_industry")
+        if not list_sort:
+            state: CheckState = "not_applicable"
+        elif industry is None or industry["highest_unknown"]:
+            state = "not_run"
+        else:
+            state = "failed" if industry["highest_share"] == 1 else "passed"
+        host.checked("top_group_industry", state)
+        if beyond is None:
+            host.checked("factor_adjustment", "not_run" if list_sort else "not_applicable")
+            return beside | result
+        rest = beyond(looks)
+        host.checked("factor_adjustment", "passed" if rest["months"] else "not_run")
+        return beside | result | {"beyond_our_factors": rest}
+
+    return _Done(found, step, say)
+
+
+def _described(
+    host: _Host,
+    found: Table,
+    names: Sequence[str],
+    coverage: dict[str, Any] | None = None,
+    ahead: int = 0,
+) -> Callable[[], dict[str, Any]]:
+    told = {name: blocks.describe(found, name) for name in names}
+
+    def say() -> dict[str, Any]:
+        for name in names:
+            if spans := found.columns[name].spans:
+                host.looked(spans)
+        if ahead and all(found.column(name).spans != ahead for name in names):
+            host.looked(ahead)
+        result = {"shape": found.shape, "columns": told}
+        return result if coverage is None else result | {"coverage": coverage}
+
+    return say
+
+
+def _expected_rows(host: _Host, found: Table, asked: Any) -> tuple[Table, Mapping[str, str] | None]:
+    """Resolve the expected roster to listing keys before reading its prices."""
+    observed = [] if "listing_id" in found.columns else found.names.tolist()
+    if isinstance(asked, list):
+        if not asked or any(not isinstance(name, str) or not name.strip() for name in asked):
+            raise NotHeld("table.expected_unreadable")
+        roster = host.rows(
+            "list", roster_days=found.sessions.tolist(), roster_names=asked, resolve_names=observed
+        )
+        expected, _ = _whole(host, roster)
+    elif asked == "list":
+        roster = host.rows("list", roster_days=found.sessions.tolist(), resolve_names=observed)
+        expected, _ = _whole(host, roster)
+    elif isinstance(asked, str) and asked.strip():
+        roster = host.rows(asked, resolve_names=observed)
+        expected, _ = _whole(host, roster)
+        if "listing_id" not in expected.columns:
+            names = expected.names.tolist()
+            roster = host.rows(
+                "list",
+                roster_days=expected.sessions[:1].tolist(),
+                roster_names=names,
+                resolve_names=observed,
+            )
+            assert roster.columns is not None
+            keys = dict(zip(names, roster.columns["listing_id"].values, strict=True))
+            identities = np.asarray([keys[name] for name in expected.column(NAME).values])
+            expected = replace(
+                expected, columns=expected.columns | {"listing_id": TableColumn(identities)}
+            )
+    else:
+        raise NotHeld("table.expected_unreadable")
+    if not observed:
+        return expected, None
+    if roster.listing_matches is None:
+        raise NotHeld("table.expected_unreadable")
+    listed = {}
+    for name, matches in roster.listing_matches.items():
+        if len(matches) > 1:
+            raise NotHeld("table.coverage_keys_differ", asked=name)
+        if matches:
+            listed[name] = matches[0]
+    return expected, listed
+
+
+def _coverage(host: _Host, found: Table, step: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
+    expected, listed = _expected_rows(host, found, step["expected"])
+    outcome = None
+    ahead = 0
+    makes = None
+    if "outcome" in step:
+        name = _asked(step, "outcome")
+        makes = _AHEAD.fullmatch(name) if name not in found.columns else None
+        if makes is not None:
+            ahead = int(makes[1])
+            if not 1 <= ahead <= FURTHEST:
+                raise NotHeld("table.too_far", asked=ahead, furthest=FURTHEST)
+        else:
+            saved = found.outcome(name)
+            ahead, outcome = saved.spans, saved.values
+    first = min(found.sessions[0], expected.sessions[0])
+    last = max(found.sessions[-1], expected.sessions[-1])
+    names = np.unique(expected.column("listing_id").values.astype(str)).tolist()
+    bars = host.bars(
+        names,
+        first.item(),
+        last.item(),
+        ahead=ahead,
+        include_prices=True,
+        listing_ids=names,
+        beside=makes is not None and bool(makes[2]),
+    )
+    if bars.priced is None or bars.sessions is None:
+        raise NotHeld("table.coverage_prices_not_held")
+    if makes is not None:
+        if bars.worth is None:
+            raise NotHeld("table.coverage_prices_not_held")
+        outcome = blocks.outcomes(bars.worth, ahead, bars.market if makes[2] else None)
+    through = bars.through or host.prices_through
+    if through is None:
+        raise NotHeld("table.coverage_prices_not_held")
+    return blocks.coverage(
+        found,
+        expected,
+        sessions=bars.sessions,
+        names=names,
+        priced=bars.priced,
+        through=np.datetime64(through),
+        ahead=ahead,
+        listed=listed,
+        market_exits=bars.market_exits,
+        outcome=outcome,
+    ), ahead
+
+
+def _beyond(host: _Host, found: Table, drivers: Sequence[str], outcome: str) -> blocks.Told:
+    if found.shape is not Shape.LIST or len(drivers) > 1:
+        raise NotHeld("table.beyond_is_of_a_list", names=len(found.names), by=list(drivers))
+    signal, came = found.panel(drivers[0]), found.panel(outcome)
+    has = np.isfinite(signal).any(axis=1) & np.isfinite(came).any(axis=1)
+    eligible = np.flatnonzero(has)
+    if not len(eligible):
+        return blocks.beyond(signal, came, found, (), found.outcome(outcome).spans)
+    selected = np.arange(eligible[-1], eligible[0] - 1, -21)
+    days = [one.item() for one in found.sessions[selected[has[selected]]]]
+    spans = found.outcome(outcome).spans
+    return blocks.beyond(signal, came, found, host.factors(days), spans)
+
+
+def _transformed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
+    if known := step.get("known"):
+        found = _told_known(found, known)
+    if join := step.get("join"):
+        begun = (
+            TableRows(None, found.sessions, join["made_by"], None)
+            if "made_by" in join
+            else host.rows(_asked(join, "table"))
+        )
+        found = blocks.join(found, _whole(host, begun)[0], _listed(join, "columns"))
+        step = {**step, "join": {**join, "made_by": begun.steps}}
+    if new := step.get("new"):
+        found = _formulas(host, found, new)
+    if left := step.get("left"):
+        of = _listed(left, "of")
+        held = _with_size_and_beta(host, found, of)
+        made = blocks.left(held, _asked(left, "column"), of, _asked(left, "new"))
+        found = replace(found, columns={**found.columns, left["new"]: made.columns[left["new"]]})
+    if groups := step.get("groups"):
+        count = int(groups.get("count", 5))
+        found = blocks.in_groups(found, _asked(groups, "column"), count, _asked(groups, "new"))
+    for ahead in step.get("after", ()):
+        less = "_less_market" if step.get("less") == "market" else ""
+        found = _with_outcome(host, found, f"after_{ahead}{less}")
+    return _Done(found, dict(step))
+
+
+def _formulas(host: _Host, found: Table, new: Mapping[str, str]) -> Table:
+    market = np.zeros((len(found.sessions), len(found.names)))
+    if any(re.search(rf"\b{blocks.MARKET}\b", text) for text in new.values()):
+        market += host.bars(*_span(found), beside=True).market[:, None]
+    try:
+        return blocks.transform(found, new, market)
+    except NotHeld as error:
+        if str(error) == "table.formula":
+            error.said |= _nearest_form(str(error.said["why"]), found)
+        raise
+
+
+def _with_formulas(host: _Host, found: Table, asked: Sequence[str]) -> tuple[Table, list[str]]:
+    """The columns asked for, one that is a formula worked out for this answer alone."""
+    for text in asked:
+        if text not in found.columns and not text.isidentifier():
+            made = _formulas(host, found, {"asked_here": text})
+            columns = {**found.columns, text: made.columns["asked_here"]}
+            found = replace(found, columns=columns)
+    return found, list(asked)
+
+
+def _with_outcome(host: _Host, found: Table, name: str) -> Table:
+    """The table with a return ahead by its name, `after_21` or `after_21_less_market`, made where
+    it has none."""
+    if name in found.columns or (asked := _AHEAD.fullmatch(name)) is None:
+        return found
+    ahead = int(asked[1])
+    if not 1 <= ahead <= FURTHEST:
+        raise NotHeld("table.too_far", asked=ahead, furthest=FURTHEST)
+    bars = host.bars(*_span(found), ahead=ahead, beside=bool(asked[2]))
+    return blocks.after(found, name, ahead, bars.returns, bars.market if asked[2] else None)
+
+
+def _with_size_and_beta(host: _Host, found: Table, of: Sequence[str]) -> Table:
+    wanted = [one for one in ("size", "beta") if one in of and one not in found.columns]
+    if not wanted:
+        return found
+    bars = host.bars(*_span(found), before=FURTHEST, beside="beta" in wanted)
+    made = blocks.size_and_beta(bars.returns, bars.traded, bars.market)
+    return found.with_panels({one: (made[one][0][bars.at :], made[one][1]) for one in wanted})
+
+
+def _told_known(found: Table, known: Mapping[str, Any]) -> Table:
+    """A file's columns with when they were known, as the question says it, and its rows with
+    them: a row stood once a value of it was known. A statement's own column is never told so, nor
+    one made of a file's: its form says it, or nothing does."""
+    columns = dict(found.columns)
+    for name, sessions in known.items():
+        one = found.column(name)
+        if BY_A_FILE not in one.hides:
+            raise NotHeld("table.known_is_not_told", asked=name)
+        if not isinstance(sessions, int) or not 0 <= sessions <= FURTHEST:
+            raise NotHeld("table.known_invalid", asked=name)
+        columns[name] = replace(one, known=sessions)
+    first = min(known.values())
+    for name in {DAY, NAME} - known.keys():
+        was = columns[name].known
+        columns[name] = replace(columns[name], known=first if was is None else min(was, first))
+    return replace(found, columns=columns)
+
+
+def _span(found: Table) -> tuple[list[str], date, date]:
+    return [str(one) for one in found.names], found.sessions[0].item(), found.sessions[-1].item()
+
+
+def _nearest_form(why: str, found: Table) -> dict[str, Any]:
+    """The form that works nearest a formula that was not read."""
+    forms = {one.partition("(")[0]: one for kind in signatures().values() for one in kind}
+    code, _, rest = why.partition(":")
+    word = rest.partition(":")[0]
+    if code.endswith("leaf_unknown"):
+        columns = [one for one, of in found.columns.items() if of.number]
+        return {"nearest": get_close_matches(word, columns, 1), "columns": sorted(columns)}
+    if code.endswith("operator_unknown"):
+        near = [_OFTEN[word]] if word in _OFTEN else get_close_matches(word, forms, 1)
+        return {"nearest": [forms[one] for one in near], "forms": sorted(forms.values())}
+    return {"nearest": [forms[word]] if word in forms else [], "forms": sorted(forms.values())}
+
+
+def _asked(step: Mapping[str, Any], name: str) -> str:
+    if not isinstance(step.get(name), str):
+        raise NotHeld("table.step_lacks", asked=name)
+    return str(step[name])
+
+
+def _listed(step: Mapping[str, Any], name: str) -> list[str]:
+    given = step.get(name)
+    listed = [given] if isinstance(given, str) else list(given or ())
+    if not listed or not all(isinstance(one, str) for one in listed):
+        raise NotHeld("table.step_lacks", asked=name)
+    return listed
+
+
+def _card(found: Table) -> dict[str, Any]:
+    return {
+        "a_row_is": "a share on a session",
+        "shape": found.shape,
+        "rows": found.rows,
+        "names": len(found.names),
+        "first": str(found.sessions[0]),
+        "last": str(found.sessions[-1]),
+        "columns": {
+            name: {
+                "known": found.known(name),
+                **({"spans": one.spans} if one.spans else {}),
+                **({"hides": list(one.hides)} if one.hides else {}),
+                **(
+                    {"none": gone}
+                    if one.spans and (gone := int(np.isnan(one.values).sum()))
+                    else {}
+                ),
+            }
+            for name, one in found.columns.items()
+        },
+        "left_out": dict(found.dropped),
+    }
+
+
+def _first(found: Table) -> list[dict[str, Any]]:
+    """Five rows, the newest day's first, without the returns ahead: to see one is a look."""
+    last = range(found.rows - 1, max(found.rows - 6, -1), -1)
+    shown = {name: one.values for name, one in found.columns.items() if not one.spans}
+    return [{name: values[at] for name, values in shown.items()} for at in last]
+
+
+def _deceives(found: Table) -> list[str]:
+    said = []
+    for word, words in _DECEIVES.items():
+        own = [
+            name
+            for name, one in found.columns.items()
+            if word in one.hides and name not in {DAY, NAME}
+        ]
+        if own:
+            said.append(words.format(columns=", ".join(own)))
+    return [*said, _LEFT_THE_LIST] if found.shape is Shape.LIST else said
+
+
+def _plain(value: Any) -> Any:
+    """An answer in JSON's types, a number to six figures and none where there is none."""
+    if isinstance(value, blocks.Mean):
+        told = {"value": value.value, "error": value.error, "days": value.days, "bar": value.bar}
+        return _plain(told | {"stands": value.stands})
+    if isinstance(value, Mapping):
+        return {str(key): _plain(one) for key, one in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(one) for one in value]
+    if isinstance(value, np.datetime64 | date):
+        return str(value)
+    if isinstance(value, float | np.floating):
+        return float(f"{value:.6g}") if np.isfinite(value) else None
+    if isinstance(value, np.bool_ | np.integer):
+        return value.item()
+    return str(value) if isinstance(value, str) else value
+
+
+__all__ = ["TAKES", "answer"]

@@ -70,11 +70,32 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_research.a_set_is_held_while_its_work_needs_it": {
+      "description": "A training set stays held while a study that names it may still run, and a store that shares a set the strategies fitted keeps the fit's receipt as its reference ends.",
+      "lower_layer": "The records, receipts and references are read from real stores and the open log.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "alpha_research.a_set_let_go_is_proved_by_its_fit": {
+      "description": "A proof takes the sealed fit in the place of a training set that was let go and counts it, refuses one without its fit, and a new fit makes the same set again.",
+      "lower_layer": "The body is collected from a real store and the fit trains on what is prepared again.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 8
+    },
     "alpha_research.a_thin_session_is_left_out_of_a_score_reading": {
       "description": "A score's reading leaves out and counts a session with fewer names than the metric policy's floor, and its t allows for returns that share sessions.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "unit",
       "seconds": 1
+    },
+    "alpha_research.a_window_is_held_by_the_heads_that_need_it": {
+      "description": "A window of observations stays held while the newest head of its slot, the one before or a head named elsewhere needs it, and is let go with the marker that ends that.",
+      "lower_layer": "The markers, heads and parts are the store's own files and the references the log's.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 3
     },
     "alpha_research.an_interrupted_fit_is_not_spent": {
       "description": "A model fit an interruption cut is not one of the admitted fits, so its study can finish; a published or a refused fit is, so an admission publishes no more than it admits.",
@@ -212,6 +233,12 @@
       "seconds": 10,
       "lower_layer": "It publishes and reads real sealed blocks through the owner's store and the data layer's kept parts, which a unit test of one function cannot hold."
     },
+    "alpha_research.the_newest_set_of_each_recipe_stays": {
+      "description": "The set a recipe's next fit would start from stays held, however old it is.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.total_return_requires_valid_source_keys": {
       "description": "The total-return target refuses duplicate formation and listing keys and holding ends that are not later than formation.",
       "owner": "alphalattice.investment.alpha_research",
@@ -250,6 +277,46 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.a_company_has_one_id": {
+      "description": "If a second share or a new SEC number gave a company another id, or a report on two of its lists were two rows, its filings would be split or counted twice.",
+      "lower_layer": "The id is found and bound over a real catalog, and the filing view joins four of its tables.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "alternative_evidence.a_company_is_brought_whole": {
+      "description": "If an older page of a company's list were left out, a second read added rows, or a stop between its reports and its figures left it so, a question would read half a company as the whole.",
+      "lower_layer": "What a stop leaves and a second read adds is decided by three admissions over a real log and catalog.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "alternative_evidence.a_company_is_kept_up_from_its_list": {
+      "description": "If a company read once were not kept up from its list, a report filed since would be missing, or 2 GB would be read each day to learn that nothing was filed.",
+      "lower_layer": "What is held decides what is asked, and that is read from a real catalog three tables wide.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "alternative_evidence.a_company_is_one_under_every_number_it_has_had": {
+      "description": "A company whose SEC number changed reads as one: a report both numbers list counts once.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alternative_evidence.a_company_name_is_never_of_two": {
+      "description": "If a listing's id and an SEC number of one value answered for each other, or a call joined two companies already told apart, one company's filings would be read as another's.",
+      "lower_layer": "No layer below decides which id a set of names gets; it is one pure function.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alternative_evidence.a_figure_is_read_under_the_first_tag_of_its_rule": {
+      "description": "A company that changes the tag of a figure keeps one line of it, read in each report by the registered rule's order, and a figure it never reports is named.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.a_filing_keeps_its_body": {
       "description": "A whole filing's canonical text reaches the filing's end, or the filing is refused by name.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -271,6 +338,12 @@
     },
     "alternative_evidence.a_first_time_is_judged_by_every_earlier_filing": {
       "description": "If one earlier filing were missed, a company that had long said it would stand on a list of those that say it for the first time.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alternative_evidence.a_fourth_quarter_is_the_year_less_nine_months": {
+      "description": "A last quarter nobody printed is the year less nine months, marked derived and public with the annual report; earnings a share are never subtracted.",
       "owner": "alphalattice.evidence.alternative_evidence",
       "layer": "unit",
       "seconds": 1
@@ -307,8 +380,21 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.a_question_reads_what_was_public_that_day": {
+      "description": "If a question read a restated figure before its report, missed one a second share has, or set a share's earnings before a split beside prices after it, its answer would be of a day nobody had.",
+      "lower_layer": "The answer is a view over five catalog tables and the log, which DuckDB decides.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 10
+    },
     "alternative_evidence.a_quoted_sentence_is_in_the_filing_letter_for_letter": {
       "description": "If a sentence the filing does not hold were accepted, a company would stand on the list for words its filing never said.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alternative_evidence.a_reported_figure_is_public_with_its_report": {
+      "description": "A figure is unseen before the SEC accepted the report that gives it, a restated one keeps its first value until the later report, and one whose report has no known hour is left out and counted.",
       "owner": "alphalattice.evidence.alternative_evidence",
       "layer": "unit",
       "seconds": 1
@@ -725,6 +811,13 @@
       "layer": "contract",
       "seconds": 1
     },
+    "architecture.host_composition_contains_only_existing_files": {
+      "description": "The Host composition directory matches its recorded file list so new functions belong in their own packages.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "This guard compares the checked-in file list with the actual source tree, which a unit fixture cannot verify.",
+      "seconds": 5
+    },
     "architecture.impact_graph_selection": {
       "description": "The verification selector finds real consumer and deleted-source tests and dispatches them without repeating structural checks.",
       "owner": "devtools.architecture",
@@ -792,6 +885,12 @@
     },
     "architecture.surface_corrections_only_add_null": {
       "description": "A recorded correction lets a frozen answer field's kind gain null, or become the kind sent since a named commit where its own never was; removing null, any other change and a request field stay refused.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "architecture.the_plugins_page_reads_what_stands": {
+      "description": "If a tool named a command, a glyph or a picture that is not there, a command another has, or no words in one language, its row would open on nothing, count a use twice or tell its reader nothing.",
       "owner": "devtools.architecture",
       "layer": "unit",
       "seconds": 1
@@ -976,6 +1075,13 @@
       "layer": "integration",
       "seconds": 20
     },
+    "composition.a_member_opens_with_its_versions_and_their_works": {
+      "description": "If a member were missing, stood with another's works, or two versions opened on a text that did not move, a person could not tell which instructions gave which result.",
+      "lower_layer": "The versions stand in the log's registry, their texts in the blob store and the works in the record; only a real log joins the three.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
+    },
     "composition.a_model_is_judged_by_the_command_that_judges_a_strategy": {
       "description": "If a model's file needed a ledger, a Task or a count of its own, fifty models tried would not raise the bar of the strategy built on the best.",
       "owner": "alphalattice.control.product_host.composition",
@@ -997,6 +1103,27 @@
         "why": "It copies the strategy-book road at the floors' scale, replacing a journey that copied the private QA store.",
         "decided": "2026-11-20: a journey moved from the QA-store copy to the private strategy-book road."
       }
+    },
+    "composition.a_part_says_what_it_does_in_both_languages": {
+      "description": "If any part of the product stood with no name or sentence in the reader's language, or with a path or a digest for one, the page would not say what it is.",
+      "lower_layer": "Each owner's own tests prove its rows; this read joins them with the log's calls and the registry's words, which only a workspace with a log holds.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "composition.a_part_says_what_it_may_touch": {
+      "description": "If a model or a plugin that nothing holds back were said to be held back, a person would start it on a false word.",
+      "lower_layer": "Each owner's own tests prove its rows; this read joins them with the log's calls and the registry's words, which only a workspace with a log holds.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "composition.a_part_that_cannot_be_read_is_named": {
+      "description": "If a strategy or a formula whose record is damaged were left out in silence, a person would take the list for whole.",
+      "lower_layer": "Each owner's own tests prove its rows; this read joins them with the log's calls and the registry's words, which only a workspace with a log holds.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
     },
     "composition.a_question_asks_no_more_of_the_host_than_it_needs": {
       "description": "If every question asked its process twice or committed the log twice, each answer would hold up the Host's writer for nothing.",
@@ -1089,9 +1216,23 @@
       "seconds": 1,
       "lower_layer": "The word is given where the Host composes the answer from the history's rows and the Risk desk's kinds."
     },
+    "composition.a_switch_stands_where_the_host_turns_a_part": {
+      "description": "If a switch stood where the Host turns nothing, or sent a request of the page's own making, a press would do nothing or something else.",
+      "lower_layer": "Each owner's own tests prove its rows; this read joins them with the log's calls and the registry's words, which only a workspace with a log holds.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
+    },
     "composition.a_table_is_taken_whole_through_the_host": {
       "description": "If a stopped take left a named file, or a table did not say which companies it lacks, a script would read part of the data as the whole.",
       "lower_layer": "A real reading process writes the file and is ended in the middle of it, over a real log and catalog.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "composition.a_tools_uses_are_its_commands_calls": {
+      "description": "If a tool's uses counted another workspace, an older month or a call twice, the order of the tools would not be how they are used.",
+      "lower_layer": "Each owner's own tests prove its rows; this read joins them with the log's calls and the registry's words, which only a workspace with a log holds.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 10
@@ -1109,6 +1250,13 @@
       "layer": "integration",
       "seconds": 8,
       "lower_layer": "It needs a composed Host: its Task journal, road ledger and HTTP boundary each hold a part of the rule."
+    },
+    "composition.a_work_names_its_instructions_as_it_begins": {
+      "description": "If the Host did not look as a goal opens, a Daily is admitted or a review begins, a work would name no instructions, and the versions kept would belong to nothing.",
+      "lower_layer": "The three beginnings are a served Host's own; only a real one shows that each is looked at behind its answer.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30
     },
     "composition.a_work_opens_with_how_it_was_done": {
       "description": "If a work's page could not read its steps from the log and its owners' records, a person could not see why it took as long as it did.",
@@ -1461,6 +1609,20 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_body_let_go_is_kept_again": {
+      "description": "An array the store let go is written and held again when its work makes it again, in the same bytes or others, and a collection meanwhile leaves the new body.",
+      "lower_layer": "The collector, the deletion of a body and its staged replacement are real files under one log.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "data_layer.a_body_let_go_says_so_to_every_reader": {
+      "description": "Every reader of a kept array answers one that was let go by data_layer.array_collected with its use, apart from a missing or a changed body.",
+      "lower_layer": "Each owner's reader proves a real body on a data root whose log a second connection reads.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
+    },
     "data_layer.a_brief_budget_is_bounded": {
       "description": "If a brief took any budget, an agent could ask for none of the brief, or for more than its context holds.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1533,11 +1695,24 @@
       "layer": "integration",
       "seconds": 20
     },
+    "data_layer.a_columns_mark_goes_with_all_that_is_made_of_it": {
+      "description": "If what misleads in a column were lost once it was multiplied, or a form never seen passed for known, an agent would trust a figure the source warns of.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_condition_digest_names_its_content": {
       "description": "If a condition artifact's content digest left out its values, two different results of one question would claim one content, and the digest could not tell them apart.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_copy_names_the_bodies_let_go": {
+      "description": "A workspace copy names each array its workspace held that was let go, with its use; the copy's Host says so of it, and a copy of an earlier version reads as before.",
+      "lower_layer": "The copy's own Host opens on a second data root and moves the copy onto its log.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
     },
     "data_layer.a_correction_is_known_from_its_admission": {
       "description": "StorePort admits one fact as one version however a writer stages it, a changed value as a new version known from its admission, and supersedes each held version once.",
@@ -1610,6 +1785,12 @@
     },
     "data_layer.a_files_measures_say_whose_they_are": {
       "description": "If a measure lost whose it is, a list's return could be read as the file's, and a year's as the whole span's.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_files_rows_are_written_up_to_a_tables_size": {
+      "description": "If a person's file could be written past what a table may take, one large file would fill the disk before anything refused it.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -1714,6 +1895,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_let_go_refusal_names_the_use_and_the_way_on": {
+      "description": "The refusal of an array let go says what it was, that its recipe and hashes stand and how to have it again, also when it goes between a reader's two looks.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_log_made_twice_at_once_stands_once": {
+      "description": "If two starts made the log at once and the later replaced the earlier's, what the first had recorded would be lost.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_name_stands_for_the_steps_that_made_its_table": {
+      "description": "If a table's name could pass to other steps, an answer that names it would be read off a table its author never saw.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_note_closes_what_it_reviews": {
       "description": "If a review's note did not close its trial or task with its run's aggregates in one unit, a reader could see a verdict without the usage and cost it rests on.",
       "lower_layer": "It needs the real log's projection triggers and a reviewed trial's spans in one SQLite unit, which no single function holds.",
@@ -1784,6 +1983,20 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_part_kept_as_two_bodies_is_one_part": {
+      "description": "A part made again in other bytes after its first body was let go reads the newest body that stands, however the two come and go, and no third relation is written.",
+      "lower_layer": "The relations, collections and restorations are the log's own events over real bodies.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "data_layer.a_persons_file_is_read_by_a_process_that_opens_it_alone": {
+      "description": "If reading a file a person names could open another, one named by a stranger's text would give away what else is on the machine.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 4,
+      "lower_layer": "What a process may open is decided by DuckDB's own settings in a real process, which no unit holds."
     },
     "data_layer.a_projection_writes_an_events_items_as_one_statement": {
       "description": "A projection writes an event's artifacts, tags, measures and ledger lines as one statement per table, and reads the metrics it measures as one set.",
@@ -1884,6 +2097,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_statement_that_may_look_ahead_is_never_taken_for_known": {
+      "description": "If a column that reads a later day passed for one known at its row, a question about the past would be answered with the future in it.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The forms are read from the tree DuckDB's own parser gives of each statement, and a unit may not load DuckDB."
+    },
     "data_layer.a_statement_that_outlasts_its_host_ends_itself": {
       "description": "If a statement's process lived on after the Host that would have ended it died, one question could hold a machine's cores for ever.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1909,8 +2129,53 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_table_begins_from_every_row_of_a_statement": {
+      "description": "If a statement's rows were cut, or a column that reads a later day were called known, every answer made from the table would be wrong with nothing to show it.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 6,
+      "lower_layer": "The rows come from the market's views over a real catalog, read by the statements' own process."
+    },
     "data_layer.a_table_is_asked_by_names_or_by_one_select": {
       "description": "If a table asked by names, a list, fields and days were not the SELECT it shows, or a wrong name were guessed at, a script would compute on other data than its author believes.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_table_is_kept_by_name_and_can_be_made_again": {
+      "description": "If a table could change under its name, or be lost with no way to make it again, an answer built on it could be checked by nobody.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The name, the body and the sweep are of a real log and its data root, which must agree after each step."
+    },
+    "data_layer.a_table_is_made_from_its_file_alone": {
+      "description": "If a declared table were half made, bound late in an open session, judged out of its declared order or widened without a word, a reader would see an old value beside a new one or lose a row.",
+      "lower_layer": "The table, its id and its views stand across a real log, catalog and open DuckDB sessions, whose transactions decide what a stop leaves.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "data_layer.a_table_is_named_only_while_its_body_stands": {
+      "description": "If a name were written for a table whose body a sweep had just taken, the log would say it is held and the next question would open nothing.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_table_is_told_what_is_known_of_every_column": {
+      "description": "If the register marked a column its view has not, or a statement's marks were fewer than its columns, one that knows the future would pass for known.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_table_past_its_size_is_refused_with_what_to_cut": {
+      "description": "If a table could grow past what the machine holds, or its refusal did not say what to cut, an agent would fill the disk or send the same question again.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_tables_file_is_refused_where_it_is_wrong": {
+      "description": "If a table's file kept a word nothing reads, a number with no unit, a row with no key or a name in use, the store would make a table that means other than its file says.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -2018,6 +2283,19 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 3
+    },
+    "data_layer.an_array_says_what_it_is_for": {
+      "description": "A kept array names its use from one list, or its layout says it, and one its work cannot make again names its holder.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.an_earlier_array_is_named_once_by_what_cites_it": {
+      "description": "An array kept before uses were named gets its own once, from its layout, its file's name or the document that cites it, and the account by use adds up to the bodies.",
+      "lower_layer": "The uses are the log's own rows and the account is compared with the files under blobs.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
     },
     "data_layer.an_ended_trial_awaits_its_review": {
       "description": "If an ended trial with no note read as reviewed or as running, an agent would skip its review or wait on work already done.",
@@ -2296,6 +2574,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.forgetting_takes_what_only_the_folder_had": {
+      "description": "If forgetting a folder took a body something else still holds, that reader would lose it; if it left one only the folder had, what the person asked to delete would stay.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.forgotten_files_leave_every_backup_whole": {
+      "description": "If rows a person asked to delete stayed in a backup, or their deletion broke one, a yes would leave the data or lose the way back.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It writes, rewrites and restores real backup generations over SQLite, DuckLake and files, which no unit test can hold."
+    },
     "data_layer.forward_days_link_only_within_an_unbroken_run": {
       "description": "Forward days link geometrically per cost lane only while each starts where the last ended; a gap, another day or a correction breaks or is passed over, and only a run held a year by its dates is annualized.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2573,6 +2864,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.proposed_observations_map_without_admission": {
+      "description": "Proposed observation forms type and check their mapped rows without opening a store table or an agent view.",
+      "lower_layer": "This check reads packaged form declarations and tests their typed results through the real DuckDB engine.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
     },
     "data_layer.recall_finds_experiences_as_known": {
       "description": "Recall finds each experience known at its cutoff with its trials, projecting new experiences first, never encoding a cached vector again, and reranking English only.",
@@ -3273,6 +3571,12 @@
       "lower_layer": "Reopening the real decision file proves that SQLite commits the answer and consumes a paid approval once.",
       "seconds": 1
     },
+    "egress.a_program_reaches_its_named_hosts_alone": {
+      "description": "If another program's one way out opened a host its run does not name, or let in a program without the run's token, a library could send the person's key anywhere.",
+      "owner": "alphalattice.kernel.egress",
+      "layer": "unit",
+      "seconds": 1
+    },
     "egress.market_session_checks_native_requests": {
       "description": "The market SDK's native session checks its timeout, each destination and the process offline switch before native sends.",
       "owner": "alphalattice.kernel.egress",
@@ -3286,6 +3590,12 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
+    },
+    "egress.two_sources_on_one_host_share_its_pace": {
+      "description": "Were a host's pace held by each asker alone, two sources of one provider would together ask it twice as often as its terms allow, and the person's address would be blocked.",
+      "owner": "alphalattice.kernel.egress",
+      "layer": "unit",
+      "seconds": 1
     },
     "evaluation.a_bar_plant_outside_its_book_is_refused": {
       "description": "A seeded scenario's bar plant whose listing its update's book does not enter under its issuer, or whose sessions miss the book's night or dates, is refused by name.",
@@ -4507,6 +4817,12 @@
       "seconds": 5,
       "lower_layer": "The limit belongs to a real DuckDB instance the storage port opens on a workspace file and every connection shares, which no fake connection holds."
     },
+    "feature_engine.prices_say_whether_they_moved_since_a_moment": {
+      "description": "If prices published after a moment went unsaid, a work gone on with would rest on data its first tries never read.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.retired_tables_mark_a_workspace_before_0_2_7": {
       "description": "Only a base table 0.2.7 retired marks a workspace before 0.2.7 and is refused by name; the view and runs 0.2.7 left pass.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -4595,6 +4911,18 @@
     "identity.recorded_json_wires_are_stable": {
       "description": "The kernel's recorded JSON formats preserve exact digests across Unicode, numeric spelling, and the named register and ledger formats.",
       "owner": "alphalattice.kernel.identity",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "knowledge.a_figure_names_the_method_it_rests_on": {
+      "description": "If a tool gave a figure that names no record, or a record named code, a paper, a library or a test that is not there, nobody could learn what the figure rests on.",
+      "owner": "alphalattice.capabilities.knowledge",
+      "layer": "contract",
+      "seconds": 5
+    },
+    "knowledge.a_method_is_told_and_worked_as_its_record_says": {
+      "description": "If a record told a number the code no longer uses, or a method said to equal a library's gave another value, a person would check a figure against the wrong recipe.",
+      "owner": "alphalattice.capabilities.knowledge",
       "layer": "unit",
       "seconds": 1
     },
@@ -4946,8 +5274,20 @@
       "lower_layer": "The refusal is the command line's own parse, printed through main in its one envelope.",
       "seconds": 1
     },
+    "local_application.a_members_texts_are_what_its_apps_are_told": {
+      "description": "If one member's files for two apps read as two texts, or a text that is gone or altered were shown as the version's, a person could not see what their agent was told.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_piped_answer_uses_its_readers_encoding": {
+      "description": "The JSON encoding a pipe's reader accepts preserves the answer's text and determines the byte cost of every field the compact display keeps.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4971,6 +5311,12 @@
       "layer": "integration",
       "lower_layer": "The search is SQLite's own full text and the installed encoder over every declared text, which no unit test may open.",
       "seconds": 2
+    },
+    "local_application.a_question_opens_a_new_folder": {
+      "description": "If a question opened a folder that holds files, or one in a project that has its workspace, a misspelt path would become a second workspace.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.a_questions_wait_ends_by_itself": {
       "description": "An agent's wait for the person's answer ends at the answer, when the Workbench closes, or inside a tool call's two minutes, and each of its reads waits at the Host.",
@@ -5155,6 +5501,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_tool_offers_three_different_questions": {
+      "description": "If a tool of several commands offered the same question three times, a person could not tell what else to ask of it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_trials_retry_goes_on_to_its_prices": {
       "description": "If a trial stopped after its network opened gave its agent only a preview, the agent would wait on a Task that nobody started.",
       "owner": "alphalattice.interface.local_application",
@@ -5163,6 +5515,18 @@
     },
     "local_application.a_usage_reading_is_named_by_its_bundles_key": {
       "description": "If a reading were named by its agent's type, a specialist started as a plain agent would be recorded as no one, and what each seat cost would be lost.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_version_is_its_members_files": {
+      "description": "If one member's files for two apps were two members, or its name, model or effort were lost when another of its files changed, a reader could not tell what a version says or which text it holds.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_work_stands_under_the_version_it_ran_with": {
+      "description": "If a work stood under a version it did not run with, or a member were credited with a work it had no part in, a person would judge the wrong instructions.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -5226,6 +5590,18 @@
       "layer": "integration",
       "seconds": 5
     },
+    "local_application.an_instruction_is_ours_changed_or_the_persons_own": {
+      "description": "If a version of an agent's prompt were called ours when the person changed it, or an upgrade's own files changed when nobody did, the person could not tell their work from the product's.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.an_instruction_that_is_not_kept_says_so": {
+      "description": "If a credential in a prompt were stored, a link followed out of the project, or a file left out in silence, a secret would be kept for good or a work would name instructions it did not run under.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.an_interrupted_task_recovers_once_its_one_command_returns": {
       "description": "A second request for a Task whose command still runs waits for that command, so the Task has one execution and one scratch scope at a time; once an interrupted attempt returns, its recovery runs once to the end.",
       "owner": "alphalattice.interface.local_application",
@@ -5253,6 +5629,12 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The id is issued by a served Host's decision store when it offers the question, and the relay is checked against the agent session's binding; a unit test has neither."
+    },
+    "local_application.an_open_page_says_what_it_shows": {
+      "description": "If what an open page says were kept beyond its form and its time, an agent would be told a typed search, a page long closed or an id nobody has.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.an_open_workbench_asks_the_opening": {
       "description": "If a first use asked its questions in the conversation while the open Workbench shows them on Overview, the person would be asked twice; and if it dropped their relays, an answer given there would have no way in.",
@@ -5412,12 +5794,26 @@
       "lower_layer": "It reads the source of every page beside the recorder's own list, which no unit test may open.",
       "seconds": 1
     },
+    "local_application.each_call_keeps_typed_inputs": {
+      "description": "A call's history identifies its app, keeps only bounded inputs allowed by the request's types and names the other fields so the work shows what each command was asked.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The parsed command and MCP client reach the Host's authenticated routes, and the replay reads the bytes retained in the local log."
+    },
     "local_application.each_command_is_one_call_span": {
       "description": "Each CLI command is one call span, its own trace's root, live before it ends, over its Host steps, acting for its session and linked to that session's previous call.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 15,
       "lower_layer": "The span crosses the real CLI, a live Host and its history's SQLite log."
+    },
+    "local_application.each_version_of_an_instruction_is_kept": {
+      "description": "If a changed prompt or skill were not a new version, or a work did not name the versions it began under, nobody could tell which instructions gave which result.",
+      "lower_layer": "The versions stand in the log's registry and their texts in the blob store; two looks at once meet only at a real log.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 10
     },
     "local_application.every_press_answers_the_pointer": {
       "description": "If something that can be pressed did not change under the pointer, a person would not know that it can be pressed.",
@@ -5866,6 +6262,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.two_versions_are_told_apart_word_by_word": {
+      "description": "If what went and what came were not told apart by the word, or a change were counted wrong, a person could not see what a new version of an instruction asks for.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.what_runs_now_is_named_in_plain_words": {
       "description": "If a kind of work had no plain name, the page that says what runs now would show the person its code.",
       "owner": "alphalattice.interface.local_application",
@@ -6088,6 +6490,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_source_not_reached_says_nothing_of_a_symbol": {
+      "description": "If a host that is not found read as a symbol that does not exist, a real company would be told missing until the next session.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_standard_names_its_history_floor": {
       "description": "If onboarding floored history at a fixed ten years, or a manifest named the original standard whatever floor was applied, a shorter standard would be refused or admitted under a false identity.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -6118,6 +6526,26 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.an_asked_name_has_the_id_a_list_gives_it": {
+      "description": "If a company had another listing id as an asked name than in a list, what was asked about could not be told to be in the list.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.an_asked_name_is_sent_for_once": {
+      "description": "If a name in no list were asked of the source again while its last day stands, or a stopped fetch left half of it, a question would wait on the network or read broken prices.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The prices pass the lists' own sanitizing, audit and publish into a real market store and world, which a unit test has not."
+    },
+    "market_data_ops.an_asked_name_moves_no_list": {
+      "description": "If a company fetched for a question changed a list's digest, days or symbols, or published a daily update's rows, asking would change research.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The list's digests are read back from two market stores and the world both publish into, which a unit test has not."
     },
     "market_data_ops.an_audited_batch_commits_its_outcomes_together": {
       "description": "An audited batch's quality admissions and its ready units commit in one transaction after its world reads, so the batch pays one commit for its outcomes.",
@@ -6934,8 +7362,26 @@
       "seconds": 10,
       "lower_layer": "The cards and the declaration are the installed product's own files, written by setup into a real folder."
     },
+    "plugin_contract.a_librarys_answer_is_one_form_whoever_the_vendor_is": {
+      "description": "If a vendor's own spelling of a split, a day or a series reached the rows, the same day from two vendors would differ and a return would be computed from it.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "plugin_contract.a_librarys_map_asks_nothing_itself": {
+      "description": "If a library's map grew a client, a parser or a retry of its own, we would keep a vendor's adapter that its library already keeps for us.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "contract",
+      "seconds": 1
+    },
     "plugin_contract.a_run_is_keyed_by_its_declared_inputs_not_the_catalog": {
       "description": "If a run's key read the catalog's global snapshot, any commit would make every result unreusable; it reads the declared inputs' versions, the resolved as-of and the contract version.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "plugin_contract.a_source_declares_what_a_reader_must_know": {
+      "description": "If a source of data could leave out whether its prices are adjusted, what its volume counts or which hosts it asks, a reader would take one kind of figure for another.",
       "owner": "alphalattice.protocols.plugin_contract",
       "layer": "unit",
       "seconds": 1
@@ -7497,6 +7943,13 @@
       "seconds": 1,
       "lower_layer": "The generation is a product-host contract; a unit test may not import product-host storage, and the count is read through its own module's digest."
     },
+    "product_host.a_backup_goes_on_past_an_array_let_go": {
+      "description": "A workspace backup names each array its records cite whose body was let go, with its use, and holds the rest; the restored workspace says so of it and reads the rest.",
+      "lower_layer": "The generation is written and restored as real files, and a second data root opens it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5
+    },
     "product_host.a_backup_holds_the_workspaces_own_files": {
       "description": "If a backup left out the strategies and models a person wrote and what they were judged with, a lost computer would take the only copy of that work.",
       "owner": "alphalattice.control.product_host",
@@ -7621,6 +8074,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The page's prices and the tool's come from two readers that only the Host's composition holds."
+    },
+    "product_host.a_companys_file_is_read_in_the_guarded_child": {
+      "description": "If the Host opened the SEC's large file itself, or a page that is no such file read as no figures, one bad answer could fill its memory or show a company as reporting nothing.",
+      "lower_layer": "The child is a real confined process whose registration, bounds and staged answer decide what comes back.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5
     },
     "product_host.a_copied_workspace_starts_no_host": {
       "description": "If a copied folder opened as its original does, a Daily there would publish into the original's data with nothing said to the person.",
@@ -7890,6 +8350,13 @@
         "decided": "2026-12-24: granted by the test manager: one Large nightly-only journey, bound to macOS, since only a Host that a Mac's own command starts again in place meets this load; its seconds fall to twice the first hosted reading."
       }
     },
+    "product_host.a_forgotten_source_leaves_no_row_anywhere": {
+      "description": "If a person's yes to forgetting a source left a row of it in the store, a backup or a record, they would be told of a deletion that did not happen.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It reads the bytes a real run, two real backups and their restores leave on disk, which no unit test can hold."
+    },
     "product_host.a_goals_entry_is_read_once": {
       "description": "Every page asks what a goal recorded, and an entry never changes once written; were each opened again at every ask, a first page would wait for thousands of reads.",
       "owner": "alphalattice.control.product_host",
@@ -7985,6 +8452,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The HTTP reply, admission count, cooperative drain, and release of the real workspace writer lease are only observable together through a live Host."
+    },
+    "product_host.a_lists_reports_come_in_behind_the_persons_work": {
+      "description": "If a list's reports were read without the person's yes, held the queue, or stopped for good at a silent source, a question on figures would read a list half filled.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The Task gives way, waits and is followed by the next session's only by a Host's own queue, runner and idle worker.",
+      "seconds": 20
     },
     "product_host.a_manifest_names_a_file_by_one_name": {
       "description": "If a contract gave a file's place under another name, no backup would find the file, and a restored workspace would not open.",
@@ -8085,6 +8559,27 @@
       "layer": "integration",
       "seconds": 10
     },
+    "product_host.a_question_needs_no_list": {
+      "description": "If a question in a folder where no list was prepared were refused, or answered without the index beside it, nobody could ask before choosing hundreds of companies.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The tools, the store of asked prices and the source meet only in an open workspace."
+    },
+    "product_host.a_question_on_reports_says_how_far_they_are_read": {
+      "description": "If an answer on the companies' figures did not say that the list is only partly read, an agent would take a part of it for the whole and report a result the market does not hold.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The answer is made from the workspace's own consent and network records and the open history.",
+      "seconds": 2
+    },
+    "product_host.a_questions_companies_bring_their_prices": {
+      "description": "Each company a question names is told by itself, with its days or why it has none, and only the workspace's network setting lets a name in no list be fetched.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The names are told apart by a workspace's own list, its network setting and what its store holds, which a unit test has not."
+    },
     "product_host.a_read_only_readers_answer_is_the_hosts_to_write": {
       "description": "A Codex session that may only read can write no answer file, so its first use would stop at the review; and a Host that wrote any answer it was sent could replace one its reader had not sent.",
       "owner": "alphalattice.control.product_host",
@@ -8140,6 +8635,13 @@
       "layer": "integration",
       "lower_layer": "The day is opened by the Host's composition over its ledger and its evidence store, which the unit layer may not import.",
       "seconds": 30
+    },
+    "product_host.a_research_is_gone_on_with_in_another_app": {
+      "description": "A research begun in one app is found, understood and ended by the agent of another, and its record names both.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 25,
+      "lower_layer": "Two apps' sessions meet only at a running Host, whose log, Tasks and files' processes hold the work."
     },
     "product_host.a_research_update_plan_binds_only_the_fields_it_reads": {
       "description": "A research update's plan binds only the manifest fields its stages read, so an Evidence binding leaves it startable while a field it reads refuses it.",
@@ -8428,6 +8930,13 @@
       "seconds": 10,
       "lower_layer": "The days and the returns lie in two ledgers that only the Host's reader joins."
     },
+    "product_host.a_studys_training_sets_go_as_its_task_ends": {
+      "description": "A Task's training sets go as it ends, but for the newest and those of a score still owed; one an unread record or a dead Host left goes at the next end or start.",
+      "lower_layer": "The Task's record and the reference share one unit of the log a running Host holds.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15
+    },
     "product_host.a_swap_cut_anywhere_ends_by_itself_with_one_running": {
       "description": "If a Host stopped inside a swap left two strategies running, or none, or a second Task to finish it, the next daily update would decide for the wrong one.",
       "owner": "alphalattice.control.product_host",
@@ -8442,12 +8951,33 @@
       "seconds": 10,
       "lower_layer": "The two waits meet only in a Host that runs a start's Task and a schedule's cycle on one workspace."
     },
+    "product_host.a_table_goes_through_the_host_and_comes_back": {
+      "description": "If what the Host kept of a table differed from what a block made, or a look could be taken uncounted under another name, the next answer would rest on rows or on a count nobody was told of.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 4,
+      "lower_layer": "The rows go to a real Parquet body and a real log and are read back from them."
+    },
+    "product_host.a_taken_work_says_where_it_stands": {
+      "description": "Whoever takes a goal is told where it stands within an opening's room, what has no room counted, and gains no permission by taking it; a request that names no goal binds nothing.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The answer is composed in the Host's composition, which no unit test may import; no Host is started."
+    },
     "product_host.a_task_overtaken_in_the_queue_ends_by_name": {
       "description": "If a Task whose data another update moved while it waited were retried as an unknown error, the recovery it offers would fail again each time and never end.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It needs each owner's stage and the recovery's words together, product-host modules a unit test may not import."
+    },
+    "product_host.a_tool_brings_the_prices_it_lacks": {
+      "description": "If a tool fetched a company twice, fetched where nobody allowed it, or hid that no list holds the company, an agent would tell the person more than is known.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The tools, both price stores, the register and the source meet only in an open workspace."
     },
     "product_host.a_tools_answer_has_one_form": {
       "description": "If a tool's figures came without their unit or their days, or a kind of thing it cannot answer for were let through, an agent would have to guess what a number is.",
@@ -8519,12 +9049,33 @@
       "seconds": 20,
       "lower_layer": "The provider exception crosses a running Host dispatcher and is read through the actual Task recovery command."
     },
+    "product_host.an_agent_is_told_what_is_open": {
+      "description": "If the agent did not know what the person has open, `why was this one chosen` would be answered about another company; were the address written anywhere, reading a page would leave a trail.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The page's read, the client's command and the files a stopped Host leaves meet only in a served Host; the forms and the times are the unit's."
+    },
     "product_host.an_agent_settles_no_case_on_a_holding": {
       "description": "A data case the rule left is the agent's under its open Goal when no book holds the company, and the person's when one does.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The choice stands on the case, receipt and Goal records of a real workspace store, which no unit double keeps."
+    },
+    "product_host.an_earlier_array_is_told_by_the_record_that_cites_it": {
+      "description": "What an array of an earlier version is for is read from the Alpha lifecycle's and the prepared studies' own records, each proved, and from no file elsewhere in the workspace.",
+      "lower_layer": "The records are sealed and read back by their owners' stores on a real folder.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "product_host.an_idle_release_waits_for_a_source_outside_every_lock": {
+      "description": "If letting an idle review go held the Host's owner lock while a call had the SEC source, the call asking for the review and the release would wait for each other for good.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The turn is held between the Host's idle trim, the review's slot and a call that borrows its source."
     },
     "product_host.an_idle_scrub_never_stalls_the_hosts_requests": {
       "description": "If the Host's idle file-trust scrub ran on a lowered thread, a busy machine would starve it while it holds the interpreter's or the dispatcher's lock, and every request of its Host would stall behind it.",
@@ -8581,6 +9132,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The Storage route must read the same generations on its second call."
+    },
+    "product_host.bounded_tool_answers_carry_their_limits": {
+      "description": "The bounded command output retains the facts and checks that qualify its conclusions in the first answer.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "Only the registered command and live Host exercise both warning construction and the client display that can omit it."
     },
     "product_host.carried_result_with_changed_rows_is_refused": {
       "description": "A copy's carried Portfolio result whose rows or profile differ from the result its digest names is refused by name when the Host opens the copy, before the catalog admits it.",
@@ -9400,6 +9958,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "task_control.a_cancelled_run_ends_its_library": {
+      "description": "If a cancelled run left its library's process, that process would hold memory and what it had staged with nobody to read it.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "lower_layer": "A real process is cancelled in the middle of a whole run.",
+      "seconds": 3
+    },
     "task_control.a_day_is_read_as_it_was_written": {
       "description": "If one block of a day's numbers were read under another's rows or columns, a strategy would choose its names by values that belong to others.",
       "owner": "alphalattice.control.task_control",
@@ -9489,6 +10054,39 @@
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
       "seconds": 5
+    },
+    "task_control.a_library_answers_from_a_process_of_its_own": {
+      "description": "A library that stands is asked in its own environment and process, which reaches the source's hosts through the run's gate alone, is counted and ended with the run, and never says the person's key.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "lower_layer": "The library's Python, its guard and its way out are a real process and real sockets.",
+      "seconds": 30
+    },
+    "task_control.a_library_never_outlives_a_killed_host": {
+      "description": "If a library's process outlived the Host that asked it, it could go on asking a vendor with the person's key while nothing counts it.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "lower_layer": "A real Host process is killed while a real library process waits.",
+      "seconds": 12
+    },
+    "task_control.a_library_spends_the_runs_own_count": {
+      "description": "If what a library asks were not held to the run's limits, one question could spend a vendor's whole daily allowance.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_librarys_answer_is_plain": {
+      "description": "If a library's answer kept a form of its own, or a call showed the key it holds, a source could read no answer or tell the person's key.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_librarys_environment_is_the_persons_to_allow": {
+      "description": "What is installed for a source's library is the plan the person was shown and said yes to, each package at its size and hash, apart from the product; without that yes nothing is.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "lower_layer": "uv resolves and installs into a real environment.",
+      "seconds": 30
     },
     "task_control.a_lost_ledger_rebuilds_only_admitted_work": {
       "description": "If recovery rebuilt the Task ledger from anything but frozen requests and orphan facts, a writer could invent, drop or repeat admitted Tasks.",
@@ -9589,6 +10187,45 @@
     },
     "task_control.a_set_aside_set_stays_in_one_directory": {
       "description": "If a 0.2.7 database and its WAL were set aside into different directories when a move was interrupted, the kept copy would lose the database's committed writes.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_source_is_ended_by_name_at_its_own_limits": {
+      "description": "If a login page, a rate limit, a redirect or one request too many reached a data source as an answer, it could pass a fault on as an empty table.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_source_of_data_goes_from_template_to_kept_rows": {
+      "description": "If a source's template failed its own check, its recording ran without the network's yes or its run without the person's, a stranger's agent could not add one safely.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 13,
+      "lower_layer": "The journey spans the client, the registry's confirmation store, the workspace's network control and the real guarded child."
+    },
+    "task_control.a_source_of_data_runs_under_its_hosts_hold": {
+      "description": "If a source could open its own socket, ask another host, or go on after a cancel or its declared time, its declaration would hold nothing.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The child's confinement and the Host's two streams to it are real processes' own state, which a test in the test process cannot install."
+    },
+    "task_control.a_source_reads_each_page_and_gives_rows_as_they_came": {
+      "description": "If a page of a provider's answer were left out or asked twice, or a figure changed on its way, what is kept would not be what the provider said.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_source_that_would_mislead_does_not_pass_verify": {
+      "description": "If verify passed adjusted prices declared raw, a price of a closed day or a recording with the person's key, a wrong source would be put to use.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "Verify joins the registry's closure, the client's refusal words and the recording's own files, which no one module holds."
+    },
+    "task_control.a_sources_key_is_never_shown_or_kept": {
+      "description": "If the person's key for a provider stood in a body, a recording, a log line or a refusal, whoever read one could use it.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1
@@ -9722,6 +10359,12 @@
       "seconds": 30,
       "lower_layer": "A real child and a held Host log are required to expose the cross-process writer conflict."
     },
+    "task_control.an_environment_goes_with_its_last_source": {
+      "description": "If forgetting one source deleted a library another still uses, that source would stop; if it never went, gigabytes nobody uses would stay.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.an_older_spelling_is_the_same_sealed_state": {
       "description": "If the import compared a 0.2.7 store's documents as text, a store spelled before a field was added would refuse to move onto the log, though its sealed states are equal.",
       "owner": "alphalattice.control.task_control",
@@ -9771,6 +10414,13 @@
       "lower_layer": "It reads a fresh interpreter's imports at the Host's and the sandbox's real entries and a spawned worker's own priority and thread variables, which no in-process unit can observe.",
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
+      "seconds": 30
+    },
+    "task_control.one_map_reads_every_vendor_of_a_library": {
+      "description": "Two vendors a library reads by one standard model give rows of one form, and a recording gives them again with neither the library nor a key.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "lower_layer": "The library's Python and the source's guarded child are real processes.",
       "seconds": 30
     },
     "task_control.one_name_keeps_to_its_limit_across_the_whole_book": {
@@ -10227,8 +10877,20 @@
       "layer": "unit",
       "seconds": 1
     },
+    "tools.a_block_reads_no_later_day": {
+      "description": "If a block read a day after the row it answers for, a signal that never worked would look as if it had, and someone would trade on it.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
     "tools.a_books_risk_is_told_by_sector_and_by_company": {
       "description": "If a Sector's or a company's share left the day's model at the book's own weights, the person would be told the wrong place their risk stands.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.a_books_tail_loss_uses_the_worst_twentieth": {
+      "description": "Historical one-session expected shortfall averages the worst twentieth by mass while retaining cash and naming unpriced holdings.",
       "owner": "alphalattice.tools",
       "layer": "unit",
       "seconds": 1
@@ -10241,6 +10903,12 @@
     },
     "tools.a_direction_taken_back_is_listed_apart": {
       "description": "If a direction the person took back were listed among those that stand, research would go on following it.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.a_look_is_judged_by_the_looks_before_it": {
+      "description": "If each look at what came were judged as the first one, an agent that tried enough of them would always find something, and it would be luck.",
       "owner": "alphalattice.tools",
       "layer": "unit",
       "seconds": 1
@@ -10269,6 +10937,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "tools.a_question_to_a_table_is_answered_in_steps": {
+      "description": "If a step were done on another table, by a formula misread or past its refusal, the answer would be to a question nobody asked.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
     "tools.a_range_is_told_from_the_days_before_it_alone": {
       "description": "If a range, or the share of such ranges that held, used a day that came after it was said, it would look surer than it ever is.",
       "owner": "alphalattice.tools",
@@ -10281,8 +10955,32 @@
       "layer": "unit",
       "seconds": 1
     },
+    "tools.a_regime_test_compares_the_two_state_means": {
+      "description": "The estimated difference and its error come from the same daily top-minus-bottom spread and a state known at formation.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
     "tools.a_slope_that_changed_says_by_how_much_and_how_sure": {
       "description": "If a slope of the last weeks were told without the error of its change, one odd week would read as a new risk.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.a_sort_compares_formation_industry_shares": {
+      "description": "A list sort ranks securities within each session and compares the leading industry's top-group share with its share of the list.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.a_table_says_what_it_carries": {
+      "description": "If a table did not say when its values were known and what misleads in them, the next block would use them as if they were plain facts.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.a_tables_coverage_names_each_missing_observation": {
+      "description": "A coverage comparison keeps each expected listing and formation day in its denominator and accounts for each missing observation once.",
       "owner": "alphalattice.tools",
       "layer": "unit",
       "seconds": 1

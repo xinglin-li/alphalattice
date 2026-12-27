@@ -436,16 +436,20 @@ def held_digest(
     *,
     holding: Callable[[str], bool] | None = None,
     whole_file: bool = False,
+    handle: BinaryIO | None = None,
     observed: Stamp | None = None,
 ) -> str | None:
     """The digest the trust record holds for `path` while its stamp holds and is settled, of
     either the digest of its raw bytes or its writer's artifact identity. Never a hash.
     A recorded digest that `holding` refuses answers None before the file is stamped.
     A caller asking for the digest of the whole file accepts only a raw proof.
-    `observed` is the stamp already read for this check."""
+    `handle` is the file the caller holds open; `observed`, the stamp already read for this
+    check."""
     if full_proof():
         return None
-    return _DIGEST_TRUST.held(path, holding=holding, whole_file=whole_file, observed=observed)
+    return _DIGEST_TRUST.held(
+        path, holding=holding, whole_file=whole_file, handle=handle, observed=observed
+    )
 
 
 def carry_sealed_file_digest(path: Path, digest: str | None) -> None:

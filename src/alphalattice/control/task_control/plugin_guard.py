@@ -35,6 +35,15 @@ the slice's parameters in their JSON shape (`plugin_staging.write_slice`). The c
 row into the same parameters once its hook is installed and its system facts held
 (`hold_system_facts`), and before the plugin's own sources can be found, so the plugin is given
 the same parameters however its slice came and none of its modules reaches that read.
+
+A data source's child (`source`) has no network either: its `get` is a line to its parent, which
+fetches and names the file it wrote the body in (`source_run`), and its rows come back as a file.
+
+A library's child is this file run by the library's own Python, which has none of our packages: the
+module imports the standard library alone, and what `serve` needs of ours it loads itself. It calls
+what it is told of the library (`library`) and writes the answer to a file. Its sockets reach the
+run's gate and nothing else. Native code is not Python's to hold: a library's own that ignores its
+proxy setting goes where it likes.
 """
 
 from __future__ import annotations
@@ -49,15 +58,14 @@ import json
 import math
 import os
 import platform
+import signal
+import site
 import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from types import ModuleType
+from types import FrameType, ModuleType
 from typing import Any
-
-from alphalattice.kernel.telemetry import lifetime_peak_bytes, private_bytes
-from alphalattice.protocols.plugin_contract import ExecutionContext
 
 HOME = ".plugin-home"
 """The folder in the staging folder that the child's working directory and home point into; its
@@ -66,6 +74,8 @@ parent removes it before the staged files are checked."""
 STARTED_NOTICE = '{"jsonrpc": "2.0", "method": "plugin.started"}'
 """The JSON-RPC notification a held child sends on its answer stream, before its one response,
 once its hook has heard its probe: its started signal, read by its parent."""
+
+LOOPBACK = "127.0.0.1"
 
 REDIRECTED = ("HOME", "USERPROFILE", "TMP", "TEMP", "TMPDIR", "XDG_CACHE_HOME")
 
@@ -129,11 +139,12 @@ class Guard:
         *,
         network: bool,
         environment: frozenset[str],
+        gate: int | None = None,
     ) -> None:
-        """Bind the real staging folder, whether the lease grants network and the environment's
-        folders (`environment_folders`)."""
+        """Bind the real staging folder, whether the lease grants network, the environment's
+        folders (`environment_folders`) and, for a library's child, its gate's port."""
         self.root = leads_to(staging)
-        self._network = network
+        self._network, self._gate = network, gate
         # Each folder by the name it was given and by the one it leads to: an installer's Python
         # stands behind a link, which a busy machine may fail to follow for a moment.
         given = {os.path.normcase(os.path.abspath(root)) for root in environment}
@@ -146,7 +157,9 @@ class Guard:
     def refusal(self, event: str, args: tuple[Any, ...]) -> tuple[str, str] | None:
         """The registered code and the detail for an event the guard refuses, else None."""
         if event in NETWORK:
-            return None if self._network else ("task_control.plugin_network_refused", event)
+            if self._network or (self._gate is not None and _to_gate(event, args, self._gate)):
+                return None
+            return "task_control.plugin_network_refused", event
         if event in SUBPROCESS:
             return "task_control.plugin_subprocess_refused", event
         if event == "import" and self.finder is not None and sys.meta_path[:1] != [self.finder]:
@@ -217,6 +230,23 @@ class Guard:
     def _held(self, place: str) -> bool:
         real = leads_to(place)
         return any(real.startswith(root + os.sep) for root in self._roots)
+
+
+_PAIR = (os.path.join(os.path.dirname(os.__file__), "socket.py"), "_fallback_socketpair")
+"""What makes a pair of sockets where the system has none."""
+
+
+def _to_gate(event: str, args: tuple[Any, ...], port: int) -> bool:
+    """Whether a network event stays on this machine and, where it connects, goes to the gate, or
+    is an event loop's pair of sockets, which Windows makes by connecting one to the other."""
+    if event != "socket.connect":
+        return args[0] in (None, "localhost", LOOPBACK)
+    frame: FrameType | None = sys._getframe()
+    while frame is not None and frame.f_code.co_filename == __file__:
+        frame = frame.f_back
+    if frame is not None and (frame.f_code.co_filename, frame.f_code.co_name) == _PAIR:
+        return True
+    return isinstance(args[1], tuple) and args[1][:2] == (LOOPBACK, port)
 
 
 def environment_folders() -> frozenset[str]:
@@ -632,7 +662,7 @@ def _labelled(advapi: Any, path: str) -> bool:
 def clear_labels(path: str) -> None:
     """Remove the integrity labels from an invocation's staging folder and every entry in it,
     links not followed, so nothing a Low child left stays writable at Low once it is committed.
-    The folder is the invocation's own (`plugin_staging._staging_folder` makes it, refusing one
+    The folder is the invocation's own (`plugin_staging.staging_folder` makes it, refusing one
     already there), so every label in it is this run's; an entry without one is left as it is.
     A label this user cannot read or clear refuses by name."""
     advapi = _windows_security()  # bound once for the whole traversal
@@ -745,10 +775,19 @@ def read_slice(path: str) -> dict[str, Any]:
     }
 
 
-def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, int | None]:
+def serve(
+    params: Mapping[str, Any], started: Callable[[], None], stream: Any = None
+) -> dict[str, Any]:
     """Confine, guard, load and run the plugin; its answer is staged as `output.json`. A held
     run calls `started` before the plugin runs and, after it, holds until its parent closes
-    the request stream: the parent's release, or the tree's end."""
+    the request stream: the parent's release, or the tree's end. A data source (`source`) asks
+    its parent on `stream` and stages its rows as a file (`source_child`)."""
+    from alphalattice.kernel.telemetry import (  # lazy: a library's Python has none of ours
+        lifetime_peak_bytes,
+        private_bytes,
+    )
+    from alphalattice.protocols.plugin_contract import ExecutionContext  # lazy: as above
+
     staging = os.path.realpath(params["staging_dir"])
     lease = params["context"]["lease"]
     confine(staging, lease)
@@ -761,6 +800,11 @@ def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, i
     install(guard)
     hold_system_facts()
     given = read_slice(params["slice"]) if params.get("slice") else params["params"]
+    source, staged = params.get("source"), None
+    if source:
+        from alphalattice.control.task_control import (  # lazy: a data source, before its modules
+            source_child,
+        )
     guard.refusals.clear()  # the warm-up's own, never the plugin's
     # the plugin's own sources become findable only now, after the child's trusted steps
     sources.guard, guard.finder = guard, sources
@@ -774,16 +818,25 @@ def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, i
             json.dumps({**params["context"], "staging_dir": staging})
         )
         module, _, function = params["entry"].partition(":")
-        output = getattr(importlib.import_module(module), function)(given, context)
-        if not guard.refusals:
-            with open(os.path.join(staging, "output.json"), "x", encoding="utf-8") as answer:
-                json.dump(output, answer, sort_keys=True, allow_nan=False)
+        call = getattr(importlib.import_module(module), function)
+        if source:
+            line = source_child.HostLine(stream)
+            staged = source_child.run(call, given, source, context.staging_dir, line)
+        else:
+            output = call(given, context)
+            if not guard.refusals:
+                with open(os.path.join(staging, "output.json"), "x", encoding="utf-8") as answer:
+                    json.dump(output, answer, sort_keys=True, allow_nan=False)
     except Exception as error:
         if not guard.refusals:
+            if source and isinstance(error, source_child.RowsInvalid):
+                raise Refused("task_control.source_rows_invalid", str(error)) from error
             raise Refused(
                 "task_control.plugin_failed", f"{type(error).__name__}: {error}"
             ) from error
-    if hold:  # alive, its plugin run, until its parent releases it or its cancel ends the tree
+    if (
+        hold and not source
+    ):  # alive, its plugin run, until its parent releases it or its cancel ends the tree
         sys.stdin.buffer.read()
     if guard.refusals:
         first = guard.refusals[0]
@@ -794,7 +847,119 @@ def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, i
     # before its owner's first reading.
     wall_ms = round((time.perf_counter() - started) * 1000)
     held = {"lifetime_peak_bytes": lifetime_peak_bytes(), "private_bytes": private_bytes()}
-    return {"wall_ms": wall_ms, **held}
+    return {"wall_ms": wall_ms, **held, **({} if staged is None else {"staged": staged})}
+
+
+class HeldKey(str):
+    """A person's key as a library is given it: the value itself, which no print of it shows."""
+
+    def get_secret_value(self) -> str:
+        """The value, for a library that takes its keys sealed."""
+        return str.__str__(self)
+
+    def __repr__(self) -> str:
+        """A place for the key and not the key."""
+        return "KEY"
+
+
+def library(params: Mapping[str, Any]) -> dict[str, Any]:
+    """Confine this child, call what `params["call"]` names of the library and write its answer.
+
+    The call names a module, the steps from it (each a name, called with its values where it has
+    any) and what each step is asked `each`: the steps run once for each name, whose place in the
+    values is `NAME` as the key's is `KEY`. The answer is one list a name, null where the library
+    raised what the call says means that it holds nothing. The key is taken out of it, however an
+    answer may spell it (`hides`), before it is written.
+    """
+    staging = os.path.realpath(params["staging_dir"])
+    confine(staging, {**params["lease"], "network": True})
+    if sys.platform != "win32":  # a killed Host's Job ends it there; here its own clock does
+        signal.alarm(math.ceil(params["lease"]["timeout_ms"] / 1000) + 1)
+    guard = Guard(
+        staging, network=False, environment=environment_folders(), gate=int(params["gate"])
+    )
+    install(guard)
+    # Its packages, and the start-up files they bring, are let in only now, under the hook.
+    site.main()
+    hold_system_facts()
+    guard.refusals.clear()  # the warm-up's own, never the library's
+    began, call, key = time.perf_counter(), params["call"], params.get("key")
+
+    def hidden(text: str) -> str:
+        for one in params["hides"]:
+            text = text.replace(one, "KEY")
+        return text
+
+    values = {"KEY": None if key is None else HeldKey(key)}
+    found: dict[str, Any] = {}
+    try:
+        module = importlib.import_module(call["module"])
+        for name in call["each"]:
+            try:
+                found[name] = plain(steps(module, call["steps"], {**values, "NAME": name}))
+            except Exception as error:
+                if type(error).__name__ not in call["absent"]:
+                    raise
+                found[name] = None
+        with open(os.path.join(staging, params["answer"]), "x", encoding="utf-8") as answer:
+            answer.write(hidden(json.dumps(found, allow_nan=False)))  # it never stood in a file
+    except Exception as error:
+        raise Refused(
+            "task_control.source_library_failed",
+            hidden(f"{type(error).__name__}: {error}"),
+            [{name: hidden(said) for name, said in one.items()} for one in guard.refusals],
+        ) from error
+    # Its Python has nothing of ours that reads a process's memory; its tree's owner holds that.
+    unread = {"lifetime_peak_bytes": None, "private_bytes": None}
+    return {"wall_ms": round((time.perf_counter() - began) * 1000), **unread}
+
+
+def steps(found: Any, steps: Sequence[Mapping[str, Any]], values: Mapping[str, Any]) -> Any:
+    """What a call's steps come to: each read by its name, called where it has values, awaited."""
+    for step in steps:
+        found = getattr(found, step["name"])
+        if "with" in step:
+            found = found(**_filled(step["with"], values))
+        if hasattr(found, "__await__"):
+            import asyncio  # lazy: a library whose calls are awaited
+
+            found = asyncio.run(_awaited(found))
+    return found
+
+
+async def _awaited(found: Any) -> Any:
+    return await found
+
+
+def _filled(given: Any, values: Mapping[str, Any]) -> Any:
+    """What a step is called with, `$NAME` and `$KEY` put in their places."""
+    if isinstance(given, dict):
+        return {name: _filled(value, values) for name, value in given.items()}
+    if isinstance(given, list):
+        return [_filled(one, values) for one in given]
+    if isinstance(given, str) and given[:1] == "$" and given[1:] in values:
+        return values[given[1:]]
+    return given
+
+
+def plain(value: Any) -> Any:
+    """A library's answer as JSON holds it: a table as its rows, a model as its fields, a day as it
+    is written, and a number that is none as null."""
+    if value is None or isinstance(value, bool | int | str):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, Mapping):
+        return {str(name): plain(one) for name, one in value.items()}
+    if hasattr(value, "to_dict") and hasattr(value, "columns"):
+        return plain(value.to_dict("records"))
+    if hasattr(value, "model_dump"):
+        return plain(value.model_dump())
+    if hasattr(value, "isoformat"):
+        return None if value != value else value.isoformat()  # a missing day is no day
+    if hasattr(value, "item"):
+        return plain(value.item())
+    return [plain(one) for one in value]
 
 
 def _notify(answer: Any) -> None:
@@ -809,9 +974,12 @@ def main() -> int:
     os.dup2(2, 1)
     response: dict[str, Any] = {"jsonrpc": "2.0", "id": request.get("id")}
     try:
-        if request.get("jsonrpc") != "2.0" or request.get("method") != "plugin.run":
+        if request.get("jsonrpc") == "2.0" and request.get("method") == "library.run":
+            response["result"] = library(request["params"])
+        elif request.get("jsonrpc") == "2.0" and request.get("method") == "plugin.run":
+            response["result"] = serve(request["params"], lambda: _notify(answer), answer)
+        else:
             raise Refused("task_control.plugin_child_unanswered", "not a plugin.run request")
-        response["result"] = serve(request["params"], lambda: _notify(answer))
     except Refused as refusal:
         response["error"] = {
             "code": -32000,

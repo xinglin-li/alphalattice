@@ -14,9 +14,14 @@ the language of their question too: an idea, a label, a change, a conclusion and
 you write it or a specialist does.
 
 <!-- message: first_use.begins_here -->
-A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.
-On Windows Codex call the `serve_workspace` tool first, with no arguments: it answers with the
-exact command. Elsewhere it is `alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<sentence>" --date <date>`.
+A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once with a command of `analyze` or `data`, `analyze look <symbol>` for one, and name `workspaces/my-research`: it opens the workspace and answers. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.
+On Windows Codex call the `serve_workspace` tool first, with no arguments, for either: it answers with the
+exact command. Elsewhere the first use's is `alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<sentence>" --date <date>`.
+
+When the person says *it*, *this* or *these two* and names nothing, read what they have open in the
+Workbench first: `alphalattice workbench show`, or the `workbench_show` tool. Say in your answer what
+you took it to be. To show them a record beside the conversation, run
+`alphalattice workbench open <id>`.
 
 When the person says how research should go from now on, keep their own words at once and say so
 in one line: `alphalattice direction keep --said "<sentence>"`. [What is a direction and what is

@@ -200,6 +200,27 @@ class ModelExtensions:
                 models.append(self._review_refusal(model_id, error))
         return {"status": "AVAILABLE", "models": models}
 
+    def standing(self) -> list[dict[str, Any]]:
+        """Each extension model with whether it is active and the request that turns it over, as
+        the registry has them: no model is run. An activation is offered where a sandbox trial of
+        the model passed; `activate` itself checks that it is still that model's."""
+        registry = ModelExtensionRegistry.read(self.workspace)
+        active = {value.model_id for value in registry.active}
+        passed = {value.model_id for value in registry.sandboxes if value.passed}
+        rows = []
+        for model_id in _extension_ids():
+            on = model_id in active
+            turn = "deactivate" if on else "activate" if model_id in passed else None
+            request = {"operation": f"MODEL_{turn}".upper(), "model_id": model_id}
+            rows.append(
+                {
+                    "model_id": model_id,
+                    "state": "ACTIVE" if on else "NOT_ACTIVE",
+                    "next_requests": {} if turn is None else {turn: request},
+                }
+            )
+        return rows
+
     def _review_model(
         self,
         model_id: str,

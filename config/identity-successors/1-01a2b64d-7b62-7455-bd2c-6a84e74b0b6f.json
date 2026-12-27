@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:75e6cee70181fd52c7561c358ac9a30bcefe5215c703ac8b9b3b916d22178971",
+   "successor": "blake3:1cba28635e28d6abd92657642034e71a11c753f706a54d74662aa0caf44d61ca",
+   "change": "the libraries' own guides stand behind our methods",
+   "reason": "Pages of the libraries we use join the knowledge base; the factor evidence's sources are linked at equal values"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:75e6cee70181fd52c7561c358ac9a30bcefe5215c703ac8b9b3b916d22178971",
+   "successor": "blake3:1cba28635e28d6abd92657642034e71a11c753f706a54d74662aa0caf44d61ca",
+   "change": "the libraries' own guides stand behind our methods",
+   "reason": "Pages of the libraries we use join the knowledge base; the factor evidence's sources are linked at equal values"
+  }
+ ]
+}

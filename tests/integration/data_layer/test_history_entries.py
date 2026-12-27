@@ -10,7 +10,7 @@ import pytest
 
 from alphalattice.foundation.data_layer import experiences
 from alphalattice.foundation.data_layer import history_file_tries as tries
-from alphalattice.foundation.data_layer.history_entries import done, entries
+from alphalattice.foundation.data_layer.history_entries import done, entries, tried_for
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from tests.integration.data_layer.test_experiences import REQUESTED
 from tests.integration.data_layer.test_history_file_research import judged
@@ -109,6 +109,10 @@ def test_only_a_work_of_its_own_is_an_entry(worked: tuple[HostLog, dict[str, str
         ("day", held["day"], held["day"]),
     }
     assert done(log, "w2") == ()
+    # one try is asked by its id: its goal, or itself where it was entered for none
+    assert tried_for(log, "w1", held["tried"]) == (held["first"], "calm")
+    assert tried_for(log, "w1", held["loose"]) == (held["loose"], "loose")
+    assert tried_for(log, "w2", held["tried"]) is None
 
 
 @pytest.mark.proves("data_layer.a_page_of_entries_is_one_read")

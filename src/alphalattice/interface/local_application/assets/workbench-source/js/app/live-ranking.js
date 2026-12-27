@@ -133,7 +133,7 @@ const LiveRanking = (() => {
   /* ---- the methods and the plugins: what stands installed, and what a person turns on or off ---- */
   const plain = (id) => String(id).split('.').at(-1).replaceAll('_', ' ');
   function kinds() {
-    LiveModels.ensure(true); LivePlugins.ensure(true);
+    LiveModels.ensure(true); LivePlugins.ensure();
     const methods = LiveModels.all(), plugins = LivePlugins.all();
     const STATES = {INSTALLED: ['none', 'installed'], ACTIVE: ['passed', 'on'], NOT_ACTIVE: ['none', 'off']};
     const stand = (m) => m.status === 'REFUSED' ? Board.state('failed', say('refused')) : Board.state(STATES[m.state]?.[0] || 'none', say(STATES[m.state]?.[1] || 'off'));

@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -45,6 +45,7 @@ from alphalattice.control.product_host.composition.strategy_tasks import (
 from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA,
     PORTFOLIO_UPDATE_TASK_KIND,
+    REPORTED_FIGURES_TASK_KIND,
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_CALIBRATION_TASK_KIND,
     STRATEGY_JUDGE_TASK_KIND,
@@ -84,6 +85,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     EvidenceSourceConsent,
     OfficialSourceAdmission,
     admit_workspace_source,
+    files_permitted,
 )
 from alphalattice.evidence.alternative_evidence.storage.inventory import EvidenceStorageBinding
 from alphalattice.interface.local_application.activity import (
@@ -217,6 +219,7 @@ if TYPE_CHECKING:
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 
+    from .reported_figures_task import ReportedFigures
     from .strategy_activation_task import StrategyActivationCommand
     from .strategy_judge_task import StrategyJudgeCommand
     from .years_behind_task import YearsBehind
@@ -448,6 +451,10 @@ class _PortfolioOperationsCore:
         default_factory=dict, init=False, repr=False
     )
     """What a backup that yielded to a writer has stored, until it is taken (`_take_backup`)."""
+    _fitted: bool = field(default=False, init=False)
+    """Whether a Task that fits models has ended since this Host opened the workspace."""
+    _needed_sets: frozenset[str] = field(default=frozenset(), init=False, repr=False)
+    """The training sets the last end left held, each the newest of its recipe."""
     _trial_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
     _manifest_stamp: tuple[int, int] | None = field(default=None, init=False)
     """The manifest file's stamp when it last read as the held manifest (W10)."""
@@ -523,6 +530,9 @@ class _PortfolioOperationsCore:
     _years_behind: YearsBehind | None = field(
         init=False, default=None, repr=False, metadata={"owner": "years_behind"}
     )
+    _reported_figures: ReportedFigures | None = field(
+        init=False, default=None, repr=False, metadata={"owner": "reported_figures"}
+    )
     _evidence_install: EvidenceInstall | None = field(
         init=False, default=None, repr=False, metadata={"owner": "evidence_install"}
     )
@@ -574,6 +584,7 @@ class _PortfolioOperationsCore:
         self.work_notes = WorkNotes(self, self.timers)
         self.bound_statements()
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
+        self.workspace_session.task_control_registry.ending = self._work_ending
         self._packages = {}
         if self.portfolio_factory is not None:
             assert self.review_factory is not None and self.installed_packages is not None
@@ -617,28 +628,36 @@ class _PortfolioOperationsCore:
         if factory is None:
             return self._review
         with self._owner_lock:
-            if self._review is None:
-                review = factory()
-                self._review = review
-                try:
-                    self._configure_review(review)
-                    self._bind_evidence_storage_admission()
-                except BaseException:
-                    self._review = None
-                    review.close_source()
-                    raise
-            return self._review
+            if self._review is not None:
+                return self._review
+            self._review = review = factory()
+            try:
+                self._configure_review(review)
+                self._bind_evidence_storage_admission()
+            except BaseException as error:
+                self._review, failed = None, error
+            else:
+                return review
+        review.close_source()  # outside the lock, as an idle release closes it
+        raise failed
 
     @review.setter
     def review(self, owner: EvidenceReviewApplication | None) -> None:
         self._review, self.review_factory = owner, None
 
-    def release_idle_review(self) -> None:
-        """Release a composed review while preserving its first-use factory."""
+    def release_idle_review[T](self, beside: Callable[[], T]) -> T:
+        """Release a composed review while preserving its first-use factory. `beside` takes away
+        what it was composed on in the same turn, so one composed from here on has its own; the
+        caller closes that last. The source closes outside the lock: a call that holds it may ask
+        for the review."""
+        released = None
         with self._owner_lock:
-            if self.review_factory is not None and self._review is not None:
-                self._review.close_source()
-                self._review = None
+            if self.review_factory is not None:
+                released, self._review = self._review, None
+            taken = beside()
+        if released is not None:
+            released.close_source()
+        return taken
 
     def _update_held(self, task: str) -> bool:
         """Whether an open review road holds this update Task, read fresh from the road ledger."""
@@ -822,18 +841,25 @@ class _PortfolioOperationsCore:
         if self._scoring is None:
             with self._owner_lock:
                 if self._scoring is None:
-                    assert self.manifests is not None
+                    manifests = self.manifests
+                    assert manifests is not None
 
+                    from ..storage.input_references import (  # lazy: with the scoring owner.
+                        ResearchInputStorage,
+                    )
                     from .strategy_scoring import (  # lazy: the owner loads with its first use.
                         StrategyScoringApplication,
                     )
 
                     self._scoring = StrategyScoringApplication(
                         session=self.workspace_session,
-                        manifest=self.manifests,
+                        manifest=manifests,
                         packages=lambda: self._packages,
                         clock=self.dispatcher.clock,
                     )
+                    self._scoring.named_elsewhere = lambda: ResearchInputStorage(
+                        self.workspace_session
+                    ).named_identities(manifests.current)
                     if self.has_data_update:
                         self._scoring.legacy_daily_publication = lambda task: (
                             self._decision_advancement()._legacy_daily_publication(task)
@@ -1082,11 +1108,12 @@ class _PortfolioOperationsCore:
 
     @property
     def file_recoveries(self) -> dict[str, Callable[[], LocalApplicationCommand]]:
-        """The Task kinds of a strategy's own file, each with what builds the owner that goes on
-        with one."""
+        """The Task kinds of a strategy's own file and of the work behind it, each with what
+        builds the owner that goes on with one."""
         return {
             STRATEGY_JUDGE_TASK_KIND: lambda: self.judge_task,
             YEARS_BEHIND_TASK_KIND: lambda: self.years_behind.command,
+            REPORTED_FIGURES_TASK_KIND: lambda: self.reported_figures.command,
         }
 
     @property
@@ -1112,10 +1139,27 @@ class _PortfolioOperationsCore:
                     self._years_behind = years_behind_task.YearsBehind(self, self.timers)
         return self._years_behind
 
+    @property
+    def reported_figures(self) -> ReportedFigures:
+        """The owner of what the list's companies have reported, opened by the person's yes."""
+        if self._reported_figures is None:
+            with self._owner_lock:
+                if self._reported_figures is None:
+                    from . import reported_figures_task  # lazy: only a yes to filings has them
+
+                    self._reported_figures = reported_figures_task.ReportedFigures(
+                        self, self.timers
+                    )
+        return self._reported_figures
+
     def go_on_behind(self) -> None:
-        """Take on the years behind a first use on the Nasdaq-100, at an idle moment."""
+        """Take on the work behind the person's own at an idle moment: the years behind a first
+        use on the Nasdaq-100, and what the list's companies have reported, once filings are
+        agreed to."""
         if self.goals.first_use_list() == NASDAQ_100:
             self.years_behind.idle()
+        if files_permitted(self.workspace_session.workspace, self.dispatcher.clock()):
+            self.reported_figures.idle()
 
     @property
     def judge_task(self) -> StrategyJudgeCommand:
@@ -1313,6 +1357,8 @@ class _PortfolioOperationsCore:
         # Members one responsibility calls in another, declared for the type checker.
 
         def _worker_idle(self) -> None: ...
+
+        def _work_ending(self, ending: Collection[UUID]) -> Callable[[], None]: ...
 
         def cancel(
             self, task_id: UUID, *, expected_task_hash: str | None = None

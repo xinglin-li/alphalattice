@@ -1,0 +1,99 @@
+{
+ "id": "own-past-range",
+ "version": 1,
+ "name": {
+  "en": "Range from its own past moves",
+  "zh": "历史标准化收益区间"
+ },
+ "question": {
+  "en": "How far may it move by the next close?",
+  "zh": "到下一个收盘，它可能涨跌多少？"
+ },
+ "asks": {
+  "en": [
+   "prediction interval",
+   "price range tomorrow",
+   "filtered historical simulation",
+   "80% range"
+  ],
+  "zh": [
+   "预测区间",
+   "明天价格区间",
+   "滤波历史模拟",
+   "会涨跌多少"
+  ]
+ },
+ "gives": {
+  "en": "Where its return will likely end.",
+  "zh": "收益大概率落入的区间。"
+ },
+ "how": {
+  "en": "Each of the last {tail} daily returns is divided by the volatility known the evening before. The {low:.0%} and {high:.0%} points of those, times today's volatility, are the two ends.",
+  "zh": "将最近 {tail} 个交易日的收益分别除以前一日已知的波动率，取其 {low:.0%} 与 {high:.0%} 分位数，再乘以当前波动率，得到区间两端。"
+ },
+ "numbers": {
+  "tail": "alphalattice.tools.foretell.work:TAIL",
+  "low": "alphalattice.tools.foretell.work:ENDS.0",
+  "high": "alphalattice.tools.foretell.work:ENDS.1",
+  "begin": "alphalattice.tools.foretell.work:BEGIN"
+ },
+ "sources": [
+  "barone"
+ ],
+ "ours": {
+  "en": "The published method draws whole paths; ours reads the two ends of one day.",
+  "zh": "原方法模拟整条路径，本方法仅取单日分布的两端。"
+ },
+ "why": {
+  "en": "Its own large days set the ends, where a normal curve makes them too narrow.",
+  "zh": "区间由自身的极端行情决定；正态分布给出的区间偏窄。"
+ },
+ "aside": {
+  "en": "The normal curve alone.",
+  "zh": "单独使用正态分布。"
+ },
+ "assumes": {
+  "en": "Its days, once divided by the swing, are alike over a year.",
+  "zh": "剔除波动率变化后，一年内各日收益分布相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "An event with a date, such as a quarter's report.",
+   "zh": "有确定日期的事件，例如季度财报。"
+  },
+  "seen": {
+   "en": "The answer says that the range knows no dates.",
+   "zh": "回答中会注明区间未考虑事件日期。"
+  },
+  "then": {
+   "en": "Read the calendar of reports beside it.",
+   "zh": "同时查看财报日历。"
+  }
+ },
+ "needs": {
+  "en": "{begin} daily returns to begin the volatility and {tail} for the ends.",
+  "zh": "{begin} 个日收益用于波动率初始化，{tail} 个用于确定两端。"
+ },
+ "parts": [
+  "ewma-volatility"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "Returns drawn at random: 8 in 10 held, to within 4 points.",
+    "zh": "随机模拟收益：命中率约 80%，误差在 4 个百分点以内。"
+   },
+   "test": "tests/unit/tools/foretell/test_work.py::test_eight_in_ten_ranges_hold_on_returns_drawn_at_random"
+  },
+  {
+   "against": {
+    "en": "Every call: its own last ten years, each range from the days before it alone.",
+    "zh": "每次调用均以其自身近十年数据回测，每个区间仅使用此前的数据。"
+   },
+   "test": "tests/unit/tools/foretell/test_work.py::test_how_ranges_held_is_replayed_on_days_none_of_them_knew"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.foretell.work:_range"
+ ]
+}

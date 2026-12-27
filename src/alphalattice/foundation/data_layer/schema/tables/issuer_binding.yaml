@@ -1,0 +1,68 @@
+# Which company a listing of ours and a number of the SEC's are of. An Open Data Contract Standard file; `customProperties`
+# holds what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: issuer_binding
+version: "1"
+status: active
+schema:
+  - name: issuer_binding
+    physicalType: table
+    dataGranularityDescription: One name a company goes by, from the day it went by it.
+    description: >-
+      A company has one id of ours, given once. A listing of ours and a number of the SEC's are bound to it, each from its day,
+      so a company that lists a second share or files under a new number stays one company.
+    properties:
+      - name: scheme
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: "Whose name it is: `listing` for a listing's id here, `cik` for the SEC's number of a filer."
+        customProperties:
+          - {property: identity, value: "value: whose name this is"}
+      - name: value
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The listing's id, or the SEC's number without leading zeros.
+        customProperties:
+          - {property: identity, value: "value: the name in its scheme, a listing's own id or a filer's number"}
+      - name: bound_from
+        logicalType: date
+        physicalType: DATE
+        primaryKey: true
+        primaryKeyPosition: 3
+        required: true
+        description: The first day the name was the company's.
+        customProperties:
+          - {property: identity, value: "value: the binding's first valid date"}
+      - name: issuer_id
+        logicalType: string
+        physicalType: UUID
+        required: true
+        description: The company's one id here, given once and never moved.
+      - name: fetched_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: When this store read the binding; of two readings the later is right.
+        customProperties:
+          - {property: compared, value: false}
+    quality:
+      - id: unknown_scheme
+        type: custom
+        engine: alphalattice
+        description: A listing of ours or a number of the SEC's.
+        implementation: scheme IN ('listing', 'cik')
+    customProperties:
+      - {property: knownFrom, value: bound_from}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: fetched_at}
+      - {property: source, value: SEC_EDGAR}
+slaProperties:
+  - {property: retention, value: forever}

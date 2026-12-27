@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:85ae416997136cb54652862b8351187391ef6defeef4232ecce8c7d8c6638228",
+   "successor": "blake3:dcb9093c40cd1c6a7b7ff1cdf08e175777f492b88dd29db8e2cdf892e274b100",
+   "change": "0.3.1's own last repairs",
+   "reason": "the same repairs as in 0.3.1: no stored value is read or written otherwise"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9e492eeaabfb300b868555b500ba94122f3b1677f47c7a7eb8eace551e6d5dfb",
+   "successor": "blake3:dcb9093c40cd1c6a7b7ff1cdf08e175777f492b88dd29db8e2cdf892e274b100",
+   "change": "0.3.1's own last repairs",
+   "reason": "the same repairs as in 0.3.1: no stored value is read or written otherwise"
+  }
+ ]
+}

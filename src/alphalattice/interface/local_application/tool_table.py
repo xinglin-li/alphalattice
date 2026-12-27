@@ -11,6 +11,7 @@ from typing import Any, Final, Literal
 ToolOperation = Literal[
     "BOOK_RISK",
     "DIRECTION_LIST",
+    "ANALYZE_TABLE",
     "ANALYZE_COMPARE",
     "ANALYZE_FORETELL",
     "ANALYZE_LOOK",
@@ -23,6 +24,10 @@ class ToolInputs:
     """The request fields the tools bring, which the shared request takes in."""
 
     beside: str | None = None
+    rows_from: str | None = None
+    steps: tuple[dict[str, Any], ...] | None = None
+    save_as: str | None = None
+    keep_always: bool | None = None
     ahead: str | None = None
     names: tuple[str, ...] | None = None
     since: str | None = None
@@ -69,7 +74,9 @@ _FORM: Final[dict[str, dict[str, Any]]] = {
         "kind": "array",
         "required": False,
         "meaning": (
-            "Each figure left out: whose, which, how many sessions it needs and how many there are."
+            "What is left out: whose, which figure, what it needs and how much "
+            "there is; for anything but a short history also `why`, its `detail`, "
+            "the `next_step` and the `nearest` names."
         ),
     },
     "deceives": {
@@ -77,6 +84,18 @@ _FORM: Final[dict[str, dict[str, Any]]] = {
         "kind": "array",
         "required": False,
         "meaning": ("What would mislead a reader of this very answer, a sentence each."),
+    },
+    "warnings": {
+        "name": "warnings",
+        "kind": "array",
+        "required": False,
+        "meaning": ("Each limitation with a stable `code` and local `detail`."),
+    },
+    "checks": {
+        "name": "checks",
+        "kind": "array",
+        "required": False,
+        "meaning": ("The `name`, `state` and `reason` of each check reported."),
     },
     "next_requests": {
         "name": "next_requests",
@@ -107,6 +126,16 @@ COMMANDS: Final[dict[str, tuple[str, str, str, str | None]]] = {
         ),
         None,
     ),
+    "ANALYZE_TABLE": (
+        "analyze",
+        "table",
+        (
+            "Answers a question over one share, a few or the whole list in steps: "
+            "describes a column, makes new ones, and says what came after a "
+            "signal and whether chance alone would bring it."
+        ),
+        "rows_from",
+    ),
     "ANALYZE_COMPARE": (
         "analyze",
         "compare",
@@ -131,6 +160,7 @@ COMMANDS: Final[dict[str, tuple[str, str, str, str | None]]] = {
 REQUIREMENTS: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "BOOK_RISK": (("task_id",), ("beside", "task_id")),
     "DIRECTION_LIST": ((), ()),
+    "ANALYZE_TABLE": (("rows_from",), ("keep_always", "rows_from", "save_as", "steps")),
     "ANALYZE_COMPARE": (("names",), ("names", "since")),
     "ANALYZE_FORETELL": (("names",), ("ahead", "names")),
     "ANALYZE_LOOK": (("names",), ("amount", "names", "since")),
@@ -143,6 +173,36 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "description": (
             "The Task of another dated update, whose own whole answer stands under `beside`."
         ),
+    },
+    "rows_from": {
+        "type": "string",
+        "description": (
+            "What the table begins from: the name of one kept here, a SELECT over "
+            "the views `data show` lists with `symbol` and `day` among its "
+            "columns, or the full path of a CSV or Parquet file."
+        ),
+    },
+    "steps": {
+        "type": "array",
+        "items": {"type": "object"},
+        "maxItems": 20,
+        "description": (
+            "Steps in order: transform adds columns, describe reads columns and "
+            "optional expected keys, sort groups by a signal and test compares "
+            "outcomes or tests the last sort's spread in a regime."
+        ),
+    },
+    "save_as": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+        "description": (
+            "The name to keep the table under, for a later question to begin "
+            "from. It is kept for seven days."
+        ),
+    },
+    "keep_always": {
+        "type": "boolean",
+        "description": ("With --save-as, keep the saved table indefinitely instead of seven days."),
     },
     "ahead": {
         "type": "string",
@@ -158,8 +218,11 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "minItems": 1,
         "maxItems": 5,
         "description": (
-            "One to five of: a symbol, `SPY`, `book` (the strategy at work), "
-            "`strategy:<name>`, `sector:<name>`."
+            "One to five of: a company by its symbol, or by its name once the "
+            "SEC's file of companies is here, `SPY`, `book` (the strategy at "
+            "work), `strategy:<name>`, `sector:<name>`. A company no index list "
+            "here holds is fetched from Yahoo as it is asked about, where the "
+            "workspace's network allows it."
         ),
     },
     "since": {
@@ -222,6 +285,31 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "meaning": (
                 "The loss a session passes on one day in twenty, if returns are "
                 "normal: 1.645 of its volatilities, the 95% value at risk."
+            ),
+        },
+        {
+            "name": "expected_shortfall_one_day_in_twenty",
+            "kind": "number",
+            "required": False,
+            "meaning": (
+                "The average loss in the worst twentieth of a zero-mean normal return "
+                "model, as a fraction of the book: 2.063 daily volatilities."
+            ),
+        },
+        {
+            "name": "historical_tail_loss",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "One-session 95% value at risk and expected shortfall for the book's "
+                "dated weights replayed over the last 252 exchange sessions or the "
+                "shorter available history. A return must join consecutive exchange "
+                "sessions. The distribution of past returns may differ from future "
+                "returns. Reports usable sessions, tail sessions, and holdings with "
+                "incomplete prices by name and weight. Missing holding returns use "
+                "the weighted mean of the priced holdings, with cash unchanged. With "
+                "no usable returns, status is NOT_HELD, with the reason and any known "
+                "incomplete prices."
             ),
         },
         {
@@ -341,8 +429,8 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "number",
             "required": False,
             "meaning": (
-                "The part of the book's weight the model covers. The rest is in the "
-                "beta and the past falls alone."
+                "The part of the book's weight the model covers. The rest is included "
+                "in the price-based analysis where prices are available."
             ),
         },
         {
@@ -351,8 +439,8 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "required": False,
             "meaning": (
                 "Each holding the model does not cover, with its weight: it has no "
-                "Sector there, or no return for a session up to this day. It is in "
-                "the beta and the past falls alone."
+                "Sector there, or no return for a session up to this day. The "
+                "price-based analysis includes it where prices are available."
             ),
         },
         {
@@ -375,6 +463,18 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "string",
             "required": False,
             "meaning": ("`REPORT_ONLY_NEVER_USED_FOR_WEIGHTS`: nothing here decides a holding."),
+        },
+        {
+            "name": "directions",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "The effective number of directions, largest share and daily variance "
+                "under the current weights, with both halves when supported. "
+                "Eigenvalues within 1% of each group's largest are grouped. If any "
+                "weighted holding has no prices, the answer names it and withholds "
+                "the result."
+            ),
         },
     ],
     "DIRECTION_LIST": [
@@ -405,6 +505,95 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "meaning": ("Each one the person took back, the newest first, in the same form."),
         },
     ],
+    "ANALYZE_TABLE": [
+        {
+            "name": "status",
+            "kind": "string",
+            "required": True,
+            "meaning": (
+                "`ANALYZE_TABLE`, or `REFUSED` with the code that says why and the "
+                "`step` it stopped at."
+            ),
+        },
+        {
+            "name": "found",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "What each `describe`, `sort` and `test` said, in their order. "
+                "`shape` is what a row was set beside: `ONE`, one share's days beside "
+                "each other; `SEVERAL`, a few shares on the days they share; `LIST`, "
+                "thirty or more beside each other on each day. A `value` has its "
+                "`error` and the `bar` it must pass, in errors, for all the looks "
+                "taken; `stands` is null where the days are too few to say. "
+                "`would_have_seen` is the difference that would be seen 8 times in "
+                "10. Set describe's expected to an array of symbols, the workspace's "
+                "recorded roster (list), or a dated roster from a kept table or "
+                "SELECT. Set outcome to a saved forward-return column or a horizon "
+                "such as after_21. Coverage separates missing end prices from a "
+                "missing requested outcome when the prices are present. A regime is a "
+                "binary state known at the day's close. A list sort with a sector "
+                "column shows the leading industry in its highest group."
+            ),
+        },
+        {
+            "name": "table",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "The table's card: its rows, names and days, and for each column "
+                "`known`, how many sessions after the row's close its value was known "
+                "(null where nothing says), `spans`, how many sessions an outcome "
+                "runs over, `none`, how many rows have no price at its end, and "
+                "`hides`, what misleads in it. `kept` is `SEVEN_DAYS`, `ALWAYS` or "
+                "`NOT_KEPT` where the disk is nearly full; `moved` says whether the "
+                "same steps gave other rows than last time, null where nothing of "
+                "that time is left to compare."
+            ),
+        },
+        {
+            "name": "first_rows",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Five rows, of the newest day, without the returns ahead: to see one "
+                "is a look, which `describe` takes."
+            ),
+        },
+        {
+            "name": "looks",
+            "kind": "integer|null",
+            "required": False,
+            "meaning": (
+                "How many looks at a return ahead were taken in this goal, or this "
+                "session outside one, with this question's. Every one raises the bar "
+                "of the next. Null where this question took no look."
+            ),
+        },
+        {
+            "name": "deceives",
+            "kind": "array",
+            "required": False,
+            "meaning": ("What would mislead a reader of this very table, a sentence each."),
+        },
+        {
+            "name": "warnings",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "The limits this table has, each with a stable code and words in the "
+                "requested language."
+            ),
+        },
+        {
+            "name": "checks",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Named checks, the state passed, failed, not_run or not_applicable, and the reason."
+            ),
+        },
+    ],
     "ANALYZE_COMPARE": [
         _FORM["status"],
         _FORM["sentence"],
@@ -428,11 +617,16 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "apart, at this lead and as they swing now; absent past 50. "
                 "`verdict`: `better` or `worse` than the first, `not told apart`, or "
                 "`too short` under 504 sessions. `beside`: The first name, which each "
-                "of the others is compared with."
+                "of the others is compared with. A share no index list here holds "
+                "says so in `in_a_list`, with the first day of its prices in "
+                "`prices_from` and whether they came for this very question in "
+                "`fetched_now`."
             ),
         },
         _FORM["lacks"],
         _FORM["deceives"],
+        _FORM["warnings"],
+        _FORM["checks"],
         _FORM["next_requests"],
     ],
     "ANALYZE_FORETELL": [
@@ -466,11 +660,15 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "it, of any span: the day each was `said`, the day it `settles`, its "
                 "`low` and `high`, what `came`, and whether it `held`; `state` is "
                 "`SETTLED`, `OPEN`, or `NOT_SETTLED` where it had no close within "
-                "five sessions of that day."
+                "five sessions of that day. A share no index list here holds says so "
+                "in `in_a_list`, with the first day of its prices in `prices_from` "
+                "and whether they came for this very question in `fetched_now`."
             ),
         },
         _FORM["lacks"],
         _FORM["deceives"],
+        _FORM["warnings"],
+        _FORM["checks"],
         _FORM["next_requests"],
     ],
     "ANALYZE_LOOK": [
@@ -504,17 +702,33 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "sessions; of a share and SPY; `holdings` (count): How many companies "
                 "the book holds; `largest_weight` (fraction): The weight of the "
                 "largest of them; `last_price` (usd): Its last close; with a strategy "
-                "among the names, its last open. `sector`: A share's Sector. "
-                "`filings`: Its last three filings held here, each with its `form`, "
-                "the day it was `public`, the end of its `period` and its `title`. "
-                "`in_the_book`: Its `weight` in the book, its `rank` by weight and "
-                "`of` how many; absent when the book does not hold it. `largest`: The "
-                "book's largest holding. `positions_for`: The session the book's "
-                "positions are for."
+                "among the names, its last open; `volatility_21_sessions` (fraction): "
+                "Annualized volatility over the last 21 exchange sessions; "
+                "`usual_volatility_21_sessions` (fraction): Median volatility of "
+                "earlier complete 21-session blocks that do not overlap; "
+                "`volatility_21_sessions_q25` (fraction): Lower quartile of the "
+                "earlier complete blocks; `volatility_21_sessions_q75` (fraction): "
+                "Upper quartile of the earlier complete blocks; "
+                "`volatility_21_sessions_ratio` (ratio): Recent annualized volatility "
+                "divided by the earlier median; `volatility_21_sessions_percentile` "
+                "(fraction): Recent volatility's midrank where at least five earlier "
+                "blocks lie on each side. `sector`: A share's Sector. `filings`: Its "
+                "last three filings held here, each with its `form`, the day it was "
+                "`public`, the end of its `period` and its `title`. `in_the_book`: "
+                "Its `weight` in the book, its `rank` by weight and `of` how many; "
+                "absent when the book does not hold it. `largest`: The book's largest "
+                "holding. `positions_for`: The session the book's positions are for. "
+                "`volatility_history`: Complete and omitted earlier 21-session "
+                "windows, with counts above and below the recent one when available. "
+                "A share no index list here holds says so in `in_a_list`, with the "
+                "first day of its prices in `prices_from` and whether they came for "
+                "this very question in `fetched_now`."
             ),
         },
         _FORM["lacks"],
         _FORM["deceives"],
+        _FORM["warnings"],
+        _FORM["checks"],
         _FORM["next_requests"],
     ],
     "ANALYZE_RELATE": [
@@ -538,11 +752,16 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "Its mean return on SPY's worst twentieth of days, `count` being how "
                 "many; `its_worst_days` (fraction): SPY's own mean return on those "
                 "days. `companies`: How many companies a Sector is the mean of. "
-                "`without`: The company left out of its own Sector."
+                "`without`: The company left out of its own Sector. A share no index "
+                "list here holds says so in `in_a_list`, with the first day of its "
+                "prices in `prices_from` and whether they came for this very question "
+                "in `fetched_now`."
             ),
         },
         _FORM["lacks"],
         _FORM["deceives"],
+        _FORM["warnings"],
+        _FORM["checks"],
         _FORM["next_requests"],
     ],
 }
@@ -555,6 +774,10 @@ ROUTES: Final[dict[str, str]] = {
 WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "BOOK_RISK": ("book_risk", ("book_day", "price_history", "day_ranks", "study_record")),
     "DIRECTION_LIST": ("directions", ("kept_directions",)),
+    "ANALYZE_TABLE": (
+        "table",
+        ("keep_table", "table_bars", "table_factors", "table_look", "table_rows"),
+    ),
     "ANALYZE_COMPARE": ("compare", ("courses",)),
     "ANALYZE_FORETELL": ("foretell", ("courses", "said_ranges", "session_after", "keep")),
     "ANALYZE_LOOK": ("look", ("book_now", "courses", "last_filings")),
@@ -563,6 +786,11 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
 """Each operation's folder and the Host's readers it is handed."""
 KEPT: Final[dict[str, str]] = {"BOOK_RISK": "update"}
 """What each operation's answer is kept with, where it is."""
+EFFECTS: Final[dict[str, str]] = {
+    "ANALYZE_TABLE": "KEEPS_A_TABLE",
+    "ANALYZE_FORETELL": "KEEPS_A_PREDICTION",
+}
+"""What an operation leaves behind; no other is handed a reader that writes."""
 FIGURES: Final[dict[str, dict[str, str]]] = {
     "ANALYZE_COMPARE": {
         "return": "fraction",
@@ -605,6 +833,12 @@ FIGURES: Final[dict[str, dict[str, str]]] = {
         "holdings": "count",
         "largest_weight": "fraction",
         "last_price": "usd",
+        "volatility_21_sessions": "fraction",
+        "usual_volatility_21_sessions": "fraction",
+        "volatility_21_sessions_q25": "fraction",
+        "volatility_21_sessions_q75": "fraction",
+        "volatility_21_sessions_ratio": "ratio",
+        "volatility_21_sessions_percentile": "fraction",
     },
     "ANALYZE_RELATE": {
         "explained": "fraction",
@@ -627,5 +861,3 @@ TAKES: Final[dict[str, tuple[str, ...]]] = {
     "ANALYZE_RELATE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
 }
 """The kinds of thing each question can be asked about."""
-FORETELLS: Final[tuple[str, ...]] = ("ANALYZE_FORETELL",)
-"""The questions that may keep a forecast; no other is handed the reader that writes."""

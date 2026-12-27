@@ -1,0 +1,86 @@
+{
+ "id": "condition-against-its-like",
+ "version": 1,
+ "name": {
+  "en": "What came where a condition held",
+  "zh": "条件收益差检验"
+ },
+ "question": {
+  "en": "What came after it happened, beside its like?",
+  "zh": "条件成立之后，表现与同类相比如何？"
+ },
+ "asks": {
+  "en": [
+   "event study",
+   "after an event",
+   "conditional return"
+  ],
+  "zh": [
+   "事件研究",
+   "事件之后的表现",
+   "满足条件后会涨吗"
+  ]
+ },
+ "gives": {
+  "en": "Whether returns are different where a condition holds.",
+  "zh": "条件成立时收益是否不同。"
+ },
+ "how": {
+  "en": "The mean return ahead where the condition held, less that of the others on the same day, or of one share's other days, with its block error and the bar of every look. The answer says how small a difference it could have seen.",
+  "zh": "条件成立时此后的平均收益，减去同日其他股票（单只股票则为其余交易日）的平均收益；以区块标准误与全部查看次数的门槛检验，并给出可识别的最小差异。"
+ },
+ "numbers": {
+  "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
+ },
+ "ours": {
+  "en": "A difference of two means on the days as they came.",
+  "zh": "按实际交易日计算的两组均值之差。"
+ },
+ "why": {
+  "en": "It sets like beside like on the same day.",
+  "zh": "在同一交易日内比较同类对象。"
+ },
+ "aside": {
+  "en": "The return after the event by itself, which holds the market's.",
+  "zh": "仅看事件后的收益：其中包含大盘涨跌。"
+ },
+ "assumes": {
+  "en": "The two sides differ by the condition alone.",
+  "zh": "两组仅在该条件上不同。"
+ },
+ "fails": {
+  "when": {
+   "en": "Few days hold it.",
+   "zh": "满足条件的交易日较少。"
+  },
+  "seen": {
+   "en": "The difference it could have seen is larger than anything likely.",
+   "zh": "可识别的最小差异大于合理范围。"
+  },
+  "then": {
+   "en": "Say that it cannot be told.",
+   "zh": "应注明无法判断。"
+  }
+ },
+ "needs": {
+  "en": "{judged} sessions for a word.",
+  "zh": "{judged} 个交易日方可下结论。"
+ },
+ "parts": [
+  "block-error",
+  "bar-for-tries"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "A condition beside its like, and a short span without a word.",
+    "zh": "核对条件组与对照组，以及样本不足时不下结论。"
+   },
+   "test": "tests/unit/tools/table/test_blocks.py::test_a_condition_is_set_beside_its_like_and_a_short_span_gets_no_word"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.table.blocks:test",
+  "alphalattice.tools.table.blocks:apart"
+ ]
+}

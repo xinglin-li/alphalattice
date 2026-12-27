@@ -29,6 +29,8 @@ from pydantic import (
 )
 from pydantic.main import BaseModel as _SchemaModel
 
+from alphalattice.protocols.plugin_contract.tool import AnswerWarning
+
 from .cli_contract import (
     STOPPED_STATES,
     choices,
@@ -852,6 +854,24 @@ class ExperienceSqlAnswer(_Answer):
     """What the answer must be read with, such as from when a list is known."""
 
 
+class AskedPricesAnswer(_Answer):
+    """What is held of each company asked about, and what the price source was asked for now."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["PRICES_ASKED"]
+    """PRICES_ASKED: each company was looked for and is told by itself."""
+    through: str
+    """The last session that has closed and settled, which the prices are brought up to."""
+    companies: list[dict[str, Any]]
+    """Each as it was asked, with its symbol and name; the first and last day held, how many days
+    between them have a price and how many have none; whether it was fetched now, and whether an
+    index list here holds it. Of one without prices, why and when to ask again. `reports` says
+    what its filings and figures came to, which the views `filing` and `figure` hold, or why none
+    came."""
+    note: str
+    """What the prices of a company in no list are, and are not, part of."""
+
+
 class TakenTableAnswer(_Answer):
     """One whole table written to one file, and what it holds."""
 
@@ -875,6 +895,9 @@ class TakenTableAnswer(_Answer):
     notes: list[str]
     """What the table must be read with: from when a list is known, and which of the companies
     asked have no price here in these days."""
+    lacks: list[dict[str, Any]] | None = None
+    """Each company asked that nothing stands of here, or not its newest days: `why`, its `detail`
+    and the `next_step`, in the form of every tool's `lacks`."""
     open_with: str
     """A line of Python that opens it; a CSV with the standard library alone, a row at a time,
     each cell text."""
@@ -1068,6 +1091,8 @@ class StrategyJudgeAnswer(_Answer):
     from luck`; `the span is too short to tell`; or `did not run`."""
     in_words: list[str] | None = None
     """The scorecard in a few sentences, for the person who asked."""
+    warnings: list[AnswerWarning] | None = None
+    """Conditions needed to read the result, including average cash over a tenth of the book."""
     only: str | None = None
     """What limits a `better`."""
     word_today: str | None = None
@@ -1363,6 +1388,29 @@ class FilteredOperationListAnswer(_Answer):
         return self
 
 
+class GoalsToTakeAnswer(_Answer):
+    """What a take that names no goal answers: it binds nothing, and names what can be taken."""
+
+    status: Literal["GOALS_TO_TAKE"]
+    """The list; a goal is bound only by a take that names it."""
+    works: list[dict[str, Any]]
+    """The works that can be gone on with, the last worked first: each its short `id`, the person's
+    sentence (`asked`), the day it was last worked, the `app` that worked it (null where none named
+    itself) and its `next_step`."""
+    left_out: int | None = None
+    """How many more open works have no room in `works`."""
+    finished: list[dict[str, Any]] | None = None
+    """With no work open, the newest that ended: each its short `id`, `asked`, the day it `ended`,
+    what it `came_to` and the `open_steps` no later goal took up, each by the name `goal open
+    --from-step` takes."""
+    next_requests: dict[str, Any] | None = None
+    """`take:<id>`: the request that takes each work."""
+    next_commands: dict[str, Any] | None = None
+    """`first_use:<id>`: a listed first use's own command, which goes on with it."""
+    detail: str
+    """What the list is and how to choose from it."""
+
+
 class _DeclaredAnswer(_Answer):
     # A declared answer's meanings are its row's (Field descriptions). Built by create_model, it
     # has no class source, so the docstring search would only walk every frame's module, once per
@@ -1440,6 +1488,12 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
         __doc__="The completed activation, or the Task to follow when the request ends first.",
         root=(models["STRATEGY_ACTIVATE"] | models["STRATEGY_ACTIVATE_RUN"], ...),
     )
+    models["GOAL_TAKE"] = create_model(
+        "GoalTakeForms",
+        __base__=RootModel,
+        __doc__="The goal bound and where its work stands, or, named none, the works to take.",
+        root=(models["GOAL_TAKE"] | GoalsToTakeAnswer, ...),
+    )
     return models
 
 
@@ -1490,6 +1544,7 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EXPERIENCE_SQL": ExperienceSqlAnswer,
     "DATA_SHOW": DataSurfaceAnswer,
     "DATA_ASK": ExperienceSqlAnswer,
+    "DATA_FETCH": AskedPricesAnswer,
     "DATA_TAKE": TakenTableAnswer,
     "EXPERIENCE_RECORD": ExperienceRecordAnswer,
     "EXPERIENCE_ABOUT": ExperienceAboutAnswer,

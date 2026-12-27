@@ -2334,15 +2334,19 @@ def _research_update_task(service, data_task: UUID, root: Path) -> tuple[object,
 def _cancelled_cycle(tmp_path_factory, qualified, root: Path) -> dict[str, object]:
     """Run one maintenance cycle to its first listing and cancel it at the safe checkpoint."""
     from alphalattice.control.product_host.maintenance import data_update
+    from alphalattice.control.workspace_runtime.network_access import set_network_access
+    from alphalattice.kernel.config import Change, override
 
     workspace = tmp_path_factory.mktemp("cancelled-cycle") / "workspace"
     shutil.copytree(qualified, workspace)
     manifest = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, manifest.workspace_id)
     provider = recording_provider()
-    # A network provider's cycles stop between chunks, where the cancel lands.
+    # A network provider's cycles stop between chunks, where the cancel lands; it needs the yes.
     provider.fetches_locally = False
-    with pytest.MonkeyPatch.context() as monkeypatch:
+    online = Change("a-remote-sources-yes", {"ALPHALATTICE_NETWORK_DISABLED": "0"})
+    with pytest.MonkeyPatch.context() as monkeypatch, override(online):
+        set_network_access(workspace, enabled=True, now=datetime.now(UTC))
         monkeypatch.setattr(data_update, "_MAINTENANCE_CYCLE_LISTINGS", 1)
         service = data_update_session(workspace, manifest, provider=provider)
         service.start()

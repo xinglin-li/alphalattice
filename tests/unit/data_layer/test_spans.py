@@ -49,6 +49,12 @@ def test_the_external_exporter_scrubs_secrets_and_respects_content_choice(
         "worker.call",
         attributes={
             "call": "read",
+            telemetry.CALL_INPUTS: json.dumps(
+                {
+                    "values": {"companies": ["AAPL"], "limit": 9},
+                    "left_out": ["table_fields"],
+                }
+            ),
             "note": secret,
             "prompt": "private prompt",
             "gen_ai.input.messages": "private messages",
@@ -60,6 +66,15 @@ def test_the_external_exporter_scrubs_secrets_and_respects_content_choice(
         span.add_event("worker.detail", {"credential": "sensitive", "summary": "safe"})
     assert provider.force_flush()
     (sent,) = remote.get_finished_spans()
+    assert json.loads(sent.attributes[telemetry.CALL_INPUTS]) == [
+        "companies",
+        "limit",
+        "table_fields",
+    ]
+    assert json.loads(json.loads(local.rows[0]["attrs"])[telemetry.CALL_INPUTS])["values"] == {
+        "companies": ["AAPL"],
+        "limit": 9,
+    }
     assert sent.attributes["note"] == "[redacted]"
     assert sent.attributes["[redacted]"] == "safe value"
     assert ("prompt" in sent.attributes) is include_content

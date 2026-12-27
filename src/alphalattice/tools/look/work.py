@@ -11,11 +11,23 @@ from typing import Any, Final
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.stats import kurtosis, percentileofscore
 
 from alphalattice.capabilities.quant.level_paths import swing_and_fall
-from alphalattice.protocols.plugin_contract.readers import BookNow, Course, Filing, NotHeld
-from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
+from alphalattice.protocols.plugin_contract.readers import (
+    BookNow,
+    Course,
+    Filing,
+    NotHeld,
+    further,
+)
+from alphalattice.protocols.plugin_contract.tool import (
+    AnswerWarning,
+    Figure,
+    Lack,
+    Say,
+    Subject,
+    Told,
+)
 
 type Array = NDArray[np.float64]
 
@@ -28,6 +40,7 @@ FALL: Final = -0.05
 """A bad day: a loss of a twentieth or more."""
 MONTHS: Final = 20
 """The fewest whole months that have a worst twentieth."""
+MONTH: Final = 21
 _GAP: Final = np.timedelta64(5, "D")
 """The longest the market is closed for: a first open this near a day follows its close."""
 FEW: Final = 63
@@ -76,8 +89,11 @@ def answer(
     if base < 0 and len(own) > 1:
         base = 0  # side by side, over the days all have
     subjects = []
-    for one in own:
+    index = _index_since(own[0], base) if base >= 0 else {}
+    for original, one in zip(found, own, strict=True):
         figures = _since(one, base, amount) if base >= 0 else {}
+        if figures and one.kind != "INDEX":
+            figures |= index
         if not figures:  # no close so far back, or no company of a Sector has one at both ends
             day = shared[base] if asked is None else asked
             lacks.append(Lack(one.name, "return", f"a close by {day}", int(one.known().sum())))
@@ -88,22 +104,26 @@ def answer(
             needs, has = f"a close by {new_year}", int(one.known().sum())
             lacks.append(Lack(one.name, "return_this_year", needs, has))
         moves, short = _moves(one)
-        subjects.append(Subject(one.name, one.title, figures | moves, {}))
+        swing, history = _swing_at_market(original)
+        subjects.append(
+            Subject(one.name, one.title, figures | moves | swing, {"volatility_history": history})
+        )
         lacks += short
     held = _held(book_now) if any(one.kind in {"SHARE", "BOOK"} for one in own) else None
     subjects = [
-        Subject(told.name, told.title, told.figures | _of_the_book(one, held), facts)
+        Subject(told.name, told.title, told.figures | _of_the_book(one, held), facts | told.facts)
         for one, told in zip(own, subjects, strict=True)
         for facts in [_facts(one, held, last_filings)]
     ]
-    late = [one for one in found if one.sessions[-1] > shared[-1]]
+    late = further(found, shared[-1])
     return Told(
         sentence=_sentence(own, subjects, base, asked, say),
         basis="OPEN_TO_OPEN" if opens else "CLOSE_TO_CLOSE",
         subjects=subjects,
         lacks=lacks,
-        deceives=_deceives(own, subjects, base, asked, bool(late), say),
+        deceives=_deceives(own, subjects, base, asked, late, say),
         following=_following(own, held, base),
+        warnings=_live_history(own, shared[-1].item(), say),
     )
 
 
@@ -129,7 +149,7 @@ def _base(
 
 
 def _since(one: Course, base: int, amount: float | None) -> dict[str, Figure]:
-    """What it came to since a close, and SPY over the same days."""
+    """What it came to since a close."""
     last = len(one.sessions) - 1
     path = one.path(base, last)
     if not np.isfinite(path[-1]):
@@ -147,13 +167,24 @@ def _since(one: Course, base: int, amount: float | None) -> dict[str, Figure]:
     if one.price is not None:
         found["return_by_price"] = rests(one.price[last] / one.price[base] - 1.0)
         found["last_price"] = Figure(float(one.price[last]), last=one.sessions[last].item())
-    if one.kind != "INDEX" and np.isfinite(one.index[[base, last]]).all():
-        found["index_return"] = rests(one.index[last] / one.index[base] - 1.0)
     if amount is not None:
         found["worth"] = rests(amount * path[-1])
         if one.price is not None:
             found["worth_by_price"] = rests(amount * one.price[last] / one.price[base])
     return found
+
+
+def _index_since(one: Course, base: int) -> dict[str, Figure]:
+    """SPY over the days of the answer, from its first close to its last, or to SPY's own last
+    where that stands before."""
+    if np.isnan(one.index[base]):
+        return {}
+    end = int(np.flatnonzero(np.isfinite(one.index))[-1])
+    if end == base:
+        return {}
+    came = float(one.index[end] / one.index[base] - 1.0)
+    days = one.sessions[base].item(), one.sessions[end].item()
+    return {"index_return": Figure(came, *days, end - base)}
 
 
 def _deepest(path: Array) -> tuple[int, int]:
@@ -180,6 +211,8 @@ def _moves(one: Course) -> tuple[dict[str, Figure], list[Lack]]:
             ),
         }
     if held and seen[-1]:
+        from scipy.stats import percentileofscore  # lazy: only an answer
+
         stands = float(percentileofscore(daily, daily[-1], "mean")) / 100.0
         found["last_day"] = Figure(float(daily[-1]), days[-2].item(), last, 1)
         found["last_day_stands"] = Figure(stands, first, last, held)
@@ -191,7 +224,7 @@ def _moves(one: Course) -> tuple[dict[str, Figure], list[Lack]]:
     if swing is not None and fall is not None:
         low, high = _deepest(year)
         found["volatility_annualized"] = Figure(
-            swing, days[begun].item(), last, YEAR, _swings_error(swing, year[1:] / year[:-1] - 1.0)
+            swing, days[begun].item(), last, YEAR, swings_error(swing, year[1:] / year[:-1] - 1.0)
         )
         found["deepest_fall"] = Figure(
             -abs(fall), days[begun + high].item(), days[begun + low].item(), low - high
@@ -224,9 +257,66 @@ def _moves(one: Course) -> tuple[dict[str, Figure], list[Lack]]:
     return found, lacks
 
 
-def _swings_error(swing: float, came: Array) -> float | None:
+def _swing_at_market(one: Course) -> tuple[dict[str, Figure], dict[str, Any]]:
+    """Use the subject's own exchange sessions through the Host's market cutoff."""
+    end = len(one.sessions)
+    if one.market is not None:
+        cutoff = np.datetime64(one.market)
+        end = int(np.searchsorted(one.sessions, cutoff, side="right"))
+        if end == 0 or one.sessions[end - 1] != cutoff:
+            return {}, {"needed": MONTHS, "reason": "RECENT_MISSING_PRICE"}
+    return _relative_volatility(one.daily()[: end - 1], one.sessions[:end])
+
+
+def _relative_volatility(
+    came: Array, days: NDArray[np.datetime64]
+) -> tuple[dict[str, Figure], dict[str, Any]]:
+    """Compare the last 21 sessions with earlier complete, non-overlapping blocks."""
+    count = len(came) // MONTH
+    if not count:
+        return {}, {"complete": 0, "omitted": 0, "needed": MONTHS, "reason": "RECENT_TOO_SHORT"}
+    windows = np.lib.stride_tricks.sliding_window_view(came[-count * MONTH :], MONTH)[::MONTH]
+    complete = np.isfinite(windows).all(axis=1)
+    usable = int(complete[:-1].sum())
+    history: dict[str, Any] = {"complete": usable, "omitted": count - 1 - usable, "needed": MONTHS}
+    if not complete[-1]:
+        return {}, history | {"reason": "RECENT_MISSING_PRICE"}
+    swings = np.std(windows[complete], axis=-1, ddof=1) * sqrt(YEAR)
+    recent = float(swings[-1])
+    found = {
+        "volatility_21_sessions": Figure(recent, days[-MONTH - 1].item(), days[-1].item(), MONTH)
+    }
+    if usable < MONTHS:
+        return found, history | {"reason": "HISTORY_TOO_SHORT"}
+    previous = swings[:-1]
+    first_window = int(np.argmax(complete[:-1]))
+    first = days[-count * MONTH - 1 + first_window * MONTH].item()
+    last = days[-MONTH - 1].item()
+    low, middle, high = map(float, np.quantile(previous, (0.25, 0.5, 0.75), method="linear"))
+    for name, value in (
+        ("usual_volatility_21_sessions", middle),
+        ("volatility_21_sessions_q25", low),
+        ("volatility_21_sessions_q75", high),
+    ):
+        found[name] = Figure(value, first, last, usable)
+    if middle > 0:
+        found["volatility_21_sessions_ratio"] = Figure(
+            recent / middle, first, days[-1].item(), usable
+        )
+    below, above = int((previous < recent).sum()), int((previous > recent).sum())
+    if min(below, above) >= 5:
+        from scipy.stats import percentileofscore  # lazy: only an answer
+
+        standing = float(percentileofscore(previous, recent, kind="mean", nan_policy="raise"))
+        found["volatility_21_sessions_percentile"] = Figure(standing / 100.0, first, last, usable)
+    return found, history | {"below": below, "above": above}
+
+
+def swings_error(swing: float, came: Array) -> float | None:
     """The error of a deviation, by how fat the returns' own tails are; None for a price that never
     moved, whose tails say nothing."""
+    from scipy.stats import kurtosis  # lazy: only an answer
+
     tails = float(kurtosis(came, fisher=False)) if np.ptp(came) > 0 else float("nan")
     return swing / 2.0 * sqrt(max(tails - 1.0, 0.0) / YEAR) if np.isfinite(tails) else None
 
@@ -272,7 +362,7 @@ def _facts(
     if one.kind != "SHARE":
         return {}
     told: dict[str, Any] = {} if one.sector is None else {"sector": one.sector}
-    told["filings"] = [
+    filings = [
         {
             "form": filing.form,
             "public": filing.public.isoformat(),
@@ -281,6 +371,8 @@ def _facts(
         }
         for filing in last_filings(one.name)
     ]
+    if filings or one.listed:
+        told["filings"] = filings
     if held is not None and (weight := held.weights.get(one.name)) is not None:
         told["in_the_book"] = {
             "weight": round(weight, 6),
@@ -320,7 +412,9 @@ def _sentence(
     ]
     beside = next((one.figures for one in told if "index_return" in one.figures), None)
     if beside is not None:
-        parts.append(said(say("index"), beside, "index_return"))
+        ended = beside["index_return"].last
+        whose = "index" if ended == sessions[-1].item() else "index_to"
+        parts.append(said(say(whose, day=str(ended)), beside, "index_return"))
     whole = reduce(lambda a, b: say("then", a=a, b=b), parts)
     if base < 0:
         return say("no_price_by", day=str(asked), said=whole)
@@ -334,7 +428,7 @@ def _deceives(
     told: Sequence[Subject],
     base: int,
     asked: np.datetime64 | None,
-    late: bool,
+    late: Mapping[str, str],
     say: Say,
 ) -> list[str]:
     """What would mislead a reader of these very figures."""
@@ -344,7 +438,7 @@ def _deceives(
     if asked is not None and base == 0 and sessions[0] > asked:
         found.append(say("shorter", asked=str(asked), day=str(sessions[0])))
     if late:
-        found.append(say("late", day=str(sessions[-1])))
+        found.append(say("late", day=str(sessions[-1]), **late))
     if any(one.kind == "SECTOR" for one in own):
         found.append(say("todays_list"))
     for one in own:
@@ -356,6 +450,21 @@ def _deceives(
     if months:
         found.append(say("no_limit", months=months[0]))
     return found
+
+
+def _live_history(own: Sequence[Course], last: date, say: Say) -> list[AnswerWarning]:
+    """Say when the live part of the period in the figures is under a calendar year."""
+    boundary = last.year - 1, last.month, last.day
+    return [
+        {
+            "code": "live_history_under_one_year",
+            "detail": say("live_under_one_year", title=one.title, since=one.lived, through=last),
+        }
+        for one in own
+        if one.lived is not None
+        and one.lived <= last
+        and (one.lived.year, one.lived.month, one.lived.day) > boundary
+    ]
 
 
 def _following(own: Sequence[Course], held: BookNow | None, base: int) -> dict[str, dict[str, Any]]:

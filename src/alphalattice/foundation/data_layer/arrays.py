@@ -51,7 +51,7 @@ import threading
 import zipfile
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import partial
 from io import BytesIO
 from pathlib import Path
@@ -86,6 +86,21 @@ from alphalattice.foundation.data_layer.array_archive import (
     open_npz,
     write_npz,
 )
+from alphalattice.foundation.data_layer.array_uses import (
+    KEY,
+    UNKNOWN,
+    USES,
+    WRITTEN,
+    LetGo,
+    admitted,
+    bodies_let_go,
+    held_uses,
+    let_go,
+    name_use,
+    registered,
+    released,
+    was_held,
+)
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, decoded_array_bodies
 from alphalattice.foundation.data_layer.root import (
@@ -109,6 +124,7 @@ from alphalattice.kernel.identity import (
     blake3_hex,
     identity_blake3,
     integrity_blake3,
+    is_blake3,
     record_sealed,
     seal_bytes,
     seal_file,
@@ -132,6 +148,8 @@ STAGED: Final = ".staging"
 """A body's suffix while it is written beside its place under blobs/."""
 CARRIED: Final = Path("artifacts", "portfolio-strategy-lab", "carried")
 """Where a workspace copy carries its lanes, relative to the copy's folder (`carry`)."""
+CARRIED_USES: Final = "array-uses.json"
+"""Beside a copy's carried lanes: what each is kept for, and the bodies let go before the copy."""
 
 type Read = Callable[[str, tuple[Any, ...]], list[Any]]
 """A query on the log: the Host's `HostLog.read`, or an attached reader's."""
@@ -255,17 +273,20 @@ def keep(
     log: HostLog,
     columns: Mapping[str, npt.NDArray[Any]],
     *,
+    use: str,
     workspace: str | None,
     durable: bool = True,
 ) -> str:
-    """Keep numerical columns of one shape as one array, held by `workspace`; returns its digest.
+    """Keep numerical columns of one shape as one array, held by `workspace`, for one `use` of
+    `array_uses.USES`; returns its digest.
 
-    The same columns again add only the workspace's hold. Equal bytes already kept with another
-    dtype or shape are refused (`data_layer.array_digest_reused`): a digest names one array.
+    The same columns again add only the workspace's hold, and the use where it is another. Equal
+    bytes already kept with another dtype or shape are refused
+    (`data_layer.array_digest_reused`): a digest names one array.
     `durable=False` leaves the profile in the log's open batch: its caller commits it before it
     writes anything that cites the digest.
     """
-    return _keep(root, log, describe(columns), workspace, durable)
+    return _keep(root, log, describe(columns), workspace, durable, use=admitted(use))
 
 
 def keep_packed(
@@ -273,13 +294,15 @@ def keep_packed(
     log: HostLog,
     payload: bytes | memoryview,
     *,
+    use: str,
     workspace: str | None,
     durable: bool = True,
     capacity: Callable[[int], None] | None = None,
 ) -> str:
-    """Keep a lane's packed bytes and return their BLAKE3 digest. `capacity` admits the body's
-    exact size before any of it is written."""
-    return _keep(root, log, describe_packed(payload), workspace, durable, capacity)
+    """Keep a lane's packed bytes for one `use` and return their BLAKE3 digest. `capacity` admits
+    the body's exact size before any of it is written."""
+    array = describe_packed(payload)
+    return _keep(root, log, array, workspace, durable, capacity, use=admitted(use))
 
 
 EARLIER_CODEC = "snappy"  # the codec array bodies were written with before they were uncompressed
@@ -404,7 +427,7 @@ def verify(
     known = profile(read, content_digest)
     if known is None or known["artifact_id"] != artifact_id:
         raise _tampered(content_digest)
-    _require_present(known, content_digest)
+    _require_present(read, known, content_digest)
     target = root / "blobs" / artifact_id
     if body is None:
         in_place(root, read, artifact_id, content_digest)
@@ -492,13 +515,20 @@ def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, 
 
 
 def keep_file(
-    root: Path, log: HostLog, path: Path, *, workspace: str | None, durable: bool = True
+    root: Path,
+    log: HostLog,
+    path: Path,
+    *,
+    use: str | None,
+    workspace: str | None,
+    durable: bool = True,
 ) -> str:
     """Keep a carried lane after proving the digest named by its file: a packed lane is kept
-    from its mapping, with no copy read first."""
+    from its mapping, with no copy read first. Its `use` is None where the copy does not say it:
+    the document that cites it does (`history.name_earlier_arrays`)."""
     expected = _carried_digest(path)
     with mapped_body(path) as body:
-        return _keep_carried(root, log, expected, _decoded(body, path), workspace, durable)
+        return _keep_carried(root, log, expected, _decoded(body, path), workspace, durable, use)
 
 
 def _keep_carried(
@@ -508,11 +538,12 @@ def _keep_carried(
     found: dict[str, npt.NDArray[Any]] | memoryview,
     workspace: str | None,
     durable: bool,
+    use: str | None,
 ) -> str:
     array = describe_packed(found) if isinstance(found, memoryview) else describe(found)
     if array.content_digest != expected:
         raise _tampered(expected)
-    return _keep(root, log, array, workspace, durable)
+    return _keep(root, log, array, workspace, durable, use=use)
 
 
 def read_file(path: Path) -> dict[str, npt.NDArray[Any]] | bytes:
@@ -611,16 +642,123 @@ def _copy_parquet(root: Path, artifact: str, target: Path) -> None:
     copy_body(source, target)
 
 
+def carry_uses(
+    read: Read, workspace: str, copy: Path, *, place: PlaceCarried = write_carried
+) -> None:
+    """Write what each lane the copy carries is kept for beside them, and name the bodies the
+    workspace held that were let go, which no copy can carry."""
+    gone = [asdict(body) for body in bodies_let_go(read, workspace)]
+    uses = held_uses(read, workspace)
+    target = copy / CARRIED / CARRIED_USES
+    if not (uses or gone or target.exists()):
+        return
+    payload = json.dumps({"uses": uses, "let_go": gone}, separators=(",", ":")).encode()
+
+    def write() -> None:
+        make_body_directory(target.parent)
+        _place(target, payload)
+
+    place(target, payload, write)
+
+
+def _import_uses(log: HostLog, carried: Path, workspace: str) -> dict[str, str]:
+    """What a copy says of its lanes: each one's use, by digest, and the bodies that were let go
+    before it was made, whose names `log` takes unless it knows them. A copy of an earlier version
+    says neither."""
+    index = carried / CARRIED_USES
+    if not index.is_file() or index.is_symlink():
+        return {}
+    try:
+        said = json.loads(index.read_text(encoding="utf-8"))
+        uses = {digest: use for digest, use in said["uses"].items() if use in WRITTEN}
+        gone = [LetGo(**row) for row in said["let_go"]]
+        if not all(map(_names_one_array, gone)):
+            raise ValueError("not the name of an array of this profile")
+    except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
+        raise DataError(
+            f"{index} does not say what the copy's arrays are kept for; restore the copy again",
+            code="data_layer.array_index_invalid",
+        ) from error
+    for body in gone:
+        if not was_held(log.read, workspace, body.artifact_id):
+            _name_let_go(log, body, workspace)
+    return uses
+
+
+def _names_one_array(body: LetGo) -> bool:
+    """Whether a carried name is the one the door gives an array of its profile and digest."""
+    if not is_blake3(body.digest):
+        return False
+    shape = json.loads(body.shape)
+    if shape.keys() != {"kind", "shape", "columns"}:  # an array's profile holds no other name
+        return False
+    known = {**shape, "artifact_id": body.artifact_id}
+    try:
+        _prove(known, bytes.fromhex(blake3_hex(body.digest)), body.digest)
+    except DataError:
+        return False
+    return True
+
+
+def _name_let_go(log: HostLog, body: LetGo, workspace: str) -> None:
+    """Record for `workspace` a body its own log let go: a new one as this log would hold its
+    name, kept and then let go. One this log let go too is not let go again: the use this
+    workspace names it by ties it to the name (`was_held`), since nothing holds a body that is
+    gone. One that stands here for another workspace is held for this one, whose records cite it."""
+    known = profile(log.read, body.digest)
+    if known is not None:
+        artifact = known["artifact_id"]
+        if known["body_state"] == "present":
+            _hold(log, artifact, workspace)
+        else:
+            registered(log, workspace)
+            tie = {"key": KEY, "value": body.use if body.use in WRITTEN else UNKNOWN}
+            log.record("tag.added", ("artifact", artifact), tie, workspace=workspace)
+        return
+    with log.unit():
+        attrs = _produced(log, json.loads(body.shape), body.digest, body.size_bytes, workspace)
+        if body.use in WRITTEN:
+            registered(log, workspace)
+            attrs["tags"] = {KEY: body.use}
+        subject = ("artifact", body.artifact_id)
+        log.record("artifact.produced", subject, attrs, workspace=workspace)
+        log.record("artifact.collected", subject, {})
+
+
+def _produced(
+    log: HostLog, shape: dict[str, Any], content_digest: str, size: int, workspace: str | None
+) -> dict[str, Any]:
+    """The attributes of an array's `artifact.produced`: its profile."""
+    current = log.read(
+        "SELECT version FROM definition_current WHERE family = 'artifact_type' AND name = ?",
+        (TYPE,),
+    )
+    return {
+        "type": TYPE,
+        "type_version": int(current[0][0]),  # the registered one: no version defaults
+        "identity_kind": "content",
+        "storage": "blob",
+        "meaning": MEANING,
+        "shape": shape,
+        "size_bytes": size,
+        "content_digest": content_digest,
+        "held": workspace is not None,
+    }
+
+
 def import_carried(root: Path, log: HostLog, folder: Path, *, workspace: str) -> int:
     """Move the lanes a copy carries (`folder / CARRIED`) onto `log`, held by `workspace`: the
-    copy's Host does at its open. A lane `workspace` holds already is not read again. Returns the
-    lanes kept."""
+    copy's Host does at its open. A lane `workspace` holds already is not read again, nor one it
+    let go since. Returns the lanes kept."""
     carried = folder / CARRIED
     if not carried.is_dir():
         return 0
     kept = 0
+    uses, ended = _import_uses(log, carried, workspace), released(log.read, workspace)
     for path in sorted(carried.iterdir()):
         if path.suffix not in {".parquet", ".bin"} or path.name.startswith("."):
+            continue
+        if _carried_digest(path) in ended:
             continue
         known = profile(log.read, _carried_digest(path))
         if known is not None and log.read(
@@ -629,7 +767,8 @@ def import_carried(root: Path, log: HostLog, folder: Path, *, workspace: str) ->
             (known["artifact_id"], workspace),
         ):
             continue
-        keep_file(root, log, path, workspace=workspace, durable=False)
+        use = uses.get(_carried_digest(path))
+        keep_file(root, log, path, use=use, workspace=workspace, durable=False)
         kept += 1
     log.flush()
     return kept
@@ -643,8 +782,17 @@ def _keep(
     durable: bool,
     capacity: Callable[[int], None] | None = None,
     *,
+    use: str | None,
     when_written: Callable[[str], None] | None = None,
 ) -> str:
+    """Keep a described array. Its use is None only for a body that an earlier version kept. One
+    that its own work cannot make again names the workspace that holds it."""
+    if workspace is None and use is not None and not USES[use].passing:
+        raise DataError(
+            f"{USES[use].words} is kept by the workspace that needs it: open the workspace, or it"
+            " would be let go after seven days",
+            code="data_layer.array_holder_unnamed",
+        )
     described, content_digest, artifact = array.profile, array.content_digest, array.artifact_id
     target = root / "blobs" / artifact
     with _writing:
@@ -663,31 +811,18 @@ def _keep(
                     publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
                 _hold(log, artifact, workspace)
             else:
-                raise DataError(
-                    f"the array {content_digest} has no stored body",
-                    code="data_layer.array_collected",
-                )
+                raise _missing_body(content_digest)
+            if use is not None:
+                name_use(log, artifact, use, workspace)
         else:
             staged, size, sealed = _write_staged(target, array, capacity)
             _unplaced[target] = staged
             _making.clear()
-            current = log.read(
-                "SELECT version FROM definition_current"
-                " WHERE family = 'artifact_type' AND name = ?",
-                (TYPE,),
-            )
-            attrs = {
-                "type": TYPE,
-                "type_version": int(current[0][0]),  # the registered one: no version defaults
-                "identity_kind": "content",
-                "storage": "blob",
-                "meaning": MEANING,
-                "shape": described,
-                "size_bytes": size,
-                "content_digest": content_digest,
-                "held": workspace is not None,
-            }
             try:
+                attrs = _produced(log, described, content_digest, size, workspace)
+                if use is not None:
+                    registered(log, workspace)
+                    attrs["tags"] = {KEY: use}
                 log.record(
                     "artifact.produced",
                     ("artifact", artifact),
@@ -867,7 +1002,7 @@ def in_place(root: Path, read: Read, artifact: str, content_digest: str) -> bool
     known = profile(read, content_digest) if staged.is_file() else None
     if known is None or known["artifact_id"] != artifact:
         return target.is_file()  # another thread may have placed it since
-    _require_present(known, content_digest)
+    _require_present(read, known, content_digest)
 
     proved: Stamp | None = None
 
@@ -1269,7 +1404,7 @@ def _body(
     known = profile(read, content_digest)
     if known is None:
         raise DataError(f"no array is named {content_digest}", code="data_layer.array_missing")
-    _require_present(known, content_digest)
+    _require_present(read, known, content_digest)
     artifact = known["artifact_id"]
     target = root / "blobs" / artifact
     seal = _artifact_seal(artifact)
@@ -1324,6 +1459,8 @@ def _body(
             raise
         except (OSError, pa.ArrowException) as error:
             if isinstance(error, FileNotFoundError):
+                now = profile(read, content_digest)  # the collector may have taken it since
+                _require_present(read, now or known, content_digest)
                 raise _missing_body(content_digest) from error
             raise _tampered(content_digest) from error
         if source is None:
@@ -1371,11 +1508,9 @@ def _opened_body(root: Path, read: Read, artifact: str, content_digest: str) -> 
         return target.open("rb")
 
 
-def _require_present(known: dict[str, Any], content_digest: str) -> None:
-    if known["body_state"] != "present":
-        raise DataError(
-            f"the array {content_digest} was collected", code="data_layer.array_collected"
-        )
+def _require_present(read: Read, known: dict[str, Any], content_digest: str) -> None:
+    if known["body_state"] == "collected":
+        raise let_go(read, known["artifact_id"], content_digest)
 
 
 def _packed_batch(reader: Any, content_digest: str) -> Any:

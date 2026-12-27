@@ -1,0 +1,137 @@
+{
+ "id": "principal-directions",
+ "version": 1,
+ "name": {
+  "en": "How many separate bets (principal components)",
+  "zh": "有效方向数（主成分分析）"
+ },
+ "question": {
+  "en": "Over how many separate bets is the risk spread?",
+  "zh": "组合实际承担几个方向的风险？"
+ },
+ "asks": {
+  "en": [
+   "PCA",
+   "principal components",
+   "effective number of bets",
+   "independent bets"
+  ],
+  "zh": [
+   "主成分",
+   "独立方向",
+   "有效方向数",
+   "是不是同一个赌注"
+  ]
+ },
+ "gives": {
+  "en": "Over how many separate directions the book's risk is spread.",
+  "zh": "组合风险分散在多少个独立方向上。"
+ },
+ "how": {
+  "en": "Principal components of the holdings' daily returns over up to {history:,} sessions. Each takes its share of the book's variance; those at {same:.0%} or more of the largest in their group count as one; one over the sum of the squared shares is the number. The two halves of the history are told beside it.",
+  "zh": "对持仓日收益（最长 {history:,} 个交易日）做主成分分析，计算各主成分对组合方差的占比，特征值不低于组内最大值 {same:.0%} 的合并，以占比平方和的倒数作为有效方向数；另列前后两半样本的结果。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Effective directions",
+    "zh": "有效方向数"
+   },
+   "tex": "N = \\frac{1}{\\sum_k p_k^2}, \\qquad p_k = \\frac{\\lambda_k (v_k^{\\top} w)^2}{w^{\\top} S w}",
+   "where": {
+    "en": "S is the covariance of the holdings' daily returns, λₖ and vₖ its roots and directions, w the weights, and pₖ a direction's part of the book's variance. Roots at {same:.0%} or more of the largest in their group are one direction, and their parts are added.",
+    "zh": "S 为持仓日收益的协方差矩阵，λₖ 与 vₖ 为其特征值与特征向量，w 为权重，pₖ 为第 k 个方向占组合方差的比例。特征值达到同组最大值的 {same:.0%} 及以上者视为同一方向，其占比相加。"
+   }
+  }
+ ],
+ "numbers": {
+  "history": "alphalattice.tools.book_risk.work:HISTORY",
+  "year": "alphalattice.tools.book_risk.work:YEAR",
+  "same": "alphalattice.tools.book_risk.work:SAME_ROOT"
+ },
+ "sources": [
+  "pearson01"
+ ],
+ "ours": {
+  "en": "The count is ours: the inverse of the sum of squares, not the entropy later papers use.",
+  "zh": "计数方式为自定：取占比平方和的倒数，不同于后续文献采用的熵。"
+ },
+ "library": [
+  "sklearn.decomposition.PCA"
+ ],
+ "guide": {
+  "distribution": "scikit-learn",
+  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "path": "doc/modules/decomposition.rst",
+  "section": "Exact PCA and probabilistic interpretation",
+  "address": "https://scikit-learn.org/stable/modules/decomposition.html#exact-pca-and-probabilistic-interpretation"
+ },
+ "why": {
+  "en": "It finds a bet that spans Sectors, which names and Sectors hide.",
+  "zh": "可发现跨行业的共同风险。"
+ },
+ "aside": {
+  "en": "The shares of variance of a plain component analysis, which leave the weights out.",
+  "zh": "常规主成分的方差解释比例：未考虑持仓权重。"
+ },
+ "assumes": {
+  "en": "The ties between the holdings lasted over the span.",
+  "zh": "持仓间的相关性在样本期内稳定。"
+ },
+ "fails": {
+  "when": {
+   "en": "Ties that tighten in a crash.",
+   "zh": "市场急跌时相关性上升。"
+  },
+  "seen": {
+   "en": "The two halves of the history differ.",
+   "zh": "前后两半样本结果差异较大。"
+  },
+  "then": {
+   "en": "Read the later half.",
+   "zh": "参考后半段结果。"
+  }
+ },
+ "needs": {
+  "en": "{year} sessions on which every holding has a price, or twice as many as there are holdings where that is more.",
+  "zh": "全部持仓均有价格的交易日至少 {year} 个；持仓较多时，不少于持仓数的两倍。"
+ },
+ "example": {
+  "given": {
+   "en": "Four holdings of 25% each: three move as one and the fourth on its own.",
+   "zh": "四只持仓各占 25%：三只完全同步，一只独立。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "alike = np.array([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0], [0, 0, 0, 1.0]])",
+   "weights = np.full(4, 0.25)",
+   "roots, ways = np.linalg.eigh(alike)",
+   "part = roots * (ways.T @ weights) ** 2",
+   "part /= part.sum()",
+   "print(f\"{part.max():.0%}\")",
+   "print(f\"{1 / (part @ part):.2f}\")"
+  ],
+  "prints": [
+   "90%",
+   "1.22"
+  ],
+  "means": {
+   "en": "The three carry 90% of the variance, so four names are 1.22 separate bets.",
+   "zh": "三只同步的持仓占方差的 90%，四只股票仅相当于 1.22 个独立方向。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Four copies and one apart, and the book's own variance.",
+    "zh": "以四只相同、一只独立的构造持仓核对，并与组合方差一致。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_risk_directions_follow_weights_and_stop_on_an_unpriced_holding"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:directions",
+  "alphalattice.tools.book_risk.work:_direction_shares"
+ ]
+}

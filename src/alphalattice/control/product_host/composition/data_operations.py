@@ -56,10 +56,18 @@ def execute(
         case "STORAGE_READBACK":
             return operations.storage.readback()
         case "STORAGE_PLAN":
+            if request.source_name is not None:
+                return operations.storage.plan_forgetting(request.source_name)
             return operations.storage.plan()
         case "STORAGE_CONFIRM":
             assert request.storage_plan_hash is not None
-            return operations.storage.confirm(request.storage_plan_hash, caller=caller)
+            said = request.person_confirmation
+            return operations.storage.confirm(
+                request.storage_plan_hash,
+                caller=caller,
+                source_name=request.source_name,
+                question=None if said is None else said.question,
+            )
         case "STORAGE_PIN":
             assert request.input_binding_hash is not None and type(request.input_pinned) is bool
             return operations.storage.pin(
@@ -153,7 +161,8 @@ def _data_update(
     ):
         return {
             "status": "AWAITING_PREPARATION",
-            "detail": "The first workspace preparation sets up data updates.",
+            "detail": "No list is chosen here, so nothing is updated by the day and nothing is due."
+            " A first use chooses one; its preparation sets up the daily update.",
             "inputs": None,
             "current_input_failure": None,
             "receipt": None,

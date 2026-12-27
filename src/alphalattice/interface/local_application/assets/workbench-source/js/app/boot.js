@@ -13,7 +13,7 @@
   Geometry.bind();
   Events.bind();
   LiveViews.bind(); LiveTasks.bind(); LiveWorkspace.bind();
-  Data.hear(document);
+  Data.hear(document); Shown.hear(document);
   document.addEventListener('visibilitychange', () => Data.seen(!document.hidden));
 
   if (!initial.has('page')) app.page = Data.entryPage(initial) || Window.leftAt(); // no address: the row last left, and what the workspace waits for still decides

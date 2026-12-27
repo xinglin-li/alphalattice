@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.knowledge import model_store
 from alphalattice.capabilities.knowledge.hybrid_contracts import RECIPE_MINILM_CPU
@@ -31,7 +33,13 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
-from alphalattice.control.product_host.storage.backup import delete_missing, missing_workspaces
+from alphalattice.control.product_host.storage.backup import (
+    WorkspaceBackupError,
+    WorkspaceBackups,
+    default_backup_root,
+    delete_missing,
+    missing_workspaces,
+)
 from alphalattice.control.product_host.storage.inventory import (
     MANAGED_ROOTS,
     RECOVERY_HEADROOM_BYTES,
@@ -48,7 +56,8 @@ from alphalattice.control.product_host.storage.retention import (
     pending_input_cleanups,
     require_no_pending_cleanup,
 )
-from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.contracts import TaskRecord
+from alphalattice.control.task_control.registry import ENDED_TASKS
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.storage.capacity import StorageCapStore
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
@@ -60,6 +69,7 @@ from alphalattice.foundation.causal_outcomes.execution.artifacts import (
     local_qa_preparation_retention_inventory,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.backup import forget_in_generations, generations_naming
 from alphalattice.foundation.data_layer.governance import folder_present
 from alphalattice.foundation.data_layer.panel_storage import (
     legacy_panel_retirement_targets,
@@ -71,8 +81,6 @@ from alphalattice.foundation.research_foundation.runtime.delta import VerifiedPr
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
-
-_RELEASED_TASK_STATES = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED})
 
 
 def _strings(value: object) -> set[str]:
@@ -116,6 +124,47 @@ def _display_bytes(value: int) -> str:
         if value >= size:
             return f"{value / size:,.2f} {unit} ({value:,} bytes)"
     return f"{value:,} bytes"
+
+
+def _files_and_bytes(found: dict[str, Any]) -> tuple[int, int]:
+    """How many files a source brought here, its recorded sample among them, and their bytes."""
+    sample = found["recording"]
+    if sample is None:
+        return found["files"], sum(found["bodies"].values())
+    return found["files"] + 1, sum(found["bodies"].values()) + sample["bytes"]
+
+
+def _forget_question(plan_hash: str, told: dict[str, Any]) -> str:
+    """What the person is asked about a plan that forgets a source, worded from the plan and marked
+    as its own: two plans never share it, even where they count and measure the same."""
+    files, size = _files_and_bytes(told)
+    library = (
+        f"The library installed for it goes too, {_display_bytes(told['library_bytes'])}: no "
+        "other source uses it, and I would ask you before installing it again. "
+    )
+    return (
+        f"May I delete for good every row the data source {told['source']} brought, the sample it "
+        f"recorded among them: {files} files, {_display_bytes(size)}, and their copies in "
+        f"{told['backups']} backups? The backups stay, without these rows. "
+        + (library if told["libraries"] else "")
+        + "What was worked out from the rows stays, and so do the source's own declaration and "
+        f"code. A yes is good for this offer alone ({plan_hash[-12:]})."
+    )
+
+
+@contextmanager
+def _backup_words() -> Iterator[None]:
+    """A backup that cannot be read or written stops a forgetting by name: nobody could say that
+    the rows are gone from it."""
+    try:
+        yield
+    except (WorkspaceBackupError, DataError, OSError, ValueError) as error:
+        raise StorageRetentionError(
+            "storage.source_backup_unreadable",
+            f"A backup could not be read or written ({error}), so the source's rows may still be "
+            "in it. What this workspace holds was not deleted; the same plan can be confirmed "
+            "again once the backup's folder is there and can be written.",
+        ) from error
 
 
 def _shared_bytes() -> int | None:
@@ -181,10 +230,14 @@ class ResearchInputStorage:
             )
         return dict(data["pins"])
 
+    def named_identities(self, manifest: ResearchWorkspaceManifest) -> set[str]:
+        """Every identity the workspace's manifest or a person's input pin names."""
+        return _strings(manifest.model_dump(mode="json")) | set(self._all_pins())
+
     def _holding_tasks(self) -> Iterator[TaskRecord]:
         """Read the complete Task authority and yield those that still hold storage."""
         for task in self.session.task_control_registry.tasks():
-            if task.lifecycle not in _RELEASED_TASK_STATES:
+            if task.lifecycle not in ENDED_TASKS:
                 yield task
 
     def _references(self) -> dict[str, Any]:
@@ -238,7 +291,7 @@ class ResearchInputStorage:
         known = set(alpha.head_hashes) | causal_heads
         # Preserve explicit head references if a retained manifest or pin names
         # one. The scientific current products do not need their input cache.
-        references = _strings(manifest.model_dump(mode="json")) | set(self._all_pins())
+        references = self.named_identities(manifest)
         heads = tuple(sorted(known & references))
         if heads:
             alpha = store.workspace_observation_history_retention(
@@ -445,6 +498,7 @@ class ResearchInputStorage:
             "shared_bytes": _shared_bytes(),
             "logical_bytes": sum(v[1] for v in files),
             "by_root": bytes_by_root(files),
+            "kept_arrays": history.arrays_by_use(),
             "free_disk_bytes": free,
             "capacity_status": (
                 "CAP_EXCEEDED"
@@ -634,6 +688,140 @@ class ResearchInputStorage:
             ),
         }
 
+    def plan_forgetting(self, source: str) -> dict[str, Any]:
+        """What forgetting a data source would delete, with the person's own question: every row it
+        brought to this workspace, here and in the backups of it and of the machine, the sample
+        `plugin record` kept beside it, which no backup holds, and the library installed for it
+        where no other source uses it. The question is this plan's alone (`_forget_question`).
+
+        Args:
+            source: The source's name, whether or not it still stands in the workspace.
+        """
+        from alphalattice.control.task_control import (  # lazy: what a source was read by
+            library_environment,
+        )
+        from alphalattice.control.workspace_runtime.storage.footprint import (  # lazy: a plan
+            allocated_bytes,
+        )
+
+        with self.session.mutation_gate.hold():
+            require_no_pending_cleanup(self.workspace)
+            found = self._brought_by(source)
+            backups = self._backups_holding(found)
+            libraries = library_environment.used_alone(self.workspace, source)
+            library_bytes = sum(allocated_bytes(one.folder) for one in libraries)
+            files, rows_bytes = _files_and_bytes(found)
+            forgotten = {
+                **found,
+                "backups": backups,
+                "libraries": [one.folder.name for one in libraries],
+                "library_bytes": library_bytes,
+            }
+            identity = self.owner.publish_input_plan({"forgotten_source": forgotten})
+            told = {
+                "plan_hash": identity,
+                "source": source,
+                "files": files,
+                "reclaimable_bytes": rows_bytes + library_bytes,
+                "backups": backups,
+                "library_bytes": library_bytes,
+                "references_hash": identity,  # what it brought is what the plan itself holds
+                "targets": {},  # its rows are kept on the data root, none in the workspace's folder
+                "bindings": [],
+                "retained_bytes": unique_managed_bytes(managed_file_inventory(self.workspace)),
+                "refusals": [],
+                "limitations": [
+                    "WHAT_WAS_WORKED_OUT_STAYS",
+                    "THE_SOURCES_OWN_CODE_STAYS",
+                ],
+            }
+            if not files and not found["bodies"] and not backups and not libraries:
+                return {"status": "NOTHING_TO_CLEAN", **told, "next_requests": {}, "ask_now": ""}
+        return {
+            "status": "CONFIRMATION_REQUIRED",
+            **told,
+            "next_requests": {
+                "confirm": {
+                    "operation": "STORAGE_CONFIRM",
+                    "storage_plan_hash": identity,
+                    "source_name": source,
+                }
+            },
+            "ask_now": _forget_question(identity, forgotten),
+        }
+
+    def _brought_by(self, source: str) -> dict[str, Any]:
+        from alphalattice.control.task_control.source_authoring import (  # lazy: a source's files
+            recording_of,
+        )
+        from alphalattice.control.task_control.source_rows import KEPT  # lazy: as above
+
+        held, inside = history.kept_file_workspace(self.workspace), f"{KEPT}/{source}"
+        files, bodies = (0, {}) if held is None else history.workspace_files_alone(held, inside)
+        recording, sample = recording_of(self.workspace, source), None
+        if recording.is_file():
+            body, digest = verified_bytes(recording)
+            sample = {"digest": digest, "bytes": len(body)}
+        return {
+            "source": source,
+            "kept_under": held,
+            "inside": inside,
+            "files": files,
+            "bodies": bodies,
+            "recording": sample,
+        }
+
+    def _workspace_backups(self) -> WorkspaceBackups:
+        manifest = read_research_workspace_manifest(self.workspace)
+        return WorkspaceBackups(self.workspace, workspace_id=manifest.workspace_id)
+
+    def _backups_holding(self, found: dict[str, Any]) -> int:
+        """How many backups, the workspace's and the machine's, hold a row the source brought."""
+        inside, held = found["inside"], found["kept_under"]
+        with _backup_words():
+            own: int = self._workspace_backups().naming(inside, found["bodies"])
+            machine = default_backup_root("machine")
+            return own + (0 if held is None else len(generations_naming(machine, held, inside)))
+
+    def _forget(self, plan_hash: str, told: dict[str, Any]) -> dict[str, object]:
+        """Delete what the person was told of, the backups first and the workspace's own rows
+        last: a stop between leaves less than this plan tells and nothing beside it, and
+        confirming it again finishes. One already applied answers the same."""
+        from alphalattice.control.task_control import (  # lazy: what a source was read by
+            library_environment,
+        )
+        from alphalattice.control.task_control.source_authoring import (  # lazy: its files
+            recording_of,
+        )
+
+        source, inside = told["source"], told["inside"]
+        with self.session.mutation_gate.hold():
+            found = self._brought_by(source)
+            if any(left and left != told[name] for name, left in found.items()):
+                raise StorageRetentionError(
+                    "storage.cleanup_plan_stale",
+                    "The source has brought other rows since the person was asked; nothing was "
+                    "deleted.",
+                )
+            held = told["kept_under"]
+            with _backup_words():
+                backups = self._workspace_backups().forget(inside, told["bodies"])
+                if held is not None:
+                    backups += forget_in_generations(default_backup_root("machine"), held, inside)
+            if found["recording"] is not None:
+                recording_of(self.workspace, source).unlink()
+            waiting = 0 if held is None else history.forget_workspace_files(held, inside)
+            whole = library_environment.leave(self.workspace, source, told["libraries"])
+        return {
+            "status": "COMPLETED",
+            "deleted_paths": found["files"] + (found["recording"] is not None),
+            "plan_hash": plan_hash,
+            "source": source,
+            "backups": backups,
+            **({"waiting_bodies": waiting} if waiting else {}),
+            **({} if whole else {"library_in_use": True}),
+        }
+
     def status(self) -> dict[str, object]:
         """Measure the data root and estimate the current plan without publishing it."""
         from alphalattice.control.workspace_runtime.storage.footprint import (  # lazy: status
@@ -717,7 +905,14 @@ class ResearchInputStorage:
             return {}
         return {manifest.semantic_model_relative_path: held}
 
-    def confirm(self, plan_hash: str, *, caller: str) -> dict[str, object]:
+    def confirm(
+        self,
+        plan_hash: str,
+        *,
+        caller: str,
+        source_name: str | None = None,
+        question: str | None = None,
+    ) -> dict[str, object]:
         """Require human confirmation and current references before applying the exact cleanup plan.
 
         Panel physical availability is reconciled after eviction. The model store proves
@@ -727,6 +922,8 @@ class ResearchInputStorage:
         Args:
             plan_hash: Exact retained cleanup plan.
             caller: Explicit caller required to be HUMAN.
+            source_name: The data source the person said may be forgotten, for a plan that does.
+            question: What they were asked; a plan that forgets a source is good for its own alone.
 
         Returns:
             Completed cleanup path/count metadata and any exact retained-model relinks.
@@ -740,6 +937,17 @@ class ResearchInputStorage:
         if caller != "HUMAN":
             raise ValueError("storage.human_confirmation_required")
         plan = self.owner.input_plan(plan_hash)
+        told = plan.payload.get("forgotten_source")
+        if source_name != (told and told["source"]) or (
+            told and question != _forget_question(plan_hash, told)
+        ):  # before any plan is applied: a yes about a source is good for its own plan alone
+            raise StorageRetentionError(
+                "storage.cleanup_plan_stale",
+                "The person was asked about another source, or in the words of another plan; "
+                "nothing was deleted.",
+            )
+        if told:
+            return self._forget(plan_hash, told)
         if "missing_workspace" in plan.payload:  # another workspace's: nothing here changes
             return self._delete_missing(plan_hash, plan.payload["missing_workspace"])
         with self.session.mutation_gate.hold():

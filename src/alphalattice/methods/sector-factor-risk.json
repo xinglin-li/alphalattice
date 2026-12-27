@@ -1,0 +1,109 @@
+{
+ "id": "sector-factor-risk",
+ "version": 1,
+ "name": {
+  "en": "Sector factor risk model",
+  "zh": "行业因子风险模型"
+ },
+ "question": {
+  "en": "How far may the book swing, and what carries it?",
+  "zh": "组合的波动会有多大，来自哪些持仓？"
+ },
+ "asks": {
+  "en": [
+   "risk model",
+   "covariance",
+   "risk contribution",
+   "portfolio volatility",
+   "factor model"
+  ],
+  "zh": [
+   "风险模型",
+   "协方差",
+   "风险贡献",
+   "组合波动率"
+  ]
+ },
+ "gives": {
+  "en": "How far the book is expected to swing, and which holdings carry it.",
+  "zh": "组合的预期波动，以及各持仓的风险贡献。"
+ },
+ "how": {
+  "en": "Each share's returns are divided by its own fading volatility. The mean of each Sector is a factor; the factors' plain covariance over {fit} sessions, and what is left of each share, give the book's variance, put back on today's volatility.",
+  "zh": "先将个股收益除以各自的指数加权波动率；以行业等权均值为因子，用 {fit} 个交易日的样本协方差估计因子风险，其余为个股特有风险，再按当前波动率还原，得到组合方差及各项贡献。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Covariance of the holdings",
+    "zh": "持仓协方差矩阵"
+   },
+   "tex": "\\Sigma = G \\left( B F B^{\\top} + E \\right) G",
+   "where": {
+    "en": "G holds each share's present volatility, B its Sector, F the covariance of the Sectors' factors and E what is each share's own.",
+    "zh": "G 为个股当前波动率，B 为行业归属，F 为行业因子协方差，E 为个股特有方差。"
+   }
+  }
+ ],
+ "numbers": {
+  "fit": "alphalattice.investment.risk_research.surfaces.decomposition:INSTALLED_RISK_DECOMPOSITION_RECIPE.factor_fit_sessions",
+  "begin": "alphalattice.investment.risk_research.surfaces.decomposition:INSTALLED_RISK_DECOMPOSITION_RECIPE.conditional_volatility_initialization_sessions"
+ },
+ "ours": {
+  "en": "A model with Sectors as its factors is standard; this recipe is ours.",
+  "zh": "以行业为因子属通行做法，具体配方为自定。"
+ },
+ "why": {
+  "en": "Hundreds of shares have more pairs than days to know them by; a few Sectors do not.",
+  "zh": "数百只股票的两两关系远多于可用样本，行业因子则不然。"
+ },
+ "aside": {
+  "en": "A matrix of every pair, shrunk by Ledoit and Wolf's method: one of the candidates of our risk research, and not what a book's risk is read from.",
+  "zh": "对全部股票估计协方差并以 Ledoit-Wolf 法收缩：为风险研究的备选模型之一，不用于此处。"
+ },
+ "assumes": {
+  "en": "Shares of one Sector share one force, and nothing else ties shares together.",
+  "zh": "同行业股票受同一因素影响，除此之外相互独立。"
+ },
+ "fails": {
+  "when": {
+   "en": "Shares of two Sectors that move as one, such as chips and the power they need.",
+   "zh": "跨行业同步波动的股票，例如芯片与其供电企业。"
+  },
+  "seen": {
+   "en": "The groups that moved together hold more than one Sector.",
+   "zh": "同步波动的分组中包含多个行业。"
+  },
+  "then": {
+   "en": "Read the groups and the past falls beside it.",
+   "zh": "同时参考持仓分组与历史下跌情景。"
+  }
+ },
+ "needs": {
+  "en": "{begin} sessions to begin the volatility and {fit} for the factors; a holding without them is left out and named.",
+  "zh": "{begin} 个交易日用于波动率初始化，{fit} 个用于估计因子；数据不足的持仓不纳入并单独列出。"
+ },
+ "parts": [
+  "ewma-volatility"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "A second working of the whole recipe.",
+    "zh": "以独立实现复算全部步骤。"
+   },
+   "test": "tests/unit/risk_research/test_risk_decomposition.py::test_the_promoted_risk_producer_matches_an_independent_reference"
+  },
+  {
+   "against": {
+    "en": "The full matrix it never builds.",
+    "zh": "与完整协方差矩阵的结果一致。"
+   },
+   "test": "tests/unit/risk_research/test_risk_decomposition.py::test_the_book_variance_matches_the_dense_form_it_never_builds"
+  }
+ ],
+ "code": [
+  "alphalattice.investment.risk_research.surfaces.producer:RiskSurfaceProducer",
+  "alphalattice.investment.risk_research.front:book_risk"
+ ]
+}

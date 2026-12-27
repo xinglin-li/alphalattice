@@ -64,8 +64,8 @@
     "zh": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"
   },
   "late": {
-    "en": "The figures end on {day}, the last day all of them have.",
-    "zh": "数据截至 {day}，即各项都有行情的最后一日。"
+    "en": "The figures end on {day}, the last day all of them have; later prices stand for {further}.",
+    "zh": "数据截至 {day}，即各项都有行情的最后一日；行情更新的有：{further}。"
   },
   "left_out": {
     "en": "Sessions left out because one of them has no price: {days}.",

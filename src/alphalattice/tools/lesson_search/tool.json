@@ -1,0 +1,30 @@
+{
+  "name": {
+    "en": "Lesson search",
+    "zh": "经验检索"
+  },
+  "commands": [
+    "experience recall",
+    "experience brief",
+    "experience research",
+    "experience list",
+    "experience about",
+    "experience sql"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Finds the past conclusions and lessons most relevant to the question at hand.",
+      "zh": "检索与当前问题最相关的结论与经验。"
+    },
+    "unfit": {
+      "en": "It knows only what was researched here. For how a stock has done, use Performance.",
+      "zh": "只包含本机研究过的内容。想了解个股表现，请使用行情查看。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "recall",
+    "reads": [
+      "EXPERIENCE",
+      "RESULTS"
+    ]
+  }
+}

@@ -1,8 +1,10 @@
 # Write and verify a plugin
 Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
-AlphaLattice supports workspace factor plugins and installed Evidence source
-plugins. This guide uses the installed CLI to build a custom factor that
+AlphaLattice supports workspace factor plugins, workspace sources of data and
+installed Evidence source plugins. A provider whose answers need code of your
+own to read is under [Add a source of data](#add-a-source-of-data). The first
+part uses the installed CLI to build a custom factor that
 multiplies each session's dividend-adjusted close by its raw volume. Replace
 `<dir>` with your workspace directory.
 
@@ -177,6 +179,231 @@ Edits to the manifest or any listed source file change the fingerprint. Run
 Verify again, update the pin, and have the person confirm the new fingerprint
 before recording results or using any other effect that needs approval.
 An approval covers only the effects it names.
+
+## Add a source of data
+
+Write one when a provider's answers need code of your own to read; it is not
+the place to begin. A source is one declaration and one function. The declaration says what the
+rows are and which addresses are asked. The function asks and hands the rows
+over. The Host holds the addresses, the pace, the limits and the person's key,
+so none of them depends on what the function does.
+
+```powershell
+alphalattice --workspace "<dir>" plugin new my-prices --kind data
+```
+
+This writes a source that passes `plugin verify` as it stands, with a made-up
+answer beside it in `recorded.json`. Change three files, then record and
+verify.
+
+1. In `plugin.json`, fill in `source` from the table below.
+2. In the module, write `fetch(ask, get)`.
+3. In `sample.json`, name a few things the provider holds and a short range of
+   days. For prices, choose a company and days with a split in them.
+
+```python
+def fetch(ask, get):
+    rows = []
+    for name in ask.names:
+        body = get(
+            "https://api.example.com/daily",
+            symbol=name.lower(),
+            start=ask.first_day,
+            end=ask.last_day,
+        )
+        if body is None:  # the provider does not hold this name
+            continue
+        for bar in body["bars"]:
+            rows.append(
+                {
+                    "name": name,
+                    "day": bar["date"],
+                    "open": bar["o"],
+                    "high": bar["h"],
+                    "low": bar["l"],
+                    "close": bar["c"],
+                    "volume": bar["v"],
+                    "split": bar["split"],
+                    "dividend": bar["dividend"],
+                }
+            )
+    return rows
+```
+
+`get(url, name=value)` answers what the provider's JSON holds, or its text for
+another type. It reads each following page by itself where `pages` is declared
+and then answers the list of pages. A login page, a rate limit, a redirect or
+any other answer that is no answer ends the run by name, so the function never
+has to look for one. Return the figures as the provider wrote them. Fill,
+adjust and drop nothing.
+
+```powershell
+alphalattice --workspace "<dir>" plugin record my-prices
+alphalattice --workspace "<dir>" plugin verify my-prices
+```
+
+`plugin record` is the one step that asks the real addresses before the source
+is enabled. It names them first, needs the workspace's network open and writes
+the answers to `recorded.json` without the key. `plugin verify` runs the
+function again from that file and never uses the network. Then enable it with
+the fingerprint, as above. `plugin run my-prices` asks the person to confirm
+that fingerprint for `network` and `result`, and reads the workspace's network
+setting again as each request leaves.
+
+### The person's key
+
+A key belongs to the one host it is sent to, and its variable's name says so:
+`ALPHALATTICE_KEY_` and the host in capitals, a dot as one underscore and a
+hyphen as two. The key for `api.tiingo.com` is
+`ALPHALATTICE_KEY_API_TIINGO_COM`. The person sets it where AlphaLattice
+starts, and by that says where the key may go. A source cannot name a variable,
+so it can ask for no other secret. A provider's own name for the key, such as
+`TIINGO_API_KEY`, is not read. The Host adds the key to that host's requests
+alone; the function never sees it.
+
+### Let a library do the asking
+
+Where a library already reads the provider, a source needs no code that asks.
+It names the library, and a map of ours turns what the library answers into
+rows. Three come with AlphaLattice:
+
+| Library | Its module here | What it reads |
+| --- | --- | --- |
+| [OpenBB](https://docs.openbb.co) | `openbb` | Prices, splits, dividends and series of the vendors and public offices it has a provider for |
+| [akshare](https://akshare.akfamily.xyz) | `akshare` | Daily prices, splits and dividends of Shanghai, Shenzhen and Beijing |
+| [ccxt](https://docs.ccxt.com) | `ccxt` | Daily candles of the coin exchanges |
+
+Write the source as above, add `library` to `source` in `plugin.json`, and make
+the module this short:
+
+```python
+from alphalattice.protocols.plugin_contract.openbb import fetch
+```
+
+For OpenBB the declaration says which vendor and which of its standard models.
+One map reads them all, so another vendor changes these lines and no code:
+
+```json
+"library": {
+  "packages": ["openbb-core==2.0.1", "openbb-fred==2.0.0"],
+  "sends_by": "python",
+  "openbb": {"provider": "fred", "model": "FredSeries"}
+},
+"key": {"host": "api.stlouisfed.org", "name": "fred_api_key", "location": "library"}
+```
+
+akshare's module gives the same `fetch`, with `actions` declared `apart`. For
+ccxt the module names the exchange:
+
+```python
+from alphalattice.protocols.plugin_contract.ccxt import candles
+
+
+def fetch(ask, get):
+    return candles(ask, get, "kraken", at_once=300)
+```
+
+An exchange may hold its latest days alone. A day it does not answer has no
+row.
+
+```powershell
+alphalattice --workspace "<dir>" plugin library my-prices
+```
+
+This asks PyPI what the library takes and installs nothing. It answers with the
+question for the person: which packages, how large, and which hosts will be
+asked. After their yes, the same command with `--confirm` installs them at
+exactly those versions, into an environment under the data root and never into
+AlphaLattice's own. Sources that declare the same packages share it.
+
+The library runs in a process of its own. That process reaches only the hosts
+in `reach`, through a gate that counts its connections, bytes and seconds
+against `limits`. The key goes to that process alone, by the setting that
+`key.name` gives with `location` as `library`, and is taken out of every error
+and kept answer. A library that is given a key may name only that key's host in
+`reach`. No library's process starts while the workspace's network is off. One
+that sends through native code can go around the gate if it ignores the proxy it
+is given. Declare it as `native`: the question then tells the person so, before
+anything is installed.
+
+### Forget a source
+
+```powershell
+alphalattice --workspace "<dir>" source forget my-prices
+```
+
+This says how many files the source brought, the sample in `recorded.json` among
+them, and how many backups hold them, and asks the person. The question ends with
+a mark of its own, and their yes is good for that question alone. On it every row the source brought is
+deleted, from the workspace and from each backup, and every backup can still be
+restored. The
+library installed for it goes too, unless another source uses it. What was
+worked out from the rows stays, and so do the source's declaration and code.
+
+### What a source declares
+
+| Field | What it says |
+| --- | --- |
+| `serves` | `prices` or `series`. |
+| `names` | In a sentence, how a name is spelled there. |
+| `market` | For prices: `calendar`, a code of the exchange_calendars package such as `XNYS`, `XSHG` or `24/7`, and `currency`. |
+| `prices_are` | For prices: `raw`, `split_adjusted`, or `adjusted` for splits and dividends both. |
+| `volume_is` | For prices: `shares`, `lots`, `coins` or `money`. |
+| `actions` | For prices: splits and dividends come `with` each price, `apart` in a second call where `ask.part` is `actions`, or not at all, `none`. With `none` the prices are for looking at only: a split in them reads as a fall, and each answer says so. |
+| `public_on` | When a value was public: `close` of its day, a number of days after its day, or, for a series, the row's own `public` day (`field`). |
+| `may_change` | `never`, or `versions` where the provider revises a value. |
+| `reach` | The exact hosts that are asked, over HTTPS. No pattern. |
+| `pace` | The most requests a second, from 0.01 to 50. Where several sources ask one host at once, the slowest pace holds for all of them. |
+| `key` | The person's own key: the `host` of `reach` it goes to, which may be left out where there is one, and the `name` and `location` (`query`, `header` or `cookie`) it is sent as. A library's has `location` `library`, and its host is then all of `reach`. |
+| `library` | The library that asks, where one does: its `packages`, each at one exact version, the `python` it needs, `sends_by` (`python` or `native`) and, for OpenBB, `openbb` with its `provider`, `model` and what else it is asked in `asks`. |
+| `answers` | The type of every answer, `application/json` unless declared. |
+| `absent` | Statuses that say a name is not held, 404 unless declared. Never 401, 403, 407 or 429, which a wrong key or too many requests give. |
+| `no_value` | What the provider writes where a value is missing, such as `"."`. |
+| `pages` | How the next page is asked for, in dlt's words: `offset`, `page_number`, `cursor`, `json_link`, `header_link` or `header_cursor`. |
+| `limits` | The most one run may use: `requests`, `bytes` and `seconds`. |
+| `terms` | The provider's terms: their `page`, and `may_keep`, whether its rows may be kept. Your own source is kept like any other: its terms are between you and the provider. |
+
+Rows of prices have `name`, `day`, `open`, `high`, `low`, `close` and `volume`,
+and `split` and `dividend` where they come with the price. Rows of a series have
+`name`, `day` and `value`, and `public` where `public_on` is `field`. The Host
+adds the day each row was public and whether its session was still open.
+
+What a run brings is kept with the workspace, under the source's name and
+fingerprint, and the answer shows its first rows. When the source changes or
+goes, its rows stay. `plugin list` says that they are not kept up, the last day
+the source brought any and, where the change is on record, since which day.
+Nothing in research reads them yet.
+
+### When a source is refused
+
+| Code | What to change |
+| --- | --- |
+| `task_control.source_request_invalid` | Call `get` with an address and plain query values. |
+| `task_control.source_host_refused` | Ask only the hosts in `reach`, over HTTPS. |
+| `task_control.source_redirected` | Ask the address it was sent to, and put its host in `reach`. |
+| `task_control.source_rate_limited` | Lower `pace` and run it later. |
+| `task_control.source_status_refused` | Correct the request. A status that says a name is not held goes in `absent`. |
+| `task_control.source_type_refused` | It may be a login page. Correct the request, or `answers`. |
+| `task_control.source_limit_reached` | Ask for less, or raise the limit in `limits`. |
+| `task_control.source_network_closed` | The person opens the workspace's network; `network show` says who decides. |
+| `task_control.source_key_absent` | The person sets the variable it names to their key for that host, of at least 8 characters, where AlphaLattice starts. |
+| `task_control.source_unreachable` | Run it again. Nothing is asked again by itself. |
+| `task_control.source_library_absent` | The library a source is read by is not installed here. Make its environment first. |
+| `task_control.source_library_replanned` | The plan has changed since the question was asked. Run `plugin library` again and ask about the plan it gives now. |
+| `task_control.source_library_unmade` | uv could not find or install the packages, and its last words are in the answer. Correct `library.packages`, or run it again. |
+| `task_control.source_library_failed` | The library a source is read by says what went wrong. Correct what is asked, or the key, or run it again later. |
+| `task_control.source_not_recorded` | Run `plugin record`, then verify. A `recorded.json` that is a link is removed first. |
+| `task_control.source_row_not_asked` | Return only the names and days in `ask`. |
+| `task_control.source_rows_invalid` | Return each row with exactly its columns, once a name and day, public on or after its day. |
+| `task_control.source_market_unknown` | Give `market.calendar` a code the package has. |
+| `plugin_verify.source_empty` | Name something the provider holds in `sample.json`, then record again. |
+| `plugin_verify.changed_form_accepted` | Read what must be there by its name, never with a default. |
+| `plugin_verify.key_recorded` | Delete `recorded.json` and record again. |
+| `plugin_verify.market_closed` | Name the market the prices are made in, and give each day as that market counts it. |
+| `plugin_verify.split_contradicts` | Correct `prices_are`, or ask for the prices it declares. |
+
+Where the recording has no split, a passing verify names `splits` under
+`unproved`: nothing yet shows that `prices_are` is true.
 
 ## Installed Evidence sources
 

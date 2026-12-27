@@ -29,7 +29,7 @@
 <p align="center"><strong>先排除运气 · 自定义因子与模型 · 公告原文可查 · 异议留痕 · 记录你的纠正 · 中英双语 · 开源</strong></p>
 
 <p align="center">
-  <a href="#开始使用"><strong>开始使用</strong></a> &nbsp;·&nbsp; <a href="https://alphalattice.dev/example/report-zh.html"><strong>查看真实报告</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>文档</strong></a> &nbsp;·&nbsp; <a href="README.md"><strong>English</strong></a>
+  <a href="#开始使用"><strong>开始使用</strong></a> &nbsp;·&nbsp; <a href="https://alphalattice.dev/example/report-zh.html"><strong>查看真实报告</strong></a> &nbsp;·&nbsp; <a href="https://alphalattice.dev/docs/zh/"><strong>文档</strong></a> &nbsp;·&nbsp; <a href="README.md"><strong>English</strong></a>
 </p>
 
 <p align="center">
@@ -264,6 +264,8 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 | **风险提示** | 投委会的结论和需要关注的公司，附公告原文 |
 | **风险分析** | 组合风险来自哪些公司和行业、哪些公司同涨同跌，以及历次大跌对当前持仓的影响 |
 | **研究记录** | 每项工作的结论、步骤和耗时。点开是它的报告，也能逐步查看过程 |
+| **团队** | 由哪些成员和技能完成研究，每个版本改了什么，以及该版本下完成的研究 |
+| **插件** | AlphaLattice 的全部组成：工具、策略、因子、模型、数据源与知识，每一项都写明可以怎么问，以及能读取、写入和访问什么 |
 | **数据** | 行情和公告更新到哪一天，是否完整 |
 
 每日更新、联网开关、语言和外观在**设置**里。其他页面、任务和研究，按 Ctrl K 输入名称就能找到。
@@ -316,7 +318,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 ## 文档
 
-以下文档为英文，研究方法有中文版，安装说明附有中文。
+[中文文档站](https://alphalattice.dev/docs/zh/)提供使用指南、接口参考、研究方法和案例。下表链接到 GitHub 上保留的文档。
 
 | 文档 | 内容 |
 | --- | --- |

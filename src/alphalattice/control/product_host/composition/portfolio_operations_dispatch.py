@@ -249,6 +249,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         caller: OperationCaller,
     ) -> dict[str, object]:
         """Queue the catalog's actual questions and keep the existing answer projection."""
+        if request.operation == "GOAL_TAKE" and answer.get("status") == "GOAL_TAKEN":
+            from .person_answers import asked_in  # lazy: only a taken goal's own questions
+
+            waits = asked_in(cast(Any, self), str(answer["goal_id"]))
+            return {**answer, "person_questions": waits} if waits else answer
         proposed = answer.get("person_questions")
         if not proposed:
             return answer
@@ -591,11 +596,13 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
             if request.operation == "RUN":
                 self.goals.offer_first_use_recovery(answered, goal=completed)
-            elif request.operation == "STATUS" and "submitted_by" in answered:
-                submitter = answered["submitted_by"]
+            elif request.operation == "STATUS":
+                submitter = answered.get("submitted_by")
                 goal_id = submitter.get("goal_id") if isinstance(submitter, Mapping) else None
                 if goal_id is None or isinstance(goal_id, str):
-                    self.goals.offer_first_use_recovery(answered, goal_id=goal_id)
+                    self.goals.offer_first_use_recovery(
+                        answered, goal_id=goal_id, task_id=request.task_id
+                    )
             if request.operation.startswith("GOAL_"):
                 # After a goal's own operation, so the bound fact is filed under it.
                 held = None
@@ -705,8 +712,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
             body = {**body, "attributed_goal_id": str(goal.goal_id)}
         answer = worded_refusal(_carried(body, request) | missing, **self._network())
-        if request.operation == "RUN":
-            self.goals.offer_first_use_recovery(answer, goal=goal or completed)
+        if request.operation in {"RUN", "STATUS"}:
+            self.goals.offer_first_use_recovery(
+                answer, goal=goal or completed, task_id=request.task_id
+            )
         return answer
 
     def _execute_observed(

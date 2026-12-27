@@ -3,7 +3,8 @@
 - **Live references** (`live_ref`): what holds an artifact's body, written only by the projection
   (project.py) from its root's own events. Today: the workspace that keeps it (`artifact.held`,
   or an artifact produced `held`: arrays and execution outcomes), released when a person has the
-  workspace deleted (`delete_missing`), never by a missing folder; a person's pin. The book,
+  workspace deleted (`delete_missing`), never by a missing folder, or once the work a body was
+  made for has ended (`artifact.released`, array_uses.release); a person's pin. The book,
   kept-trial and publication roots are declared and projected; their emitters land with the rows
   that first put their
   objects on the log (a book's holdings with row 8a, a trial's keep with row 9a, a publication
@@ -38,8 +39,13 @@ if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
 
 UNHELD: Final = timedelta(days=7)
-"""How long after its production a body no live reference holds is kept: log.sql's rule, so a
-result a caller has not yet rooted survives its producer's next steps."""
+"""How long a body no live reference holds is kept after its production, or after the end of its
+last reference where that is later: log.sql's rule, so a result a caller has not yet rooted
+survives its producer's next steps, and one just let go its last reader."""
+TABLE: Final = "block_table"
+"""The type of a table an agent's blocks made (data_layer.tables)."""
+TABLES_CAP_BYTES: Final = 2_000_000_000
+"""What all such tables that no pin holds may take together."""
 REMOVED_GRACE: Final = timedelta(days=30)
 """How long a workspace is missing before the person is asked whether it may go. Until they say
 so it keeps its live references and backups, however long its folder is away."""
@@ -179,16 +185,33 @@ def _instant(recorded_us: int) -> str:
 
 
 def unheld(read: Read, before_us: int) -> list[tuple[str, str]]:
-    """The artifacts with a stored body, produced before `before_us`, that no live reference
-    holds: (artifact_id, storage), those the collector removes."""
+    """The artifacts with a stored body that no live reference holds, none produced or restored
+    since `before_us`, and none whose work or pin ended since: (artifact_id, storage), those the
+    collector removes. A deleted workspace's go at once: only the person's yes deletes one."""
     rows = read(
         "SELECT a.artifact_id, a.storage FROM artifact a JOIN event e ON e.seq = a.produced_seq"
         " WHERE a.body_state = 'present' AND a.storage <> 'none' AND e.recorded_us < ?"
         " AND NOT EXISTS (SELECT 1 FROM live_ref r WHERE r.artifact_id = a.artifact_id)"
-        " AND NOT EXISTS (SELECT 1 FROM event r WHERE r.type = 'artifact.restored'"
+        " AND NOT EXISTS (SELECT 1 FROM event r WHERE"
+        " r.type IN ('artifact.restored', 'artifact.released', 'artifact.unpinned')"
         " AND r.subject_id = a.artifact_id AND r.recorded_us >= ?)"
         " ORDER BY a.produced_seq",
         (before_us, before_us),
+    )
+    return [(str(row[0]), str(row[1])) for row in rows]
+
+
+def past_their_cap(read: Read) -> list[tuple[str, str]]:
+    """The tables an agent's blocks made that no live reference holds and that stand beyond
+    `TABLES_CAP_BYTES` of newer ones: (artifact_id, storage), the oldest first."""
+    rows = read(
+        "SELECT artifact_id, storage FROM (SELECT a.artifact_id, a.storage, a.produced_seq,"
+        " sum(a.size_bytes) OVER (ORDER BY a.produced_seq DESC) AS upto FROM artifact a"
+        " WHERE a.body_state = 'present' AND a.type_id = (SELECT definition_id FROM"
+        " definition_name WHERE family = 'artifact_type' AND name = ?) AND NOT EXISTS"
+        " (SELECT 1 FROM live_ref r WHERE r.artifact_id = a.artifact_id)) WHERE upto > ?"
+        " ORDER BY produced_seq",
+        (TABLE, TABLES_CAP_BYTES),
     )
     return [(str(row[0]), str(row[1])) for row in rows]
 
@@ -197,6 +220,8 @@ __all__ = [
     "BODY_HANDLES",
     "COPYING",
     "REMOVED_GRACE",
+    "TABLE",
+    "TABLES_CAP_BYTES",
     "UNHELD",
     "delete_missing",
     "folder_present",

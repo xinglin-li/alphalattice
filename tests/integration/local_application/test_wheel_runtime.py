@@ -43,6 +43,7 @@ from alphalattice.control.product_host.composition import (
     evidence_authority_setup,
     retrieval_pack_setup,
 )
+from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.log import hold
 from alphalattice.interface.local_application import (
     cli,
@@ -56,6 +57,7 @@ from alphalattice.interface.local_application import (
     thin_cli,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
 from tests.portfolio_strategy_lab.cli_support import _agent_project
 
@@ -1698,6 +1700,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
 
         assert "`alphalattice workspace show`" in cards.command_block("alphalattice_risk")
     configured_guidance = [name for name in guidance if name in copied_resources]
+    shipped = shipped_digests()  # as a version of a project's prompts is told from the person's
+    for name in configured_guidance:
+        version = {"path": name, "blake3": digest((project / name).read_bytes())}
+        assert whose([version], shipped) == "ours", name
     _assert_guidance_links_resolve(project, configured_guidance)
     _assert_guidance_links_resolve(project, ["AGENTS.md"], public_pages=True)
     if host == "codex":

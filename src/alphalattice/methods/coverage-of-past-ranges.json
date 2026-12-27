@@ -1,0 +1,91 @@
+{
+ "id": "coverage-of-past-ranges",
+ "version": 1,
+ "name": {
+  "en": "How often such ranges held",
+  "zh": "区间历史命中率"
+ },
+ "question": {
+  "en": "How often did such ranges hold?",
+  "zh": "这样的区间过去命中过多少次？"
+ },
+ "asks": {
+  "en": [
+   "backtest of a forecast",
+   "coverage",
+   "calibration",
+   "were the ranges right"
+  ],
+  "zh": [
+   "命中率",
+   "估得准吗",
+   "覆盖率"
+  ]
+ },
+ "gives": {
+  "en": "The part of earlier ranges that the return ended inside.",
+  "zh": "收益实际落在区间内的比例。"
+ },
+ "how": {
+  "en": "Two counts. One makes the range anew at the start of each earlier span over up to {window:,} sessions, from the days before it alone, no two spans sharing a day. The other takes the ranges said here and marks each once its day has come.",
+  "zh": "分两种统计：其一，在过去最多 {window:,} 个交易日内，于每个互不重叠的区间起点仅用此前数据重新计算并核对；其二，对此前给出的区间，在到期后逐一核对。"
+ },
+ "numbers": {
+  "window": "alphalattice.tools.foretell.work:WINDOW",
+  "fewest": "alphalattice.tools.foretell.work:FEWEST"
+ },
+ "ours": {
+  "en": "A count of what came; no test of it is claimed.",
+  "zh": "对实际结果的计数，不作检验结论。"
+ },
+ "why": {
+  "en": "A range is only worth what it held.",
+  "zh": "区间是否可用，取决于命中率。"
+ },
+ "aside": {
+  "en": "Marking on the days the range was made from.",
+  "zh": "以估计区间所用的数据来检验。"
+ },
+ "assumes": {
+  "en": "The years looked back on are like those to come.",
+  "zh": "回测年份能代表未来。"
+ },
+ "fails": {
+  "when": {
+   "en": "Few spans of a month: one more or fewer moves it by points.",
+   "zh": "月度样本较少：多一次或少一次即变动数个百分点。"
+  },
+  "seen": {
+   "en": "The number of spans and the error stand beside it.",
+   "zh": "旁列样本数与标准误。"
+  },
+  "then": {
+   "en": "Read the count of a day.",
+   "zh": "参考单日区间的命中率。"
+  }
+ },
+ "needs": {
+  "en": "{fewest} spans to look back on.",
+  "zh": "至少 {fewest} 个可回测区间。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "A large day placed at the end fails its own range alone.",
+    "zh": "在末尾加入一次剧烈波动，仅影响其对应的区间。"
+   },
+   "test": "tests/unit/tools/foretell/test_work.py::test_how_ranges_held_is_replayed_on_days_none_of_them_knew"
+  },
+  {
+   "against": {
+    "en": "What was said is marked by the closes that came.",
+    "zh": "已给出的区间按实际收盘价核对。"
+   },
+   "test": "tests/unit/tools/foretell/test_work.py::test_what_was_said_is_marked_by_the_closes_that_came"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.foretell.work:_looked_back",
+  "alphalattice.tools.foretell.work:_marked"
+ ]
+}

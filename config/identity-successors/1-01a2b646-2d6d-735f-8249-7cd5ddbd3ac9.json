@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:9c3944b38ddcafd92c7925d1c251b3195d49e3a4481a2291cb663ae762f1b7e8",
+   "successor": "blake3:75e6cee70181fd52c7561c358ac9a30bcefe5215c703ac8b9b3b916d22178971",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:9c3944b38ddcafd92c7925d1c251b3195d49e3a4481a2291cb663ae762f1b7e8",
+   "successor": "blake3:75e6cee70181fd52c7561c358ac9a30bcefe5215c703ac8b9b3b916d22178971",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:09b1a111e6c8156c057f663ba530a55a93ba8981e4c78661214aa675c9634428",
+   "successor": "blake3:d672c463462c77b3587461854ee1a43884ae4d87796469bc8f498ac04cb7cdfd",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:25161084a5c63883f8a2347c8fd87116ebfca5f9c23d2e140697d19552dcd7f6",
+   "successor": "blake3:1a16a3992772595150233a0b866e53499831c30604c7c6ad0fb3c6eb5421e665",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0507d8fab187e2ac6c31927c9476e0deffed82a9c8c6276d5fe2683962ad1b00",
+   "successor": "blake3:1c768c9397f90afb1c1d724d7d435d57e68eaafdb2b5acb3f82eee2626e63af9",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:dcb9093c40cd1c6a7b7ff1cdf08e175777f492b88dd29db8e2cdf892e274b100",
+   "successor": "blake3:11167fde8f24c06704e5378b2bc7d34befe320be8b42c319d8dd7b3b253168b2",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:b1cc2e634b1f27a783cfbd6c93f9bb6610766458144e4f03e5bf9101f998bf6a",
+   "successor": "blake3:8ea150f3239abe7a6eb87a9501b003055bfe7f02fcbcb988ea6cdbd30e8c4d3e",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:33e055509603e2ba1a236b553cc0e06a0eba694adb67ee0414ce8bcd920890e8",
+   "successor": "blake3:829e281f1ca0cf5365c2cb6f5e9c82245cd27e35e79d31a32659f564a8a448b3",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:db4358d496c9c73071ece148e30805a232ce532127ec81ac5fff3e5f8f08301c",
+   "successor": "blake3:9860789f477db4b63363d12165caecc08218cbd0d68aaa4d8efa05776b03e0cd",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:9649f8388c45d43677d0413df061b4f9c3b643fa4c9fa6b017257e452783078a",
+   "successor": "blake3:44292656bca283042eb65a34ead5db23e6d8c17d161972cea079ec19c0b02626",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e05558456f63708eed26dd6ab822afa2c11ec807d56180ad4fb2559aca2efc2f",
+   "successor": "blake3:d33fab5ecb7adf664564e3202de62118ac8ab251bd9fa7d75a9a4e9eceb5ead5",
+   "change": "what was worked out is let go with the work that needed it",
+   "reason": "The marks and holds of computed sets follow a Task's end; no computed value moves"
+  }
+ ]
+}

@@ -578,6 +578,29 @@ def _drafted(
     return authority, ResearchWorkspaceArtifact(artifact_key=ARTIFACT_KEY, relative_path=relative)
 
 
+@pytest.mark.proves("product_host.an_earlier_array_is_told_by_the_record_that_cites_it")
+def test_a_prepared_studys_lanes_are_told_by_its_own_authority_alone(tmp_path: Path) -> None:
+    """What a study's authority cites is a portfolio study's; an array no record cites is unknown,
+    but only once every record could be read; and a record moved out of the owner's folder, or one
+    under another name, tells nothing."""
+    from alphalattice.control.product_host.storage.cited_arrays import cited_uses
+
+    authority, binding = _drafted(tmp_path, "study")
+    lane, nobodys = authority.returns_hash, fixture_digest("cited by nothing")
+    assert cited_uses(tmp_path, ()) == {}
+    told = cited_uses(tmp_path, {lane, nobodys})
+    assert told == {lane: "portfolio-study", nobodys: "unknown"}
+    record = tmp_path / binding.relative_path
+    body = record.read_bytes()
+    record.write_bytes(b"{")
+    assert cited_uses(tmp_path, {lane, nobodys}) == {}
+    record.unlink()
+    for place in ("notes/portfolio-strategy-lab", "artifacts/portfolio-strategy-lab"):
+        (tmp_path / place / record.parent.name).mkdir(parents=True)
+        (tmp_path / place / record.parent.name / record.name).write_bytes(body)
+    assert cited_uses(tmp_path, {lane, nobodys}) == {lane: "unknown", nobodys: "unknown"}
+
+
 @pytest.mark.proves("product_host.the_research_installation_is_a_list_of_minted_strategies")
 def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

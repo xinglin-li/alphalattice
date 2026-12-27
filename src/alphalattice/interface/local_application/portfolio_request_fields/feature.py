@@ -6,7 +6,7 @@ from pydantic import ConfigDict, Field
 
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
-from .contracts import RequestFieldModel
+from .contracts import ProductName, RequestFieldModel
 
 
 class RequestFields(RequestFieldModel):
@@ -23,7 +23,7 @@ class RequestFields(RequestFieldModel):
     preprocessing."""
     feature_trial_id: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """A feature trial, by the ID its request answered with."""
-    feature_factor_id: str | None = Field(default=None, min_length=1, max_length=160)
+    feature_factor_id: ProductName | None = Field(default=None, min_length=1, max_length=160)
     """A formula factor a research plan declares, which its review and activation name."""
     extensions_page: int | None = Field(default=None, ge=1, le=100_000, strict=True)
     """Which page of the declared formula factors to read, from 1."""

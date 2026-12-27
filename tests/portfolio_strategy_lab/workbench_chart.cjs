@@ -155,12 +155,12 @@ run('workbench_chart',async()=>{
     const markup=Chart.pairs({label:'Industries',act:'today-sector',names:['Before','After'],rows:[row('Tech',30,40,'gain','+10.0'),row('Banks',20,10,'loss','\u221210.0'),{name:'Other',was:5,now:5,tone:'',said:'0.0'}]});
     const roads=marked(markup,'page-road').map(n=>[n.attrs.class.trim(),...['from','span','was','now'].map(key=>of(n,'--move-'+key))]);
     assert.deepEqual(roads,[['page-road gain','75.00%','25.00%','75.00%','100.00%'],['page-road loss','25.00%','25.00%','50.00%','25.00%'],['page-road','12.50%','0.00%','12.50%','12.50%']]);
-    assert.equal(words(markup),'Before 30.0% After 40.0% Tech +10.0 Banks \u221210.0 Other 0.0 0% 10% 20% 30% 40%');
+    assert.equal(words(markup),'Before 30.0% After 40.0% Tech +10.0 Banks \u221210.0 Other 0.0','the first row, read out over its marks, is the scale');
     assert.deepEqual(marked(markup,'bar-row').map(n=>[n.tag,n.attrs['data-value'],n.attrs['data-tip']]),[['button','Tech','30 \u2192 40'],['button','Banks','20 \u2192 10'],['span',undefined,undefined]],'one with a key is pressed');
     const far=(name,now)=>/<small class="is-far" style="left:([^"]*)"/.exec(String(Chart.pairs({label:'Far',names:['Was',name],rows:[{name:'A',was:0,now,said:'+4.0'},{name:'B',was:0,now:40,said:'0.0'}]})))[1];
     assert.deepEqual([far('A',36),far('A name as long as this one',36)],['min(90.00%,calc(100% + 18px))','min(90.00%,calc(100% + -196px))'],'the name at the right never passes the end of its row, where the figures end');
     const alone=Chart.pairs({label:'Top',act:'today-sector',rows:[{key:'x',name:'X',now:2,said:'2%',on:true},{key:'y',name:'Y',now:1,said:'1%'}]});
-    assert.deepEqual(marked(alone,'page-road').map(n=>n.attrs.class),['page-road one','page-road one']);assert.deepEqual(marked(alone,'bar-row').map(n=>[n.attrs['aria-pressed'],hasClass(n,'is-faded')]),[['true',false],['false',true]]);
+    assert.equal(words(alone),'X 2% Y 1% 0% 0.5% 1.0% 1.5% 2.0%','and with nothing read out it has one under it');assert.deepEqual(marked(alone,'page-road').map(n=>n.attrs.class),['page-road one','page-road one']);assert.deepEqual(marked(alone,'bar-row').map(n=>[n.attrs['aria-pressed'],hasClass(n,'is-faded')]),[['true',false],['false',true]]);
     assert.ok(!String(alone).includes('pair-heads'));
     const least=marked(Chart.pairs({label:'Top',rows:[{name:'X',now:0.21,said:'0.21%'}]}),'page-road')[0].attrs.style;assert.ok(parseFloat(/--move-now:([\d.]+)/.exec(least)[1])<=100,'the largest stands before its figure, never on it: '+least);
     const keys=Chart.sides(['Before','After']);assert.deepEqual(marked(keys,'pair-key').map(n=>hasClass(n,'is-ring')),[true,false]);assert.equal(words(keys),'Before After','where the card names the two, the ring and the dot stand by their names');

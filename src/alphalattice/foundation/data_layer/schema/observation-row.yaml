@@ -1,0 +1,121 @@
+# Shared columns and checks for the proposed observation forms.
+customProperties:
+- property: knownFrom
+  value: public_at
+- property: knownLagSeconds
+  value: 0
+- property: marketClose
+  value: false
+- property: judgedBy
+  value: fetched_at
+properties:
+- name: subject_id
+  logicalType: string
+  physicalType: UUID
+  required: true
+  primaryKey: true
+  primaryKeyPosition: 1
+  description: The subject's AlphaLattice identity. 对象在 AlphaLattice 中的标识。
+- name: date
+  logicalType: date
+  physicalType: DATE
+  required: true
+  primaryKey: true
+  primaryKeyPosition: 2
+  description: The observation day or the last day of the reference period. 观测日期或所属期间的最后一天。
+- name: period_start
+  logicalType: date
+  physicalType: DATE
+  description: The first day of the reference period, when there is one. 有所属期间时，记录其第一天。
+- name: source_id
+  logicalType: string
+  physicalType: VARCHAR
+  required: true
+  description: The subject or observation as the provider identifies it. 来源提供的对象或观测标识。
+  customProperties:
+  - property: compared
+    value: false
+- name: unit
+  logicalType: string
+  physicalType: VARCHAR
+  required: true
+  description: The unit of the value, including the denominator when applicable. 数值的单位，有分母时也注明。
+- name: currency
+  logicalType: string
+  physicalType: VARCHAR
+  description: Currency of a monetary value using its three-letter code. 金额用三字母货币代码注明币种。
+- name: market
+  logicalType: string
+  physicalType: VARCHAR
+  description: The market whose calendar governs a session-based observation. 约束交易日观测的市场。
+- name: public_at
+  logicalType: timestamp
+  physicalType: TIMESTAMPTZ
+  required: true
+  description: The earliest time the observation is supported as public. 有证据表明这条观测已公开的最早时间。
+- name: public_basis
+  logicalType: string
+  physicalType: VARCHAR
+  required: true
+  description: A date alone gives the next local midnight unless the read proves earlier availability.
+    仅有来源日期时以次日本地零点为公开时间；若更早读到，则以该次读取为准。
+  customProperties:
+  - property: compared
+    value: false
+- name: provider
+  logicalType: string
+  physicalType: VARCHAR
+  required: true
+  description: The source that gave this observation. 提供此观测的来源。
+  customProperties:
+  - property: compared
+    value: false
+- name: fetched_at
+  logicalType: timestamp
+  physicalType: TIMESTAMPTZ
+  required: true
+  description: When the source was read. 读取来源的时间。
+  customProperties:
+  - property: compared
+    value: false
+- name: revision
+  logicalType: string
+  physicalType: VARCHAR
+  required: true
+  description: The source version read, separate from the fact it describes. 此次读取的来源版本，与观测值分开记录。
+  customProperties:
+  - property: compared
+    value: false
+quality:
+- id: source_reference_empty
+  type: custom
+  engine: alphalattice
+  description: Name the source, its identifier and its version. 必须注明来源、来源标识和版本。
+  implementation: length(trim(provider)) > 0 AND length(trim(source_id)) > 0 AND length(trim(revision))
+    > 0
+- id: period_order
+  type: custom
+  engine: alphalattice
+  description: A period cannot end before it begins. 期间末日不能早于首日。
+  implementation: period_start IS NULL OR period_start <= date
+- id: needs_unit
+  type: custom
+  engine: alphalattice
+  description: A row says what its value counts. 每条观测都注明单位。
+  implementation: length(trim(unit)) > 0
+- id: needs_currency
+  type: custom
+  engine: alphalattice
+  description: A monetary value names its currency. 金额必须注明币种。
+  implementation: (NOT starts_with(unit, 'currency') OR currency IS NOT NULL) AND (currency IS NULL
+    OR regexp_full_match(currency, '[A-Z]{3}'))
+- id: public_basis_unknown
+  type: custom
+  engine: alphalattice
+  description: The public time says what it rests on. 公开时间必须注明依据。
+  implementation: public_basis IN ('source_timestamp', 'source_date', 'first_seen')
+- id: public_after_read
+  type: custom
+  engine: alphalattice
+  description: A time known only from reading starts at that read. 只能以读取为依据时，公开时间为此次读取时间。
+  implementation: public_at <= fetched_at AND (public_basis <> 'first_seen' OR public_at = fetched_at)

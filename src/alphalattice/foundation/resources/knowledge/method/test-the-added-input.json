@@ -1,0 +1,74 @@
+{
+ "title": {
+  "en": "Test the value of an added input",
+  "zh": "检验新增输入的增量价值"
+ },
+ "names": {
+  "en": [
+   "ablation",
+   "incremental signal",
+   "matched folds",
+   "added feature",
+   "incremental value over a baseline",
+   "drop a predictor and refit",
+   "matched out-of-sample ablation"
+  ],
+  "zh": [
+   "消融对照",
+   "增量预测力",
+   "相同折次",
+   "新增特征",
+   "相对基线的增量",
+   "删除预测变量后重新拟合",
+   "样本外消融"
+  ]
+ },
+ "claim": {
+  "en": "Use a matched ablation to ask whether an added input improves an otherwise fixed pipeline.",
+  "zh": "判断新增输入能否改善既定流程时，可进行配对消融比较。",
+  "by": [
+   "gu20",
+   "white00"
+  ]
+ },
+ "ignored": {
+  "en": "Changing preprocessing, the tuning budget or sample alongside the input confounds the comparison.",
+  "zh": "若同时改变预处理、调参预算或样本，便无法将差异归于新增输入。",
+  "by": [
+   "gu20",
+   "white00"
+  ]
+ },
+ "instead": {
+  "en": "Refit the baseline and the one-input variant on the same folds with equal tuning budgets. Compare matched held-period scores. study plan and study run can record both trials. No command enforces this one-change design.",
+  "zh": "采用相同的折划分和调参预算，分别重估基线和仅增加一项输入的版本，再比较配对的留出期得分。可用 study plan 和 study run 保存两组试验。系统没有强制只更改一项输入的命令。",
+  "by": [
+   "gu20",
+   "white00"
+  ],
+  "see": [
+   "model/machine-learning"
+  ]
+ },
+ "fails": {
+  "en": "Trying several additions makes the winner a selected result, even if each individual comparison changes one input.",
+  "zh": "即使每组比较只改一项输入，从多项候选中择优仍构成结果筛选。",
+  "by": [
+   "gu20",
+   "white00"
+  ]
+ },
+ "against": {
+  "en": "A gain supports incremental performance for the fixed pipeline and target. It leaves causality and other horizons open.",
+  "zh": "收益改善可以支持该流程与目标下的增量价值判断，但不能据此推定因果机制或其他期限的表现。",
+  "by": [
+   "gu20",
+   "white00"
+  ]
+ },
+ "use": [
+  "study plan",
+  "study run"
+ ],
+ "checked": "2026-12-26"
+}

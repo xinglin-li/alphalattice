@@ -1,0 +1,98 @@
+{
+ "id": "range-over-a-longer-span",
+ "version": 1,
+ "name": {
+  "en": "Longer ranges lean to the normal curve",
+  "zh": "多日区间向正态收敛"
+ },
+ "question": {
+  "en": "How far may it move in a week or a month?",
+  "zh": "一周或一个月，它可能涨跌多少？"
+ },
+ "asks": {
+  "en": [
+   "weekly range",
+   "monthly range",
+   "square root of time"
+  ],
+  "zh": [
+   "一周区间",
+   "一个月会波动多少",
+   "时间平方根"
+  ]
+ },
+ "gives": {
+  "en": "The same range over a week or a month.",
+  "zh": "一周或一个月的收益区间。"
+ },
+ "how": {
+  "en": "The volatility grows with the root of the sessions. Its own ends keep a weight of one over that root, and the ends of the normal curve take the rest.",
+  "zh": "波动率按交易日数的平方根放大；自身分位数的权重为该平方根的倒数，其余权重归正态分位数。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "End of the range over h sessions",
+    "zh": "h 个交易日区间的端点"
+   },
+   "tex": "q_h = \\frac{1}{\\sqrt{h}}\\, q_{\\mathrm{own}} + \\left(1 - \\frac{1}{\\sqrt{h}}\\right) q_{\\mathrm{normal}}",
+   "where": {
+    "en": "Each q is in volatilities: its own past's, and the normal curve's.",
+    "zh": "各 q 均以波动率为单位，分别取自身历史分位数与正态分位数。"
+   }
+  }
+ ],
+ "numbers": {},
+ "ours": {
+  "en": "A sum of many days comes to look normal; the weight for the way there is ours.",
+  "zh": "多日收益之和趋于正态，过渡权重为自定规则。"
+ },
+ "library": [
+  "scipy.stats.norm"
+ ],
+ "why": {
+  "en": "A month holds too few spans that share no day to read its ends directly.",
+  "zh": "互不重叠的月度样本过少，无法直接估计分位数。"
+ },
+ "aside": {
+  "en": "Reading the ends from overlapping months.",
+  "zh": "以重叠月度窗口估计分位数。"
+ },
+ "assumes": {
+  "en": "Days are nearly independent once the swing is taken out.",
+  "zh": "剔除波动率变化后，各日收益近似独立。"
+ },
+ "fails": {
+  "when": {
+   "en": "A trend or a crash that lasts for weeks.",
+   "zh": "持续数周的趋势或下跌。"
+  },
+  "seen": {
+   "en": "The part of ranges that held falls well under what it should be.",
+   "zh": "区间命中率明显低于设定水平。"
+  },
+  "then": {
+   "en": "Ask for a day at a time.",
+   "zh": "改用单日区间，逐日更新。"
+  }
+ },
+ "needs": {
+  "en": "As the range of a day.",
+  "zh": "同单日区间。"
+ },
+ "parts": [
+  "own-past-range"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "470 companies over ten years: 79% of the days, the weeks and the months held.",
+    "zh": "以 470 家公司十年数据核对：单日、一周、一个月区间的命中率均为 79%。"
+   },
+   "test": null
+  }
+ ],
+ "code": [
+  "alphalattice.tools.foretell.work:_ends"
+ ]
+}

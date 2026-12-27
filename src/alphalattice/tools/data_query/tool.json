@@ -1,0 +1,33 @@
+{
+  "name": {
+    "en": "SQL query",
+    "zh": "SQL 查询"
+  },
+  "commands": [
+    "data ask",
+    "data show",
+    "data fetch"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Answers a question about prices, index members and sectors with one read-only query, and fetches the prices of a stock not held here.",
+      "zh": "用一条只读查询获取行情、成分股与行业数据，本地没有的股票可单独取价。"
+    },
+    "unfit": {
+      "en": "It does not update the prices of your own lists. For that, ask your agent for a data update.",
+      "zh": "不更新股票池内的行情。想更新行情，可让智能体执行数据更新。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "sql",
+    "reads": [
+      "PRICES",
+      "FILINGS"
+    ],
+    "writes": [
+      "PRICES"
+    ],
+    "reaches": [
+      "YAHOO_FINANCE"
+    ]
+  }
+}

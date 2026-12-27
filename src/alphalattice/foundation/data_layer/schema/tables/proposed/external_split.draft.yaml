@@ -1,0 +1,31 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: external_split
+version: '1'
+status: proposed
+schema:
+- name: external_split
+  physicalType: table
+  dataGranularityDescription: One split on its effective trading date. 生效交易日的一项拆股。
+  properties:
+  - name: split_ratio
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: New shares for one old share. 每股旧股对应的新股数。
+    customProperties:
+    - property: unit
+      value: ratio
+  quality:
+  - id: split_ratio_range
+    type: custom
+    engine: alphalattice
+    description: The split has a positive and bounded ratio. 拆股比例必须为正且在有效范围内。
+    implementation: split_ratio BETWEEN 0.00001 AND 100000 AND unit = 'ratio'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: split_ratio
+  - property: sessionDate
+    value: date

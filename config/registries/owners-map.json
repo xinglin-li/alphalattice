@@ -5032,6 +5032,15 @@
         "alphalattice.tools.book_risk.work"
       ],
       "folds_in": []
+    },
+    "method": {
+      "description": "A method's record says what one result by one recipe gives, how it is worked out, which paper or library it comes from or why it is ours, when it fails and how it is checked.",
+      "covers": "the packaged records, one file a method, their form, how one is told in either language with the code's own numbers, and the names a tool's declaration joins its answer to",
+      "owner": "alphalattice.methods",
+      "defined_by": [
+        "alphalattice.capabilities.knowledge.methods"
+      ],
+      "folds_in": []
     }
   }
 }

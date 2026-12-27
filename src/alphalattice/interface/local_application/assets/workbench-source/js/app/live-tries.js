@@ -156,6 +156,7 @@ const LiveTries = (() => {
   const times = (value) => say('times', {n: fmt(value, 1)}), two = (value) => fmt(value, 2);
   const FIGURES = {yearly: ['yearly_return', plain], rough: ['yearly_volatility', plain], sharpe: ['sharpe', two], fall: ['deepest_fall', share], traded: ['traded_a_year', times], cost: ['costs_a_year', (value) => plain(value, 2)], names: ['names_held', (value) => fmt(value, 0)], largest: ['largest_name', plain], cash: ['cash', plain]};
   const figure = (book, name) => { const [key, how] = FIGURES[name]; return book?.[key] === undefined ? '' : how(book[key]); };
+  const showsCash = (v) => v?.strategy?.cash > 0.1;
   const rankOf = (x) => ranks(x) ? fmt(x.measure.value, 3) : '';
   /* Its measures: what it earned over its list, or how a model ranked, how sure that is, and its risk and its trading, each beside the list's own. */
   function measures(x, v) {
@@ -188,7 +189,7 @@ const LiveTries = (() => {
     const from = one.tries.find((y) => y.trial === x.changed_from), old = from && judged(from) ? Researches.tried(from.trial).value : null, own = (y, of) => y && (judged(y) || ranks(y)) ? of(y) : '';
     if (!x.idea && !from) return '';
     const own2 = [[say('excess'), Researches.excess], ['IC', rankOf], [say('t'), (y) => two(scoreOf(y).score)]].map(([name, of]) => ({name, was: own(from, of), now: own(x, of), list: ''}));
-    const rows = [...own2, ...Object.keys(FIGURES).map((name) => ({name: say(name), was: figure(old?.strategy, name), now: figure(v?.strategy, name), list: figure(v?.list, name)}))].filter((row) => !isBlank(row.was) || !isBlank(row.now));
+    const rows = [...own2, ...Object.keys(FIGURES).filter((name) => name !== 'cash' || showsCash(v)).map((name) => ({name: say(name), was: figure(old?.strategy, name), now: figure(v?.strategy, name), list: figure(v?.list, name)}))].filter((row) => !isBlank(row.was) || !isBlank(row.now));
     const column = (key, word, sum = '') => ({key, word, sum, width: 'figures', say: (row) => row[key]});
     return Panel.section(say(from ? 'what_changed' : 'idea'), html`${x.idea ? html`<p>${x.idea}</p>` : ''}${from ? html`<p class="page-note">${say('changed')} ${waits(from) ? nameOf(from) : btnAttrs(nameOf(from), 'card', from.trial, 'text-btn')}</p>` : ''}
       ${rows.length ? DataTable.render('try-changed', {label: say('what_changed'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: say('measure'), say: (row) => row.name}, from && column('was', say('before')), (judged(x) || ranks(x)) && column('now', say('it')), column('list', say('its_list'))].filter(Boolean)}) : ''}`);
@@ -225,7 +226,7 @@ const LiveTries = (() => {
     const stood = (word, of, tries) => { const kind = Researches.endedAs(word); return html`${Board.state(kind, t('workbench.page.judged_' + kind))}${of === undefined ? '' : html`<small>${[say('mark', {mark: two(of)}), tries].filter(Boolean).join(' \u00b7 ')}</small>`}`; };
     return [
       {title: say('about'), rows: held([[t('workbench.page.record_id'), hashCell(x.trial, Infinity)], [say('at'), exactly(x.asked_at)], [t('workbench.page.record_list'), Window.listsNow().name], [say('span'), x.from && html`<span data-tip="${t('workbench.page.judged_span', {from: x.from, to: x.to})}">${Researches.months(x.from, x.to)}</span>${Researches.biased(x).map((word) => html`<small>${word}</small>`)}`]])},
-      {title: say('trades'), rows: held([[say('costs'), v?.basis_points_a_side ? say('a_side', {n: fmt(v.basis_points_a_side, 0)}) : ''], [say('parts'), says?.parts > 1 ? say('in_parts', {n: count(says.parts)}) : ''], [say('names'), figure(v?.strategy, 'names')], [say('largest'), figure(v?.strategy, 'largest')], [say('most'), says?.largest_name ? plain(says.largest_name, 0) : ''], [say('cash'), figure(v?.strategy, 'cash')]])},
+      {title: say('trades'), rows: held([[say('costs'), v?.basis_points_a_side ? say('a_side', {n: fmt(v.basis_points_a_side, 0)}) : ''], [say('parts'), says?.parts > 1 ? say('in_parts', {n: count(says.parts)}) : ''], [say('names'), figure(v?.strategy, 'names')], [say('largest'), figure(v?.strategy, 'largest')], [say('most'), says?.largest_name ? plain(says.largest_name, 0) : ''], [say('cash'), showsCash(v) ? figure(v.strategy, 'cash') : '']])},
       {title: say('verdict'), rows: judged(x) || ranks(x) ? held([[say('then'), stood(x.word, mark)], [say('now'), stood(x.word_today, today, countText(one.files_tried_in_all, 'workbench.page.tries_of_all_one', 'workbench.page.tries_of_all'))]]) : []},
       {title: say('earlier'), rows: judged(x) ? beside(one, v) : []},
       Researches.robust(v || undefined),

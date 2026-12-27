@@ -81,6 +81,8 @@ class PriceHistory:
     dividends put back in; NaN where the listing has no price."""
     index: NDArray[np.float64]
     """The same of the fund that holds the S&P 500, SPY."""
+    calendar: NDArray[np.datetime64] | None = None
+    """The exchange's sessions, including any without an SPY price."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +104,92 @@ class StudyRecord:
     """The volatility the model gave the book for each session's holding."""
     came: NDArray[np.float64]
     """The book's return over that holding, after costs."""
+
+
+@dataclass(frozen=True, slots=True)
+class TableColumn:
+    """One column of a table, and what its card says of it."""
+
+    values: NDArray[Any]
+    known: int | None = 0
+    """Sessions after the row's day before its value was known; None where it is not said."""
+    spans: int = 0
+    """How many sessions an outcome runs over."""
+    hides: tuple[str, ...] = ()
+    """What misleads in it, by the word that says so."""
+
+    @property
+    def number(self) -> bool:
+        """Whether it holds numbers."""
+        return self.values.dtype.kind in "fiub"
+
+
+@dataclass(frozen=True, slots=True)
+class TableRows:
+    """`table_rows(source)`: the rows a table begins from."""
+
+    columns: Mapping[str, TableColumn] | None
+    """None for a table whose rows are gone: `steps` makes them again."""
+    sessions: NDArray[np.datetime64]
+    """Every session of the exchange from the first row's day to today's, or to the last row's."""
+    steps: Mapping[str, Any]
+    """What makes it: `from`, a SELECT or a file, and `do`, every step since."""
+    through: str | None
+    """The newest day a price was held of when it was read; None of a file."""
+    name: str | None = None
+    """The name it is kept under; None of a statement or a file."""
+    notes: tuple[str, ...] = ()
+    listing_matches: Mapping[str, tuple[str, ...]] | None = None
+    """Listing keys for each symbol the caller asked to resolve."""
+    market_advanced: bool = False
+    """A saved market table predates a later market admission."""
+    market_from_seq: int | None = None
+    """The earliest save of any market rows reused in this table."""
+
+
+@dataclass(frozen=True, slots=True)
+class TableBars:
+    """`table_bars(...)`: each share's days as the prices hold them, a row a session and a column a
+    name, NaN where one has no price."""
+
+    returns: NDArray[np.float64]
+    traded: NDArray[np.float64]
+    """The money traded."""
+    market: NDArray[np.float64]
+    """SPY's return, a number a session."""
+    at: int
+    """The row of the first day asked for: the rows before it are days before."""
+    priced: NDArray[np.bool_] | None = None
+    """Whether a close stands, including a listing's first close with no return yet."""
+    sessions: NDArray[np.datetime64] | None = None
+    """The exchange calendar used for the requested price coverage."""
+    through: str | None = None
+    """The last session in the requested window with a market close."""
+    market_exits: Mapping[str, date] | None = None
+    """Stored delisting dates by listing identity, when those identities were requested."""
+    worth: NDArray[np.float64] | None = None
+    """Closing levels with dividends by listing identity, NaN where a close is absent."""
+
+
+@dataclass(frozen=True, slots=True)
+class FactorDay:
+    """One of `table_factors(days)`: where each name stood on each factor held here at a close."""
+
+    day: date
+    names: tuple[str, ...]
+    ranks: NDArray[np.float64]
+    """One row a name and one column a factor, from 0 to 1 inside the name's Sector."""
+
+
+@dataclass(frozen=True, slots=True)
+class TableKept:
+    """`keep_table(...)`: what became of a table's rows."""
+
+    kept: Literal["ALWAYS", "SEVEN_DAYS", "NOT_KEPT"]
+    """`NOT_KEPT`: the disk is nearly full."""
+    moved: bool | None
+    """Whether the same steps gave other rows than when it was last made; None where nothing of
+    that time is left to compare."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +227,8 @@ class Course:
     """The listing a share's or the index's prices are of. It stays where the symbol changes."""
     market: date | None = None
     """The market's last session here. A share that stopped trading ends before it."""
+    listed: bool = True
+    """Whether an index list here holds a share; of one that none holds no Sector is known."""
 
     def known(self) -> NDArray[np.bool_]:
         """The sessions it has a price on, of a Sector one of its companies."""
@@ -260,8 +350,8 @@ class Together:
             near = np.timedelta64(CLOSED if self.opens else 0, "D")
             if begun - np.datetime64(date.fromisoformat(since)) > near:
                 hidden.append(("shorter", {"asked": since, "day": str(begun)}))
-        if any(one.sessions[-1] > ended for one in found):
-            hidden.append(("late", {"day": str(ended)}))
+        if late := further(found, ended):
+            hidden.append(("late", {"day": str(ended), **late}))
         if self.left_out:
             hidden.append(("left_out", {"days": self.left_out}))
         if any(one.kind == "SECTOR" for one in found):
@@ -285,6 +375,13 @@ class Together:
             returns=self.returns[rows],
             places=self.places[rows],
         )
+
+
+def further(found: Sequence[Course], ended: np.datetime64) -> dict[str, str]:
+    """Which of these have prices after the last day they are told over, each with its own last day;
+    empty where none has."""
+    late = [f"{one.title} ({one.sessions[-1]})" for one in found if one.sessions[-1] > ended]
+    return {"further": ", ".join(late)} if late else {}
 
 
 def together(found: Sequence[Course]) -> Together:
@@ -345,5 +442,6 @@ __all__ = [
     "PriceHistory",
     "StudyRecord",
     "Together",
+    "further",
     "together",
 ]

@@ -88,9 +88,17 @@ attributes:
   type: string
   brief: Whether the question was asked or answered.
   stability: development
+- key: agent_app
+  type: string
+  brief: The declared app ID, MCP client name, terminal, or unknown. 本地记录声明的应用标识、MCP 客户端名称、终端或未知来源。
+  stability: development
+- key: call_inputs
+  type: string
+  brief: Local history keeps schema-typed inputs and agent SELECT statements up to 2,000 characters, with field names only for omitted and exported inputs. 本地历史记录请求架构允许的参数值和不超过 2,000 字符的智能体 SELECT 语句，省略或导出的参数只保留字段名。
+  stability: development
 - key: failure_code
   type: string
-  brief: The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds the flag or argument by our name for it, or `unknown`, never what was typed.
+  brief: The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds only declared field names or `unknown`.
   stability: development
 - key: source
   type: string
@@ -174,6 +182,10 @@ spans:
   - ref_group: alphalattice.context
   - ref: command
     requirement_level: required
+  - ref: agent_app
+    requirement_level: recommended
+  - ref: call_inputs
+    requirement_level: recommended
   - ref: exit_code
     requirement_level: recommended
   - ref: failure_code

@@ -63,18 +63,20 @@ TEST_SOURCE = "src/alphalattice/foundation/data_layer/reading.py"
 @pytest.mark.parametrize(
     ("bars", "actions", "expected"),
     [
-        pytest.param([("l1", 0)], ["split"], (0, 0, 0, 0, 0), id="fresh"),
-        pytest.param([("l1", -1)], [], (1, 0, 0, 0, 0), id="stale"),
-        pytest.param([(None, 0)], [], (0, 1, 0, 0, 0), id="null-key"),
-        pytest.param([("l1", 0), ("l1", 0)], [], (0, 0, 1, 0, 0), id="duplicate-key"),
-        pytest.param([("l1", 0)], ["UNKNOWN"], (0, 0, 0, 1, 0), id="invalid-value"),
-        pytest.param([("orphan", 0)], [], (0, 0, 0, 0, 1), id="missing-listing"),
+        pytest.param([("l1", 0), ("l2", 0)], ["split"], (0, 0, 0, 0, 0), id="fresh"),
+        pytest.param([("l1", -1), ("l2", 0)], [], (1, 0, 0, 0, 0), id="one-name-stale"),
+        pytest.param([("l1", -1), ("l2", -1), ("asked", 0)], [], (2, 0, 0, 0, 0), id="stale"),
+        pytest.param([("l1", 0), ("l2", 0), (None, 0)], [], (0, 1, 0, 0, 0), id="null-key"),
+        pytest.param([("l1", 0), ("l1", 0), ("l2", 0)], [], (0, 0, 1, 0, 0), id="duplicate-key"),
+        pytest.param([("l1", 0), ("l2", 0)], ["UNKNOWN"], (0, 0, 0, 1, 0), id="invalid-value"),
+        pytest.param([("l1", 0), ("l2", 0), ("orphan", 0)], [], (0, 0, 0, 0, 1), id="orphan"),
     ],
 )
 def test_daily_market_health_counts_the_named_catalog_failures(
     monkeypatch, bars, actions, expected
 ):
-    """The Daily projection distinguishes five bounded checks on generated world rows."""
+    """The Daily projection distinguishes five bounded checks on generated world rows; a list
+    is as fresh as its own names, whatever other company has the day's price."""
     import duckdb
 
     day = date(2026, 8, 3)
@@ -92,7 +94,7 @@ def test_daily_market_health_counts_the_named_catalog_failures(
             "CREATE VIEW raw_bar_latest AS SELECT * FROM lake.world.raw_bar"
         ).complete()
         connection.execute(
-            "CREATE TABLE lake.world.listing AS SELECT 'l1' AS listing_id"
+            "CREATE TABLE lake.world.listing AS SELECT unnest(['l1', 'l2', 'asked']) AS listing_id"
         ).complete()
         connection.execute(
             "CREATE TABLE lake.world.corporate_action (effective_date DATE, kind VARCHAR)"
@@ -106,7 +108,7 @@ def test_daily_market_health_counts_the_named_catalog_failures(
             connection.execute(
                 "INSERT INTO lake.world.corporate_action VALUES (?, ?)", (day, action)
             ).complete()
-        results = market_health.market_health(day)
+        results = market_health.market_health(day, ("l1", "l2"))
     finally:
         reader.close()
     assert tuple(row["id"] for row in results) == (
@@ -883,14 +885,14 @@ def test_compare_converts_an_older_metric_version_to_the_newer(tmp_path):
     assert row["relation"] == "convertible"
 
 
-def _market(root, *, return_gaps=False):
+def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_gaps=False):
     """A world of shares under the names a person asks by, over four sessions: SPLT split four for
-    one before the last, its prices as traded; NEWN was OLDN once and has a split to come; two
-    listings have had DUPL and one trades still; HELD has passed to a listing with no price yet;
-    LATE listed on the last session; NONE has no price; and MUTE's provider has not said what its
-    prices carry. Filings fetched under OLDN, for each DUPL and on a day not kept, one of them
-    older than the name its company has, and a document a person brought. SPLT's own
-    are `FILED`, beside the sessions of `CLOSES`."""
+    one before the last, or as `splits` say, its prices as traded; NEWN was OLDN once and has a
+    split to come; two listings have had DUPL and one trades still; HELD has passed to a listing
+    with no price yet; LATE listed on the last session; NONE has no price; and MUTE's provider has
+    not said what its prices carry. Filings fetched under OLDN, for each DUPL and on a day not
+    kept, one of them older than the name its company has, and a document a person brought. SPLT's
+    own are `FILED`, beside the sessions of `CLOSES`."""
     days = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"]
     shares = {one: str(uuid.UUID(int=n + 1)) for n, one in enumerate(MARKET)}
     prices = {
@@ -902,7 +904,7 @@ def _market(root, *, return_gaps=False):
         "LATE": [None, None, None, 7.0],
     }
     actions = [
-        ("SPLT", days[2], "split", 4.0, None),
+        *(("SPLT", day, "split", ratio, None) for day, ratio in splits),
         ("NEWN", days[2], "dividend", None, 1.0),
         ("NEWN", "2026-12-10", "split", 2.0, None),
     ]
@@ -917,7 +919,7 @@ def _market(root, *, return_gaps=False):
         ]
     with HostLog.open(root) as log:
         for family, name, spec in (
-            ("provider", "raw", {"daily_price_basis": "unadjusted"}),
+            ("provider", "raw", {"daily_price_basis": basis}),
             ("provider", "mute", {}),
             ("provider", "display", {}),
             ("provider", "SEC_EDGAR", {}),
@@ -972,7 +974,8 @@ def _market(root, *, return_gaps=False):
                 raw,
                 [
                     {"listing_id": shares[share], "effective_date": day, "kind": kind}
-                    | {"action_id": kind, "ratio": ratio, "amount": amount, "provisional": False}
+                    | {"action_id": f"{kind}-{day}", "ratio": ratio, "amount": amount}
+                    | {"provisional": False}
                     | {"provenance": "fixture"}
                     | seen
                     for share, day, kind, ratio, amount in actions
@@ -1141,11 +1144,73 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
     try:
         with pytest.raises(DataError, match=sql_read.NO_MARKET):
             empty.read("sql", statement="SELECT * FROM price")
-        assert [view["rows"] for view in empty.read("surface")["market"].values()] == [0] * 4
+        assert {view["rows"] for view in empty.read("surface")["market"].values()} == {0}
         _market(tmp_path / "data")  # the first prices come while the reader stands
         assert empty.read("surface")["market"]["price"]["rows"] == 13
     finally:
         empty.close()
+
+
+@pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")
+def test_a_statement_is_written_whole_with_when_each_column_was_known(agent_reader):
+    """In the store's staging, and nowhere else a table's file may go."""
+    folder, reader = agent_reader
+    (folder / "data" / "staging").mkdir(exist_ok=True)
+    to = folder / "data" / "staging" / "rows.parquet"
+    ahead = "lead(close) OVER (PARTITION BY symbol ORDER BY day) AS next"
+    asked = {"file": to, "at_most": 10**6}
+    told = reader.read("table", statement=f"SELECT day, symbol, close, {ahead} FROM price", **asked)
+    assert (told["rows"], told["through"]) == (13, "2026-12-03")
+    assert [(one["name"], one["known"], one["hides"]) for one in told["columns"]] == [
+        ("day", 0, []),
+        ("symbol", 0, []),
+        ("close", 0, ["shares_today"]),
+        ("next", None, ["shares_today"]),
+    ]
+    assert pq.read_table(to).num_rows == 13
+    for day, known in (("known_day", 0), ("public_day", None)):  # its own day's close is too early
+        filed = f"SELECT symbol, {day} AS day, 1.0 AS filed FROM filing WHERE symbol IS NOT NULL"
+        told = reader.read("table", statement=filed, **asked)
+        assert [one["known"] for one in told["columns"]] == [known] * 3
+    for statement, more, code in (
+        ("SELECT * FROM experience", {}, "data_take.history_view"),
+        ("SELECT * FROM price", {"file": folder / "beside.parquet"}, REFUSED),
+        ("SELECT * FROM price", {"at_most": 100}, "table.too_large"),
+        ("SELECT * FROM raw_bar_latest", {}, OFF),
+    ):
+        with pytest.raises(DataError) as refused:
+            reader.read("table", statement=statement, **asked | more)
+        assert refused.value.failure.code == code
+
+
+@pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")
+def test_a_price_its_provider_adjusted_is_put_back_to_what_a_share_cost(tmp_path):
+    """Its splits are in the prices already, so its close stands and the day's price is made."""
+    create_data_root(tmp_path)
+    _market(tmp_path, basis="split_adjusted")
+    asked = "SELECT close, close_as_traded, round(total_return, 4) FROM price"
+    with closing(reading_session(tmp_path)) as session:
+        found = session.execute(f"{asked} WHERE symbol = 'SPLT' ORDER BY day").fetchall()
+    assert found == [
+        (80.0, 320.0, None),
+        (100.0, 400.0, 0.25),
+        (26.0, 26.0, -0.74),
+        (27.0, 27.0, 0.0385),
+    ]
+
+
+@pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")
+@pytest.mark.parametrize("order", [1, -1], ids=["as-they-came", "the-last-recorded-first"])
+def test_several_splits_are_put_back_in_the_order_of_their_days(tmp_path, order):
+    """To the last bit: another order of the same ratios is another number, and the engine's own
+    changes from one run to the next."""
+    splits = (("2026-12-01", 1.01), ("2026-12-02", 1.02), ("2026-12-03", 1.03))
+    assert 1.01 * 1.02 * 1.03 != 1.03 * 1.02 * 1.01
+    create_data_root(tmp_path)
+    _market(tmp_path, basis="split_adjusted", splits=splits[::order])
+    asked = "SELECT close_as_traded FROM price WHERE symbol = 'SPLT' ORDER BY day LIMIT 1"
+    with closing(reading_session(tmp_path)) as session:
+        assert session.execute(asked).fetchone() == (80.0 * (1.01 * 1.02 * 1.03),)
 
 
 @pytest.mark.proves("data_layer.an_agent_statement_reads_one_select_with_nothing_in_reach")
@@ -1158,6 +1223,12 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
             None,
             [[20.0, 400.0, None], [25.0, 400.0, 0.25], [26.0, 100.0, 0.04], [27.0, 100.0, 0.0385]],
             id="a-split-after-the-bar",
+        ),
+        pytest.param(
+            "SELECT close_as_traded FROM price WHERE symbol = 'SPLT' ORDER BY day",
+            None,
+            [[80.0], [100.0], [26.0], [27.0]],
+            id="what-a-share-cost-on-its-day",
         ),
         pytest.param(
             "SELECT count(*), any_value(former_symbols), any_value(name),"

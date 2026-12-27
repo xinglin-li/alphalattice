@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -55,6 +56,73 @@ def _look(*found: Course, held: BookNow | None = None, **given: Any) -> Any:
 
 def _values(subject: Any) -> dict[str, float]:
     return {name: one.value for name, one in subject.figures.items()}
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+def test_latest_swing_uses_earlier_nonoverlapping_windows_in_exchange_order() -> None:
+    """A price gap invalidates its own earlier window without shifting later windows."""
+    days = np.datetime64("2019-01-01") + np.arange(801)
+    rng = np.random.default_rng(1226)
+    daily = rng.normal(0, 0.015, len(days) - 1)
+    gap = 250
+    worth = np.r_[1, (1 + daily).cumprod()]
+    worth[gap] = np.nan
+    found = _look(
+        _course(
+            "NVDA",
+            sessions=days,
+            worth=worth[:, None],
+            index=np.ones(len(days)),
+            price=None,
+            traded=None,
+        )
+    ).subjects[0]
+    daily[gap - 1 : gap + 1] = np.nan
+    prior = [daily[end - 21 : end] for end in range(len(daily) - 21, 20, -21)]
+    complete = [np.std(one, ddof=1) * np.sqrt(252) for one in prior if np.isfinite(one).all()]
+    recent = float(np.std(daily[-21:], ddof=1) * np.sqrt(252))
+    low, median, high = np.percentile(complete, [25, 50, 75])
+    figures = _values(found)
+    assert [
+        figures[key]
+        for key in (
+            "volatility_21_sessions",
+            "usual_volatility_21_sessions",
+            "volatility_21_sessions_q25",
+            "volatility_21_sessions_q75",
+            "volatility_21_sessions_ratio",
+        )
+    ] == pytest.approx([recent, median, low, high, recent / median])
+    assert found.facts["volatility_history"]["complete"] == len(complete)
+    assert found.facts["volatility_history"]["omitted"] == len(prior) - len(complete)
+    current = _course(
+        "NVDA",
+        sessions=days,
+        worth=worth[:, None],
+        index=np.ones(len(days)),
+        price=None,
+        traded=None,
+        market=days[-1].item(),
+    )
+    stale = _course(
+        "KO",
+        sessions=days[:-1],
+        worth=worth[:-1, None],
+        index=np.ones(len(days) - 1),
+        price=None,
+        traded=None,
+        market=days[-1].item(),
+    )
+    (alone,) = _look(stale).subjects
+    beside_stale, timely = _look(stale, current).subjects
+    for subject in (alone, beside_stale):
+        assert "volatility_21_sessions" not in subject.figures
+        assert subject.facts["volatility_history"]["reason"] == "RECENT_MISSING_PRICE"
+    assert timely.figures["return"].last == days[-2].item()
+    assert timely.figures["volatility_21_sessions"].last == days[-1].item()
+    daily[-2] = np.nan
+    figures, history = work._relative_volatility(daily, days)
+    assert figures == {} and history["reason"] == "RECENT_MISSING_PRICE"
 
 
 @pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
@@ -180,6 +248,25 @@ def test_a_session_without_a_price_is_no_quiet_day() -> None:
     told = _look(late)
     assert "last_day" not in told.subjects[0].figures
     assert {"last_day", "last_day_stands"} <= {one.figure for one in told.lacks}
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+def test_things_that_end_on_other_days_end_together_and_the_index_with_them() -> None:
+    """Each that goes on is named with its own last day; an index that ends before says so."""
+    rising = np.linspace(1.0, 2.0, len(DAYS))
+    ends = {"KO": -3, "PEP": -1, "VTI": None}
+    found = [_course(name, title=name, index=rising).on(DAYS[:end]) for name, end in ends.items()]
+    told = _look(*found)
+    begun = told.subjects[0].figures["return"].first
+    for one in told.subjects:
+        assert one.figures["return"].last == DAYS[-4].item()
+        index = one.figures["index_return"]
+        assert (index.first, index.last, index.count) == (begun, DAYS[-4].item(), 252)
+        assert index.value == pytest.approx(rising[-4] / rising[-256] - 1.0)
+    assert f"late({DAYS[-4]}, PEP ({DAYS[-2]}), VTI ({DAYS[-1]}))" in told.deceives
+    rising[-6:] = np.nan
+    short = _look(*(replace(one, index=rising[: len(one.sessions)]) for one in found))
+    assert short.subjects[0].figures["index_return"].last == DAYS[-7].item()
 
 
 @pytest.mark.proves("tools.a_look_leaves_out_what_its_days_cannot_tell")

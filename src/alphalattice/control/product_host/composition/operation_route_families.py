@@ -254,7 +254,9 @@ _ROUTES = (
         "experience_read",
         "route",
     ),
-    FamilyRoute(("DATA_ASK", "DATA_SHOW", "EXPERIENCE_SQL"), "data_question", "route"),
+    FamilyRoute(
+        ("DATA_ASK", "DATA_FETCH", "DATA_SHOW", "EXPERIENCE_SQL"), "data_question", "route"
+    ),
     FamilyRoute(("STRATEGY_DEPLOY",), "strategy_deploy", "route"),
     FamilyRoute(("RECORD_LIST", "RECORD_SHOW"), "record_operations", "route"),
     FamilyRoute(("PLUGIN_INVOKE", "PLUGIN_LIST"), "plugin_operations", "route"),

@@ -101,6 +101,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.company_days._READING",
         "control.product_host.composition.native_usage_reader.NativeUsageReader._reading",
         "control.product_host.composition.strategy_day_operations._ONE_EXPORT",
+        "evidence.alternative_evidence.storage.filing_notices._BINDING",
         "evidence.alternative_evidence.storage.world._ADMITTING",
         "foundation.data_layer.asking.StatementReader._turn",  # its `waits` publishes first
         "foundation.data_layer.knowledge.NumpyVectorIndex._guard",
@@ -163,6 +164,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.workspace_runtime.database._STATE",
         "control.workspace_runtime.lock._LOCK_INITIALIZATION_GUARD",
         "control.workspace_runtime.reader_threads._DIGEST_REGISTRATION",
+        "control.task_control.source_child.HostLine._lock",
         "control.workspace_runtime.reader_threads._LOCK",
         "foundation.data_layer.arrays._placing",
         "foundation.data_layer.encoders.Reranker._lock",
@@ -181,7 +183,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.application_session._TASK_READER_POLICY",
         "control.product_host.composition.plugin_operations._staging_lock",
         "control.product_host.composition.work_notes.WorkNotes._starting",
-        "control.product_host.composition.years_behind_task.YearsBehind._starting",
+        "control.product_host.composition.behind_task.Behind._starting",
         "control.task_control.child._ExclusiveStop._lock",
         "control.task_control.child._WORKER_LOCK",
         "control.task_control.plugin_staging.PluginStaging._lock",
@@ -243,9 +245,11 @@ AFTER: dict[str, tuple[str, ...]] = {
         "._initialization_lock",
         "interface.local_application.client._PrintAllowance._lock",
         "interface.local_application.mcp_stdio._Resources.lock",
+        "interface.local_application.shown_pages.ShownPages._changed",
         "interface.local_application.web._Server._handler_lock",
         "kernel.config.port._startup_lock",
         "kernel.door.port._Family.lock",
+        "kernel.egress.pace.Pace._lock",
     ),
 }
 """The locks outside the order a thread takes last, by the reason: none is held by a thread that

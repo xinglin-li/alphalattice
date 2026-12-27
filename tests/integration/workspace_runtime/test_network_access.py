@@ -94,7 +94,8 @@ def test_every_network_way_on_reads_the_effective_decision(
                     assert fresh["next_action"] == "WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH"
             elif state in {"closed", "default"}:
                 questions = fresh.get("person_questions", [])
-                assert [q["code"] for q in questions] == ["network.workspace_access"]
+                asks = "asked_prices" if base.startswith("asked_names.") else "workspace_access"
+                assert [q["code"] for q in questions] == [f"network.{asks}"]
                 assert questions[0]["words"] and questions[0]["words_zh"] != questions[0]["words"]
                 assert (
                     "set the workspace control"

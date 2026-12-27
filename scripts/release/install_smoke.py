@@ -468,8 +468,9 @@ the folder runs."""
 def boot_script(python: str) -> str:
     """The release boot the hosts run, as the cut writes it and parity reads it: RELEASE_BOOT
     started with the wheel's Python series, PyPI's index and the release's tools. bzip2 packs
-    them, since its output is one on every platform; zlib's is not."""
-    packed = base64.b64encode(bz2.compress(release_tools(), 9)).decode()
+    them, since its output is one on every platform; zlib's is not. The URL-safe letters hold no
+    `+` or `/`, between which a few packed bytes would read as an internal label by chance."""
+    packed = base64.urlsafe_b64encode(bz2.compress(release_tools(), 9)).decode()
     given = ", ".join(map(repr, (python, PYPI, packed)))
     return f"{RELEASE_BOOT}\n\nmain({given})\n"
 

@@ -28,6 +28,7 @@ from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from urllib.parse import quote
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
@@ -46,7 +47,11 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspacePurpose as WorkspacePurpose,
 )
 from alphalattice.interface.local_application import cli_invocation
-from alphalattice.interface.local_application.cli_invocation import CLI_CALL, command_prefix
+from alphalattice.interface.local_application.cli_invocation import (
+    ANSWER_USES_UTF8,
+    CLI_CALL,
+)
+from alphalattice.interface.local_application.cli_invocation import command_prefix as command_prefix
 from alphalattice.interface.local_application.cli_refused import refused as refused
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.request_offers import (
@@ -75,6 +80,7 @@ from alphalattice.interface.local_application.thin_cli import (
     DELIVERY_LOST,
     HOST_ABORTED,
     HOST_RESIDENT_INVALID,
+    OPENING,
     TREE_MEMORY_LIMIT,
     agent_session_values,
 )
@@ -244,6 +250,14 @@ instance, one header each, checked by the Host's boundary (`web.py`)."""
 
 SECTOR_DEVELOPMENT_PUBLISH_PATH: Final = "/api/client/sector-development/publish"
 
+MCP_APP_HEADER: Final = "X-Alphalattice-Mcp-App"
+MCP_APP: ContextVar[str | None] = ContextVar("alphalattice_mcp_app", default=None)
+MCP_TOOL_HEADER: Final = "X-Alphalattice-Mcp-Tool"
+MCP_TOOL: ContextVar[tuple[str, tuple[str, ...]] | None] = ContextVar(
+    "alphalattice_mcp_tool", default=None
+)
+"""The name the current MCP connection introduced itself with; observation only."""
+
 AGENT_VENDOR_HEADER: Final = "X-Alphalattice-Agent-Vendor"
 AGENT_SESSION_HEADER: Final = "X-Alphalattice-Agent-Session"
 GOAL_HEADER: Final = "X-Alphalattice-Goal"
@@ -256,7 +270,7 @@ and a goal holds what was done for it."""
 ANALYST_DISPATCH_HEADER: Final = "X-Alphalattice-Analyst-Dispatch"
 READS_ONLY_HEADER: Final = "X-Alphalattice-Session-Reads-Only"
 """Declares that the sending session's sandbox may only read, on a request that writes a review's
-bundles: only the command knows the session's own Codex home."""
+bundles or fetches prices: only the command knows the session's own Codex home."""
 
 LEAD_STEP_HEADER: Final = "X-Alphalattice-Lead-Step"
 """Declares that nobody was asked to approve this request: the server sends it for a first use's
@@ -303,6 +317,10 @@ def agent_provenance_headers(environ: Mapping[str, str], goal: str | None = None
         headers = {AGENT_VENDOR_HEADER: session[0], AGENT_SESSION_HEADER: session[1]}
     if goal is not None:
         headers[GOAL_HEADER] = goal
+    if (app := MCP_APP.get()) is not None:
+        headers[MCP_APP_HEADER] = quote(app, safe="")
+    if (tool := MCP_TOOL.get()) is not None:
+        headers[MCP_TOOL_HEADER] = json.dumps(tool, ensure_ascii=True, separators=(",", ":"))
     for variable, header in TRACE_VARIABLES.items():
         if (value := environ.get(variable, "")).isascii() and value.isprintable() and value:
             headers[header] = value
@@ -431,6 +449,8 @@ WORKSPACE_FROM: ContextVar[WorkspaceSource] = ContextVar(
 """How the command chose its workspace, as the answer's `context` records."""
 
 WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
+WORKBENCH_SHOW_PATH: Final = "/api/client/workbench/show"
+WORKBENCH_OPEN_PATH: Final = "/api/client/workbench/open"
 WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
 LINE_AGAIN: ContextVar[Callable[[], str | None]] = ContextVar(
     "cli_line_again", default=lambda: None
@@ -564,6 +584,7 @@ NETWORK_ACCESS_REFUSALS: Final = frozenset(
         "workspace_data_update.source_access_not_admitted",
         "workspace_preparation.source_access_not_admitted",
         "evidence_review.workspace_network_not_allowed",
+        "asked_names.network_not_allowed",
     }
 )
 """Permission refusals whose way on reads the effective network decision (OP5, TE12)."""
@@ -634,10 +655,13 @@ def refusal_words(
             )
         elif workspace is not None:
             from alphalattice.interface.local_application.questions import (  # lazy: consent
+                PRICES_QUESTION,
                 person_question,
             )
 
-            words["person_questions"] = [person_question("network.workspace_access")]
+            asked = base == "asked_names.network_not_allowed"
+            code = PRICES_QUESTION if asked else "network.workspace_access"
+            words["person_questions"] = [person_question(code)]
         if workspace is not None or access.decided_by != "DEFAULT":
             words["network_access"] = decision
     return words
@@ -705,6 +729,16 @@ def disclosed(
     return {**body, "network_use": use, "ask_now": [use["words"]]}
 
 
+NEEDS_A_LIST: Final = frozenset(
+    {
+        "analysis.no_list_prepared",
+        "strategy_days.workspace_not_prepared",
+        "workspace_data_update.not_configured",
+    }
+)
+"""Refused because no list of companies is prepared: the way on is the first use, which does."""
+
+
 def worded_refusal(
     body: dict[str, Any], *, workspace: Path | None = None, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -758,6 +792,9 @@ def worded_refusal(
                 "network": {"operation": "NETWORK_ACCESS"},
             },
         }
+    if workspace is not None and code in NEEDS_A_LIST and "command" not in body:
+        begins = first_use_command(workspace, "<their exact sentence>", "<date>")
+        body = {**body, "command": begins}
     # An owner that words a refusal under `message` (a bundle's, a contract's located fields)
     # has worded it: the envelope shows `detail`, so its words are that.
     said = body.get("message") if isinstance(body.get("message"), str) else None
@@ -1056,6 +1093,15 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
     (
         "plugin_verify.workspace_absent",
         ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "plugin.workspace_absent"),
+    ),
+    *(
+        (
+            code,
+            ClientRefusal(
+                "REFUSED", "CHANGE_THE_PLUGIN_THEN_RUN_IT_AGAIN", "task_control.source_refused"
+            ),
+        )
+        for code in ("task_control.source_", "plugin_library.", "plugin_record.")
     ),
     (
         "plugin_verify.",
@@ -2024,6 +2070,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         # tools: written from their declarations
         "BOOK_RISK",
         "DIRECTION_LIST",
+        "ANALYZE_TABLE",
         "ANALYZE_COMPARE",
         "ANALYZE_FORETELL",
         "ANALYZE_LOOK",
@@ -2106,16 +2153,19 @@ def host_checked(detail: str, workspace: Path) -> str:
 
 
 def _no_host_recovery(
-    refusal: ClientRefusal, workspace: Path, project: Path | None
+    refusal: ClientRefusal,
+    workspace: Path,
+    project: Path | None,
+    *,
+    read: dict[str, object] | None = None,
 ) -> tuple[ClientRefusal, dict[str, Any]]:
-    """Offer the existing start and keep the same launcher and binding for the retry."""
+    """Offer the existing start, followed by the read of admitted work or the original line."""
     checked = workspace.resolve()
     root = data_root().resolve()
     prefix = list(entry(checked, ("--data-root", str(root)), full=True, recover_host=True))
-    retry = str(worded("cli.host_retry_with_launcher")).format(prefix=join(prefix, shell()))
     argv = [*prefix, "serve", "--no-browser", "--detach"]
     session = agent_session(cli_invocation.environment())
-    requests: dict[str, Any] = {"retry": {"prefix": prefix}}
+    requests: dict[str, Any] = {}
     facts: dict[str, Any] = {"next_requests": requests}
     commands: dict[str, str] = {}
     if os.name == "nt" and session is not None and session[0] == "codex":
@@ -2133,6 +2183,8 @@ def _no_host_recovery(
         else:
             action = "RUN_TERMINAL_COMMAND_FROM_ANOTHER_TERMINAL"
             facts["terminal_command"] = argv
+            if read is not None:
+                requests["serve"] = {"terminal_command": argv}
             detail = str(worded("cli.host_start_in_person_terminal")).format(
                 command=join(argv, shell()), project=project
             )
@@ -2141,11 +2193,28 @@ def _no_host_recovery(
         requests["serve"] = {"argv": argv}
         detail = str(worded("cli.host_start_with_launcher")).format(command=join(argv, shell()))
         commands["serve"] = join(argv, shell())
-    if again := LINE_AGAIN.get()():  # no Host took it, so it is sent for the first time
-        facts["next_commands"] = {**commands, "retry": again}
+    if read is None:
+        requests["retry"] = {"prefix": prefix}
+        if again := LINE_AGAIN.get()():  # no Host took it, so it is sent for the first time
+            commands["retry"] = again
+        detail += " " + str(worded("cli.host_retry_with_launcher")).format(
+            prefix=join(prefix, shell())
+        )
+    else:
+        requests["read"] = read
+        detail += " " + str(worded("cli.host_inspect_work"))
+        if line := command(read, prefix=tuple(prefix)):
+            if "serve" in commands:
+                commands["read"] = line
+            else:
+                # An MCP call or a person's terminal is the start, never this shell's command.
+                detail += f" `{line}`"
+        action = _INSPECT if action == refusal.next_action else action
+    if commands:
+        facts["next_commands"] = commands
     if (bound := BOUND_WORKSPACE.get()) not in {None, checked}:
         detail += " " + str(worded(OTHER_BOUND)).replace("{subject}", str(bound))
-    return refusal._replace(detail=f"{detail} {retry}", next_action=action), facts
+    return refusal._replace(detail=detail, next_action=action), facts
 
 
 def _held_start_uses_root(workspace: Path, project: Path, root: Path) -> bool:
@@ -2246,17 +2315,29 @@ def client_failure(
                 detail += " " + str(worded(OTHER_BOUND)).replace("{subject}", str(bound))
             refusal = refusal._replace(detail=detail)
     elif code == "local_client.service_not_running" and (answered or sent_work is not None):
-        refusal = refusal._replace(
-            next_action=_INSPECT, detail=str(worded("cli.host_inspect_work"))
-        )
-        known["next_requests"] = {
-            "read": _task_read_after_delivery(document if sent_work is None else sent_work)
-        }
+        read_request = _task_read_after_delivery(document if sent_work is None else sent_work)
+        if workspace is not None:
+            refusal, known = _no_host_recovery(refusal, workspace, project, read=read_request)
+        else:
+            refusal = refusal._replace(
+                next_action=_INSPECT, detail=str(worded("cli.host_inspect_work"))
+            )
+            known["next_requests"] = {"read": read_request}
     elif workspace is not None and code == "local_client.service_not_running":
         refusal, known = _no_host_recovery(refusal, workspace, project)
     elif workspace is not None and refusal.outcome == "NO_HOST":
         refusal = refusal._replace(detail=host_checked(refusal.detail, workspace))
     return refusal, known
+
+
+def _workspace_opened() -> dict[str, Any]:
+    """That this command's question made its folder a research workspace, and where."""
+    opening = OPENING.get()
+    if opening is None or not opening.made:
+        return {}
+    folder = str(opening.workspace)
+    said = str(worded("cli.workspace_opened")).format(workspace=folder)
+    return {"workspace_opened": {"workspace": folder, "detail": said}}
 
 
 def envelope(
@@ -2328,7 +2409,9 @@ def envelope(
         present=worded,
         project_error=error_projection,
         notices=deprecation_notices,
-        extra=extra | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {}),
+        extra=extra
+        | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {})
+        | _workspace_opened(),
     )
     if (said := REFUSAL_SAID.get()) is not None:
         code = str(answer["failure_code"] or refusal_code(owner) or answer["status"])
@@ -2353,11 +2436,38 @@ STEP_FIELDS: Final = (
 its exact commands, whom a wait waits on, and the key a role's next command needs."""
 
 
+def _stdout_json(
+    value: object, *, default: Callable[[object], Any] | None = None, indent: int | None = None
+) -> str:
+    """Serialize CLI stdout using the answer's stream policy."""
+    utf8 = ANSWER_LANGUAGE.get() == "zh" and ANSWER_USES_UTF8.get()()
+    return json.dumps(value, default=default, indent=indent, ensure_ascii=not utf8)
+
+
+def _utf8_json_bytes(text: str) -> bytes:
+    """Escape lone surrogates when encoding the printed answer."""
+    return text.encode("utf-8", errors="backslashreplace")
+
+
+def printed_json(
+    value: object, *, default: Callable[[object], Any] | None = None, indent: int | None = None
+) -> str:
+    """Serialize the displayed answer as text safe to write to stdout."""
+    text = _stdout_json(value, default=default, indent=indent)
+    return text if text.isascii() else _utf8_json_bytes(text).decode("utf-8")
+
+
+def printed_size(value: object, *, default: Callable[[object], Any] | None = None) -> int:
+    """Count the bytes occupied by the displayed JSON before its line ending."""
+    text = _stdout_json(value, default=default)
+    return len(text) if text.isascii() else len(_utf8_json_bytes(text))
+
+
 def answer_json(
     answer: Mapping[str, Any], *, default: Callable[[object], Any] | None = None
 ) -> str:
     """Serialize the command's displayed answer as JSON."""
-    return json.dumps(display_answer(answer, default=default), default=default)
+    return printed_json(display_answer(answer, default=default), default=default)
 
 
 def display_answer(
@@ -2792,6 +2902,28 @@ def entry(
     return (*prefix, "--workspace", str(resolved), *options)
 
 
+LARGE_LIST: Final = "large"
+"""The list a first use starts on when it is named: the S&P 500, the Nasdaq-100 and the Dow with
+trained models."""
+
+
+def first_use_command(
+    workspace: str | Path,
+    objective: str,
+    named: str,
+    *,
+    new_research: bool = False,
+    starts_on: str | None = None,
+) -> str:
+    """The first use's command for a sentence and date, quoted through the shared CLI grammar. It
+    names the list (`starts_on`) for a new first use on the large one alone: a new one starts on
+    the Nasdaq-100, and one taken up again keeps its own."""
+    fields = ["first-use", "prepare", "--sentence", objective, "--date", named]
+    fields += ["--list", LARGE_LIST] if starts_on == LARGE_LIST else []
+    fields += ["--new-research"] if new_research else []
+    return join([*entry(workspace, tuple(fields), full=True)], shell())
+
+
 # Enable when the successor comparison and proposal routes are available.
 REFLECTION_OFFERS_ENABLED = False
 
@@ -2949,6 +3081,27 @@ def reads_stdin(args: object) -> bool:
     )
 
 
+def replace_line_option(
+    parts: list[str],
+    option: str,
+    value: str,
+    *,
+    add_missing: bool = False,
+    joined: bool = False,
+) -> bool:
+    """Replace the effective argparse option in place, or insert it if requested."""
+    end = parts.index("--") if "--" in parts else len(parts)
+    for index in range(end - 1, -1, -1):
+        flag, equal, _value = parts[index].partition("=")
+        if len(flag) > 2 and flag.startswith("--") and option.startswith(flag):
+            words = [f"{option}={value}"] if joined or equal else [option, value]
+            parts[index : index + (1 if equal else 2)] = words
+            return True
+    if add_missing:
+        parts[end:end] = [option, value]
+    return add_missing
+
+
 def output_retry(
     line: tuple[str, ...],
     path: Path,
@@ -2959,16 +3112,12 @@ def output_retry(
     """Keep the parsed command, replacing only its effective output option; `stdin` says its
     reader took its input stream (`reads_stdin`), which the retry does not carry."""
     parts = list(line)
-    end = parts.index("--") if "--" in parts else len(parts)
     _RETRY.set("none")
-    for index in range(end - 1, -1, -1):
-        option, equal, _value = parts[index].partition("=")
-        if len(option) > 2 and option.startswith("--") and "--output".startswith(option):
-            parts[index : index + (1 if equal else 2)] = [f"--output={path}"]
-            entry = command_prefix() if prefix is None else prefix
-            _RETRY.set("stdin" if stdin else "runnable")
-            return [join([*entry, *parts], shell(), native=True)]
-    return None
+    if not replace_line_option(parts, "--output", str(path), joined=True):
+        return None
+    entry = command_prefix() if prefix is None else prefix
+    _RETRY.set("stdin" if stdin else "runnable")
+    return [join([*entry, *parts], shell(), native=True)]
 
 
 def _json(value: object) -> str:

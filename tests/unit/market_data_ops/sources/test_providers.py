@@ -5,12 +5,15 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from curl_cffi.requests.exceptions import DNSError
 from curl_cffi.requests.exceptions import Timeout as CurlTimeout
+from yfinance.exceptions import YFPricesMissingError, YFTzMissingError
 
 from alphalattice.foundation.market_data_ops.sources.providers import (
     RATE_LIMIT_BACKOFF_CAP_SECONDS,
     ProviderFetchError,
     YFinanceMarketDataProvider,
+    names_no_symbol,
 )
 from alphalattice.kernel.egress import EgressRefusal
 
@@ -77,6 +80,25 @@ def test_each_provider_exception_maps_to_its_failure_code(monkeypatch, raised, c
     with pytest.raises(ProviderFetchError) as caught:
         _provider_read(monkeypatch, raised)(start=date(2026, 2, 9), end=date(2026, 2, 9))
     assert (caught.value.code, caught.value.retryable) == (code, retryable)
+
+
+@pytest.mark.proves("market_data_ops.a_source_not_reached_says_nothing_of_a_symbol")
+@pytest.mark.parametrize(
+    ("raised", "none_such"),
+    [
+        (YFPricesMissingError("NOPE", ""), True),
+        (YFTzMissingError("NOPE"), True),
+        (DNSError("curl: (6) Could not resolve host"), False),
+        (TimeoutError("read"), False),
+    ],
+    ids=("no-prices", "no-such-symbol", "no-host", "timeout"),
+)
+def test_only_the_sources_own_word_says_a_symbol_is_none(monkeypatch, raised, none_such):
+    """The first two and a host that is not found have one failure code, so the code alone would
+    call a real company missing whenever the network is down."""
+    with pytest.raises(ProviderFetchError) as caught:
+        _provider_read(monkeypatch, raised)(start=date(2026, 2, 9), end=date(2026, 2, 9))
+    assert names_no_symbol(caught.value) is none_such
 
 
 @pytest.mark.proves("market_data_ops.provider_frame_actions_inside_the_window")

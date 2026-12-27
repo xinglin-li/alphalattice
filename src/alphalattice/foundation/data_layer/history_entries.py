@@ -234,6 +234,12 @@ _DONE: Final = (
 research its agent finished, a day's positions, a judged file or a book's own backtest, a factor
 study and a trained model. A goal that is held only for what was done under it counts by that
 alone."""
+_TRIED_FOR: Final = (
+    "SELECT ifnull(w.goal_id, t.trial_id), json_extract(t.context, '$.label')"
+    " FROM trial t JOIN trial_scope w ON w.trial_id = t.trial_id"
+    f" JOIN recipe r ON r.recipe_key = t.recipe_key AND r.method_id = {_METHOD}"
+    " WHERE t.trial_id = ?2 AND w.workspace_id = ?3"
+)
 _READ_ON: Final = (
     "SELECT u.name, min(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_from, NULL)),"
     " max(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_to, NULL))"
@@ -241,6 +247,14 @@ _READ_ON: Final = (
     " JOIN definition_lineage u ON u.definition_id = s.universe_id"
     " WHERE t.trial_id IN (SELECT value FROM json_each(?1))"
     " OR t.task_id IN (SELECT value FROM json_each(?2)) GROUP BY 1 ORDER BY 1"
+)
+
+
+_BEGAN_ON: Final = (
+    "SELECT u.name, s.cutoff_us FROM trial_scope w"
+    " JOIN trial t ON t.trial_id = w.trial_id JOIN selection s ON s.selection_id = t.selection_id"
+    " LEFT JOIN definition_lineage u ON u.definition_id = s.universe_id"
+    " WHERE w.goal_id = ? ORDER BY t.registered_seq LIMIT 1"
 )
 
 
@@ -414,6 +428,13 @@ def _answered(log: HostLog, asks: str, values: tuple[object, ...], holds: Holds)
         return json.loads(con.execute(asks, values).fetchone()[0])
 
 
+def tried_for(log: HostLog, workspace: str, trial: str) -> tuple[str, str | None] | None:
+    """The entry a file's try was entered for, itself where that was no goal, and the try's label;
+    None for no try of this workspace. It reads that one try."""
+    found = log.read(_TRIED_FOR, (METHOD, trial, workspace))
+    return None if not found else (str(found[0][0]), found[0][1])
+
+
 def studies(log: HostLog, goal: str) -> tuple[EntryStudy, ...]:
     """The studies a goal finished, in the order they were asked for."""
     found = log.read(_STUDIES, (goal,))
@@ -433,6 +454,20 @@ def read_on(
     first and the last day the studies read on it; a file's days are its scorecard's to say."""
     found = log.read(_READ_ON, (json.dumps(trials), json.dumps(tasks)))
     return [(str(name), first, last) for name, first, last in found]
+
+
+class BeganOn(NamedTuple):
+    """The data a goal's first try read."""
+
+    universe: str | None
+    cutoff_us: int
+    """The moment they were read at: nothing known later is in them."""
+
+
+def began_on(log: HostLog, goal: str) -> BeganOn | None:
+    """What the first try entered for a goal read; None before one was."""
+    found = log.read(_BEGAN_ON, (goal,))
+    return BeganOn(*found[0]) if found else None
 
 
 def _moved(entry: Entry) -> tuple[int, int]:
@@ -456,4 +491,14 @@ def _entry(row: Mapping[str, Any]) -> Entry:
 
 
 __all__ = ["KINDS", "Entry", "EntryKind", "EntryPage", "EntrySource", "EntryStudy", "EntryTask"]
-__all__ += ["Done", "EntryTry", "done", "entries", "kind_of", "read_on", "studies"]
+__all__ += [
+    "BeganOn",
+    "Done",
+    "EntryTry",
+    "began_on",
+    "done",
+    "entries",
+    "kind_of",
+    "read_on",
+    "studies",
+]

@@ -1,0 +1,73 @@
+{
+ "title": {
+  "en": "Record what makes a result reproducible",
+  "zh": "记录可复现研究结果所需的依据"
+ },
+ "names": {
+  "en": [
+   "reproducible research",
+   "run provenance",
+   "data version",
+   "data vintage and decision cutoff",
+   "code and configuration",
+   "random seed",
+   "artifact and snapshot identifiers",
+   "audit trail"
+  ],
+  "zh": [
+   "精确结果引用",
+   "输入版本",
+   "研究复现",
+   "数据版本和决策截点",
+   "代码和配置",
+   "随机种子",
+   "可复核记录"
+  ]
+ },
+ "claim": {
+  "en": "A result can be audited when another reader can reconstruct the inputs, procedure and outputs.",
+  "zh": "能够重建研究输入、分析流程和输出结果，才具备审计与复现的条件。",
+  "by": [
+   "sandve13",
+   "mlflow_tracking"
+  ]
+ },
+ "ignored": {
+  "en": "An output table alone leaves data vintages, software versions and choices unresolved.",
+  "zh": "仅保留结果表，无法确定所用数据版本、软件版本及分析选择。",
+  "by": [
+   "sandve13",
+   "mlflow_tracking"
+  ]
+ },
+ "instead": {
+  "en": "Record the input snapshot, cutoff, code, settings, environment, seeds that matter and result references. Use goal attach to link an exact read and goal show or task show to read back records.",
+  "zh": "记录输入快照、信息截点、代码、配置、运行环境、相关随机种子及结果引用。用 goal attach 关联确切回读，并用 goal show 或 task show 查阅记录。",
+  "by": [
+   "sandve13",
+   "mlflow_tracking"
+  ]
+ },
+ "fails": {
+  "en": "A seed alone does not recreate a run when external data, code or the execution environment changed.",
+  "zh": "外部数据、代码或运行环境发生变化时，仅保留随机种子不足以复现。",
+  "by": [
+   "sandve13",
+   "mlflow_tracking"
+  ]
+ },
+ "against": {
+  "en": "Reproduction checks the recorded calculation. Independent confirmation requires new evidence.",
+  "zh": "复现用于核验所记录的计算。独立验证须使用新的证据。",
+  "by": [
+   "sandve13",
+   "mlflow_tracking"
+  ]
+ },
+ "use": [
+  "goal attach",
+  "goal show",
+  "task show"
+ ],
+ "checked": "2026-12-26"
+}

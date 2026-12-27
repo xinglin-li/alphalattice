@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
+from alphalattice.kernel.clock import utc_now
+
 from .port import DoorRefusal
 
 if TYPE_CHECKING:
@@ -19,7 +21,8 @@ if TYPE_CHECKING:
 DECISIONS_DATABASE: Final = Path("runtime/decisions.sqlite3")
 _PLUGIN_LAPSE: Final = (
     "UPDATE decision SET answer = CASE WHEN answer = 'CONFIRMED' THEN 'LAPSED' "
-    "ELSE answer END, consumed = 1, external_key = NULL "
+    "ELSE answer END, consumed = 1, external_key = NULL, request = CASE "
+    "WHEN answer = 'CONFIRMED' THEN json_set(request, '$.lapsed_at', ?) ELSE request END "
     "WHERE kind = 'plugin_activation' AND operation = ? "
 )
 
@@ -205,7 +208,7 @@ class Decisions:
             # Keep lapsed decisions by id; a previously seen fingerprint needs a fresh answer.
             connection.execute(
                 _PLUGIN_LAPSE + "AND external_key <> ?",
-                (name, key),
+                (utc_now().isoformat(), name, key),
             )
             if not effects:
                 return True, None
@@ -231,7 +234,9 @@ class Decisions:
                     )
                 return False, Decision(UUID(row[0]), "plugin_activation", name, words)
             if row is not None:  # a narrower question or approval: asked again, for both
-                connection.execute(_PLUGIN_LAPSE + "AND external_key = ?", (name, key))
+                connection.execute(
+                    _PLUGIN_LAPSE + "AND external_key = ?", (utc_now().isoformat(), name, key)
+                )
                 effects = tuple(dict.fromkeys((*asked, *effects)))
             words = _plugin_question_words(name, fingerprint, effects)
             question = Decision(self._mint(), "plugin_activation", name, words)
@@ -248,13 +253,24 @@ class Decisions:
             )
             return False, question
 
+    def plugin_answers(self) -> dict[tuple[str, str], tuple[str | None, frozenset[str]]]:
+        """What the person has answered for each plugin's name and fingerprint that stands, and
+        for which effects: `CONFIRMED`, `DECLINED`, or None while the question waits. Nothing is
+        asked and nothing lapses, as `plugin_confirmation` does before a run."""
+        rows = self._listed(
+            "PLUGIN_LIST",
+            "SELECT json_group_array(json_array(operation, json_extract(request, '$.fingerprint'), "
+            "answer, json_extract(request, '$.effects'))) FROM decision "
+            "WHERE kind = 'plugin_activation' AND external_key IS NOT NULL",
+        )
+        return {
+            (name, fingerprint): (answer, frozenset(effects or ()))
+            for name, fingerprint, answer, effects in rows
+        }
+
     def pending_plugin_activations(self, decision_id: UUID | None = None) -> tuple[Decision, ...]:
         """Read the live activation questions, optionally at one issued decision ID."""
-        from sqlite3 import Error, connect  # lazy: only an activation decision read
-
         operation = "DECISION_ANSWER" if decision_id is not None else "PENDING_DECISIONS"
-        if not self._has_database(operation):
-            return ()
         sql = (
             "SELECT json_group_array(json_array(id, operation, json(request))) FROM ("
             "SELECT id, operation, request FROM decision WHERE kind = 'plugin_activation' "
@@ -264,30 +280,49 @@ class Decisions:
         if decision_id is not None:
             sql += " AND id = ?"
             selection = (str(decision_id),)
-        try:
-            with closing(
-                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
-            ) as connection:
-                (records,) = connection.execute(sql + " ORDER BY id)", selection).fetchone()
-                return tuple(
-                    Decision(
-                        UUID(identifier),
-                        "plugin_activation",
-                        name,
-                        _plugin_request_words(name, entry),
-                    )
-                    for identifier, name, entry in json.loads(records)
-                )
-        except (Error, OSError) as error:
-            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        return tuple(
+            Decision(
+                UUID(identifier), "plugin_activation", name, _plugin_request_words(name, entry)
+            )
+            for identifier, name, entry in self._listed(operation, sql + " ORDER BY id)", selection)
+        )
 
     def lapse_plugin_confirmation(self, name: str, fingerprint: str) -> None:
         """Retire the exact pinned decision when activation refuses a changed closure."""
         if self._has_database(name):
             with self._writing(name) as connection:
                 connection.execute(
-                    _PLUGIN_LAPSE + "AND external_key = ?", (name, _plugin_key(name, fingerprint))
+                    _PLUGIN_LAPSE + "AND external_key = ?",
+                    (utc_now().isoformat(), name, _plugin_key(name, fingerprint)),
                 )
+
+    def plugin_lapses(self) -> dict[tuple[str, str], str]:
+        """When the person's yes to each plugin name and fingerprint last lapsed, where one did
+        since the time is written down."""
+        rows = self._listed(
+            "PLUGIN_LIST",
+            "SELECT json_group_array(json_array(operation, json_extract(request, '$.fingerprint'), "
+            "at)) FROM (SELECT operation, request, json_extract(request, '$.lapsed_at') AS at "
+            "FROM decision WHERE kind = 'plugin_activation' AND at IS NOT NULL ORDER BY at)",
+        )
+        return {(name, code): at for name, code, at in rows}
+
+    def _listed(self, operation: str, sql: str, given: tuple[str, ...] = ()) -> list[list[Any]]:
+        """The rows of the one JSON array `sql` makes, by a connection that cannot write; none
+        before a workspace has kept its first decision."""
+        from sqlite3 import Error, connect  # lazy: a listing or an activation's question only
+
+        if not self._has_database(operation):
+            return []
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                (records,) = connection.execute(sql, given).fetchone()
+                rows: list[list[Any]] = json.loads(records)
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        return rows
 
     def _has_database(self, operation: str) -> bool:
         """Distinguish an absent workspace store from one whose state cannot be read."""

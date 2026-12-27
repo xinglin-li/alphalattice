@@ -39,6 +39,10 @@
     "en": "the S&P 500",
     "zh": "标普 500 指数"
   },
+  "index_to": {
+    "en": "the S&P 500 to {day}",
+    "zh": "标普 500 指数（截至 {day}）"
+  },
   "few_days": {
     "en": "The return rests on {days} sessions; over so few, luck decides most of it.",
     "zh": "收益率只覆盖 {days} 个交易日，区间这么短，结果主要取决于偶然。"
@@ -48,8 +52,8 @@
     "zh": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"
   },
   "late": {
-    "en": "The figures end on {day}, the last day all of them have.",
-    "zh": "数据截至 {day}，即各项都有行情的最后一日。"
+    "en": "The figures end on {day}, the last day all of them have; later prices stand for {further}.",
+    "zh": "数据截至 {day}，即各项都有行情的最后一日；行情更新的有：{further}。"
   },
   "todays_list": {
     "en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.",
@@ -58,6 +62,10 @@
   "replayed": {
     "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
     "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"
+  },
+  "live_under_one_year": {
+    "en": "{title} has less than a year of live performance, from {since} to {through}. Earlier results are from a backtest.",
+    "zh": "{title} 从 {since} 到 {through} 的实盘表现不足一年。更早的结果来自回测。"
   },
   "lived": {
     "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",

@@ -195,6 +195,7 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
         "resolve_data_issue": "DATA_ISSUE_CONFIRM",
         "serve_workspace": "SERVE",
         "lookup": "LOOKUP",
+        "workbench_show": "WORKBENCH_SHOW",
     }
     served = {name: operation for name, (operation, _, _) in TOOLS.items()}
     assert served == {named[op]: op for op in table["journey"]} | composed

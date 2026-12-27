@@ -1,8 +1,8 @@
 """A real use's store by its use: how a kept body gets its use, and what a reader is shown.
 
-A body of the array store carries no use of its own. Its use is read from what cites it: the kind
-of sealed document and the field that name its digest. No list of uses is kept by hand, so a new
-kind of body names itself.
+The log names what a kept array is for in one word (`data_layer.array_uses`). This reads it closer,
+from what cites the body: the kind of sealed document and the field that name its digest. No list
+of uses is kept by hand, so a new kind of body names itself.
 """
 
 from __future__ import annotations

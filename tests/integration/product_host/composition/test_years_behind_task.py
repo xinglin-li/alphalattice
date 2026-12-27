@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import waits
 from alphalattice.control.product_host.composition import years_behind_task as owner
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
@@ -331,7 +332,7 @@ def test_a_split_after_the_prices_came_sends_the_years_back_before_the_first_ver
         """The list's market: one company read before a split at first, and none ever priced."""
         began.append(known_us)
         if missing == "reference" and len(began) == 1:
-            raise owner.DataError(
+            raise DataError(
                 "The earlier SPY reference prices have not arrived yet.",
                 code="strategy_judge.reference_not_in_yet",
             )

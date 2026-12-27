@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast, get_args
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -148,6 +148,7 @@ from alphalattice.kernel.identity import blake3_digest, identity_blake3, integri
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import (
     COMMITTEE_MEMBER_AGENTS,
+    AgentRole,
     BundleRoute,
     bundle_slot,
     moment_text,
@@ -1837,6 +1838,18 @@ def bundle_agent_type(role: str) -> str:
     if role not in COMMITTEE_MEMBER_AGENTS:
         raise ValueError(f"agent_bundle.role_unknown:{role}")
     return COMMITTEE_MEMBER_AGENTS[role]
+
+
+def reader_of(role: str) -> str:
+    """The native subagent that reads a bundle prepared for this role on no committee's floor."""
+    return REVIEWERS.get(role) or f"alphalattice_{role.lower()}"
+
+
+def reads_bundles(agent: str) -> bool:
+    """Whether bundles are prepared for this native subagent, so that each work it took part in
+    names it."""
+    readers = {reader_of(role) for role in get_args(AgentRole.__value__)}
+    return agent in readers | {*COMMITTEE_MEMBER_AGENTS.values()}
 
 
 def context(floor: Floor, now: datetime) -> dict[str, Any]:

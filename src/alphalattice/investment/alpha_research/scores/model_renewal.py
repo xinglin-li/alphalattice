@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import json
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import date
@@ -59,6 +59,8 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_value,
     verify_source_checks,
 )
+from alphalattice.foundation.data_layer import history_arrays
+from alphalattice.foundation.data_layer.array_uses import LABEL, SCORE, TRAINING_SET
 from alphalattice.foundation.data_layer.arrays import (
     immutable_npz_arrays,
     iter_immutable_npz_arrays,
@@ -165,10 +167,15 @@ def verified_lifecycle_admissions() -> Iterator[None]:
         yield
 
 
-def _array_file(store: AlphaDevelopmentArtifactStore, **arrays: npt.NDArray[np.generic]) -> str:
+def _array_file(
+    store: AlphaDevelopmentArtifactStore, use: str, **arrays: npt.NDArray[np.generic]
+) -> str:
+    """Keep arrays as one lane of the lifecycle, whose layout holds several uses."""
     with span("serialize", "lifecycle_npz"):
         payload = npz_bytes(arrays)
-    return str(store._publish_packed_bytes(category="current/lifecycle-arrays", payload=payload))
+    return str(
+        store._publish_packed_bytes(category="current/lifecycle-arrays", payload=payload, use=use)
+    )
 
 
 def _arrays(store: AlphaDevelopmentArtifactStore, identity: str) -> dict[str, FloatArray]:
@@ -244,11 +251,11 @@ def copy_training_observations(
         observations.observation_hash, formula_ids=formula_ids
     )
     target._publish("frozen-observation-snapshots", snapshot, "snapshot_hash")
-    for category, identity in (
-        *(("frozen-observation-arrays", block) for block in snapshot.array_files),
-        ("lifecycle-arrays", observations.array_file_hash),
+    for category, identity, use in (
+        *(("frozen-observation-arrays", block, None) for block in snapshot.array_files),
+        ("lifecycle-arrays", observations.array_file_hash, LABEL),
     ):
-        target.import_packed(source, category=category, content_hash=identity)
+        target.import_packed(source, category=category, content_hash=identity, use=use)
     target._publish("lifecycle-training-observations", observations, "content_hash")
     return original
 
@@ -351,7 +358,7 @@ def _training_observations(
         target_method_id=target_method_id,
         target_authority_hash=target_authority_hash,
         label_available_sessions=label_available_sessions,
-        array_file_hash=_array_file(store, targets=targets, eligible=eligible),
+        array_file_hash=_array_file(store, LABEL, targets=targets, eligible=eligible),
         training_support_hash=training_support_hash,
     )
     store._publish("lifecycle-training-observations", value, "content_hash")
@@ -736,7 +743,7 @@ def prepare_alpha_refit(
     value = AlphaPreparedRefit.create(
         plan=plan,
         observations_hash=observations.content_hash,
-        array_file_hash=_array_file(store, features=features, targets=targets),
+        array_file_hash=_array_file(store, TRAINING_SET, features=features, targets=targets),
         training_binding_hash=binding,
         row_axis_hash=row_hash,
         row_count=len(targets),
@@ -1000,6 +1007,85 @@ class AlphaRefitBudget:
         self._refusals[operation] = refusals
 
 
+def sets_proved_by_their_fit(
+    store: AlphaDevelopmentArtifactStore, prepared: Iterable[AlphaPreparedRefit]
+) -> frozenset[str]:
+    """The training sets of `prepared` that were let go once their fit was sealed, by digest.
+
+    The store's own log says that a set was let go, and a fit kept in this store names the same
+    training binding, so the sealed fit stands for the set in a proof. Each is counted as one. A
+    set let go with no such fit is not among them, and its reader is told that it went.
+    """
+    gone = [item for item in prepared if history_arrays.array_let_go(item.array_file_hash)]
+    if not gone:
+        return frozenset()
+    sealed = {
+        store._read_lifecycle_json(
+            AlphaFitProvenanceReceipt, "model-fit-provenance", identity, "provenance_hash"
+        ).value.training_binding_hash
+        for identity in store.development_category_identities("model-fit-provenance")
+    }
+    taken = frozenset(i.array_file_hash for i in gone if i.training_binding_hash in sealed)
+    for _ in taken:
+        _count_a_set_by_its_fit()
+    return taken
+
+
+def _count_a_set_by_its_fit() -> None:
+    with span("verify", "training_set_by_its_fit"):  # the step's readout says how many
+        pass
+
+
+def _values_to_fit(
+    store: AlphaDevelopmentArtifactStore,
+    prepared: AlphaPreparedRefit,
+    component: HeterogeneousAlphaComponentRecipe,
+) -> dict[str, FloatArray]:
+    """The verified training values of a fit, held for it first. A set that was let go is prepared
+    again from its kept observations, and is the one its record names."""
+    if not history_arrays.hold_array(prepared.array_file_hash):
+        observations = store._load(
+            "lifecycle-training-observations",
+            prepared.observations_hash,
+            "content_hash",
+            AlphaTrainingObservations,
+        )
+        again = prepare_alpha_refit(
+            store,
+            plan=prepared.plan,
+            observations=observations,
+            component=component,
+            prices=_prices_to_prepare_again(store, observations, prepared.plan),
+        )
+        if again != prepared:
+            raise AlphaLifecycleError("alpha_research.refit_prepared_values_invalid")
+    return verified_prepared_values(store, prepared)
+
+
+def _prices_to_prepare_again(
+    store: AlphaDevelopmentArtifactStore,
+    observations: AlphaTrainingObservations,
+    plan: ResolvedAlphaRefitPlan,
+) -> AlphaRefitPrices | None:
+    """One read of the observations through their last session, kept in the Task's scope for its
+    other vintages; None outside one, where the set's own read serves."""
+    scope = lifecycle_read_memo()
+    if scope is None:
+        return None
+    key = ("refit-prices", str(store.root), observations.observation_hash, plan.ordered_feature_ids)
+    if key not in scope:
+        for held in [k for k in scope if k[0] == "refit-prices"]:
+            scope.pop(held)
+        axes = read_training_axes(store, observations.observation_hash)
+        scope[key] = read_alpha_refit_prices(
+            store,
+            observations,
+            ordered_feature_ids=plan.ordered_feature_ids,
+            through=axes.formation_sessions[-1],
+        )
+    return cast(AlphaRefitPrices, scope[key])
+
+
 def verified_prepared_values(
     store: AlphaDevelopmentArtifactStore, prepared: AlphaPreparedRefit
 ) -> dict[str, FloatArray]:
@@ -1232,11 +1318,12 @@ def fit_alpha_refit_child(
     seed: int,
     budget: AlphaRefitBudget,
 ) -> AlphaRenewedChild:
-    """One fixed-recipe child, durable reuse through the existing fit sidecar."""
+    """One fixed-recipe child, durable reuse through the existing fit sidecar. Only a fit reads
+    the training values; the set that holds the child proves them (`verify_model_set`)."""
     plan = prepared.plan
-    values = verified_prepared_values(store, prepared)
     recipe, operation = _refit_binding(prepared, component, seed)
     if not store.has_model_fit_sidecar(operation):
+        values = _values_to_fit(store, prepared, component)
         budget.charge(operation)
         _publish_refit_model(
             store,
@@ -1407,7 +1494,7 @@ def _fit_missing_models(
             if len(pending) == workers:
                 _publish_refit_model(store, pending.popleft(), calls.answer, budget)
             recipe, operation = _refit_binding(prepared, component, seed)
-            values = verified_prepared_values(store, prepared)
+            values = _values_to_fit(store, prepared, component)
             checkpoint()
             if cancelled is not None and cancelled():
                 raise ExecutionStopped(CANCELLED)
@@ -1498,8 +1585,13 @@ class AlphaModelSetPublication(_LifecycleContract):
 
 
 @spanned("verify", "model_set")
-def verify_model_set(store: AlphaDevelopmentArtifactStore, value: AlphaModelSetPublication) -> None:
+def verify_model_set(
+    store: AlphaDevelopmentArtifactStore, value: AlphaModelSetPublication
+) -> frozenset[str]:
     """Verify each model child and its prepared values against the declared lifecycle set.
+
+    A training set that was let go after its fit is proved by that fit, whose receipt names the
+    same training binding (`_verify_lifecycle_child`).
 
     Within an active verification scope, exact store/content proofs may be reused. Prepared-value
     verification is shared across children using the same preparation.
@@ -1508,12 +1600,16 @@ def verify_model_set(store: AlphaDevelopmentArtifactStore, value: AlphaModelSetP
         store: Development artifact readback owner.
         value: Sealed model-set publication whose children and preparations are checked.
 
+    Returns:
+        The training sets this proof took by their sealed fit, by digest.
+
     Raises:
         AlphaLifecycleError: Child content/receipt, component/lifecycle/feature lineage, formation
             causality or prepared values fail verification.
     """
     scope = None if full_proof() else lifecycle_read_memo()
     verified_inputs: set[str] = set()
+    by_fit: set[str] = set()
     for child in value.children:
         prepared, model = read_lifecycle_child(
             store, child, component=value.component, copy_estimator=False
@@ -1527,11 +1623,21 @@ def verify_model_set(store: AlphaDevelopmentArtifactStore, value: AlphaModelSetP
             raise AlphaLifecycleError("alpha_research.renewed_model_set_binding_invalid")
         if prepared.content_hash not in verified_inputs:
             proof = ("prepared-proof", str(store.root), prepared.content_hash)
-            if scope is None or proof not in scope:
-                _verify_prepared_values(store, prepared)
+            gone = None if scope is None else cast(bool | None, scope.get(proof))
+            if gone is None:
+                gone = isinstance(child, AlphaRenewedChild) and history_arrays.array_let_go(
+                    prepared.array_file_hash
+                )
+                if gone:
+                    _count_a_set_by_its_fit()
+                else:
+                    _verify_prepared_values(store, prepared)
                 if scope is not None:
-                    scope[proof] = True
+                    scope[proof] = gone
+            if gone:
+                by_fit.add(prepared.array_file_hash)
             verified_inputs.add(prepared.content_hash)
+    return frozenset(by_fit)
 
 
 def publish_model_set(store: AlphaCurrentArtifactStore, value: AlphaModelSetPublication) -> str:
@@ -1566,6 +1672,7 @@ def publish_lifecycle_projection(
     """
     return _array_file(
         store,
+        SCORE,
         scores=value.scores,
         live=value.live,
         metadata=np.asarray(value.model_dump_json()),
@@ -2377,7 +2484,8 @@ def admit_component_inferences(
 def _verify_lifecycle_admission(
     requests: tuple[tuple[Path, str], ...], *, store: AlphaCurrentArtifactStore
 ) -> tuple[AlphaModelLifecycleAdmission, ...]:
-    """Prove each authority's bindings, then read each shared source once."""
+    """Prove each authority's bindings, then read each shared source once. A training set let go
+    after its fit is proved by that fit (`sets_proved_by_their_fit`)."""
     authorities = tuple(
         read_lifecycle_admission(root, expected_hash=expected_hash)
         for root, expected_hash in requests
@@ -2411,11 +2519,16 @@ def _verify_lifecycle_admission(
                 raise AlphaLifecycleError("alpha_research.lifecycle_prepared_binding_invalid")
             array_hashes[prepared.array_file_hash] = None
             read_observations(prepared.observations_hash)
+    by_fit = sets_proved_by_their_fit(store, preparation_cache.values())
     frozen_hashes = tuple(dict.fromkeys(value.observation_hash for value in observations.values()))
     verify_source_checks(
         (
             store.frozen_observation_check(frozen_hashes[0], *frozen_hashes[1:]),
-            *(partial(_verify_arrays, store, identity) for identity in array_hashes),
+            *(
+                partial(_verify_arrays, store, identity)
+                for identity in array_hashes
+                if identity not in by_fit
+            ),
         )
     )
     for authority in authorities:

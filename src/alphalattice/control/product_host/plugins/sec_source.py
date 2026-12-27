@@ -1,14 +1,18 @@
-"""Dispatch held SEC observations through the Host's guarded Evidence registry."""
+"""Dispatch what the SEC sent through the Host's guarded Evidence registry."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
-from typing import TYPE_CHECKING
+from collections.abc import Collection, Mapping
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
+from alphalattice.evidence.alternative_evidence.sources.figure_points import (
+    Point,
+    returned,
+)
 from alphalattice.evidence.alternative_evidence.sources.sec_observations import (
     SEC_SOURCE_ID,
     SecObservationBatch,
@@ -51,3 +55,21 @@ def read_sec_observations(
         except ValidationError:
             outcomes.append(ValueError("alternative_evidence.source_selection_invalid"))
     return tuple(outcomes)
+
+
+def read_figure_points(
+    plugins: PluginRegistry, content: bytes, rule: Mapping[str, Any], invocation_id: UUID
+) -> list[Point]:
+    """What a company's file says of the rule's figures, read in the guarded child: the Host never
+    opens the file itself."""
+
+    def catalog(_inputs: Collection[str], _at: str | None) -> CatalogRead:
+        return CatalogRead(snapshot_id=f"{rule['name']}-{rule['version']}", input_versions={})
+
+    output, _receipt = plugins.run_evidence_source(
+        "evidence.sec_figures",
+        {"content": content.decode("utf-8"), "rule": dict(rule)},
+        catalog=catalog,
+        invocation_id=invocation_id,
+    )
+    return returned(output)

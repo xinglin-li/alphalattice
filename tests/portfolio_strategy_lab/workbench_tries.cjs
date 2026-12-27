@@ -133,6 +133,23 @@ run('workbench_tries',async()=>{
     await r.press('try-whole','try-3');assert.equal(rowsOf(opened().body,'try-held').length,12);
     const said=facts(aside);assert.deepEqual(Object.keys(said),['About this test','Trading rules','Verdict','Against earlier files','Robustness']);assert.deepEqual(said.Robustness,{'Cost sensitivity':'2\u00d7 cost +6.1% \u00b1 2.8% \u00b7 3\u00d7 cost +3.8% \u00b1 2.8%','Out of sample':'1 session Assessed from 504 sessions'});assert.deepEqual(said['Verdict'],{'At evaluation':'Passed Threshold 2.15','Current':'Passed Threshold 2.83 \u00b7 18 tests run'});assert.equal(said['About this test'].ID,'try-3');
     assert.equal(r.in('LiveTries').opened(whole(WINNERS,TRIES),'no-such-try'),null);
+    assert.ok(!rowsOf(body,'try-changed').some(row=>row[0]==='Average cash'));
+    for (const [cash, expected] of [[0.1, false], [0.5, true]]) {
+      const filled={...BOOKS,strategy:{...BOOKS.strategy,cash}};
+      const cashPage=reader('#page=portfolio-studies&card=try-3',{'/api/workbench/try?trial=try-3':filled});
+      const view=()=>cashPage.in('LiveTries').opened(whole(WINNERS,TRIES),'try-3');
+      await cashPage.open();view();await settle();
+      for (const lang of ['en','zh-CN']) {
+        cashPage.in('I18N').set(lang);
+        const label=cashPage.in('t')('workbench.page.tries_cash'), shown=view();
+        const trading=shown.aside.find(({title})=>title===cashPage.in('t')('workbench.page.tries_trades'));
+        const measure=trading.rows.find(([name])=>name===label);
+        assert.equal(shown.measures.length,5);
+        const row=rowsOf(shown.body,'try-changed').find(([name])=>name===label);
+        assert.equal(measure?.[1],expected?'50.0%':undefined);
+        assert.equal(row?.[2],expected?'50.0%':undefined);
+      }
+    }
   });
   await check('one that did not run says why in a sentence, what to say to the agent and the strongest of the same research; its error is the agent\'s to read',async()=>{
     const r=reader('#page=portfolio-studies');await r.open();const {measures,body}=r.in('LiveTries').opened(whole(WINNERS,TRIES),'try-5');

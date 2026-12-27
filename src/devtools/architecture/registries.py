@@ -26,6 +26,7 @@ from typing import Any
 
 from alphalattice.interface.local_application.message_catalog import english_message_ids
 from alphalattice.kernel.resources import cache_bound
+from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 from devtools.architecture.git_inputs import (
     CensusInputs,
     Moves,
@@ -52,6 +53,7 @@ from devtools.architecture.structural import (
 )
 
 REGISTRIES = Path("config") / "registries"
+DECLARED_TABLES = Path("src/alphalattice/foundation/data_layer/schema/tables")
 _CLASSES = frozenset({"METHOD", "EXECUTION", "LIMIT"})
 _PARAMETER_ROOTS = (
     "src/alphalattice/capabilities/",
@@ -418,9 +420,23 @@ def _format_problems(root: Path, known: dict[str, object]) -> list[str]:
 
 
 def load_data_family_registry(root: Path) -> dict[str, Any]:
-    """Read the families for this tree, including development-only writers when present."""
+    """Read the families for this tree: the registry's, one for each table a file declares, whose
+    rows go in through the store, and the development-only writers when present."""
     directory = root / REGISTRIES
     registry: dict[str, Any] = json.loads((directory / "data-families.json").read_text("utf-8"))
+    declared = root / DECLARED_TABLES
+    for file in sorted(one for one in os.listdir(declared) if one.endswith(".yaml")):
+        table = load_safe_yaml_document((declared / file).read_text("utf-8"))["schema"][0]
+        registry["families"][table["name"].replace("_", "-")] = {
+            "summary": table["dataGranularityDescription"],
+            "class": "external-observation",
+            "tier": 4,
+            "home": f"catalog world.{table['name']}",
+            "location": "data-root",
+            "bytes": None,
+            "writers": [],
+            "readers": ["data_layer.sql_read"],
+        }
     try:
         private = json.loads((directory / "data-families-development.json").read_text("utf-8"))
     except FileNotFoundError:

@@ -33,6 +33,7 @@ from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
 from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.telemetry import resolved_input
 
 CATEGORY = "research-feature-plans"
 
@@ -66,6 +67,7 @@ class ResearchFeatureDefinitions:
         )
         if value.plan_hash != plan_hash:
             raise ValueError("feature_research.plan_reference_mismatch")
+        resolved_input("feature_plan_hash", plan_hash, value.plan_hash)
         return value
 
     def _base(

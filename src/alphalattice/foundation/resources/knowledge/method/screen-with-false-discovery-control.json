@@ -1,0 +1,66 @@
+{
+ "title": {
+  "en": "Screen a family with false discovery rate control",
+  "zh": "按错误发现率筛选一组假设"
+ },
+ "names": {
+  "en": [
+   "Benjamini–Hochberg",
+   "BH procedure",
+   "FDR",
+   "BH and BY procedures",
+   "expected false discoveries",
+   "dependent factor tests"
+  ],
+  "zh": [
+   "BH 校正",
+   "错误发现率",
+   "多因子筛选",
+   "BH 与 BY 程序",
+   "错误发现比例",
+   "相关因子检验"
+  ]
+ },
+ "claim": {
+  "en": "Use false discovery rate control when the screening objective is a bound on the expected share of false rejections among discoveries.",
+  "zh": "当筛选目标是限制入选结果中错误发现比例的期望值时，应控制错误发现率。",
+  "by": [
+   "benjamini95",
+   "benjamini01"
+  ]
+ },
+ "ignored": {
+  "en": "That target neither bounds every realized list nor gives the probability that any one finding is false.",
+  "zh": "该目标不能保证每批入选结果的错误比例都低于门槛，也不能解释为某项发现为假的概率。",
+  "by": [
+   "benjamini95",
+   "benjamini01"
+  ]
+ },
+ "instead": {
+  "en": "Set the family and target in advance. Use Benjamini–Hochberg under independence or supported positive dependence; Benjamini–Yekutieli covers arbitrary dependence with valid p-values. No command applies it to an arbitrary research family.",
+  "zh": "事先确定检验族及目标水平。独立或满足相应正依赖条件时可用 Benjamini–Hochberg。p 值有效时，Benjamini–Yekutieli 可用于任意依赖结构。系统没有可对任意研究检验族执行此类筛选的命令。",
+  "by": [
+   "benjamini95",
+   "benjamini01"
+  ]
+ },
+ "fails": {
+  "en": "An omitted variant or an invalid p-value can defeat the stated control.",
+  "zh": "遗漏曾参与筛选的变体，或纳入无效的 p 值，都可能使错误率控制失效。",
+  "by": [
+   "benjamini95",
+   "benjamini01"
+  ]
+ },
+ "against": {
+  "en": "Treat retained candidates as leads for confirmation with independent evidence.",
+  "zh": "入选结果应视为待独立验证的候选发现。",
+  "by": [
+   "benjamini95",
+   "benjamini01"
+  ]
+ },
+ "use": [],
+ "checked": "2026-12-26"
+}

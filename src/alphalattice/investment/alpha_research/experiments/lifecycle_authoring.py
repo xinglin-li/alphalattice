@@ -17,6 +17,8 @@ from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel im
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
+from alphalattice.foundation.data_layer import history_arrays
+from alphalattice.foundation.data_layer.array_uses import LABEL, SCORE, TRAINING_SET
 from alphalattice.investment.alpha_research.evaluation.metrics import RankReading
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactStore,
@@ -56,6 +58,7 @@ from alphalattice.investment.alpha_research.scores.product_replay import (
     finish_heterogeneous_projection,
     prepare_heterogeneous_projection,
 )
+from alphalattice.kernel.identity import blake3_from_filename
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     DeskExecutionResult,
@@ -414,10 +417,15 @@ class AlphaLifecycleExperiment:
             if item is not None:
                 if item.plan != plan or item.observations_hash != period_source.content_hash:
                     raise AuthoringError("alpha_research.lifecycle_prepared_input_changed")
-                verified_prepared_values(self.store, item)
-                store.import_packed(
-                    self.store, category="lifecycle-arrays", content_hash=item.array_file_hash
-                )
+                # A set that was let go is made again in this study's store by the fit needing it.
+                if history_arrays.hold_array(item.array_file_hash):
+                    verified_prepared_values(self.store, item)
+                    store.import_packed(
+                        self.store,
+                        category="lifecycle-arrays",
+                        content_hash=item.array_file_hash,
+                        use=TRAINING_SET,
+                    )
                 store._publish("lifecycle-prepared-refits", item, "content_hash")
             else:
                 item = prepare_alpha_refit(
@@ -577,6 +585,36 @@ class AlphaLifecycleExperiment:
         )
 
 
+def lifecycle_array_uses(workspace: Path) -> tuple[dict[str, str], bool]:
+    """What the arrays that the workspace's lifecycle records cite are kept for, by digest, and
+    whether each such record could be read; a folder that cannot be listed is refused by its error.
+    A record is proved by its identity, and one reached through a link is no record of this
+    workspace."""
+    kinds: tuple[tuple[str, type[Any], str], ...] = (
+        ("lifecycle-prepared-refits", AlphaPreparedRefit, TRAINING_SET),
+        ("lifecycle-training-observations", AlphaTrainingObservations, LABEL),
+        (CATEGORY, AlphaLifecycleResearchReceipt, SCORE),
+    )
+    uses: dict[str, str] = {}
+    whole = True
+    for root in AlphaDevelopmentArtifactStore._workspace_alpha_roots(workspace.resolve()):
+        store = AlphaDevelopmentArtifactStore(root.parent)
+        for category, model, use in kinds:
+            folder = store.development_category_dir(category)
+            for path in sorted(folder.iterdir()) if folder.is_dir() else ():
+                identity = blake3_from_filename(path.stem)
+                if identity is None or path.resolve() != root / "current" / category / path.name:
+                    continue
+                try:
+                    value = store._load(category, identity, "content_hash", model)
+                except (OSError, ValueError):
+                    whole = False
+                    continue
+                cited = value.projection_files if use == SCORE else (value.array_file_hash,)
+                uses.update(dict.fromkeys(cited, use))
+    return uses, whole
+
+
 def read_lifecycle_research_receipt(
     *,
     program: SealedResearchProgram,
@@ -626,13 +664,15 @@ def verify_lifecycle_research(
     program: SealedResearchProgram,
     evidence: ResearchExecutionEvidence,
     output_workspace: Path,
-) -> str:
-    """Verify every numerical child; answer the Program's scheme (`CURRENT` or `EARLIER`)."""
+) -> tuple[str, int]:
+    """Verify every numerical child; answer the Program's scheme (`CURRENT` or `EARLIER`), and how
+    many training sets, let go since, were proved by the fit sealed on them."""
 
     receipt = read_lifecycle_research_receipt(
         program=program, evidence=evidence, output_workspace=output_workspace
     )
     store = AlphaDevelopmentArtifactStore(output_workspace / "alpha-lifecycle")
+    by_fit: set[str] = set()
     proved: set[str] = set()  # one set serves every formation of the same live vintages
     for day, identity, projection_hash, array_hash in zip(
         receipt.formation_sessions,
@@ -657,6 +697,6 @@ def verify_lifecycle_research(
         ):
             raise AuthoringError("alpha_research.lifecycle_model_set_binding_invalid")
         if identity not in proved:
-            verify_model_set(store, value)
+            by_fit.update(verify_model_set(store, value))
             proved.add(identity)
-    return str(lifecycle_program_scheme(program, receipt))
+    return str(lifecycle_program_scheme(program, receipt)), len(by_fit)

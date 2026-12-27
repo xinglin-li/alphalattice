@@ -77,6 +77,7 @@ from alphalattice.oversight.chief_risk_officer.runtime.portfolio_review_task imp
 )
 from alphalattice.protocols.actor_execution.answers import AgentAnswerRecord, answer_slot
 from alphalattice.protocols.actor_execution.bundles import bundle_slot
+from tests._support.history_fixtures import instructed
 from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.planted_corpus import _NOW, _CitingActor
 from tests.alternative_evidence_desk.review_dossiers import controlled_answer
@@ -660,6 +661,7 @@ def test_external_dossier_submission_is_bound_and_recovers_each_own_answer(
     ]
     assert main([*workspace, *prepare], serve=lambda _: 99) == 0
     bundle = json.loads(capsys.readouterr().out)["data"]
+    assert "alphalattice_cro" in instructed("bundle", bundle["bundle_reference"])  # of no Task
     read = [item["name"] for item in bundle["files"]]
     Path(bundle["answer_file"]).write_text(
         json.dumps({**submission, "read": read}), encoding="utf-8"
@@ -1353,6 +1355,12 @@ def test_the_real_composition_starts_and_refuses_without_a_provider_credential(
             published_at=request.evidence_as_of,
         )
         assert dispatches == [session.plugins]
+        # An idle Host gives the package's runtime back, and the next review opens its own.
+        operations, before = session.operations, session.operations.review
+        assert session.trim_idle(memory_pressure=True) and session.review_authority is None
+        assert operations.review not in (None, before)
+        opened = session.review_authority
+        assert opened is not None and opened.evidence_runtime is not admitted.evidence_runtime
     finally:
         session.stop()
 
@@ -2015,6 +2023,8 @@ def test_no_analyst_is_credited_with_another_bundles_answer(
         )
         assert bundle["status"] == "AGENT_BUNDLE_READY", bundle
         assert bundle["bundle_reference"] == bundle_slot(str(directory)), bundle
+    for directory in directories.values():
+        assert "alphalattice_evidence_analyst" in instructed("bundle", bundle_slot(str(directory)))
     active = service.session.dispatcher
     later = dispatcher.monotonic() + 901
     with monkeypatch.context() as clock:

@@ -1,0 +1,141 @@
+{
+ "id": "annualized-volatility",
+ "version": 1,
+ "name": {
+  "en": "Annualized volatility",
+  "zh": "年化波动率"
+ },
+ "question": {
+  "en": "How much does it swing?",
+  "zh": "波动有多大？"
+ },
+ "asks": {
+  "en": [
+   "volatility",
+   "standard deviation",
+   "how much it swings"
+  ],
+  "zh": [
+   "波动率",
+   "标准差",
+   "波动有多大"
+  ]
+ },
+ "gives": {
+  "en": "How far daily returns spread, as a yearly rate.",
+  "zh": "日收益的离散程度（年化）。"
+ },
+ "how": {
+  "en": "The sample deviation of the daily returns, times the root of the sessions in a year: of the last {year} sessions, or of the whole span of a strategy's test. An error, where one is given, grows with the fourth moment of the returns, so a share with large days gets a wider one.",
+  "zh": "取日收益的样本标准差，乘以全年交易日数的平方根；区间为最近 {year} 个交易日，策略检验则取整个检验区间。给出标准误时，按收益的四阶矩计算，极端行情越多，误差越大。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Volatility a year",
+    "zh": "年化波动率"
+   },
+   "tex": "\\sigma = \\sqrt{N}\\, s",
+   "where": {
+    "en": "s is the sample deviation of the daily returns and N the sessions in a year.",
+    "zh": "s 为日收益的样本标准差，N 为全年交易日数。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Its standard error",
+    "zh": "标准误"
+   },
+   "tex": "\\mathrm{se}(\\sigma) = \\frac{\\sigma}{2} \\sqrt{\\frac{\\kappa - 1}{n}}",
+   "where": {
+    "en": "κ is the fourth moment of the returns over the square of their variance, and n the number of returns.",
+    "zh": "κ 为日收益的峰度（正态分布时为三），n 为收益个数。"
+   }
+  }
+ ],
+ "numbers": {
+  "year": "alphalattice.tools.look.work:YEAR"
+ },
+ "ours": {
+  "en": "A textbook figure and its large-sample error; no paper is claimed.",
+  "zh": "教科书指标及其大样本标准误，不引用论文。"
+ },
+ "library": [
+  "scipy.stats.kurtosis"
+ ],
+ "why": {
+  "en": "One figure that everybody reads the same way.",
+  "zh": "业内通用，含义一致。"
+ },
+ "aside": {
+  "en": "The normal curve's error, which is too small for shares.",
+  "zh": "正态分布下的标准误：对股票而言偏小。"
+ },
+ "assumes": {
+  "en": "The year read is like the one to come.",
+  "zh": "所统计的一年能代表未来。"
+ },
+ "fails": {
+  "when": {
+   "en": "After a calm year; and where returns have fat tails, the error told is about 8% too small.",
+   "zh": "平稳的一年之后；此外，收益厚尾时，所给标准误约偏小 8%。"
+  },
+  "seen": {
+   "en": "The last month stands high among its earlier months.",
+   "zh": "近月波动处于历史较高分位。"
+  },
+  "then": {
+   "en": "Read the usual volatility beside it.",
+   "zh": "同时参考近月波动的历史分位。"
+  }
+ },
+ "needs": {
+  "en": "{year} sessions in a row for the figure of the last year.",
+  "zh": "计算近一年数值需连续 {year} 个交易日。"
+ },
+ "example": {
+  "given": {
+   "en": "Five daily returns: 1%, -2%, 1.5%, -0.5% and 0.8%.",
+   "zh": "五个日收益：1%、-2%、1.5%、-0.5%、0.8%。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "daily = np.array([1, -2, 1.5, -0.5, 0.8]) / 100",
+   "year = 252",
+   "print(f\"{daily.std(ddof=1):.2%}\")",
+   "print(f\"{daily.std(ddof=1) * np.sqrt(year):.1%}\")"
+  ],
+  "numbers": [
+   "year"
+  ],
+  "prints": [
+   "1.42%",
+   "22.5%"
+  ],
+  "means": {
+   "en": "They spread by 1.42% a day, which is 22.5% a year. Five days are far too few to act on.",
+   "zh": "日波动率为 1.42%，年化为 22.5%。五个交易日远不足以据此决策。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The scatter of 20,000 made-up years: 0.99 of it for normal returns, 0.92 with fat tails.",
+    "zh": "以 20,000 组模拟年度数据核对：正态收益下为真实离散度的 0.99，厚尾下为 0.92。"
+   },
+   "test": "tests/unit/knowledge/test_methods.py::test_the_error_of_a_volatility_is_the_scatter_of_made_up_years"
+  },
+  {
+   "against": {
+    "en": "A price that never moved.",
+    "zh": "价格不变的情形。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_price_that_never_moved_has_a_swing_of_nothing_and_no_error"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.portfolio_backtesting.metrics:annualized_volatility",
+  "alphalattice.tools.look.work:swings_error"
+ ]
+}

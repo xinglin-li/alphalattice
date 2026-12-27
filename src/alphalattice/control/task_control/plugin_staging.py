@@ -174,7 +174,7 @@ class PluginStaging:
         run = f"staging/plugin-runs/{invocation_id}"
         arrow = spec.execution_mode is ExecutionMode.TRUSTED_POOL
         answer = ARROW_OUTPUT if arrow else OUTPUT
-        with _staging_folder(self._workspace, run) as folder, ExitStack() as running:
+        with staging_folder(self._workspace, run) as folder, ExitStack() as running:
 
             @contextmanager
             def publication() -> Iterator[None]:
@@ -246,7 +246,7 @@ def read_guarded_output(
     _check_read(spec, invocation, catalog)
     check_plugin_input(invocation, spec)
     run = f"staging/plugin-runs/{invocation_id}"
-    with _staging_folder(workspace, run) as folder:
+    with staging_folder(workspace, run) as folder:
         context = ExecutionContext(
             invocation_id=invocation_id,
             catalog_snapshot_id=invocation.catalog_snapshot_id,
@@ -301,7 +301,7 @@ def _check_current(
 
 
 @contextmanager
-def _staging_folder(workspace: Path, run: str) -> Iterator[Path]:
+def staging_folder(workspace: Path, run: str) -> Iterator[Path]:
     """The invocation's own staging folder, created by it alone: one already there is another
     run's, refused by name and left as it is, so every label in the folder is this run's."""
     try:

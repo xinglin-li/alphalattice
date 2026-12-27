@@ -30,6 +30,7 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.workspace_runtime import content_store, reader_threads, verified_facts
 from alphalattice.foundation.data_layer import (
+    array_uses,
     asking,
     create_data_root,
     governance,
@@ -49,7 +50,6 @@ from alphalattice.foundation.data_layer.panel_storage import (
 )
 from alphalattice.foundation.data_layer.store import (
     RESULTS_KEYS,
-    WORLD_KEYS,
     Derivation,
     StorePort,
     as_columns,
@@ -59,6 +59,7 @@ from alphalattice.foundation.data_layer.store import (
     stage,
 )
 from alphalattice.foundation.data_layer.telemetry import decode
+from alphalattice.foundation.data_layer.world_tables import WORLD
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import file_facts
 from alphalattice.protocols.plugin_contract import CatalogRead
@@ -298,13 +299,14 @@ matches = reading.catalog_matches
 
 def hold_after_attach(connection, *, name):
     connection.execute("BEGIN").complete()
-    matches(connection, name=name)
+    held = matches(connection, name=name)
     count = f"SELECT count(*) FROM {name}.telemetry.event"
     assert connection.execute(count).fetchall() == [(0,)]
     reading._send(answers, "holding the catalog snapshot")
     assert requests.read(1) == b"r"
     assert connection.execute(count).fetchall() == [(0,)]
     connection.execute("ROLLBACK").complete()
+    return held
 
 reading.catalog_matches = hold_after_attach
 reading.serve(Path(sys.argv[1]), requests, answers)
@@ -554,7 +556,7 @@ if batch.get("array"):
         log.flush = lambda: os._exit(9)
     else:  # the profile committed, the body staged
         arrays.os.replace = lambda *a: os._exit(9)
-    arrays.keep(root, log, {"value": np.array(batch["rows"])}, workspace=None)
+    arrays.keep(root, log, {"value": np.array(batch["rows"])}, use="score", workspace=None)
 elif batch.get("owner"):
     from datetime import date, datetime
     from alphalattice.foundation.data_layer import history
@@ -717,7 +719,7 @@ def test_a_kill_at_each_point_of_the_write_order_recovers_at_start(
     if batch == "results set" and point == "commit":
         orphans = [path.relative_to(root).as_posix() for path in (root / "data").rglob("*.parquet")]
         assert orphans  # the first table wrote files before the second insert was stopped
-    schema = "world" if table in WORLD_KEYS else "results"
+    schema = "world" if table in WORLD else "results"
     with HostLog.open(root) as log:
         port = open_store_fixture(root, log)
         tables = tuple(given) if batch == "results set" else (table,)
@@ -976,8 +978,9 @@ _OPEN_HELPERS = {
     "configure_read_cache": None,
     "open_writer_catalog": None,
     "catalog_matches": None,
-    "world_table_ids": (),
+    "registered": {},
     "view_statements": ("CREATE VIEW open_test_view AS SELECT 1",),
+    "views": (),
     "start": {},
     "schema_text": "CREATE SCHEMA open_test_schema",
 }
@@ -1363,9 +1366,7 @@ def _block_receipts(root, log) -> tuple[list[dict], dict[str, list[list[str]]]]:
         received.append(event | {"attrs": json.loads(event["attrs"])})
     world = {}
     for table in ("session", "raw_bar", "provider_symbol", "superseded", "rewritten"):
-        order = (
-            f"ORDER BY {', '.join(WORLD_KEYS[table])}, known_asof" if table in WORLD_KEYS else ""
-        )
+        order = f"ORDER BY {', '.join(WORLD[table].key)}, known_asof" if table in WORLD else ""
         query = f"SELECT * EXCLUDE (version_id), version_id FROM lake.world.{table} {order}"
         world[table] = [
             [str(value) for value in row] for row in port.lake.execute(query).fetchall()
@@ -2414,7 +2415,7 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
     """Every catalog table is admitted, moving its own version alone; a legacy row is known its
     rule's lag after its market's first close on or after its valid date; a batch moving a
     listing's market or naming an unregistered scheme is refused; typed columns read back whole."""
-    assert WORLD_KEYS["session"] == ("market_id", "session_date")
+    assert WORLD["session"].key == ("market_id", "session_date")
     bar = {"listing_id": LISTING, "session_date": "2024-01-05", "adjusted_close": 0.5}
     bar |= WRITTEN
     action = {"listing_id": LISTING, "effective_date": "2024-01-06", "kind": "split"}
@@ -2641,7 +2642,8 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
     assert unversioned == ["data_layer.input_unversioned"] * 3
     schemas = dict(tables)
     kept = ("superseded", "rewritten")  # the versions' own records, keyed by no fact
-    assert sorted(WORLD_KEYS) == [table for table in schemas["world"] if table not in kept]
+    shipped = sorted(name for name, table in WORLD.items() if table.declared is None)
+    assert shipped == [table for table in schemas["world"] if table not in kept]
     # The surface and Panel result tables are installed by their first admission.
     made_later = set(SURFACE_TABLES) | {"panel_body", "panel_part"}
     assert set(RESULTS_KEYS) - made_later <= set(schemas["results"])
@@ -3148,15 +3150,35 @@ def _produced(log: HostLog, artifact: str, storage: str) -> None:
     log.record("artifact.produced", ("artifact", artifact), attrs, body=body)
 
 
-def _holds(log: HostLog, holder: str) -> None:
+def _holds(log: HostLog, holder: str, monkeypatch) -> None:
     """Give artifact `a` the holder a case names, by its root's own events."""
     log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
-    if holder in ("workspace", "deleted workspace"):
+    if holder in ("workspace", "deleted workspace") or holder.startswith("ended work"):
         log.record("artifact.held", ("artifact", "a"), {}, workspace="w1")
     if holder in ("pin", "unpinned"):
         log.record("artifact.pinned", ("artifact", "a"), {"pin_id": "p1"})
     if holder == "unpinned":
         log.record("artifact.unpinned", ("artifact", "a"), {"pin_id": "p1"})
+    if holder.startswith("ended work"):
+        uses = ("training-set", *(["label"] if holder.endswith("another use") else []))
+        for use in uses:
+            array_uses.name_use(log, "a", use, "w1")
+        for ended in (2 - len(uses), 0):  # written once
+            assert array_uses.release(log, "w1", "training-set", {"blake3:a"}, "fit") == ended
+    if holder == "ended work of one of two":
+        log.record("workspace.created", ("workspace", "w2"), {"name": "w2"})
+        log.record("artifact.held", ("artifact", "a"), {}, workspace="w2")
+    if holder == "ended work, then its pin":  # eight days after the work ended
+        log.record("artifact.pinned", ("artifact", "a"), {"pin_id": "p1"})
+        ended_at = host.wall_time_ns
+        monkeypatch.setattr(host, "wall_time_ns", lambda: ended_at() + 8 * 86_400 * 10**9)
+        log.record("artifact.unpinned", ("artifact", "a"), {"pin_id": "p1"})
+    if holder == "ended work asked for again":
+        log.record("artifact.held", ("artifact", "a"), {}, workspace="w1")
+    if holder == "ended work, a deletion withdrawn":
+        for status in ("missing", "deleted"):  # no person confirmed it
+            governance.record_workspace_status(log, "w1", status)
+        governance.withdraw_deletions(log)
     if holder == "deleted workspace":
         governance.record_workspace_status(log, "w1", "deleted", plan_hash="confirmed")
 
@@ -3171,6 +3193,23 @@ def _holds(log: HostLog, holder: str) -> None:
         pytest.param("none", timedelta(days=7), "30", True, id="held by the configured window"),
         pytest.param("none", timedelta(0), None, False, id="collected when none holds it"),
         pytest.param("unpinned", timedelta(0), None, False, id="collected once unpinned"),
+        pytest.param("ended work, then its pin", timedelta(days=7), None, True, id="from the pin"),
+        pytest.param("deleted workspace", timedelta(days=7), None, False, id="at once by delete"),
+        pytest.param("ended work", timedelta(0), None, False, id="collected once its work ended"),
+        pytest.param("ended work", timedelta(days=7), None, True, id="held seven days from there"),
+        pytest.param("ended work beside another use", timedelta(0), None, True, id="held for it"),
+        pytest.param("ended work of one of two", timedelta(0), None, True, id="held by the other"),
+        pytest.param("ended work asked for again", timedelta(0), None, True, id="held again"),
+        pytest.param(
+            "ended work, a deletion withdrawn", timedelta(0), None, False, id="not taken back"
+        ),
+        pytest.param(
+            "ended work, a clock set back",
+            timedelta(days=7),
+            None,
+            True,
+            id="held as the clock is set back",
+        ),
         pytest.param(
             "deleted workspace", timedelta(0), None, False, id="collected once unheld by delete"
         ),
@@ -3185,7 +3224,12 @@ def test_the_collector_takes_a_body_only_when_no_reference_pin_or_window_holds_i
     monkeypatch.setattr(governance, "UNHELD", unheld)
     with HostLog.open(root) as log:
         _produced(log, "a", "blob")
-        _holds(log, holder)
+        if holder.startswith(("ended work", "deleted")):  # a month after it was made
+            now = host.wall_time_ns
+            monkeypatch.setattr(host, "wall_time_ns", lambda: now() + 30 * 86_400 * 10**9)
+        _holds(log, holder, monkeypatch)
+        if holder == "ended work, a clock set back":  # before the body was made
+            monkeypatch.setattr(host, "wall_time_ns", lambda: now() - 30 * 86_400 * 10**9)
         (root / "blobs" / "a").write_bytes(b"model")
         port = open_store_fixture(root, log)
         if retention_days is not None:

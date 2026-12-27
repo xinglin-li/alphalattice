@@ -1,0 +1,105 @@
+{
+ "id": "daily-correlation",
+ "version": 1,
+ "name": {
+  "en": "Correlation of daily returns",
+  "zh": "日收益相关系数"
+ },
+ "question": {
+  "en": "How alike do two things move?",
+  "zh": "两者的走势有多一致？"
+ },
+ "asks": {
+  "en": [
+   "Pearson correlation",
+   "how alike",
+   "moves with"
+  ],
+  "zh": [
+   "相关系数",
+   "走势是否一致",
+   "皮尔逊"
+  ]
+ },
+ "gives": {
+  "en": "How alike the days of two things are, from -1 to 1.",
+  "zh": "两者每日涨跌的一致程度，取值 -1 至 1。"
+ },
+ "how": {
+  "en": "Pearson's correlation of the two daily returns over the sessions both have.",
+  "zh": "以共同交易日的日收益计算皮尔逊相关系数。"
+ },
+ "numbers": {
+  "least": "alphalattice.protocols.plugin_contract.readers:LEAST"
+ },
+ "ours": {
+  "en": "A standard statistic; no paper is claimed.",
+  "zh": "通用统计量，不引用论文。"
+ },
+ "library": [
+  "numpy.corrcoef"
+ ],
+ "why": {
+  "en": "It does not depend on how far either moves.",
+  "zh": "不受各自波动幅度影响。"
+ },
+ "aside": {
+  "en": "A slope, which says how far and not how alike.",
+  "zh": "回归斜率：反映幅度，不反映一致程度。"
+ },
+ "assumes": {
+  "en": "One straight line fits the days.",
+  "zh": "两者关系近似线性。"
+ },
+ "fails": {
+  "when": {
+   "en": "One wild day.",
+   "zh": "个别极端交易日。"
+  },
+  "seen": {
+   "en": "It changes when that day is left out.",
+   "zh": "剔除该日后数值明显变化。"
+  },
+  "then": {
+   "en": "Ask over a longer span.",
+   "zh": "拉长区间重新计算。"
+  }
+ },
+ "needs": {
+  "en": "{least} sessions they share.",
+  "zh": "共同交易日至少 {least} 个。"
+ },
+ "example": {
+  "given": {
+   "en": "Two shares over five days, the second moving half as far as the first and a little beside it.",
+   "zh": "两只股票五个交易日的收益，后者幅度约为前者的一半，略有偏离。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])",
+   "second = first / 2 + np.array([0.2, 0.1, -0.2, 0.1, -0.2])",
+   "print(f\"{np.corrcoef(first, second)[0, 1]:.2f}\")"
+  ],
+  "prints": [
+   "0.97"
+  ],
+  "means": {
+   "en": "The correlation is 0.97: it says that they move alike, and not that one moves half as far.",
+   "zh": "相关系数为 0.97：说明走势一致，但不反映后者幅度只有一半。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "NumPy's own function does the work.",
+    "zh": "由 NumPy 函数直接计算。"
+   },
+   "test": "tests/unit/tools/relate/test_work.py::test_a_share_is_set_on_the_market_then_on_its_sector_without_itself"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.relate.work:_related",
+  "alphalattice.tools.book_risk.work:_ties"
+ ]
+}

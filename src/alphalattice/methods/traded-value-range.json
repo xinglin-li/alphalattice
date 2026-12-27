@@ -1,0 +1,82 @@
+{
+ "id": "traded-value-range",
+ "version": 1,
+ "name": {
+  "en": "Range of the money traded",
+  "zh": "成交额区间预测"
+ },
+ "question": {
+  "en": "How much money may be traded in it tomorrow?",
+  "zh": "明天可能成交多少？"
+ },
+ "asks": {
+  "en": [
+   "volume forecast",
+   "liquidity tomorrow"
+  ],
+  "zh": [
+   "成交额预测",
+   "明天成交量"
+  ]
+ },
+ "gives": {
+  "en": "How much money will likely be traded in it a day.",
+  "zh": "未来每日成交额的可能区间。"
+ },
+ "how": {
+  "en": "A fading mean of the log of each day's money, with the volatility's own decay of {decay}; the {low:.0%}, middle and {high:.0%} of how far the last {tail} spans came from that mean set the three figures.",
+  "zh": "对每日成交额的对数做指数加权平均，衰减系数 {decay}；以最近 {tail} 个区间的实际值与该均值之差的 {low:.0%}、中位与 {high:.0%} 分位数确定三个数值。"
+ },
+ "numbers": {
+  "decay": "alphalattice.investment.risk_research.contracts:DEFAULT_EWMA_DECAY",
+  "tail": "alphalattice.tools.foretell.work:TAIL",
+  "low": "alphalattice.tools.foretell.work:ENDS.0",
+  "high": "alphalattice.tools.foretell.work:ENDS.1"
+ },
+ "ours": {
+  "en": "The same way as the range of a return, on the log of the money.",
+  "zh": "与收益区间方法相同，应用于成交额的对数。"
+ },
+ "why": {
+  "en": "Money traded is lopsided, and its log is not.",
+  "zh": "成交额分布偏斜，取对数后较为对称。"
+ },
+ "aside": {
+  "en": "A mean of the last month, which gives no range.",
+  "zh": "近月均值：无法给出区间。"
+ },
+ "assumes": {
+  "en": "Its days are alike but for their level.",
+  "zh": "各日成交额除水平外分布相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "A report, an index change or a holiday.",
+   "zh": "财报、指数调整或节假日前后。"
+  },
+  "seen": {
+   "en": "The day lies far outside.",
+   "zh": "当日成交额远超区间。"
+  },
+  "then": {
+   "en": "Read the calendar beside it.",
+   "zh": "同时查看日历。"
+  }
+ },
+ "needs": {
+  "en": "As the range of a day.",
+  "zh": "同单日区间。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Not yet held against what came.",
+    "zh": "尚未与实际结果核对。"
+   },
+   "test": null
+  }
+ ],
+ "code": [
+  "alphalattice.tools.foretell.work:_traded"
+ ]
+}

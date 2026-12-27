@@ -1,0 +1,73 @@
+{
+ "title": {
+  "en": "Score forecast intervals for calibration and width",
+  "zh": "评价预测区间的覆盖率与宽度"
+ },
+ "names": {
+  "en": [
+   "prediction interval",
+   "coverage calibration",
+   "interval score",
+   "out-of-sample ranges",
+   "conditional coverage",
+   "clustered misses",
+   "sharpness and calibration"
+  ],
+  "zh": [
+   "区间覆盖率",
+   "校准",
+   "区间评分",
+   "预测区间宽度",
+   "条件覆盖率",
+   "连续漏覆",
+   "区间校准"
+  ]
+ },
+ "claim": {
+  "en": "Judge a prediction interval on comparable out-of-sample forecasts at the same horizon and nominal coverage.",
+  "zh": "评估预测区间时，使用相同预测期限和标称覆盖率下可比的样本外预测。",
+  "by": [
+   "christoffersen98",
+   "gneiting07"
+  ]
+ },
+ "ignored": {
+  "en": "Overall coverage can hide clusters of misses. Very wide bands can cover often and convey little.",
+  "zh": "总体覆盖率可能掩盖连续漏覆。区间过宽时，即使覆盖率较高，预测信息也可能有限。",
+  "by": [
+   "christoffersen98",
+   "gneiting07"
+  ]
+ },
+ "instead": {
+  "en": "Compare coverage, miss clustering and a prespecified interval score that penalizes width and misses. analyze foretell reports historical and logged coverage. No product command computes the combined score.",
+  "zh": "比较覆盖率、漏覆的聚集性，以及预先选定的区间评分。评分应同时计入区间宽度和漏覆损失。analyze foretell 可查看历史覆盖率和已登记预测的覆盖率。系统没有计算综合评分的命令。",
+  "by": [
+   "christoffersen98",
+   "gneiting07"
+  ],
+  "see": [
+   "model/forecasting-volatility"
+  ]
+ },
+ "fails": {
+  "en": "Compare interval scores on the same dates and at the same nominal coverage; few tail events limit any calibration claim.",
+  "zh": "区间评分须在相同日期及相同标称覆盖率下比较。尾部事件过少时，无法据此充分判断校准质量。",
+  "by": [
+   "christoffersen98",
+   "gneiting07"
+  ]
+ },
+ "against": {
+  "en": "An interval describes the uncertainty of an outcome. Its calibration is separate from directional accuracy.",
+  "zh": "区间用于表述结果的不确定性，其校准质量与方向预测的准确率是两个问题。",
+  "by": [
+   "christoffersen98",
+   "gneiting07"
+  ]
+ },
+ "use": [
+  "analyze foretell"
+ ],
+ "checked": "2026-12-26"
+}

@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from alphalattice.capabilities.knowledge import library_guides
 from alphalattice.capabilities.knowledge.known import entry_told, known_entries, known_sources
+from alphalattice.capabilities.knowledge.methods import methods
 from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
 from alphalattice.interface.local_application import lookup
 from alphalattice.interface.local_application.cli import needs
 from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.tool_shelf import method_uses
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/lookup.py"
 EXPIRED = ("refusal", "research_experiment.preview_expired")
@@ -20,6 +24,7 @@ COMMANDS, CLAUSES = lookup.commands(needs), lookup.requests()["families"]
 WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
+METHODS, USED = methods(), method_uses()
 
 
 class _Ranked:
@@ -167,6 +172,93 @@ def test_an_entry_is_opened_by_its_name_and_advises_commands_that_exist() -> Non
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "VaR",
+        "\u5728\u9669\u4ef7\u503c\uff1f",
+        "what is loss_one_day_in_twenty",
+        "open value-at-risk",
+    ],
+    ids=["its short form", "its Chinese name", "a field of an answer", "its record's name"],
+)
+def test_a_method_is_opened_by_whatever_a_person_calls_it(asked: str) -> None:
+    """It is told first, in the sentence's language, with the command whose answer rests on it; a
+    field whose name is a plain word opens nothing."""
+    first, *_ = _told(asked, ("method", "risk-model-check"), ("command", "study plan"))["found"]
+    language = "zh" if asked[0] > "z" else "en"
+    assert (first["method"], first["name"]) == (
+        "value-at-risk",
+        getattr(METHODS["value-at-risk"].name, language),
+    )
+    (use,) = USED["value-at-risk"]
+    assert first["given_by"] == [
+        {"command": "alphalattice portfolio risk", "fields": [*use.fields]}
+    ]
+    assert first["also"] == ["risk-model-check"] and first["sources"]
+    assert first["formulas"] and first["checked"], "whole, where it has room"
+    assert "family" in _told("is the return high", ("command", "study plan"))["found"][0]
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_a_field_of_several_recipes_names_each_with_its_command_and_when() -> None:
+    """None is chosen for the asker, and each says which command gives it and when."""
+    told = _told("what is low_price", ("command", "study plan"))
+    analyze = {"command": "alphalattice analyze foretell"}
+    assert told["worked_out_by"]["low_price"] == [
+        {"method": "own-past-range", **analyze, "when": "For the next session."},
+        {
+            "method": "range-over-a-longer-span",
+            **analyze,
+            "when": "For a span of several sessions.",
+        },
+    ]
+    assert told["found"][0]["method"] == "own-past-range"
+    assert told["found"][0]["also"] == ["range-over-a-longer-span"]
+    assert "worked_out_by" not in _told("loss_one_day_in_twenty", ("command", "study plan"))
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_a_method_names_the_command_that_gives_its_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A study's figures are in its summary, never in the plan that comes first in the tool."""
+    monkeypatch.setattr(library_guides, "references", lambda _name, _question: ())
+    (first, *_) = _told("open rank-correlation", ("command", "study plan"))["found"]
+    given = {row["command"]: row["fields"] for row in first["given_by"]}
+    assert given["alphalattice study summary"] == ["result"]
+    assert given["alphalattice trial show"] == ["comparison"]
+    assert "alphalattice study plan" not in given
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_each_method_is_opened_by_its_records_name_in_room_for_one_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It comes whole, or as what it gives and how where a front escapes Chinese."""
+    citation = {"kind": "guide"}
+    reference = {**citation, "excerpt": "The library's explanation of the method."}
+    monkeypatch.setattr(
+        library_guides, "references", lambda _name, _question: (reference, citation)
+    )
+
+    def sent(body: dict[str, Any]) -> int:
+        return len(json.dumps({"data": body, "timing": "x" * 200}))
+
+    for name in METHODS:
+        for asked in (f"open {name}", f"\u6253\u5f00 {name}"):
+            told = _told(asked, ("command", "study plan"), sent=sent)
+            first = told["found"][0]
+            assert first["method"] == name and first["how"]
+            assert first["library_reference"] == reference
+            assert not first.get("formulas") or first["needs"], "what it assumes goes last"
+            assert sent(told) <= lookup.ANSWER_BYTES, name
+
+    api = _told("What does scipy.stats.spearmanr measure?", ("command", "study plan"))
+    assert api["found"][0]["method"] == "rank-correlation"
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
 def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
     """Asked for by its name in Chinese, every entry comes whole within the room as it is sent, in
     Chinese or else in English. Behind another thing it comes as its claim with what that claim
@@ -226,3 +318,58 @@ def test_what_the_workspace_learned_has_room_and_is_first_once_borne_out(
     assert [*silent].index("learned_here") > [*silent].index("found")
     assert ([*told].index("learned_here") < [*told].index("found")) is (state == "verified")
     assert told["found"][0]["knowledge"] == "factor/momentum" and told["more"] == ["study"]
+
+
+@pytest.mark.proves("local_application.a_question_opens_a_new_folder")
+@pytest.mark.parametrize(
+    ("stands", "opens"),
+    [
+        pytest.param("nothing", True, id="a-path-that-is-not-there"),
+        pytest.param("empty", True, id="an-empty-folder"),
+        pytest.param("a file", False, id="a-folder-with-a-file"),
+        pytest.param("recorded", False, id="the-project-has-a-workspace"),
+        pytest.param("beside", False, id="another-stands-beside-it"),
+    ],
+)
+def test_a_question_opens_only_a_new_folder_of_a_project_with_no_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stands: str, opens: bool
+) -> None:
+    """A misspelt path in a project that has its workspace is never made one."""
+    from alphalattice.capabilities.domain_contracts.project_layout import record_research_workspace
+    from alphalattice.interface.local_application import host_lookup, native_bridge
+
+    monkeypatch.setattr(native_bridge, "declares_product", lambda *_: False)
+    project = tmp_path / "project"
+    asked, other = project / "workspaces" / "research", project / "workspaces" / "mine"
+    project.mkdir()
+    if stands != "nothing":
+        asked.mkdir(parents=True)
+    if stands == "a file":
+        (asked / "notes.txt").touch()
+    if stands in {"recorded", "beside"}:
+        other.mkdir()
+        (other / "research-workspace.json").write_text("{}", encoding="utf-8")
+    if stands == "recorded":
+        record_research_workspace(project, other)
+    monkeypatch.chdir(project)
+    assert host_lookup.may_open(asked) is opens
+
+
+@pytest.mark.proves("local_application.a_question_opens_a_new_folder")
+def test_a_misspelt_path_is_judged_by_its_own_project_from_wherever_it_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller stands outside the project, whose workspace the misspelt folder is not beside."""
+    from alphalattice.interface.local_application import host_lookup, native_bridge
+
+    project = tmp_path / "project"
+    monkeypatch.setattr(native_bridge, "declares_product", lambda folder, _: folder == project)
+    live = project / "workspaces" / "live"
+    live.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    assert host_lookup.may_open(project / "workspcaes" / "live")
+
+    (live / "research-workspace.json").write_text("{}", encoding="utf-8")
+
+    assert not host_lookup.may_open(project / "workspcaes" / "live")
+    assert host_lookup.may_open(tmp_path / "another" / "workspaces" / "live")

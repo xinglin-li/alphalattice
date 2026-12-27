@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field
 
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
-from .contracts import RequestFieldModel
+from .contracts import RequestFieldModel, Ticker
 
 
 class FactorCurationChoice(RequestFieldModel):
@@ -93,6 +93,9 @@ class RequestFields(RequestFieldModel):
     day, open, high, low, close, volume, dividend, total_return), `company` (symbol,
     former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until),
     `filing` (symbol, form, public_day, period_end, title) and the history's views."""
+    companies: tuple[Ticker, ...] | None = Field(default=None, min_length=1, max_length=20)
+    """One to 20 companies or funds, each by its symbol, or by its name once the SEC's file of
+    companies is here."""
     review_subject: str | None = Field(
         default=None, pattern=r"^(trial|task|goal):[0-9A-Za-z-]{1,64}$"
     )

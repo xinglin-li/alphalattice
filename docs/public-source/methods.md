@@ -13,6 +13,13 @@ In five lines:
 - **Overlapping days are not counted twice.** Errors are estimated over blocks of 21 days, longer for a model that looks far ahead, so many days do not look like much evidence.
 - **"We cannot tell" is an answer.** A result no different from luck says so.
 
+## Find a testing method
+
+Ask `alphalattice lookup "When should I use a paired t test or a block bootstrap?"` before
+designing a comparison. The `method` entry names the test's assumptions, what its result supports
+and which commands can help, if any. The Workbench shows Testing methods under Knowledge in
+Plugins. Both read the [packaged catalog](../../src/alphalattice/capabilities/knowledge/known.py).
+
 ## Data
 
 | What | How | What it guards against |

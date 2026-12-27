@@ -47,6 +47,16 @@ const Researches = (() => {
   const factors = (study = '') => ask('/api/workbench/factors' + (study ? '?' + new URLSearchParams({study}) : ''));
   /* A page of every work, by what is asked of it, the empty left out; one whole; and the days of the updates named. */
   const record = (asked = {}) => { const said = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString(); return ask('/api/workbench/record' + (said && '?' + said), `${moment()} ${Math.floor(Date.now() / QUIET)}`); };
+  /* Everyone who does the research; and one of them, with the text of a version and what moved since another. Of these the one asked
+   * for last is kept alone, so that the page holds the texts it shows and no more. */
+  const TEAM = '/api/workbench/team', team = () => ask(TEAM);
+  function member(asked) {
+    const path = TEAM + '?' + new URLSearchParams(Object.entries(asked).filter(([, value]) => value));
+    for (const key of kept.keys()) if (key.startsWith(TEAM + '?') && key !== path) kept.delete(key);
+    return ask(path);
+  }
+  /* What AlphaLattice is made of; whether a part is in use and how often it was used move with the work. */
+  const plugins = () => ask('/api/workbench/plugins?' + new URLSearchParams({language: I18N.zh ? 'zh' : 'en'}));
   const directions = () => ask('/api/tools/directions'); // what the person said of how research should go
   /* The last move of a work under way that has been still for so long: the Host may call it finished by now, with nothing in the feed. */
   const stilled = new Map(), still = (id) => {
@@ -128,5 +138,5 @@ const Researches = (() => {
   }
   /* How many were tried and how many of them pass, on every page in the same words. */
   const tally = (n, passed) => say(n === 1 ? 'row_one' : 'row', {n: count(n), passed: count(passed)});
-  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, directions, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
+  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

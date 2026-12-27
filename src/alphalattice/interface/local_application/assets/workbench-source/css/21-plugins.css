@@ -1,0 +1,67 @@
+/* 21-plugins — what the product is made of (live-shelf.js): the glyphs, the kinds one under another, and one part opened with the picture of its answer. NOTICE names the sources. */
+.glyph { width: calc(var(--space-6) + var(--space-1)); height: calc(var(--space-6) + var(--space-1)); fill: currentColor; }
+.glyph.is-blue { color: var(--glyph-look); }
+.glyph.is-teal { color: var(--glyph-study); }
+.glyph.is-violet { color: var(--glyph-strategy); }
+.glyph.is-amber { color: var(--glyph-lesson); }
+.glyph.is-pink { color: var(--glyph-model); }
+.glyph.is-grey { color: var(--muted); }
+.glyph .is-mid, .answer-picture .is-mid { opacity: var(--opacity-secondary); }
+.glyph .is-soft, .answer-picture .is-soft { opacity: var(--opacity-subtle); }
+.glyph .is-line { fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.glyph .is-wide { stroke-width: 3.6; }
+.glyph .is-ground { fill: var(--sheet); }
+.glyph .is-cut { stroke: var(--sheet); stroke-width: 2.2; }
+.glyph .is-edged { stroke: var(--sheet); stroke-width: 1.6; }
+.shelf > li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.shelf > li > .switch { margin-right: var(--space-2); }
+/* ---- a kind and what is of it ---- */
+.plugin-kind { margin-top: var(--space-4); }
+.plugin-head { display: flex; align-items: baseline; gap: var(--space-2); margin-bottom: var(--space-1); color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+html body[data-page] #main :is(.plugin-head, .plugin-part) > h2 { margin: 0; color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-strong); }
+.plugin-head > .text-btn { margin: 0 calc(-1 * var(--space-2)) 0 auto; }
+/* ---- one opened: what it does over what it may do, its facts beside it where there is room ---- */
+.object-header.is-told .title-line { display: grid; grid-template: auto auto / auto minmax(0, 1fr); column-gap: var(--space-4); row-gap: 0; }
+html body[data-page] #main .object-header.is-told h1 { display: grid; grid-area: 1 / 1 / 3 / 3; grid-template: subgrid / subgrid; align-items: center; column-gap: var(--space-4); }
+.is-told h1 > .shelf-tile { grid-row: 1 / 3; width: var(--space-12); height: var(--space-12); }
+.plugin-says { grid-area: 2 / 2; color: var(--muted); }
+.plugin-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--page-gap); }
+.plugin-open > div { min-width: 0; }
+.plugin-part + :is(.plugin-part, .panel), .plugin-figure + .plugin-part { margin-top: var(--page-gap); }
+html body[data-page] #main .plugin-part > h2 { margin-bottom: var(--space-2); }
+.plugin-part > p { margin: 0; }
+.plugin-lines { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.plugin-lines > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--space-10); border-bottom: 1px solid var(--line); }
+.plugin-lines > li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.plugin-end { flex: none; color: var(--muted); }
+.plugin-side > .text-btn { margin: var(--space-3) calc(-1 * var(--space-2)) 0; }
+.plugin-side .side-props > .kv { grid-template-columns: var(--grid-side-props); border: 0; }
+.plugin-side .side-props > .kv > dd { text-align: right; white-space: normal; }
+.plugin-figure { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--space-4); padding: var(--space-5); border-radius: var(--radius-block); background: var(--ground); }
+.plugin-figure small { display: block; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.plugin-figure p { width: fit-content; margin: var(--space-1) 0 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--sheet); }
+.plugin-figure > .icon { display: none; color: var(--muted); }
+.plugin-answer { padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--sheet); }
+.answer-picture { display: block; width: 100%; max-width: calc(6 * var(--space-16)); height: auto; margin: var(--space-2) auto 0; overflow: visible; fill: currentColor; color: var(--accent); }
+.answer-picture text { fill: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.answer-picture .is-line { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.answer-picture .is-wash { fill: color-mix(in srgb, currentColor var(--tint-wash), transparent); }
+.answer-picture .is-core { fill: color-mix(in srgb, currentColor var(--tint-soft), transparent); }
+.answer-picture .is-dashed { stroke-width: 1.6; stroke-dasharray: 4 4; }
+.answer-picture .is-axis { stroke: var(--line); }
+.answer-picture .is-rest { fill: var(--line-strong); }
+.answer-picture .is-line.is-rest { fill: none; stroke: var(--line-strong); }
+.plugin-entries { border-top: 1px solid var(--line); }
+.plugin-entries > details { border-bottom: 1px solid var(--line); }
+.plugin-entries summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--space-10); }
+.plugin-entries details:not([open]) > summary > .icon { transform: rotate(-90deg); }
+.plugin-entries summary > .plugin-end { margin-left: auto; padding-left: var(--space-4); }
+.plugin-entries details > p { margin: 0 0 var(--space-3); padding-left: var(--space-6); color: var(--muted); }
+.plugin-method { display: grid; grid-template-columns: fit-content(33%) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-4) var(--space-6); }
+.plugin-method > dt, .plugin-method b { color: var(--muted); font-weight: inherit; }
+.plugin-method :is(dd, p) { margin: 0; }
+@container reading-lane (width >= 640px) {
+  .plugin-figure { grid-template-columns: minmax(0, 4fr) auto minmax(0, 7fr); }
+  .plugin-figure > .icon { display: block; }
+}
+@container reading-lane (width >= 900px) { .plugin-open { grid-template-columns: minmax(0, 1fr) calc(3 * var(--space-16) + var(--space-12)); gap: var(--space-8); } }

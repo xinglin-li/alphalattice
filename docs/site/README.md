@@ -1,0 +1,31 @@
+# Build the documentation
+
+The handbook pages kept on GitHub are the canonical sources for their routes in
+`navigation.toml`. New prose lives in `prose/en` and `prose/zh`. Method and command pages
+are generated from the product declarations.
+
+Choose a new output directory for each build. Generate the sources and verify examples with the
+locked product interpreter and its research dependencies.
+
+```console
+python docs/generate_reference.py <output>
+python docs/verify_reference.py <output> --examples-only
+```
+
+Then build with the locked documentation interpreter.
+
+```console
+python docs/verify_reference.py <output>
+```
+
+Public Verify installs both environments from the lock and runs generation, examples and the build
+offline.
+
+The last command builds HTML and verifies the site under `<output>/site`. The generated source
+tree is checked before and after the builds.
+
+If Chinese characters are added or removed, the generator writes the updated
+`noto-docs-glyphs.txt` in the output directory. Use it with FontTools `pyftsubset --flavor=woff2
+--text-file=<output>/noto-docs-glyphs.txt` and the same Noto Sans SC Regular and Medium sources.
+Keep the resulting WOFF2 faces and character list together in `theme/assets`. The font licence
+is in that directory.

@@ -106,6 +106,9 @@ class MarketProjection(dict[str, "pa.Table"]):
 
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"
+ASKED_NAMES_DATABASE_FILENAME = "asked-names.duckdb"
+"""The market store of the companies no list holds, beside the lists' own: the same tables in a
+file of their own, so nothing a question fetches reaches a list's revision, digest or journal."""
 """The market/feature/sector store. Named so other owners can refuse it by name."""
 
 RETENTION_WAIT_SECONDS = 120.0
@@ -2224,15 +2227,19 @@ _STORED_TIMES: Final = (
 class WorkspaceDatabase:
     """Own one database path and explicit read/write connection modes."""
 
-    def __init__(self, workspace: Path) -> None:
+    def __init__(
+        self, workspace: Path, *, filename: str = WORKSPACE_MARKET_DATA_DATABASE_FILENAME
+    ) -> None:
         """Create the physical workspace directory and select its market-data database path.
 
         Args:
             workspace: Physical workspace root used for the market-data database.
+            filename: The market store's file in it: the lists' own, or the asked names'
+                (`ASKED_NAMES_DATABASE_FILENAME`).
         """
         self.workspace = workspace.resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
-        self.path = self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME
+        self.path = self.workspace / filename
 
     def connect(self, *, read_only: bool) -> duckdb.DuckDBPyConnection:
         """Open the workspace database in the explicit requested access mode.

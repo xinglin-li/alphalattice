@@ -1,0 +1,82 @@
+{
+ "id": "average-traded-value",
+ "version": 1,
+ "name": {
+  "en": "Money traded a day",
+  "zh": "日均成交额"
+ },
+ "question": {
+  "en": "How much money changes hands in it a day?",
+  "zh": "每天成交多少？"
+ },
+ "asks": {
+  "en": [
+   "liquidity",
+   "turnover",
+   "average daily volume",
+   "ADV"
+  ],
+  "zh": [
+   "成交额",
+   "流动性",
+   "日均成交量"
+  ]
+ },
+ "gives": {
+  "en": "How much money changes hands in it a day.",
+  "zh": "每日成交金额。"
+ },
+ "how": {
+  "en": "The mean of price times shares traded over the last {traded} sessions.",
+  "zh": "最近 {traded} 个交易日的价格乘以成交股数，取均值。"
+ },
+ "numbers": {
+  "traded": "alphalattice.tools.look.work:TRADED"
+ },
+ "ours": {
+  "en": "A mean; no paper is claimed.",
+  "zh": "均值，不引用论文。"
+ },
+ "why": {
+  "en": "It says how much can be bought without moving the price.",
+  "zh": "反映可在不明显影响价格的情况下成交的规模。"
+ },
+ "aside": {
+  "en": "The number of shares, which a split changes.",
+  "zh": "成交股数：受拆股影响。"
+ },
+ "assumes": {
+  "en": "The last month is like the next.",
+  "zh": "近一个月能代表未来。"
+ },
+ "fails": {
+  "when": {
+   "en": "The day of a report or of an index change.",
+   "zh": "财报日或指数调整日。"
+  },
+  "seen": {
+   "en": "One day is many times the mean.",
+   "zh": "单日成交额远高于均值。"
+  },
+  "then": {
+   "en": "The range of the money traded, in Range forecast.",
+   "zh": "参考区间预测中的成交额区间。"
+  }
+ },
+ "needs": {
+  "en": "One session with its volume.",
+  "zh": "一个有成交量的交易日。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Read as it stands in the answer's own cases.",
+    "zh": "由该工具的用例核对。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_moves"
+ ]
+}

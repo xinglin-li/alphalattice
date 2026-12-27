@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 from itertools import chain
@@ -499,23 +499,48 @@ class LogObservations:
             raise ValueError("observation.correlation_ambiguous")
         return rows[0].record if rows else None
 
-    def calls(self, traces: set[str]) -> dict[str, dict[str, object]]:
-        """The CLI call at the root of each of `traces`, by trace: its command, conversation, start
-        and, once it ended, its end and exit code; a call still running has no end."""
-        named = sorted(traces)
+    def calls(
+        self, items: Sequence[ObservationReadItem]
+    ) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
+        """Find each observation's nearest call in the same trace, by span ancestry."""
+        wanted = [
+            (item.record.observation_id, item.trace_id, item.span_id)
+            for item in items
+            if item.trace_id and item.span_id
+        ]
+        attached: dict[str, str] = {}
         calls: dict[str, dict[str, object]] = {}
-        for at in range(0, len(named), MAXIMUM_READ_PAGE):
-            chunk = named[at : at + MAXIMUM_READ_PAGE]
+        for at in range(0, len(wanted), MAXIMUM_READ_PAGE):
+            chunk = json.dumps(wanted[at : at + MAXIMUM_READ_PAGE])
             rows = self._rows(
-                f"""SELECT trace_id, span_id, phase, started_us, occurred_us, attrs FROM event
-                WHERE type = '{telemetry.SPAN_CLI_CALL}' AND workspace_id = ?
-                AND trace_id IN ({", ".join("?" * len(chunk))}) ORDER BY seq""",
-                (self._workspace, *chunk),
+                f"""WITH RECURSIVE ancestry(observation, trace, span, depth) AS (
+                    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),
+                           json_extract(value, '$[2]'), 0 FROM json_each(?)
+                    UNION
+                    SELECT a.observation, a.trace, e.parent_span_id, a.depth + 1
+                    FROM ancestry a JOIN event e
+                      ON e.workspace_id = ? AND e.trace_id = a.trace AND e.span_id = a.span
+                    WHERE a.depth < 24 AND e.parent_span_id IS NOT NULL
+                      AND e.parent_span_id <> a.span
+                )
+                SELECT a.observation, a.trace, e.span_id, e.phase, e.started_us, e.occurred_us,
+                       e.attrs
+                FROM ancestry a JOIN event e
+                  ON e.workspace_id = ? AND e.trace_id = a.trace AND e.span_id = a.span
+                WHERE e.type = '{telemetry.SPAN_CLI_CALL}' OR (
+                    e.type = '{telemetry.SPAN_HOST_REQUEST}'
+                    AND json_extract(e.attrs, '$.{telemetry.CALL_INPUTS}') IS NOT NULL
+                )
+                ORDER BY a.depth, e.seq""",
+                (chunk, self._workspace, self._workspace),
             )
-            for trace, span, phase, started, occurred, attrs in rows:
+            for observation, trace, span, phase, started, occurred, attrs in rows:
+                key = f"{trace}-{span}"
+                if attached.setdefault(observation, key) != key:
+                    continue
                 values = json.loads(attrs)
                 call = calls.setdefault(
-                    trace,
+                    key,
                     {
                         "span_id": span,
                         "command": values.get("command"),
@@ -527,7 +552,11 @@ class LogObservations:
                 )
                 if phase != "started":
                     call |= {"ended_at": _moment(occurred), "exit_code": values.get("exit_code")}
-        return calls
+                if app := values.get(telemetry.AGENT_APP):
+                    call["app"] = app
+                if isinstance(inputs := values.get(telemetry.CALL_INPUTS), str):
+                    call["inputs"] = json.loads(inputs)
+        return attached, calls
 
     def refusal_counts(self, *, since_day: str) -> tuple[dict[str, object], ...]:
         """The refusals on or after a day, one row a day, operation, code, caller kind and vendor,

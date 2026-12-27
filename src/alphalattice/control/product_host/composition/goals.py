@@ -68,6 +68,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
+from alphalattice.control.product_host.goals import taking
 from alphalattice.control.product_host.publication.goals import (
     SCHEDULE,
     GoalRefusal,
@@ -125,6 +126,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.project_instructions import Work, look_behind
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     CODED_ONLY,
@@ -904,7 +906,12 @@ class GoalApplication:
         return {} if goal is None else self._journey(goal.declaration.kind).intent(goal, task_id)
 
     def offer_first_use_recovery(
-        self, answer: dict[str, object], *, goal: Goal | None = None, goal_id: str | None = None
+        self,
+        answer: dict[str, object],
+        *,
+        goal: Goal | None = None,
+        goal_id: str | None = None,
+        task_id: str | UUID | None = None,
     ) -> None:
         """Offer the open first use where a Task or book run has no command of its own."""
         if any(
@@ -915,12 +922,18 @@ class GoalApplication:
         if isinstance(answer.get("task_id"), str) and outcome_of(answer) == "PENDING":
             return  # The client already offers its Task wait.
         unattributed = goal is None and goal_id is None
-        if goal is None:
-            try:
+        task = task_id if task_id is not None else answer.get("task_id")
+        if unattributed and task is None:
+            return
+        try:
+            named = None if task is None else UUID(str(task))
+            if goal is None:
                 goal = self.first_use() if goal_id is None else self.store.head(UUID(goal_id))
-            except (OSError, RecursionError, ValueError):
+            if goal is None or not (
+                intent := self._journey(goal.declaration.kind).intent(goal, named)
+            ):
                 return
-        if goal is None or not (intent := self._journey(goal.declaration.kind).intent(goal)):
+        except (OSError, RecursionError, ValueError):
             return
         answer["next_command"] = intent["next_command"]
         if unattributed:
@@ -1451,7 +1464,8 @@ class GoalApplication:
                 kind, code, _, asked_session, *_ = json.loads(key)
             except (TypeError, ValueError):
                 kind, code, asked_session = None, None, None
-            if kind == "question" and isinstance(code, str) and asked_session == session.session_id:
+            asker = self._asker(confirmation.question_id, session)
+            if kind == "question" and isinstance(code, str) and asked_session == asker:
                 typed = confirmation.shown or confirmation.question
                 if request.operation == "DECISION_ANSWER":
                     # The request itself names the question it answers, whatever its code.
@@ -1543,7 +1557,8 @@ class GoalApplication:
         issued: Mapping[str, Any] | None = None
         if confirmation.question_code == ANALYST_READS_QUESTION:
             assert goal is not None
-            parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
+            asker = self._asker(confirmation.question_id, session)
+            parts = (ANALYST_READS_QUESTION, str(goal.goal_id), asker)
 
             def fits(question: Mapping[str, Any]) -> bool:
                 # Its id names the question, whatever language the agent asked it in; without
@@ -1622,7 +1637,8 @@ class GoalApplication:
         if confirmation.question_code is not None and confirmation.question_code != (
             ANALYST_READS_QUESTION
         ):
-            code, held_by = confirmation.question_code, session.session_id
+            code = confirmation.question_code
+            held_by = self._asker(confirmation.question_id, session)
             if goal is not None and goal.state == "COMPLETE":
                 keys = frozenset({question_key(code, str(goal.goal_id), held_by)})
             elif goal is not None:
@@ -2091,22 +2107,36 @@ class GoalApplication:
             return None
         return session
 
+    def _asker(self, question_id: str | None, session: GoalSession) -> str:
+        """The Session a question was issued to, where the one that relays its answer has since
+        opened or taken the goal it was asked in; else the relaying one itself."""
+        found = [] if question_id is None else self.store.decisions.asked(question_id)
+        if found and found[0].goal and self._holds(session, found[0].goal):
+            return str(found[0].session)
+        return str(session.session_id)
+
+    def _holds(self, session: GoalSession, goal_id: str) -> bool:
+        held = self.store.bound(session)
+        return held is not None and str(held.goal_id) == goal_id
+
     def asked(self, question: AskedQuestion, provenance: RequestProvenance | None) -> bool:
-        """Whether the request comes from the Session the question was issued to, its vendor and
-        id together. A question kept without its vendor is its goal's own Session's; where
-        neither tells whose it is, it is nobody's."""
+        """Whether the request comes from a Session that may ask the person this: one that holds
+        the open goal it was asked in, or the one it was issued to, its vendor and id together. A
+        question kept without its vendor is its goal's own Session's; where neither tells whose it
+        is, it is nobody's."""
         session = self._session(provenance)
-        if session is None or session.session_id != question.session:
+        if session is None:
+            return False
+        if question.goal and self._holds(session, question.goal):
+            return True
+        if session.session_id != question.session:
             return False
         if question.vendor is not None:
             return bool(session.vendor == question.vendor)
         goal = self.store.head(UUID(question.goal)) if question.goal else None
         if goal is None:
             return False
-        held = self.store.bound(session)
-        return (held is not None and held.goal_id == goal.goal_id) or (
-            goal.completion is not None and session in goal.completion.sessions
-        )
+        return goal.completion is not None and session in goal.completion.sessions
 
     @staticmethod
     def _session(provenance: RequestProvenance | None) -> GoalSession | None:
@@ -2454,6 +2484,7 @@ class GoalApplication:
                 request, caller, None, declaration=declaration, goal_id=goal_id, beside=opening
             )
             self._opened(request, caller, goal_id, ended, journey)
+        look_behind(self.workspace, Work("goal", str(goal_id)))
         saved = self.store.load(str(answer["goal_hash"]))
         goal_history.direct(saved, found.handed, caller)
         bound = self._bind(saved, session)
@@ -2521,17 +2552,25 @@ class GoalApplication:
         caller: str,
         provenance: RequestProvenance | None,
     ) -> dict[str, Any]:
-        goal = self._head(request)
+        if request.goal_id is None and request.record_id is None:
+            return taking.offered(self)
+        found = taking.named(self, request)
+        if len(found) > 1:
+            return taking.which(found)
+        goal = None if not found else self.store.head(found[0])
+        if goal is None:
+            raise ValueError("goal.not_found")
         if goal.state != "OPEN":
-            raise ValueError("goal.closed_open_a_follow_up")
+            return taking.ended(self, goal, request)
         session = self._session(provenance)
         if session is None:
-            raise ValueError("goal.agent_session_required_name_the_goal_instead")
+            return taking.unnamed(self, goal, caller)
         return {
             "status": "GOAL_TAKEN",
             **self._identity_of(goal),
             **self._bind(goal, session),
-            **goal_opening.directing(goal_opening.directed_again(goal, caller)[0]),
+            **taking.stands(self, goal, caller),
+            **end_asks(goal),
             "claim": "Every request this session sends is recorded under the goal until it is "
             "submitted, abandoned or another goal is taken.",
         }

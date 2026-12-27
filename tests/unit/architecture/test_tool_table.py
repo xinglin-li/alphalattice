@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from alphalattice.protocols.plugin_contract.tool_declaration import ToolSpec
+from alphalattice.protocols.plugin_contract.tool_declaration import CommandsSpec, ToolSpec
 from devtools.architecture import tool_table
 
 TEST_SOURCE = "src/devtools/architecture/tool_table.py"
@@ -22,6 +22,16 @@ FRONT = {
     "page": {"evidence"},
     "row": {"evidence"},
     "icon": {"grid"},
+    "said": {"portfolio show", "task list"},
+    "glyph": {"risk"},
+    "picture": {"range"},
+}
+SHELF: dict[str, Any] = {
+    "does": {"en": "Says what it costs.", "zh": "测算成本。"},
+    "unfit": {"en": "It judges no book.", "zh": "不评价组合。"},
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "risk",
+    "reads": ["BOOK"],
 }
 PAGE = {"id": "cost", "after": "evidence", "icon": "grid"}
 SPEC: dict[str, Any] = {
@@ -45,6 +55,7 @@ SPEC: dict[str, Any] = {
     },
     "route": "/api/tools/book-cost",
     "readers": ["book_day"],
+    "shelf": SHELF,
 }
 
 
@@ -87,6 +98,7 @@ def test_a_declaration_brings_its_rows_to_the_front_and_takes_them_with_it() -> 
         "ROUTES": {"BOOK_COST": "/api/tools/book-cost"},
         "WORK": {"BOOK_COST": ("tool_0", ("book_day",))},
         "KEPT": {},
+        "EFFECTS": {},
     }
     assert _rows({"kept": "update"})["KEPT"] == {"BOOK_COST": "update"}
     assert not any(_rows().values())
@@ -201,6 +213,8 @@ def test_a_tools_page_and_words_come_from_its_folder_and_leave_with_it(folder, t
     assert "TOOL_PAGES = [];" in plain and named in plain  # what ran is named without a page
     left = json.loads(tool_table._words_text(tmp_path, _tools({})))["entries"]
     assert set(left) == {"a.word", "workbench.tools.tool_0"}
+    answer_only = tool_table._words_text(tmp_path, _tools({"answer_words": True}))
+    assert set(json.loads(answer_only)["entries"]) == {*left, "workbench.tools.tool_0_a_year"}
     assert json.loads(tool_table._words_text(tmp_path, {}))["entries"] == {"a.word": "kept"}
 
 
@@ -283,6 +297,7 @@ TOOL: dict[str, Any] = {
     },
     "positional": "names",
     "figures": {"swing": {"unit": "fraction", "meaning": "Its swing in a year"}},
+    "shelf": SHELF,
 }
 
 
@@ -309,6 +324,61 @@ def test_a_tool_is_its_folder_and_its_command_the_folders_name(tool, tmp_path) -
     meant = {one["name"]: one["meaning"] for one in found["ANSWERS"]["ANALYZE_SWING"]}
     assert {"sentence", "basis", "subjects", "lacks", "deceives", "next_requests"} < set(meant)
     assert "`swing` (fraction): Its swing in a year" in meant["subjects"]
+
+
+@pytest.mark.proves("architecture.a_tools_folder_is_whole_or_refused")
+def test_a_tool_that_is_commands_of_ours_brings_no_row(tool, tmp_path) -> None:
+    """It has a name and words for the page, and no work, answer or command of its own."""
+    made = tool.with_name("listing")
+    made.mkdir()
+    named = {"en": "Listing", "zh": "任务列表"}
+    group = {"name": named, "commands": ["task list"], "shelf": SHELF}
+    made.joinpath("tool.json").write_text(json.dumps(group), encoding="utf-8")
+    assert list(tool_table.declared(tmp_path)) == ["swing"]
+    assert tool_table.declared_commands(tmp_path)["listing"].commands == ("task list",)
+    made.joinpath("work.py").write_text("", encoding="utf-8")
+    with pytest.raises(tool_table.ToolRefused, match=r"part_extra: .*listing/work\.py"):
+        tool_table.declared_commands(tmp_path)
+
+
+@pytest.mark.proves("architecture.the_plugins_page_reads_what_stands")
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ({"commands": ["task lost"]}, "command_unknown: task lost"),
+        ({"commands": ["portfolio cost"]}, "command_met_twice: portfolio cost.*tool_0"),
+        ({"commands": ["task list", "task list"]}, "command_met_twice: task list"),
+        ({"shelf": SHELF | {"glyph": "coin"}}, "glyph_unknown: coin.*draws: risk"),
+        ({"shelf": SHELF | {"picture": "pie"}}, "picture_unknown: pie.*draws: range"),
+        ({"name": {"en": "Listing", "zh": "Listing"}}, "words_language: name"),
+        (
+            {"shelf": SHELF | {"unfit": {"en": "不评价。", "zh": "不评价。"}}},
+            "words_language: shelf.unfit",
+        ),
+        (
+            {"shelf": SHELF | {"does": {"en": "A.", "zh": "列出任务。再列一次。"}}},
+            "more_than_a_sentence",
+        ),
+    ],
+    ids=[
+        "no command",
+        "another tool's",
+        "its own twice",
+        "no such glyph",
+        "no such picture",
+        "one language",
+        "the wrong language",
+        "two sentences",
+    ],
+)
+def test_a_tool_the_page_cannot_show_is_refused_by_name(
+    change: dict[str, Any], refusal: str
+) -> None:
+    held = {"name": {"en": "Listing", "zh": "任务列表"}, "commands": ["task list"], "shelf": SHELF}
+    good, bad = (CommandsSpec.model_validate_json(json.dumps(held | one)) for one in ({}, change))
+    tool_table.shelved(_tools({}), {"listing": good}, FRONT)
+    with pytest.raises(tool_table.ToolRefused, match=refusal):
+        tool_table.shelved(_tools({}), {"listing": bad}, FRONT)
 
 
 @pytest.mark.proves("architecture.a_tools_folder_is_whole_or_refused")

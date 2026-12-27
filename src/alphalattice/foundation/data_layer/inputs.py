@@ -55,6 +55,7 @@ from alphalattice.foundation.data_layer.arrays import (
     _writing,
 )
 from alphalattice.foundation.data_layer.chain import canonical
+from alphalattice.foundation.data_layer.governance import TABLE
 from alphalattice.foundation.data_layer.log import drop as drop_lock
 from alphalattice.foundation.data_layer.log import hold as hold_lock
 from alphalattice.foundation.data_layer.panel_catalog import PART_KIND, panel_reconciliation
@@ -107,6 +108,7 @@ _PANEL_MANIFESTS: Final = "source/artifacts/feature-panel/manifests"
 _MEANING: Final = {
     INPUT: "One file of a bound Factor input, kept once by its bytes.",
     BINDING: "A bound Factor input: its binding hash and its manifest's digest.",
+    TABLE: "A table an agent's blocks made, kept once by its bytes.",
 }
 
 
@@ -745,6 +747,20 @@ def folder_files(source: Path) -> Iterable[tuple[str, Path]]:
             if is_link_like(path):
                 raise DataError("a research input file is a link", code="data_layer.input_invalid")
             yield path.relative_to(source).as_posix(), path
+
+
+def keep_file(root: Path, log: HostLog, kind: str, source: Path, digest: str) -> None:
+    """Keep one file of a kind once by its bytes, in place before this returns."""
+    _keep(root, log, kind, source.stat().st_size, digest, source, require_digest=True)
+    log.flush()
+
+
+def kept_file(read: Any, kind: str, digest: str) -> str:
+    """The artifact whose body a kept file of these bytes is."""
+    known = _known(read, kind, digest)
+    if known is None or known[1] != "present":
+        raise DataError("a kept file is no longer there", code="data_layer.input_missing")
+    return known[0]
 
 
 def _type_version(log: HostLog, name: str, storage: str) -> int:

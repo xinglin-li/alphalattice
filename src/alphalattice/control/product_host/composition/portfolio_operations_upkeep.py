@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
     _PortfolioOperationsCore,
@@ -16,9 +18,17 @@ from alphalattice.control.product_host.composition.research_read_scopes import (
 from alphalattice.control.product_host.composition.research_review_outcome import (
     _review_outcome_body as _review_outcome_body,
 )
+from alphalattice.control.product_host.composition.task_kinds import (
+    PORTFOLIO_UPDATE_TASK_KIND,
+    RESEARCH_EXPERIMENT_TASK_KIND,
+    STRATEGY_ACTIVATION_TASK_KIND,
+    STRATEGY_SCORE_TASK_KIND,
+)
+from alphalattice.control.product_host.storage.cited_arrays import cited_uses
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
 )
+from alphalattice.control.task_control.registry import ENDED_TASKS
 from alphalattice.control.workspace_runtime.mutation_gate import (
     GateBusy,
 )
@@ -27,11 +37,22 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     EvidenceSourceConsent,
 )
 from alphalattice.foundation.data_layer import history_runtime
+from alphalattice.foundation.data_layer.array_uses import TRAINING_SET
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
 )
 from alphalattice.kernel.execution import execution_port
 
+_LOG = logging.getLogger(__name__)
+_FITTING_TASK_KINDS = frozenset(
+    {
+        PORTFOLIO_UPDATE_TASK_KIND,
+        RESEARCH_EXPERIMENT_TASK_KIND,
+        STRATEGY_ACTIVATION_TASK_KIND,
+        STRATEGY_SCORE_TASK_KIND,
+    }
+)
+"""The Tasks that may fit models and publish the scores that need them."""
 BACKUP_THREADS = "automatic-backup"
 """The process pool the backup a request's end owes is taken on, one at a time."""
 
@@ -98,14 +119,79 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
         """End the statement in flight, whose request the Host's stop joins next."""
         history_runtime.stop_statements()
 
+    def _work_ending(self, ending: Collection[UUID]) -> Callable[[], None]:
+        """What the Tasks `ending` that may fit models let go, for the log unit that ends them."""
+        registry = self.workspace_session.task_control_registry
+        if all(registry.task(t).task_kind not in _FITTING_TASK_KINDS for t in ending):
+            return lambda: None
+        end = self._training_sets_to_end(ending)
+
+        def ended() -> None:
+            self._fitted = True
+            end()
+
+        return ended
+
+    def settle_interrupted_ends(self) -> None:
+        """Let go, as a Host starts, of what a Task's end left held since its Host died."""
+        from alphalattice.foundation.data_layer import history_arrays  # lazy: on use
+
+        ended = [
+            str(task.task_id)
+            for task in self.workspace_session.task_control_registry.tasks()
+            if task.task_kind in _FITTING_TASK_KINDS and task.lifecycle in ENDED_TASKS
+        ]
+        if history_arrays.work_ended_since(TRAINING_SET, ended):
+            self._training_sets_to_end()()
+
+    def _training_sets_to_end(self, ending: Collection[UUID] = ()) -> Callable[[], None]:
+        """Find the training sets no work needs once the Tasks `ending` have ended, and answer what
+        ends their references. Every other Task that may fit models, a blocked one included, holds
+        the sets of its study, or those of the strategies: it may still owe their score. A record
+        that cannot be read now leaves them for a later end."""
+        from alphalattice.foundation.data_layer import history_arrays  # lazy: on use
+
+        held = frozenset(history_arrays.arrays_held_for(TRAINING_SET))
+        if held == self._needed_sets:
+            return lambda: None
+        from ....investment.alpha_research.scores.training_set_ends import (  # lazy: a fit loads it
+            REASON,
+            training_sets_to_end,
+        )
+
+        workspace = self.workspace_session.workspace
+        try:
+            working = {
+                workspace / task.input.payload["plan"]["document"]["experiment"]["output_workspace"]
+                if task.task_kind == RESEARCH_EXPERIMENT_TASK_KIND
+                else workspace / "artifacts"
+                for task in self.workspace_session.task_control_registry.tasks()
+                if task.task_kind in _FITTING_TASK_KINDS
+                and task.lifecycle not in ENDED_TASKS
+                and task.task_id not in ending
+            }
+            ended, settled = training_sets_to_end(workspace, held, working=working)
+        except (OSError, LookupError, ValueError, DataError) as error:
+            _LOG.warning("training sets stay held: %s", error)
+            return lambda: None
+
+        def end() -> None:
+            history_arrays.release_arrays(TRAINING_SET, ended, REASON)
+            if settled:
+                self._needed_sets = held - ended
+
+        return end
+
     def _maintain_catalog(self) -> None:
         """Use the writer and backup holds after Tasks and automatic backup."""
-        from alphalattice.foundation.data_layer.history import store  # lazy: on use
+        from alphalattice.foundation.data_layer import history  # lazy: on use
 
         from ..storage.input_references import ResearchInputStorage  # lazy: idle retention
 
         if self.dispatcher.stop_requested():
             return
+        # Read before the hold: the documents of an earlier version's arrays, none once named.
+        cited = cited_uses(self.workspace_session.workspace, set(history.unnamed_arrays()))
         candidate = ResearchInputStorage.panel_retirement_candidate(
             self.workspace_session.workspace
         )
@@ -113,11 +199,14 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
             with self.workspace_session.mutation_gate.try_hold(timeout_seconds=0.01):
                 if self._tasks_wait():
                     return
-                port = store()
+                port = history.store()
                 if port is None:
                     return
 
+                named: list[int] = []
+
                 def maintain() -> None:
+                    named.append(history.name_earlier_arrays(cited))
                     port.maintain_idle()
                     if candidate is not None:
                         self.storage.settle_panel_retirement(candidate)
@@ -125,6 +214,9 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
                 # Task context takes the log before querying the dispatcher.
                 with port.log.reading():
                     self.dispatcher.run_between_tasks(maintain)
+                if any(named) and self._fitted:
+                    # An earlier version's sets, named only now that a Task has settled.
+                    self._training_sets_to_end()()
         except GateBusy:
             pass
 

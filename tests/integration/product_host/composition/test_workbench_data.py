@@ -8,6 +8,7 @@ import pytest
 
 from alphalattice.control.product_host.composition import workbench_data
 from alphalattice.control.product_host.composition.workbench_data import read_workbench_data
+from alphalattice.control.product_host.data_preparation import left_out
 from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedReadbacks
 from alphalattice.interface.local_application.web import LocalWebError
 
@@ -70,6 +71,7 @@ def held(monkeypatch):
         sector_classifications=lambda _: {"aaa": "Technology", "bbb": "Materials"},
     )
     monkeypatch.setattr(workbench_data, "FeatureStateRepository", lambda *_, **__: state)
+    monkeypatch.setattr(left_out, "market_store", lambda market: market)  # its market stands
     monkeypatch.setattr(workbench_data, "company_names", lambda *_: NAMES)
     state.written = 1
     monkeypatch.setattr(workbench_data.coverage, "written", lambda _: (state.written,))

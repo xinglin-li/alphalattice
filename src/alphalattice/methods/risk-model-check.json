@@ -1,0 +1,82 @@
+{
+ "id": "risk-model-check",
+ "version": 1,
+ "name": {
+  "en": "The model beside what came",
+  "zh": "风险模型事后检验"
+ },
+ "question": {
+  "en": "Has the risk model been right?",
+  "zh": "风险模型预测得准吗？"
+ },
+ "asks": {
+  "en": [
+   "backtest of VaR",
+   "exceedances",
+   "was the model right"
+  ],
+  "zh": [
+   "事后检验",
+   "模型准不准",
+   "超出天数"
+  ]
+ },
+ "gives": {
+  "en": "Whether the model was right.",
+  "zh": "模型预测是否准确。"
+ },
+ "how": {
+  "en": "The volatility it expected of the study's own book beside the one that came, and the days that lost more than its one day in twenty beside the number expected, over two spans.",
+  "zh": "在两个区间内，对照研究组合的预期波动率与实际波动率，以及亏损超过单日风险价值的实际天数与预期天数。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "A count set beside its expectation; no test is claimed.",
+  "zh": "将计数与预期对照，不作检验结论。"
+ },
+ "why": {
+  "en": "Nobody should trust a model that was never held to what came.",
+  "zh": "未经事后检验的模型不宜采信。"
+ },
+ "aside": {
+  "en": "A test of the count, which has little power over so few days.",
+  "zh": "对超出天数做统计检验：样本较少时效力不足。"
+ },
+ "assumes": {
+  "en": "The study's book is of the same kind as this one.",
+  "zh": "研究组合与当前持仓性质相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "A calm span, in which every model looks right.",
+   "zh": "平稳时期：各类模型均显得准确。"
+  },
+  "seen": {
+   "en": "No day went past the loss.",
+   "zh": "没有任何一天超出。"
+  },
+  "then": {
+   "en": "Read the longer span.",
+   "zh": "参考较长区间。"
+  }
+ },
+ "needs": {
+  "en": "The record of the study the book goes on from.",
+  "zh": "需有该持仓所依据研究的历史记录。"
+ },
+ "parts": [
+  "value-at-risk"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "The days are counted on a made-up record.",
+    "zh": "以构造的记录核对天数。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_a_models_record_counts_the_days_past_its_loss"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:model_record"
+ ]
+}

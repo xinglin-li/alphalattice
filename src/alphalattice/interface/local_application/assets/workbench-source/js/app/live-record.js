@@ -3,7 +3,7 @@
  * its report with what it is at the right, the steps it took and its tries, a tab each; a finished day's
  * report is that day's own page. What a day came to is read after the list, for the rows on screen alone. */
 const LiveRecord = (() => {
-  const S = {kind: '', state: '', words: '', held: null, typing: 0, lapse: 0}, LIST = 'record';
+  const S = {kind: '', state: '', words: '', held: null, under: '', typing: 0, lapse: 0}, LIST = 'record';
   const say = (key, slots) => t('workbench.page.record_' + key, slots), word = (key, slots) => t('report.entry.' + key, slots);
   const shows = () => app.page === 'requests', keyOf = (x) => x.id;
   const KINDS = ['research', 'backtest', 'factor', 'day'], STATES = ['finished', 'open', 'stopped', 'dropped', 'running'];
@@ -70,11 +70,16 @@ const LiveRecord = (() => {
   }
   /* Under way: what a Task or a session works on now, as the Host says; one that nobody closed stays in its place. */
   const going = (x) => x.state === 'running';
-  /* The works asked for, page after page as far as the reader has turned, each asked for by the cursor the one before it gave,
-   * those under way first. What was read last stands until the next comes. */
-  function listed() {
-    const asked = {...dayIn(), kind: S.kind, state: S.state, words: S.words}, first = Researches.record(asked), rows = [], most = (DataTable.at(LIST) + 1) * PAGE;
+  /* The works asked for, page after page as far as the reader has turned in the table of this name, each asked for by the cursor the
+   * one before it gave. */
+  function turned(asked, list) {
+    const first = Researches.record(asked), rows = [], most = (DataTable.at(list) + 1) * PAGE;
     for (let page = first; page?.value; page = page.value.next && rows.length < most ? Researches.record({...asked, cursor: page.value.next}) : null) rows.push(...page.value.entries);
+    return {first, rows};
+  }
+  /* Those of the list, the ones under way first. What was read last stands until the next comes. */
+  function listed() {
+    const {first, rows} = turned({...dayIn(), kind: S.kind, state: S.state, words: S.words}, LIST);
     if (first.value) S.held = {rows: [...rows.filter(going), ...rows.filter((x) => !going(x))], total: first.value.total};
     return first.error && !first.value ? {rows: [], total: 0, error: first.error} : S.held || {};
   }
@@ -103,6 +108,15 @@ const LiveRecord = (() => {
     const state = picker('recordState', [['', say('any_state')], ...STATES.map((x) => [x, word('state.' + x)])].map(([value, title]) => ({value, title})), {action: 'record-state', selected: S.state, label: Researches.say('ended')});
     const {day} = dayIn(), letGo = day ? btn(html`${LiveToday.dayOnly(day)}${icon('close')}`, 'record-day', '', 'button') : '';
     return DataTable.render(LIST, {label: t(dockWord('requests')), rows, total, key: keyOf, columns, open, before: (x) => Board.tile('work', x.kind), unit: say('unit'), lead: html`${kinds}${state}${letGo}`, find: {word: say('find'), ask: look}, empty: error ? unread(error) : html`<p class="page-none">${t('workbench.page.table_not_found')}</p>`});
+  }
+  /* The works of a member of the team, of one version of it or of every one (`numbered` names it), each as the list has it, a page of
+   * them at a time. Another question starts on its first page. */
+  function under(asked, numbered) {
+    const list = 'record-under', question = JSON.stringify(asked);
+    if (S.under !== question) { S.under = question; DataTable.restart(list); }
+    const {first: {value, error}, rows} = turned(asked, list), at = DataTable.at(list), told = Researches.told(rows.slice(at * PAGE, (at + 1) * PAGE)).days;
+    if (error && !value) return unread(error);
+    return DataTable.render(list, {label: say('work'), rows: value ? rows : null, total: value?.total, unit: say('unit'), plain: true, key: keyOf, open, before: (x) => Board.tile('work', x.kind), empty: html`<p class="page-none">${t('workbench.page.team_no_works')}</p>`, columns: [{key: 'work', word: say('work'), say: titleOf}, {key: 'came', word: word('conclusion'), say: (x) => came(x, told[x.update])}, ...(asked.version ? [] : [{key: 'version', word: t('workbench.page.team_version'), width: 'date', least: 1, say: (x) => x.versions.length ? x.versions.map(numbered).join(I18N.zh ? '\u3001' : ', ') : html`<span class="hint" data-tip="${t('workbench.page.team_unsure')}" tabindex="0">\u2013</span>`}]), {key: 'when', word: say('when'), width: 'date', say: (x) => UNENDED.has(x.state) || x.state === 'reading' ? '' : aged(x.finished_at || x.moved_at)}]});
   }
   /* How the works of the list stand, how many tests they made, and what was lost on the way where every goal of the
    * workspace is on screen. */
@@ -275,5 +289,5 @@ const LiveRecord = (() => {
   const observe = () => { if (shows()) page(); };
   /* The work an update was made for, where the list has it. */
   const ofUpdate = (update) => [...Researches.record().value?.entries || [], ...S.held?.rows || []].find((x) => x.update === update);
-  return {shows, page, drawn, ended, observe, titleOf, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
+  return {shows, page, under, drawn, ended, observe, titleOf, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
 })();

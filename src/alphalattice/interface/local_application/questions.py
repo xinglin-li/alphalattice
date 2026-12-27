@@ -105,6 +105,8 @@ def offered_question(
 NETWORK_QUESTION = "network.workspace_access"
 """The person's question for network access outside a delegation: put by every network stop and by
 an update plan whose provider work the workspace's network does not admit."""
+PRICES_QUESTION = "network.asked_prices"
+"""The same setting, asked for the prices of the companies a question names: no filing is read."""
 ANALYST_READS_QUESTION = "review.analyst_reads"
 ANALYST_SESSION_BYTES = 300_000
 """Maximum combined Analyst bundle bytes for a lead reading in its own session."""

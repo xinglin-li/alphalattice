@@ -290,7 +290,7 @@ def _named(near: Nearest | None) -> dict[str, Any]:
     shown = [
         {
             "id": short(one.work),
-            "question": _cut(one.question, _QUESTION),
+            "question": cut(one.question, _QUESTION),
             "came_to": one.verdict,
             "taught": [],
             "open_steps": [],
@@ -310,9 +310,9 @@ def _lines(
         if own:
             yield own[0]
         elif by.nothing_new is not None:
-            yield to, {"nothing_new": _cut(by.nothing_new, _CONCLUSION)}
+            yield to, {"nothing_new": cut(by.nothing_new, _CONCLUSION)}
     for work, _, to in works:
-        yield to, {"conclusion": _cut(work.conclusion, _CONCLUSION)}
+        yield to, {"conclusion": cut(work.conclusion, _CONCLUSION)}
     steps = [[(to, {"open_steps": step}) for step in by.steps] for _, by, to in works]
     for group in ([own[1:] for own in lessons], steps):
         for row in zip_longest(*group):
@@ -322,7 +322,7 @@ def _lines(
 def _beside(store: GoalStore, work: EarlierWork) -> Beside:
     came = _submitted(store, work.work)
     new = None if came is None or came.taught is None else came.taught.nothing_new
-    return Beside(earlier_works.taught(work), new, _open_steps(work.work, came))
+    return Beside(earlier_works.taught(work), new, open_steps(work.work, came))
 
 
 def _submitted(store: GoalStore, work: str) -> GoalSubmission | None:
@@ -334,7 +334,7 @@ def _submitted(store: GoalStore, work: str) -> GoalSubmission | None:
     return None if goal is None else goal.submission
 
 
-def _open_steps(work: str, came: GoalSubmission | None) -> list[dict[str, str]]:
+def open_steps(work: str, came: GoalSubmission | None) -> list[dict[str, str]]:
     """The next steps a goal left that no later one has taken up."""
     held = history.opened_log()
     left: Sequence[str] = () if came is None or held is None else came.follow_ups
@@ -346,10 +346,11 @@ def _open_steps(work: str, came: GoalSubmission | None) -> list[dict[str, str]]:
 
 
 def _lesson(text: str, state: str) -> dict[str, str]:
-    return {"lesson": _cut(text, _LESSON), "state": state}
+    return {"lesson": cut(text, _LESSON), "state": state}
 
 
-def _cut(text: str, most: int) -> str:
+def cut(text: str, most: int) -> str:
+    """`text` on one line of at most this many characters, its cut marked."""
     said = " ".join(text.split())
     return said if len(said) <= most else said[: most - 1].rstrip() + "…"
 
@@ -361,6 +362,7 @@ __all__ = [
     "Directed",
     "again",
     "bring_in",
+    "cut",
     "directed",
     "directed_again",
     "directing",
@@ -368,4 +370,5 @@ __all__ = [
     "handed",
     "having_room",
     "nearest",
+    "open_steps",
 ]

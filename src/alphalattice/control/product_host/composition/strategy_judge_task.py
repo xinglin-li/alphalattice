@@ -87,6 +87,7 @@ from alphalattice.foundation.data_layer.history_file_research import (
     Research,
     ResearchTry,
     files_of,
+    parent_result,
     research,
     researched,
 )
@@ -117,6 +118,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     versions,
 )
 from alphalattice.foundation.data_layer.history_work_facts import work_facts
+from alphalattice.foundation.data_layer.tables import looks
 from alphalattice.foundation.feature_engine.runtime.dated_days import (
     MEMBERS_KNOWN,
     REFERENCE_NOT_IN,
@@ -133,6 +135,9 @@ from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, entry, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    STRATEGY_JUDGE_ENTRY_FIELDS,
+)
 from alphalattice.interface.local_application.record_report import short, spoken, work_name
 from alphalattice.interface.local_application.request_offers import join as command_line
 from alphalattice.interface.local_application.request_offers import shell
@@ -165,6 +170,7 @@ from alphalattice.kernel.identity import (
     identity_blake3,
     tagged_blake3,
 )
+from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
@@ -563,6 +569,10 @@ class StrategyJudgeCommand:
             scorecard |= {"before_it": _as_judged(self.session.workspace, scorecard["before_it"])}
         since = days_since(scorecard["file"])
         read = judge.read_scorecard(scorecard, standing, shut, since)
+        if judge.kind is STRATEGY and (
+            warning := _cash_warning(self.session.workspace, trial, scorecard)
+        ):
+            read["warnings"] = [*read.get("warnings", ()), warning]
         return {"status": "JUDGED", "trial": trial} | read
 
     def status(
@@ -579,6 +589,35 @@ class StrategyJudgeCommand:
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
         return {}
+
+
+def _cash_warning(
+    workspace: Path, trial: str, scorecard: Mapping[str, Any]
+) -> dict[str, str] | None:
+    """Read the cash share of this try and, when held, of the exact try it changed."""
+    cash = scorecard.get("strategy", {}).get("cash")
+    sessions = scorecard["span"].get("sessions")
+    if cash is None or cash <= 0.1 or not sessions:
+        return None
+    code = "strategy_judge.cash_held"
+    log, held = ledger()
+    before = None
+    if (parent := parent_result(log, held, trial)) is not None and parent.lead is not None:
+        try:
+            previous = kept_line(workspace, parent.scorecard)
+        except (ValueError, LookupError, OSError):
+            pass  # A copied workspace may hold this result without its predecessor.
+        else:
+            before = previous.get("strategy", {}).get("cash")
+    if before is None:
+        detail = str(worded(code)).format(cash=f"{cash:.1%}", sessions=sessions)
+    else:
+        detail = str(worded("strategy_judge.cash_beside")).format(
+            cash=f"{cash:.1%}", sessions=sessions, before=f"{before:.1%}"
+        )
+        if cash != before:
+            detail += " " + str(worded("strategy_judge.cash_effect"))
+    return {"code": code, "detail": detail}
 
 
 def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
@@ -624,12 +663,14 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     shown = kind.shown(name)
     try:
         file = checked_file(workspace, name, kind)
+        resolved_input("strategy_file", name, name)
         log, held = ledger()
         provenance = REQUEST_PROVENANCE.get()
         actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
-        entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
+        idea, label, chance = (getattr(request, field) for field in STRATEGY_JUDGE_ENTRY_FIELDS)
+        entered = (idea, label, chance)
         if None in entered:
             trial = newest_try(log, held, file.hash)
             if trial is None or any(part is not None for part in entered):
@@ -717,12 +758,16 @@ def _still_asked(goals: GoalApplication, workspace: Path, trial: str) -> dict[st
         return {}
     own = session_work_operation(goal.declaration) is None
     asked = goal_history.sentence(goal) or (goal.declaration.objective if own else None)
-    told = "" if asked is None else str(worded("strategy_judge.question_asked")).format(asked=asked)
+    told = (
+        ""
+        if asked is None
+        else str(worded("strategy_judge.question_asked")).format(asked=asked) + " "
+    )
     end = str(workspace / "output" / goal_id / f"ending-{made}.yaml")
     show = ["--view", "summary", "goal", "show", goal_id, "--save-declaration", end]
     return {
         "next_action": "JUDGE_THE_NEXT_VERSION_OR_CLOSE",
-        "detail": str(worded("strategy_judge.next_version")).format(count=made, asked=told).strip(),
+        "detail": str(worded("strategy_judge.next_version")).format(count=made, asked=told),
         "next_commands": {
             "close": command_line([*entry(workspace), *show], shell()),
             "send": command_line([*entry(workspace), "request", "--file", end], shell()),
@@ -924,7 +969,12 @@ def _one_research(
     )
     lines = [
         *(
-            (one.asked_us, _research_try(workspace, one, found.files_now) | {"name": name})
+            (
+                one.asked_us,
+                _research_try(workspace, one, found.files_now)
+                | {"name": name}
+                | _looked_before(log, held, goal, one.asked_us),
+            )
             for one, name in zip(found.tries, names, strict=True)
         ),
         *(
@@ -1114,6 +1164,14 @@ def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str
         code, why = _unread(error)
         missing = code.startswith("content_store.artifact_missing")
         return said | {"state": "unreadable" if missing else "damaged", "why": why}
+
+
+def _looked_before(log: HostLog, workspace: str, goal: str | None, at_us: int) -> dict[str, str]:
+    """A sentence on the looks at returns ahead a goal took before a file was asked about, where it
+    took any. The file's own bar counts files, not these."""
+    count = 0 if goal is None else looks(log.read, workspace, goal, before_us=at_us)
+    said = worded("table.looked_before")
+    return {"looked_before": str(said).format(count=count)} if count else {}
 
 
 def _unread(error: ValueError | LookupError | OSError) -> tuple[str, str]:

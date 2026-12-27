@@ -512,7 +512,7 @@ def main(python: str, index: str, packed: str) -> None:
     release += ["--python", python, "--from", selector or f"./{names[0]}"]
     release += ["--with-requirements", requirements, "--constraints", requirements]
     release += ["--overrides", overrides, "python", "-I", "-c"]
-    tools = json.loads(bz2.decompress(base64.b64decode(packed)))
+    tools = json.loads(bz2.decompress(base64.urlsafe_b64decode(packed)))
     session = Session(sys.stdout.buffer, version, tools)
     start = Start(session, uv, project, tempfile.mkdtemp(prefix="alphalattice-boot-"))
     files = list(zip(names, pinned[::2], pinned[1::2], strict=True))

@@ -43,6 +43,7 @@ from alphalattice.interface.local_application.questions import (
     HOST_WORDED,
     AnalystReadLimit,
     network_question,
+    offered_question,
     runs_as,
 )
 from alphalattice.interface.local_application.task_folder import goes_with_its_task
@@ -165,7 +166,7 @@ def live(host: _Host, asked: AskedQuestion, heads: dict[str, Goal | None]) -> bo
     if asked.code == DEPLOY_QUESTION:  # its strategy was put to work by another yes
         owner = host.activations
         return owner is None or runs_as(asked.request["terms"]) not in owner.running()
-    if asked.code == "network.workspace_access":
+    if asked.code in {"network.workspace_access", "network.asked_prices"}:
         return bool(network_question(host.workspace_session.workspace, host.dispatcher.clock()))
     return True
 
@@ -200,6 +201,16 @@ def waiting(host: _Host, caller: str) -> list[dict[str, Any]]:
         if asked.goal and asked.goal not in row["asked_for"]:
             row["asked_for"].append(asked.goal)
     return list(rows.values())
+
+
+def asked_in(host: _Host, goal: str) -> list[dict[str, Any]]:
+    """The questions of a goal that still wait for the person, each as it was asked and by its own
+    id, for the session that took the goal to ask again."""
+    return [
+        offered_question(asked.request, asked.id, on_the_page=host.page_open())
+        for asked in _open(host)
+        if asked.goal == goal
+    ]
 
 
 def _opens_a_first_use(asked: AskedQuestion) -> bool:
@@ -408,7 +419,7 @@ def network_set(host: _Host, *, enabled: bool | None) -> None:
     decisions = host.goals.store.decisions
     about = SETTING_QUESTIONS["network.workspace_access"]
     decisions.end_standing(about, but=provenance.answers if provenance else None)
-    answers = about[:1] if enabled else about
+    answers = tuple(one for one in about if one != "network.daily_updates") if enabled else about
     if (provenance is None or not provenance.relayed) and any(
         asked.code in answers for asked in decisions.asked()
     ):

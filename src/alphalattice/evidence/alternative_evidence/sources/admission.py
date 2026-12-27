@@ -550,6 +550,38 @@ def set_workspace_network(
     return access
 
 
+def files_permitted(workspace: Path, now: datetime) -> bool:
+    """Whether the SEC's files of a company may be read: a recorded yes to filings, not taken back,
+    and the workspace's network, both as they stand at `now`."""
+    return (
+        evidence_source_consent(workspace).actor not in NOT_GRANTED
+        and network_access(workspace, now=now).allowed
+    )
+
+
+def workspace_files_transport(
+    workspace: Path,
+    *,
+    clock: Callable[[], datetime],
+    maximum_requests: int,
+    maximum_bytes: int,
+) -> HeldOfficialTransport:
+    """The official client for the SEC's own files of a company, while they may be read
+    (`files_permitted`), which is asked again before every request. Its budget is the caller's and
+    none of the reviews' campaign. Refused by name where they may not, or where the build has no
+    contact to name itself by."""
+    if not files_permitted(workspace, clock()):
+        raise ValueError("alternative_evidence.network_disabled")
+    if (user_agent := sec_user_agent()) is None:
+        raise ValueError("evidence_review.sec_contact_not_configured")
+    return HeldOfficialTransport(
+        lambda: files_permitted(workspace, clock()),
+        user_agent=user_agent,
+        maximum_total_attempts=maximum_requests,
+        maximum_total_response_bytes=maximum_bytes,
+    )
+
+
 CONSENT_ATTEMPTS_PER_DOCUMENT = 4
 """Requests a consented document may take: its filing index, its body and their retries."""
 

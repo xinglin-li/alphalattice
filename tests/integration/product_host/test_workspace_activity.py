@@ -352,6 +352,8 @@ def test_answer_receipt_preserves_sealed_refs_without_creating_a_scientific_task
     assert (question["code"], question["state"]) == ("network.workspace_access", "ANSWERED")
     assert "decision_hash" not in question["references"]
     assert (page["observer"]["status"], page["observer"]["missing_observations"]) == ("OK", 0)
+    if question_code is None:
+        _assert_calls_of_one_trace(observer, request)
 
 
 @pytest.mark.proves("composition.records_map_to_spans_and_log_records")
@@ -905,6 +907,41 @@ def test_full_external_document_fits_ledger_and_preserves_old_retries(live, char
         assert refused["failure_code"] == "activity.event_invalid"
         assert refused["fields"] == fields
     assert len(_json(live, "/api/activity/external")["items"]) == 2
+
+
+def _assert_calls_of_one_trace(observer, request) -> None:
+    trace = uuid4().hex
+    cases = (("network show", "workspace"), ("task show", "task_id"))
+    for command, field in cases:
+        span = uuid4().hex[:16]
+        now = int(datetime.now(UTC).timestamp() * 1_000_000)
+        history.call(
+            (trace, span, None),
+            now,
+            {"command": command, "call_inputs": json.dumps({"values": {}, "left_out": [field]})},
+            caller=None,
+            ended=(now + 1, 0),
+        )
+        with history.step(
+            "host.request",
+            {"traceparent": f"00-{trace}-{span}-01"},
+            operation="NETWORK_ACCESS_SET",
+            route="POST /api/workspace/network",
+        ):
+            recorded = observer.entered(request, caller="EXTERNAL_AUTOMATION")
+            observer.returned(recorded, {"status": "OK"})
+    history.flush()
+    page = observer.read(ActivityReadQuery())
+    returned = [
+        row
+        for row in page["items"]
+        if row.get("trace_id") == trace and row["payload"]["phase"] == "RETURNED"
+    ]
+    assert [
+        (call.get("command"), call.get("inputs", {}).get("left_out"))
+        for row in returned
+        for call in [page["calls"].get(row.get("call_key"), {})]
+    ] == [(command, [field]) for command, field in cases]
 
 
 def test_every_operation_in_the_vocabulary_is_classified_once() -> None:

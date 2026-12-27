@@ -36,8 +36,8 @@ def _relate(asked: Course, *beside: Course, names: Any = (), since: str | None =
     return work.answer(
         names=[asked.name, *names],
         say=lambda key, **filled: f"{key}({', '.join(map(str, filled.values()))})",
-        courses=lambda names, *, beside: tuple(
-            held[one] for one in dict.fromkeys((*names, *also)) if beside
+        courses=lambda names, *, every, beside: tuple(
+            held[one] for one in dict.fromkeys((*names, *also)) if beside and every
         ),
         since=since,
     )

@@ -1,0 +1,119 @@
+{
+ "id": "rank-correlation",
+ "version": 1,
+ "name": {
+  "en": "Rank correlation with what came (rank IC)",
+  "zh": "秩相关系数（Rank IC）"
+ },
+ "question": {
+  "en": "Does a higher score come before a higher return?",
+  "zh": "得分越高，此后收益越高吗？"
+ },
+ "asks": {
+  "en": [
+   "rank IC",
+   "information coefficient",
+   "Spearman",
+   "does the signal predict"
+  ],
+  "zh": [
+   "秩相关",
+   "信息系数",
+   "因子有效性",
+   "能预测收益吗"
+  ]
+ },
+ "gives": {
+  "en": "Whether a higher score was followed by a higher return.",
+  "zh": "得分越高，此后收益是否越高。"
+ },
+ "how": {
+  "en": "On each day, the correlation of the names' ranks by the score with their ranks by the return that followed, equal values sharing their mean rank; then the mean over the days.",
+  "zh": "每个交易日计算得分排名与此后收益排名的相关系数（并列取平均秩），再对各日取均值。"
+ },
+ "numbers": {
+  "names": "alphalattice.foundation.factor_research.evaluation:MINIMUM_CROSS_SECTION_OBSERVATIONS"
+ },
+ "sources": [
+  "spearman"
+ ],
+ "library": [
+  "scipy.stats.spearmanr"
+ ],
+ "guide": {
+  "distribution": "scipy",
+  "revision": "e4e854eaa8f18d807cd3496028e257e36caa93cc",
+  "path": "doc/source/tutorial/stats/hypothesis_spearmanr.md",
+  "section": "Spearman correlation coefficient",
+  "address": "https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_spearmanr.html#spearman-correlation-coefficient"
+ },
+ "why": {
+  "en": "One wild return cannot make it.",
+  "zh": "不受个别极端收益主导。"
+ },
+ "aside": {
+  "en": "Pearson's correlation of the values.",
+  "zh": "直接以数值计算皮尔逊相关系数。"
+ },
+ "assumes": {
+  "en": "The order matters, not the size.",
+  "zh": "关注排序，不关注幅度。"
+ },
+ "fails": {
+  "when": {
+   "en": "A signal that works only at one end.",
+   "zh": "信号仅在一端有效。"
+  },
+  "seen": {
+   "en": "The groups' means do not rise in step.",
+   "zh": "各分组平均收益并非逐级上升。"
+  },
+  "then": {
+   "en": "Sort into groups.",
+   "zh": "改用分组检验。"
+  }
+ },
+ "needs": {
+  "en": "{names} names on a day, in the factor test.",
+  "zh": "因子检验中，每日至少 {names} 只股票。"
+ },
+ "example": {
+  "given": {
+   "en": "Five names by their score, and what each earned after.",
+   "zh": "五只股票的得分与此后收益。"
+  },
+  "run": [
+   "from scipy.stats import spearmanr",
+   "",
+   "score = [5, 4, 3, 2, 1]",
+   "earned = [0.02, 0.30, 0.01, -0.02, -0.01]",
+   "print(f\"{spearmanr(score, earned).statistic:.1f}\")"
+  ],
+  "prints": [
+   "0.8"
+  ],
+  "means": {
+   "en": "The rank correlation is 0.8. The one return of 0.30 counts as a first place and no more.",
+   "zh": "秩相关系数为 0.8。0.30 的极端收益仅按第一名计入。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "SciPy's own, with ties: equal to rounding.",
+    "zh": "与 SciPy 结果对照（含并列值）：在舍入误差内一致。"
+   },
+   "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"
+  },
+  {
+   "against": {
+    "en": "One working for one factor and for many, bit for bit.",
+    "zh": "单因子与多因子实现逐位一致。"
+   },
+   "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_session_major_oos_evidence_is_the_one_factor_statistic_bit_for_bit"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.screening_statistics:spearman_rank_correlation"
+ ]
+}

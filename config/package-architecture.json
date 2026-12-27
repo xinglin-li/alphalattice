@@ -39,6 +39,7 @@
       "authority_kind": "KNOWLEDGE_CATALOG_MECHANICS",
       "allowed_peer_dependencies": [
         "domain_contracts",
+        "methods",
         "workspace_runtime"
       ],
       "artifact_writer": true,
@@ -187,6 +188,7 @@
       "dependency_level": 1,
       "authority_kind": "TASK_AUTHORITY",
       "allowed_peer_dependencies": [
+        "data",
         "data_layer",
         "validation",
         "workspace_runtime"
@@ -683,6 +685,17 @@
       "physical_namespace_target": "alphalattice.tools"
     },
     {
+      "package_id": "methods",
+      "product_area": "methods",
+      "capability_owner": "Method Records",
+      "role": "CROSS_DOMAIN_PROTOCOL",
+      "dependency_level": 0,
+      "authority_kind": "PRODUCT_RESOURCE_DATA",
+      "allowed_peer_dependencies": [],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.methods"
+    },
+    {
       "package_id": "storage",
       "product_area": "kernel",
       "capability_owner": "Kernel Storage Port",
@@ -744,8 +757,11 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.foundation.data_layer.admit": "Scan credentials at the Host's input-recording boundary without importing the history admission code in the CLI.",
     "alphalattice.interface.local_application.lookup": "Load the product's declared texts only when a sentence is asked of them, not with every command.",
     "alphalattice.foundation.data_layer.passages": "Load NumPy and SQLite only at a process's first sentence.",
+    "alphalattice.foundation.data_layer.history_arrays": "Load the kept arrays' owner when a Task that fits models ends, not with the Host.",
+    "alphalattice.investment.alpha_research.scores.training_set_ends": "Load the fits' records only when a Task that fits models ends and the held sets have changed.",
     "alphalattice.foundation.data_layer.project": "Load the log's projections and registry when a data root builds its log, not with every reader of the root.",
     "alphalattice.capabilities.domain_contracts.project_layout": "Read the installation kind only when a lake extension fails to load and its repair is named.",
     "alphalattice.capabilities.domain_contracts.domain.models": "Load the typed failure envelope's model at the first AlphaLattice error, not with every module that imports the error classes.",
@@ -764,7 +780,12 @@
     "alphalattice.control.workspace_runtime.content_store": "Load the file writer when native usage settings are written.",
     "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations when the Host composes or a native host's setup or observations need its verified profile.",
     "alphalattice.control.product_host.plugins.sec_source": "Construct the guarded SEC source reader when the Host admits the official source.",
-    "alphalattice.control.product_host.plugins.authoring": "Write or verify a workspace plugin only when plugin new or plugin verify runs.",
+    "alphalattice.control.product_host.plugins.authoring": "Write, record or verify a workspace plugin only when its command runs.",
+    "alphalattice.control.task_control.source_authoring": "Write, record or check a data source only when its command runs.",
+    "alphalattice.control.task_control.source_rows": "Run a data source, or list what one brought, only when asked.",
+    "alphalattice.control.task_control.library_environment": "Find a library's environment only when a source that a library asks is run.",
+    "alphalattice.control.task_control.library_run": "Start a library's own process only when a source that a library asks is run.",
+    "alphalattice.control.task_control.source_child": "Read or write a data source's rows only during its run, and in its child only when it is one.",
     "alphalattice.foundation.feature_engine.catalog.papers": "Name the shipped factors only when a sentence is asked of the product, not with every command.",
     "alphalattice.foundation.feature_engine.catalog.contracts": "Name the factors a file's day gives only when a strategy or a model is written or checked.",
     "alphalattice.interface.local_application.message_catalog": "Say what each factor is only when a strategy or a model is written or checked.",
@@ -772,6 +793,8 @@
     "alphalattice.control.task_control.model_authoring": "Write or check a model's file only when model new or model check runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
     "alphalattice.protocols.plugin_contract.evidence_source": "Project the verification center's held source manifest only for an admitted source read.",
+    "alphalattice.kernel.telemetry": "Read a guarded child's own memory only where its Python has our packages; a library's has none.",
+    "alphalattice.protocols.plugin_contract": "Validate a plugin's context only in a guarded child whose Python has our packages; a library's has none.",
     "alphalattice.control.task_control.plugin_child": "Start a guarded plugin child only when a plugin is run or verified.",
     "alphalattice.control.task_control.plugin_staging": "Read or write Arrow only during a verified capability invocation.",
     "alphalattice.control.task_control.scratch": "Open a scratch folder for a verified read-only capability.",
@@ -816,6 +839,7 @@
     "alphalattice.control.product_host.composition.tryout_journey": "Load the trial policy when the validated Goal kind selects it.",
     "alphalattice.control.product_host.composition.tryout_ranking": "Load the illustrative ranking only for a tryout Goal or when its saved result is reviewed.",
     "alphalattice.control.product_host.composition.strategy_activation_task": "Open the activation Task adapter when admission or recovery needs it.",
+    "alphalattice.control.product_host.composition.reported_figures_task": "Open the owner of what the list's companies have reported, which only a yes to filings has.",
     "alphalattice.control.product_host.composition.years_behind_task": "Open the owner of the years behind a first use on the Nasdaq-100, which no other workspace has.",
     "alphalattice.control.product_host.composition.strategy_judge_task": "Open the owner of a judged file's Task when a request, a status or a recovery needs it.",
     "alphalattice.control.product_host.composition.evidence_authority_setup": "Read, admit or recover a workspace Evidence installation.",
@@ -926,11 +950,16 @@
     "alphalattice.control.product_host.composition.record_operations": "Loaded by the read of the record and by a goal's export; a Host's start and first answer run none of it.",
     "alphalattice.interface.local_application.record_report": "Loaded to name the file of an entry's page; no other command draws one.",
     "alphalattice.control.product_host.composition.workbench_models": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.workbench_team": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.workbench_plugins": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.interface.local_application.tool_shelf": "Loaded by the read of the plugins; a Host's start and first answer run none of it.",
+    "alphalattice.interface.local_application.project_team": "Loaded by the read of the team; a Host's start and first answer run none of it.",
     "alphalattice.investment.portfolio_strategy_lab.reporting.static": "Loaded on the day after an entry that could not buy a company; every other day prints no planned share.",
     "alphalattice.control.product_host.data_preparation.left_out": "Loaded by a page that lists the workspace's companies; naming one holding opens no market store.",
     "alphalattice.capabilities.domain_contracts.identity_successors": "Read ahead once a Host stands idle; its start reads none of the ledger's files.",
     "alphalattice.foundation.data_layer.history_entries": "Loaded by the read of the record; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_review": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.workbench.shown": "Told by a served Host alone, which registers its routes; no command loads it.",
     "alphalattice.control.product_host.composition.opened_things": "Read the companies of an opened try or factor only for the page that opens it.",
     "alphalattice.control.product_host.composition.workspace_folder": "Read the manifest data-root metadata when a command selects a workspace.",
     "alphalattice.control.product_host.maintenance.daily_health": "Load the catalog health writer and Task receipt reader when verifying or reading a Daily.",
@@ -1027,6 +1056,7 @@
     "alphalattice.foundation.data_layer.inputs": "Load the research-input door only when a binding is kept, held, read, carried or upgraded; dependency: blake3.",
     "alphalattice.foundation.data_layer.panel_storage": "Load the Panel verifier to keep or carry a legacy research input; dependency: pyarrow.",
     "alphalattice.foundation.data_layer.kept_files": "Load a workspace's kept files only when one is read, written, carried or named at admission; it loads the array door.",
+    "alphalattice.foundation.feature_engine.runtime.prices_then": "Compare the prices of an earlier moment only when a session goes on with a work; it loads the market store.",
     "alphalattice.foundation.feature_engine.runtime.strategy_days": "Read a day's factor values only when a tool asks where the names stood.",
     "alphalattice.foundation.market_data_ops.storage.world_reads": "Read a day's list only when a tool asks where the names stood.",
     "alphalattice.foundation.data_layer.history": "Load the Host's history only for a step a Host records; it brings the OpenTelemetry SDK.",
@@ -1468,10 +1498,6 @@
     },
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,
-      "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/kernel/door/decisions.py::Decisions.pending_plugin_activations::attach-file": {
-      "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
     },
     "src/alphalattice/protocols/actor_execution/projections.py::<module>::digest-tag": {

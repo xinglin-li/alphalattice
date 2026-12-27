@@ -19,11 +19,10 @@ from pydantic import Field
 
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel
 
-type Kind = Literal["factor", "trap", "data", "filing", "model"]
 type Language = Literal["en", "zh"]
 type Words = Annotated[str, Field(min_length=1)]
 
-KINDS: Final[tuple[Kind, ...]] = ("factor", "trap", "data", "filing", "model")
+KINDS: Final = ("factor", "trap", "data", "filing", "model", "method")
 MEASURED: Final = "measured"
 """The source of what we measured ourselves: the entry's own `measured` says what and when."""
 DOI_ADDRESS: Final = "https://doi.org/"

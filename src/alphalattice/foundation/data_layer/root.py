@@ -25,7 +25,7 @@ import sqlite3
 import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
@@ -172,7 +172,7 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
             f"""WHEN '{name.replace("'", "''")}' THEN '{identity.replace("'", "''")}'"""
             for name, identity in table_ids.items()
         )
-        yield f"CREATE MACRO world_table_id(table_name) AS CASE table_name {choices} END"
+        yield f"CREATE OR REPLACE MACRO world_table_id(table_name) AS CASE table_name {choices} END"
     yield from statements(schema_text("views.sql"))
 
 
@@ -649,7 +649,8 @@ def _equal_bytes(stream: BinaryIO, expected: bytes | memoryview) -> bool:
 
 
 def _database(path: Path, build, *, before_writer: bool) -> bool:
-    """Whether the log was made now, built whole before it moves into place."""
+    """Whether the log was made now, built whole before it stands in place. Of two that make it at
+    once the first one's stands, and the other finds it."""
     if path.exists():
         require_log_schema(path, before_writer=before_writer)
         return False
@@ -658,8 +659,49 @@ def _database(path: Path, build, *, before_writer: bool) -> bool:
     with closing(sqlite3.connect(partial, isolation_level=None)) as connection:
         build(connection)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-    publish_body(partial, path)
+    made = _first_in_place(partial, path)
+    if not made:
+        require_log_schema(path, before_writer=before_writer)
+    return made
+
+
+def _first_in_place(partial: Path, path: Path) -> bool:
+    """Whether a file made aside took the name of `path`: never over one that another start has
+    just put there."""
+    sync_body(partial)
+    try:
+        os.link(partial, path)
+    except FileExistsError:
+        partial.unlink()
+        return False
+    except OSError:  # a volume without links, where a rename would go over the first one's
+        return _one_at_a_time(partial, path)
+    partial.unlink()
+    fsync_directory(path.parent)
     return True
+
+
+def _one_at_a_time(partial: Path, path: Path) -> bool:
+    """`_first_in_place` where no link can be made: a start looks and publishes under a hold, and
+    one that finds another at it is refused by name."""
+    making = path.with_name(f".{path.name}.making")
+    with making.open("a+b", buffering=0) as hold:
+        try:
+            storage.lock_byte(hold)
+        except OSError as error:
+            partial.unlink()
+            raise DataError(
+                "another Host is making this data root now and is its only writer; ask again once "
+                "it has started",
+                code="data_layer.host_running",
+            ) from error
+        if made := not path.exists():
+            publish_body(partial, path, synced=True)
+        else:
+            partial.unlink()
+    with suppress(PermissionError):  # Windows: another start has it open, and finds the log
+        making.unlink(missing_ok=True)
+    return made
 
 
 EXTENSION_REPAIR: Final = {
@@ -1279,10 +1321,12 @@ def require_catalog_attachment(root: Path, identity: tuple[object, ...] | None) 
         )
 
 
-def catalog_matches(lake: Any, *, name: str = "lake") -> None:
-    """Refuse catalog tables whose columns differ from catalog.sql.
+def catalog_matches(lake: Any, *, name: str = "lake") -> dict[str, dict[str, tuple[str, bool]]]:
+    """Refuse catalog tables whose columns differ from catalog.sql; each world table's columns
+    otherwise, by its name: their type and whether every row has them.
 
-    Tables a later step adds (a feature set's) are not catalog.sql's and are not compared.
+    Tables a later step adds (a feature set's) are not catalog.sql's and are not compared here;
+    a declared table's are compared where it is bound (`world_tables.views`).
     """
     declared = {
         f"{schema}.{table}": re.findall(r"^  (\w+) ", body, re.M)
@@ -1291,12 +1335,15 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> None:
         )
     }
     held: dict[str, list[str]] = {}
-    for schema, table, column in lake.execute(
-        "SELECT schema_name, table_name, column_name FROM duckdb_columns()"
+    world: dict[str, dict[str, tuple[str, bool]]] = {}
+    for schema, table, column, kind, nullable in lake.execute(
+        "SELECT schema_name, table_name, column_name, data_type, is_nullable FROM duckdb_columns()"
         " WHERE database_name = ? ORDER BY schema_name, table_name, column_index",
         (name,),
     ).fetchall():
         held.setdefault(f"{schema}.{table}", []).append(column)
+        if schema == "world":
+            world.setdefault(table, {})[column] = (kind, not nullable)
     moved = sorted(name for name, columns in declared.items() if held.get(name) != columns)
     if moved:
         raise DataError(
@@ -1304,6 +1351,7 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> None:
             " differ). To use this version, start a fresh data root.",
             code="data_layer.schema_mismatch",
         )
+    return world
 
 
 def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot:

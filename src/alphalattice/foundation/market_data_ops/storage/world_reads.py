@@ -33,6 +33,7 @@ import pyarrow as pa
 
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
     open_workspace_database,
 )
@@ -44,7 +45,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
 
 from . import market_snapshots, world
-from .world import DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
+from .world import ASKED_ALIAS, DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
 
 WORLD_CATALOG: Final = WorldCatalog()
 MOMENTS: Final = 32
@@ -118,7 +119,10 @@ def _serves(cursor: Any, database: Path) -> bool:
     """Whether world serves the workspace in `database`, a bound copy's as its owner's: once
     this machine's log records a market publish of it (world.published). The Host publishes its
     own workspace at its open; another, one no Host here has opened, holds its rows only in its
-    own tables."""
+    own tables. The asked names' store answers from its own selection: world holds its companies
+    under other listings than its own ids name (`world.asked_listing`)."""
+    if database.name == ASKED_NAMES_DATABASE_FILENAME:
+        return False
     (catalog,) = storage.first(
         cursor.execute("SELECT path FROM duckdb_databases() WHERE database_name = 'lake'")
     )
@@ -406,7 +410,7 @@ _LOG_TABLES: Final = (
     (
         "market_aliases",
         f"SELECT name, definition_id FROM definition_name WHERE family = 'provider'"
-        f" AND name IN ('{LISTING_ALIAS}', '{DISPLAY_ALIAS}')",
+        f" AND name IN ('{LISTING_ALIAS}', '{DISPLAY_ALIAS}', '{ASKED_ALIAS}')",
         pa.schema([("name", pa.string()), ("definition_id", pa.string())]),
     ),
     (

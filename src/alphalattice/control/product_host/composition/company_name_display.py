@@ -61,14 +61,14 @@ def company_names(workspace: Path, registry: SecIssuerRegistrySnapshot | None) -
         # The registry writes a share class behind a hyphen, the universe behind a full stop.
         filing = filed.get(symbol) or filed.get(symbol.replace(".", "-"))
         stands = filing is None or same_company(label, filing)
-        names[symbol] = label if filing is None or stands else _written(filing)
+        names[symbol] = label if filing is None or stands else written_name(filing)
     return names
 
 
 def same_company(label: str, filing: str) -> bool:
     """Whether a label is a filing's name in other words: they share a word that tells a company
     apart, the label begins with one of the filing's, or a word of it is the filing's initials."""
-    ours, theirs = _name_words(label), _name_words(filing)
+    ours, theirs = name_words(label), name_words(filing)
     telling = [word for word in theirs if len(word) > 1]
     whole, initials = "".join(ours), "".join(word[0] for word in theirs)
     return (
@@ -79,12 +79,13 @@ def same_company(label: str, filing: str) -> bool:
     )
 
 
-def _name_words(name: str) -> list[str]:
+def name_words(name: str) -> list[str]:
+    """The words of a company's name that tell it apart: no accent, case or legal form."""
     plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().casefold()
     return [word for word in re.findall(r"[a-z0-9]+", plain) if word not in _COMMON_WORDS]
 
 
-def _written(filing: str) -> str:
+def written_name(filing: str) -> str:
     """A filing's name as a person writes it: no state behind a slash, and no word in capitals but
     a short one of the company's own."""
 

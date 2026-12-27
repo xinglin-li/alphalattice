@@ -138,12 +138,14 @@ const DataTable = (() => {
     const s = kept(id), first = placeOf(id)?.querySelector('[data-menu-part=""]');
     if (first) first.innerHTML = html`${lines(id, parts(id, s))}`;
   }
+  /* The field that looks among the rows of a list, on the line of its controls. Its id is what a repaint finds it by, so that typing
+   * goes on where it was. */
+  const field = (id, word, words) => html`<label class="search-field table-look">${icon('search')}<span class="sr-only">${word}</span><input class="search-input" id="look-${id}" type="search" data-table-look="${id}" value="${words}" placeholder="${word}" autocomplete="off"></label>`;
   function controls(id, s) {
     const {rows, lead = '', short, plain, find: looks} = s.spec;
     if (short || plain) return plain && lead ? html`<div class="table-controls">${lead}</div>` : '';
     if (!lead && rows && !rows.length) return '';
-    const word = looks && looks.word || say('look'), field = looks ? html`<label class="search-field table-look">${icon('search')}<span class="sr-only">${word}</span><input class="search-input" type="search" data-table-look="${id}" value="${s.words}" placeholder="${word}" autocomplete="off"></label>` : '';
-    return s.ticked.size ? chosen(id, s) : html`<div class="table-controls">${lead}${field}${display(id, s)}</div>`;
+    return s.ticked.size ? chosen(id, s) : html`<div class="table-controls">${lead}${looks ? field(id, looks.word || say('look'), s.words) : ''}${display(id, s)}</div>`;
   }
   function render(id, spec) {
     const s = kept(id);
@@ -209,5 +211,5 @@ const DataTable = (() => {
   function untick(id) { kept(id).ticked.clear(); patchMain(); }
   function eye(value) { const [id, key] = split(value), {hidden} = kept(id); if (!hidden.delete(key)) hidden.add(key); patchMain(); }
   const setOf = (name) => (id) => tables.get(id)?.[name] || new Set();
-  return {render, comparison: (id) => compared(kept(id)), near, has, peek, at: (id) => kept(id).at, restart, paint, fit, ticked: setOf('ticked'), hidden: setOf('hidden'), sort, column, openMenu, openPart, look, turn, tick, untick, eye};
+  return {render, field, comparison: (id) => compared(kept(id)), near, has, peek, at: (id) => kept(id).at, restart, paint, fit, ticked: setOf('ticked'), hidden: setOf('hidden'), sort, column, openMenu, openPart, look, turn, tick, untick, eye};
 })();

@@ -8,6 +8,7 @@ from uuid import UUID
 
 import numpy as np
 import pytest
+from scipy.special import ndtri
 
 from alphalattice.investment.risk_research.surfaces.decomposition import (
     INSTALLED_RISK_DECOMPOSITION_RECIPE,
@@ -26,6 +27,38 @@ TEST_SOURCE = "src/alphalattice/tools/book_risk/work.py"
 
 
 @pytest.mark.proves("tools.a_books_risk_is_told_by_sector_and_by_company")
+def test_risk_directions_follow_weights_and_stop_on_an_unpriced_holding() -> None:
+    """Four copies carry less variance as the independent holding gains weight."""
+    rng = np.random.default_rng(1226)
+    shocks = rng.normal(0, 0.015, (1000, 2))
+    daily = shocks[:, [0, 0, 0, 0, 1]]
+    sessions = np.datetime64("2020-01-01") + np.arange(len(daily) + 1)
+    worth = np.vstack((np.ones(5), (1 + daily).cumprod(axis=0)))
+    held = PriceHistory(tuple(sessions.tolist()), worth, np.ones(len(worth)))
+    same, shifted = np.full(5, 0.2), np.array([0.125] * 4 + [0.5])
+    names = ["ONE", "TWO", "THREE", "FOUR", "FIVE"]
+    first, then = (work.directions(held, weights, names) for weights in (same, shifted))
+    assert first["largest_share"] > 0.93
+    assert then["largest_share"] < 0.6
+    assert first["effective_directions"] < then["effective_directions"]
+    for answer, weights in ((first, same), (then, shifted)):
+        for report, returns in (
+            (answer, daily),
+            (answer["before"], daily[:500]),
+            (answer["after"], daily[500:]),
+        ):
+            assert report["weighted_daily_variance"] == pytest.approx(
+                np.var(returns @ weights, ddof=1), rel=1e-12
+            )
+    no_fifth = worth.copy()
+    no_fifth[:, -1] = np.nan
+    missing = work.directions(replace(held, worth=no_fifth), shifted, names)
+    assert missing["status"] == "NOT_HELD"
+    assert missing["missing"] == [{"name": "FIVE", "weight": 0.5}]
+
+
+@pytest.mark.proves("tools.a_books_risk_is_told_by_sector_and_by_company")
+@pytest.mark.proves("tools.a_books_tail_loss_uses_the_worst_twentieth")
 def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> None:
     """Each held name's share of the whole matrix, the largest first, and its Sector's sum; a name
     the model lacks is named with its weight, and each part nothing is held for is left out and
@@ -114,6 +147,13 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
     apart = weights @ np.sqrt(np.diag(whole))
     assert (said["companies"], said["as_many_as"]) == (3, pytest.approx(apart**2 / variance))
     assert said["loss_one_day_in_twenty"] == pytest.approx(1.645 * variance**0.5, rel=1e-3)
+    sample_tail = -ndtri((np.arange(5_000) + 0.5) / 100_000).mean()
+    assert (
+        round(sample_tail, 3)
+        == round(said["expected_shortfall_one_day_in_twenty"] / variance**0.5, 3)
+        == 2.063
+    )
+    assert said["historical_tail_loss"] == {"status": "NOT_HELD", "reason": "no.prices"}
     assert [(row["part"], row["reason"]) for row in said["not_held"]] == [
         ("beside_index", "no.prices"),
         ("groups", "no.prices"),
@@ -123,20 +163,36 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
     ]
     assert not {"beside_index", "groups", "past_falls", "tilts", "model_record"} & said.keys()
 
-    # one price is no year, and the model's figures stand without it
+    # a benchmark pair without holding prices still discloses the affected weights
     asked.clear()
 
-    def one_day(listings, through):
+    def without_pairs(listings, through):
         asked.append((listings, through))
-        return PriceHistory((session,), np.ones((1, len(listings))), np.ones(1))
+        days = (date(2026, 1, 2), session)
+        return PriceHistory(
+            days,
+            np.full((2, len(listings)), np.nan),
+            np.ones(2),
+            np.asarray(days, dtype="datetime64[D]"),
+        )
 
-    young = answered(book, one_day)
+    young = answered(book, without_pairs)
     assert asked == [(("A", "B", "C", "E"), session)]  # what the model lacks may have a price
     assert (young["past_falls"], young["holdings"]) == ([], said["holdings"])
     assert [(row["part"], row["reason"]) for row in young["not_held"][:2]] == [
         ("beside_index", "book_risk.prices_too_few"),
         ("groups", "book_risk.prices_too_few"),
     ]
+    assert young["historical_tail_loss"] == {
+        "status": "NOT_HELD",
+        "reason": "book_risk.prices_too_few",
+        "without_a_price": [
+            {"name": "A Inc.", "weight": 0.3},
+            {"name": "B Inc.", "weight": 0.5},
+            {"name": "C Inc.", "weight": 0.1},
+            {"name": "E Inc.", "weight": 0.1},
+        ],
+    }
 
 
 @pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")
@@ -149,11 +205,52 @@ def test_a_book_beside_the_index_holds_its_cash_and_skips_a_day_without_a_price(
     worth[5] = np.nan
     days = tuple(date.fromordinal(date(2026, 1, 1).toordinal() + at) for at in range(60))
 
-    told = work.beside_index(PriceHistory(days, worth, index), np.array([0.4, 0.1]))
+    ours, _ = work._daily(worth, np.array([0.4, 0.1]))
+    told = work.beside_index(PriceHistory(days, worth, index), ours)
 
     assert told["beta"] == pytest.approx(1.0)
     with pytest.raises(NotHeld, match=r"book_risk\.prices_too_few"):
-        work.beside_index(PriceHistory(days, worth, np.ones(60)), np.array([0.4, 0.1]))
+        work.beside_index(PriceHistory(days, worth, np.ones(60)), ours)
+
+    first = np.datetime64("2026-01-01")
+    calendar = first + np.arange(255)
+    bars = np.delete(calendar, -3)
+    prices = PriceHistory(
+        tuple(bars.tolist()), np.ones((len(bars), 1)), np.ones(len(bars)), calendar
+    )
+    pairs = work._session_pairs(prices)
+    assert len(pairs) == 252 and pairs.sum() == 250
+    assert np.flatnonzero(~pairs).tolist() == [0, 250]
+
+
+@pytest.mark.proves("tools.a_books_tail_loss_uses_the_worst_twentieth")
+@pytest.mark.parametrize(
+    ("sessions", "value_at_risk", "expected_shortfall", "tail_sessions"),
+    [
+        (20, 0.0095, 0.010, 1),
+        (25, 0.012, 0.0124, 2),
+        (252, 0.120, (2_958 + 0.6 * 240) / (2_000 * 12.6), 13),
+    ],
+    ids=["whole-boundary", "fractional-boundary", "full-window"],
+)
+def test_historical_tail_loss_includes_cash_and_the_fractional_day(
+    sessions: int, value_at_risk: float, expected_shortfall: float, tail_sessions: int
+) -> None:
+    """With half cash, the losses are 1/2000 through n/2000, after allocating the unpriced share."""
+    priced = np.r_[1.0, np.cumprod(1 - np.arange(1, sessions + 1) / 1_000)]
+    worth = np.column_stack([priced, np.full(len(priced), np.nan)])
+    weights = np.array([0.4, 0.1])
+    daily, known = work._daily(worth, weights)
+    result = work._historical_tail(daily, known.all(axis=0), weights, ["Priced", "Unpriced"])
+    assert result == {
+        "status": "ESTIMATED",
+        "basis": "CURRENT_WEIGHTS_ON_PAST_RETURNS",
+        "sessions": sessions,
+        "tail_sessions": tail_sessions,
+        "loss_one_day_in_twenty": pytest.approx(value_at_risk),
+        "expected_shortfall_one_day_in_twenty": pytest.approx(expected_shortfall),
+        "without_a_price": [{"name": "Unpriced", "weight": 0.1}],
+    }
 
 
 @pytest.mark.proves("tools.holdings_that_moved_together_are_told_as_a_group")

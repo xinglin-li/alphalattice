@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:f50b036f32d7ca788e23b68f5dce5133602491f651c07ff9058c6691d7705905",
+   "successor": "blake3:97f4756dfb75e5f500d6ef38e5bad0b7d4724a189e8b37def65afcc6a734936c",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:fcc78338755f20af26910e086517239e1f740500d3d40699115d2cb4f79fc60e",
+   "successor": "blake3:32e0cf73fe26a5e85b74fa244e76968178cf65b974583e0924f216ae1dc0a0fd",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:59a0af18b1414822e604791e957c82d7b31c32d56b802de0ab213487aa59db04",
+   "successor": "blake3:35a1002add85b18171688290959421337e9ce53dc144f5a0fde4807930bc2670",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:663ded3dce54db8187a22181f12f410da4b595871dd6dccdb0e26e6dc860e650",
+   "successor": "blake3:aeb65140b48021e7788e2d39058d5861a155b61e4e17b1f5c397c9107da87a00",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c35e3ec10a3b2f421eac3a2982b8548103f0300b0145bb67824c36029e026ee6",
+   "successor": "blake3:649b0d73645bf875d9f5bc855dab1b24f5d79fa6cea2a5009be8fcf7a6d8ba2f",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:7b39aa9200d8297582b8d51cce407f53901e04d8cc79e219050c788b14e0cc9a",
+   "successor": "blake3:cc0eaf359ec6c1b742cbfc23dbd2978483750432d20c61fc0a8de4dce85b8687",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  }
+ ]
+}

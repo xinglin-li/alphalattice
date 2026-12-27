@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:4e99d40572ac9c589ad4afce116aee36108a4cbc8e4e99dc662b41123d6ee453",
+   "successor": "blake3:0507d8fab187e2ac6c31927c9476e0deffed82a9c8c6276d5fe2683962ad1b00",
+   "change": "0.3.1's second part stands on develop, and 0.3.2's own work goes on from it",
+   "reason": "the joined source of both versions: each role names the code it runs"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:6a6227ece7104f363500b239db7faf3f49948665a0a9c6f0a1c169fff0df3d12",
+   "successor": "blake3:c0df940ab24c6863f92dbce7f03f0ff0bee908c4dc04af4eb12760667041fb36",
+   "change": "0.3.1's second part stands on develop, and 0.3.2's own work goes on from it",
+   "reason": "the joined source of both versions: each role names the code it runs"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e4e33904dff31e75ad58648ae784fa50c19e9c9b981c3df8c5a85521cd7792fb",
+   "successor": "blake3:f989dffc7207dd874195cb091dd00ac61d817385dd2f7311b5125890747cc3c1",
+   "change": "0.3.1's second part stands on develop, and 0.3.2's own work goes on from it",
+   "reason": "the joined source of both versions: each role names the code it runs"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:d4e824b2d740654d4b971147d9bcd8ac8920db7b4344d483632f282d2899e62b",
+   "successor": "blake3:e56283afa396074e9f7f06e2539be21507012f3c954148e6be1e2ef0b9093040",
+   "change": "0.3.1's second part stands on develop, and 0.3.2's own work goes on from it",
+   "reason": "the joined source of both versions: each role names the code it runs"
+  }
+ ]
+}

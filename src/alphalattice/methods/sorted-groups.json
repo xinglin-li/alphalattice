@@ -1,0 +1,88 @@
+{
+ "id": "sorted-groups",
+ "version": 1,
+ "name": {
+  "en": "Sorted into groups",
+  "zh": "分组收益检验"
+ },
+ "question": {
+  "en": "What came after a high score, and after a low one?",
+  "zh": "高分组和低分组此后表现如何？"
+ },
+ "asks": {
+  "en": [
+   "portfolio sort",
+   "quantile portfolios",
+   "long short spread",
+   "decile"
+  ],
+  "zh": [
+   "分组检验",
+   "多空收益",
+   "分位组合"
+  ]
+ },
+ "gives": {
+  "en": "What came after a high score, and after a low one.",
+  "zh": "高分组与低分组此后的收益差别。"
+ },
+ "how": {
+  "en": "Each day's names are put in equal groups by the score. The mean return ahead of the highest group less the lowest is held against its block error and the bar of every look. One share is grouped among its own earlier days.",
+  "zh": "每日按得分将股票等分，比较最高组与最低组此后的平均收益，以区块标准误与全部查看次数的门槛检验；单只股票按其自身此前的历史分组。"
+ },
+ "numbers": {
+  "least": "alphalattice.tools.table.blocks:IN_A_GROUP",
+  "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
+ },
+ "ours": {
+  "en": "Sorting is the trade's oldest test; the bar that counts the looks is ours.",
+  "zh": "分组检验由来已久，计入查看次数的门槛为自定。"
+ },
+ "why": {
+  "en": "It shows the shape, which one correlation hides.",
+  "zh": "可显示收益随得分变化的形态。"
+ },
+ "aside": {
+  "en": "A regression.",
+  "zh": "回归分析。"
+ },
+ "assumes": {
+  "en": "The groups are alike but for the score.",
+  "zh": "除得分外，各组性质相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "The top group is one industry.",
+   "zh": "最高组集中于同一行业。"
+  },
+  "seen": {
+   "en": "The answer names the industry that fills it.",
+   "zh": "回答中会注明占比最高的行业。"
+  },
+  "then": {
+   "en": "Take the industry out first.",
+   "zh": "先剔除行业影响。"
+  }
+ },
+ "needs": {
+  "en": "{least} names in a group on a day; {judged} sessions for a word.",
+  "zh": "每组每日至少 {least} 只股票；{judged} 个交易日方可下结论。"
+ },
+ "parts": [
+  "block-error",
+  "bar-for-tries"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "A signal that works stands and an empty one does not.",
+    "zh": "有效信号达标，无效信号不达标。"
+   },
+   "test": "tests/unit/tools/table/test_blocks.py::test_a_signal_that_works_stands_and_one_that_does_not_does_not"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.table.blocks:sort",
+  "alphalattice.tools.table.blocks:judged"
+ ]
+}

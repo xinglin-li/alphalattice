@@ -1,0 +1,124 @@
+{
+ "id": "value-at-risk",
+ "version": 1,
+ "name": {
+  "en": "One-day value at risk (95%)",
+  "zh": "单日风险价值（95% VaR）"
+ },
+ "question": {
+  "en": "What loss does a day pass one time in twenty?",
+  "zh": "单日亏损超过多少的概率只有二十分之一？"
+ },
+ "asks": {
+  "en": [
+   "VaR",
+   "value at risk",
+   "loss_one_day_in_twenty",
+   "how much can I lose in a day",
+   "one day in twenty"
+  ],
+  "zh": [
+   "在险价值",
+   "风险价值",
+   "一天可能亏多少",
+   "单日最大损失"
+  ]
+ },
+ "gives": {
+  "en": "The loss a day passes one time in twenty.",
+  "zh": "单日亏损超过该值的概率为 5%。"
+ },
+ "how": {
+  "en": "The model's volatility of one session times {quantile:.4f}, which a normal curve passes one time in twenty.",
+  "zh": "模型给出的单日波动率乘以 {quantile:.4f}，即正态分布下相应概率的单侧分位数。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "One-day value at risk",
+    "zh": "单日风险价值"
+   },
+   "tex": "\\mathrm{VaR} = z\\, \\sigma_{\\mathrm{day}}",
+   "where": {
+    "en": "z = {quantile:.4f}, and σ is the book's volatility of one session.",
+    "zh": "z = {quantile:.4f}，σ 为组合单日波动率。"
+   }
+  }
+ ],
+ "numbers": {
+  "quantile": "alphalattice.tools.book_risk.work:ONE_IN_TWENTY"
+ },
+ "sources": [
+  "riskmetrics"
+ ],
+ "why": {
+  "en": "One figure a person can hold a day against.",
+  "zh": "便于与单日实际盈亏直接对照。"
+ },
+ "aside": {
+  "en": "Expected shortfall, shown beside it, averages the worst twentieth of the loss distribution.",
+  "zh": "同处列出的预期尾部损失，是亏损分布中最差二十分之一的平均值。"
+ },
+ "assumes": {
+  "en": "The day is drawn from a normal curve of that width.",
+  "zh": "单日收益服从正态分布。"
+ },
+ "fails": {
+  "when": {
+   "en": "A crash, which goes far past it.",
+   "zh": "市场急跌：实际亏损可能远超该值。"
+  },
+  "seen": {
+   "en": "More days past it than one in twenty.",
+   "zh": "超出天数明显多于二十分之一。"
+  },
+  "then": {
+   "en": "The past falls, on the same page.",
+   "zh": "参考同页的历史下跌情景。"
+  }
+ },
+ "needs": {
+  "en": "As the risk model it rests on.",
+  "zh": "同所依据的风险模型。"
+ },
+ "example": {
+  "given": {
+   "en": "A book is expected to swing by 1.3244% in one session.",
+   "zh": "某组合的单日预计波动率为 1.3244%。"
+  },
+  "run": [
+   "from scipy.special import ndtri",
+   "",
+   "volatility = 0.013244",
+   "quantile = ndtri(0.95)",
+   "print(f\"{quantile:.4f}\")",
+   "print(f\"{quantile * volatility:.2%}\")"
+  ],
+  "numbers": [
+   "quantile"
+  ],
+  "prints": [
+   "1.6449",
+   "2.18%"
+  ],
+  "means": {
+   "en": "Its one-day 95% value at risk is 2.18% of the book: {quantile:.4f} times its volatility.",
+   "zh": "单日 95% 风险价值为组合的 2.18%，即波动率的 {quantile:.4f} 倍。"
+  }
+ },
+ "parts": [
+  "sector-factor-risk"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "The days that went past it are counted beside those expected.",
+    "zh": "统计实际超出天数并与预期对照。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_a_models_record_counts_the_days_past_its_loss"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:_by_the_model"
+ ]
+}

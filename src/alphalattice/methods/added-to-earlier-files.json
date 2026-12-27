@@ -1,0 +1,133 @@
+{
+ "id": "added-to-earlier-files",
+ "version": 1,
+ "name": {
+  "en": "What a file adds to earlier ones (spanning test)",
+  "zh": "相对此前各文件的增量（张成检验）"
+ },
+ "question": {
+  "en": "Is this new, or a mix of what I tried before?",
+  "zh": "这是新的收益来源，还是此前策略的组合？"
+ },
+ "asks": {
+  "en": [
+   "spanning test",
+   "before_it",
+   "is this file only a mix of my earlier ones"
+  ],
+  "zh": [
+   "张成检验",
+   "相对之前策略的增量",
+   "是不是之前策略的组合"
+  ]
+ },
+ "gives": {
+  "en": "What a file earns a year that no fixed mix of the files judged before it would have earned.",
+  "zh": "该文件的收益中，此前各文件的任何固定组合都无法得到的部分（年化）。"
+ },
+ "how": {
+  "en": "The file's daily lead is set against those of the files judged before it on the same list, by least squares; the mean of what is left is what it adds, and nothing where what is left does not move from day to day: the file is then a mix of them. Where there are more than one file for every {each} sessions, only the most alike are asked. The error is the block error of what is left, made wider for each file it was set against.",
+  "zh": "以最小二乘法将该文件的日超额收益对同一股票池上此前各文件的日超额收益回归，残差均值即为增量，残差逐日没有波动时视为此前各文件的组合，增量为零；此前文件多于每 {each} 个交易日一个时，仅取最相似者。标准误为残差的区块标准误，并随纳入的文件数放大。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "What it adds a day",
+    "zh": "日均增量"
+   },
+   "tex": "a = \\begin{cases} \\bar{d} - \\sum_j \\beta_j \\bar{d}_j & \\lVert e - \\bar{e} \\rVert > \\varepsilon \\lVert d - \\bar{d} \\rVert \\\\ 0 & \\lVert e - \\bar{e} \\rVert \\le \\varepsilon \\lVert d - \\bar{d} \\rVert \\end{cases} \\qquad \\mathrm{se}(a) = \\mathrm{se}_b(e) \\sqrt{\\frac{n}{n - k}}",
+   "where": {
+    "en": "d is the file's daily lead and dⱼ that of an earlier file; β comes from least squares over n sessions, e is what is left, the error of e is its block error, and k earlier files were asked. Under ε = {same:g} of the file's own movement, what is left is rounding: the file is a mix of the earlier ones, with or without a fixed amount beside it, and it adds nothing, with no error.",
+    "zh": "d 为该文件的日超额收益，dⱼ 为此前第 j 个文件的日超额收益；β 由 n 个交易日的最小二乘估计得到，e 为残差，其标准误为区块标准误，k 为纳入的此前文件数。残差波动不超过该文件自身波动的 ε = {same:g} 时仅为舍入误差：该文件即此前各文件的组合（可另加固定值），增量与标准误均为零。"
+   }
+  }
+ ],
+ "numbers": {
+  "each": "alphalattice.capabilities.validation.spanning:SESSIONS_EACH",
+  "same": "alphalattice.capabilities.validation.spanning:_SAME"
+ },
+ "sources": [
+  "huberman87",
+  "harvey21"
+ ],
+ "ours": {
+  "en": "The error by blocks of days, and that an earlier file counts as nothing on days it does not know.",
+  "zh": "采用区块标准误；此前文件无数据的交易日按零计入。"
+ },
+ "library": [
+  "numpy.linalg.lstsq"
+ ],
+ "why": {
+  "en": "A file joined from the best of many leads by the luck they were chosen for, and by far more errors than a bar for their number asks.",
+  "zh": "由众多尝试中的最优者拼合而成的文件，其领先来自挑选时的偶然，且远超按次数设定的门槛。"
+ },
+ "aside": {
+  "en": "A higher bar for the number of tries, which such a file still passes.",
+  "zh": "进一步提高按次数设定的门槛：此类文件仍会通过。"
+ },
+ "assumes": {
+  "en": "The mix of earlier files is a fixed one over the whole span.",
+  "zh": "此前各文件的组合权重在整个样本期内固定。"
+ },
+ "fails": {
+  "when": {
+   "en": "Files tried elsewhere, which it does not know.",
+   "zh": "在其他地方尝试、未被记录的文件。"
+  },
+  "seen": {
+   "en": "It cannot be seen in the figures.",
+   "zh": "无法从数据中看出。"
+  },
+  "then": {
+   "en": "Judge on days that came after the choice.",
+   "zh": "以选定之后的新数据检验。"
+  }
+ },
+ "needs": {
+  "en": "One file judged before it on the same list, and {each} sessions for each such file.",
+  "zh": "同一股票池上至少有一个此前检验过的文件，且每个文件对应 {each} 个交易日。"
+ },
+ "example": {
+  "given": {
+   "en": "A file's daily lead is half of an earlier file's, and a little of its own beside it.",
+   "zh": "某文件的日超额收益为此前某文件的一半，另有少量自身收益。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "earlier = np.array([0.4, -0.2, 0.6, -0.4, 0.1])",
+   "file = 0.5 * earlier + np.array([0.03, 0.01, 0.02, 0.02, 0.02])",
+   "slope = np.polyfit(earlier, file, 1)[0]",
+   "print(f\"{slope:.2f}\", f\"{file.mean():.2f}\", f\"{file.mean() - slope * earlier.mean():.2f}\")"
+  ],
+  "prints": [
+   "0.51 0.07 0.02"
+  ],
+  "means": {
+   "en": "It led by 0.07 points a day, of which 0.02 are its own; the rest the earlier file had shown.",
+   "zh": "日均超额收益为 0.07 个百分点，其中 0.02 为自身增量，其余为此前文件已体现的部分。"
+  }
+ },
+ "parts": [
+  "block-error"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "A file made of lucky ones is not called better, and one with a true edge still is.",
+    "zh": "由偶然领先者拼合的文件不判为领先，具有真实优势的文件仍判为领先。"
+   },
+   "test": "tests/unit/validation/test_spanning.py::test_a_file_made_of_lucky_ones_is_not_better_and_a_true_one_still_is"
+  },
+  {
+   "against": {
+    "en": "An equal mix of three files is found to be theirs, part by part.",
+    "zh": "三个文件的等权组合可逐项还原。"
+   },
+   "test": "tests/unit/validation/test_spanning.py::test_an_equal_mix_of_three_is_theirs_part_by_part"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.spanning:added"
+ ]
+}

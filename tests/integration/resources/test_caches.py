@@ -81,6 +81,18 @@ _MODULE_STATE = {
     "src/alphalattice/control/workspace_runtime/verified_facts.py::_TRUST_LINES": (
         "each kept workspace's trust journal line count"
     ),
+    "src/alphalattice/control/product_host/composition/company_reports.py::_turns": (
+        "each workspace's one ask at a time"
+    ),
+    "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::_turns": (
+        "each workspace's one fetch at a time"
+    ),
+    "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::_asked": (
+        "when each company was last asked of its source, and why nothing came"
+    ),
+    "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::_late": (
+        "each company whose source gave no answer, and when"
+    ),
     "src/alphalattice/foundation/data_layer/arrays.py::_unplaced": "bodies awaiting their batch",
     "src/alphalattice/foundation/data_layer/history_runtime.py::_calls": "live CLI calls",
     "src/alphalattice/foundation/data_layer/history_runtime.py::_conversations": "last calls",
@@ -94,6 +106,12 @@ _MODULE_STATE = {
 }
 _NAMED_MEMOS = {
     # Memos outside the register, each named with why it stays: its key domain bounds it.
+    "src/alphalattice/control/product_host/composition/company_reports.py::_registries": (
+        "one file of companies per workspace a process opens"
+    ),
+    "src/alphalattice/control/product_host/composition/company_reports.py::_brought": (
+        "one short answer per company asked about, bounded by the names a person asks"
+    ),
     "src/alphalattice/capabilities/domain_contracts/source_identity.py::_CANONICAL": (
         "one template per source module, bounded by the installed source tree"
     ),

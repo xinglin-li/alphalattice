@@ -24,7 +24,7 @@ from ctypes.util import find_library
 from datetime import datetime
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 from urllib.parse import unquote, urlencode, urlsplit
 from uuid import uuid4
 
@@ -1244,21 +1244,32 @@ def _write_guidance(documents: dict[Path, tuple[bytes, bytes | None]]) -> None:
         client.publish_whole(path, data, replace=check is not None, before_replace=check)
 
 
-def _install_declarations(host: str) -> None:
-    """Project shipped guidance and match each bundle action to its installed launch.
+class ShippedGuidance(NamedTuple):
+    """The guidance this release has for one app's project, each file by its path there."""
+
+    originals: dict[str, bytes]
+    made: dict[str, bytes]
+    """The cards of an app that has a form of its own, made from the shipped ones."""
+    written: dict[str, bytes]
+    """What setup writes, the commands as this installation runs them."""
+    earlier: tuple[dict[str, bytes], ...]
+    """The role files as another launch of this release wrote them, which setup replaces."""
+    roles: frozenset[str]
+
+    @property
+    def versions(self) -> tuple[dict[str, bytes], ...]:
+        """Every form in which a file of a project is this release's own."""
+        return self.originals, self.made, self.written, *self.earlier
+
+
+def shipped_guidance(host: str) -> ShippedGuidance:
+    """Render this release's guidance for `host` as setup writes it into any project.
 
     General guidance keeps the installed tool command. The bundle permissions use the
     same launch as the README and leave workspace, data root and key to the command.
     """
     prefix = tool_command()
     profile = native_profile(host)
-    if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
-        planned = (
-            _guidance_document(name, profile, None, card, (), True)
-            for name, card in _own_cards(profile).items()
-        )
-        _write_guidance({path: (data, before) for path, data, before in planned})
-        return
     ordinary = _installed_command_renderer(prefix, profile)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
@@ -1291,15 +1302,29 @@ def _install_declarations(host: str) -> None:
         versions = _project_role_tools(prefix, (launch, *previous_launches), role_inputs, rules)
         current = versions[launch]
         prior = (role_inputs, *(versions[version] for version in previous_launches))
+    return ShippedGuidance(originals, made, rendered | current, prior, frozenset(role_inputs))
+
+
+def _install_declarations(host: str) -> None:
+    """Project shipped guidance and match each bundle action to its installed launch."""
+    profile = native_profile(host)
+    if not INSTALLED and (ROOT != RESOURCE_ROOT or tool_command() == command_prefix(portable=True)):
+        planned = (
+            _guidance_document(name, profile, None, card, (), True)
+            for name, card in _own_cards(profile).items()
+        )
+        _write_guidance({path: (data, before) for path, data, before in planned})
+        return
+    shipped = shipped_guidance(host)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
-    for name, text in rendered.items():
+    for name, text in shipped.written.items():
         path, data, before = _guidance_document(
             name,
             profile,
-            originals.get(name),
-            current.get(name, text),
-            tuple(version[name] for version in prior if name in version),
-            name in role_inputs,
+            shipped.originals.get(name),
+            text,
+            tuple(version[name] for version in shipped.earlier if name in version),
+            name in shipped.roles,
         )
         documents[path] = data, before
     _write_guidance(documents)

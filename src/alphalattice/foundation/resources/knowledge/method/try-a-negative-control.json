@@ -1,0 +1,68 @@
+{
+ "title": {
+  "en": "Probe bias with a negative control",
+  "zh": "用阴性对照排查推断偏差"
+ },
+ "names": {
+  "en": [
+   "placebo date",
+   "negative control",
+   "falsification test",
+   "pseudo-disclosure dates",
+   "placebo test",
+   "unaffected outcome",
+   "spurious association"
+  ],
+  "zh": [
+   "安慰剂日期",
+   "负对照",
+   "证伪检验",
+   "虚拟公告日",
+   "伪事件",
+   "安慰剂检验",
+   "虚假相关"
+  ]
+ },
+ "claim": {
+  "en": "Use a placebo outcome or pseudo-event when the suspected source of bias should affect it too, and the research mechanism cannot plausibly affect it.",
+  "zh": "若怀疑某种偏差也会影响本不应受研究机制作用的结果，可设置阴性对照结果或安慰剂事件。",
+  "by": [
+   "lipsitch10",
+   "bertrand04"
+  ]
+ },
+ "ignored": {
+  "en": "A control that cannot register the suspected bias can give false reassurance.",
+  "zh": "若对照对所怀疑的偏差不敏感，未检出效应也不能说明该偏差不存在。",
+  "by": [
+   "lipsitch10",
+   "bertrand04"
+  ]
+ },
+ "instead": {
+  "en": "Choose the control independently of the result, preserve relevant sampling and calendar structure, and rerun the same analysis. No command runs a general negative-control procedure.",
+  "zh": "独立于原结果选定对照，保持相关的抽样和时间结构，并按同一流程重新分析。系统没有执行通用阴性对照检验的命令。",
+  "by": [
+   "lipsitch10",
+   "bertrand04"
+  ]
+ },
+ "fails": {
+  "en": "A signal in the control calls for checking the design and the control's assumptions.",
+  "zh": "若对照也检出效应，应复核研究设计及对照成立的条件。",
+  "by": [
+   "lipsitch10",
+   "bertrand04"
+  ]
+ },
+ "against": {
+  "en": "A quiet placebo only limits failure modes it could reveal. It does not establish a causal effect.",
+  "zh": "对照未检出效应，只能约束其有能力揭示的失效方式，不能据此认定因果关系。",
+  "by": [
+   "lipsitch10",
+   "bertrand04"
+  ]
+ },
+ "use": [],
+ "checked": "2026-12-26"
+}

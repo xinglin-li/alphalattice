@@ -58,7 +58,7 @@ range = "tree"
 lane = "candidate"
 sizes = ["small", "medium", "large"]
 bound_minutes = 240
-rows = ["environment", "candidate-tests", "load-timeouts", "public-scan", "public-tests", "native-confirmation"]
+rows = ["environment", "candidate-tests", "load-timeouts", "public-scan", "public-tests", "documentation", "native-confirmation"]
 
 [rows.staged-guard]
 kind = "command"
@@ -149,6 +149,13 @@ owner = "devtools.pipeline"
 reason = "Every public test, split over GitHub's free runners: nightly on next's tip once per SHA, and on a promotion candidate."
 hosts = ["public"]
 job = "public-tests"
+
+[rows.documentation]
+kind = "ci-job"
+owner = "devtools.pipeline"
+reason = "Both languages build from the product declarations and the documented examples still run."
+hosts = ["public"]
+job = "documentation"
 
 [rows.nightly-tests]
 kind = "workshop"

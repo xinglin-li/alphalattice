@@ -42,7 +42,7 @@ A page is drawn with these values and no other, each from its token in `design/p
 | A rise; a fall, and the heaviest of the risks | `#117a58`; `#c43636` | `#41b88a`; `#ec6a6a` |
 | What needs the person | `#975a0c` | `#dd9a42` |
 
-- Type on its line: 13/20 the text and, at 600, a card's or a section's name; 12/20 what stands beside it; 18/24 a page's name and a figure; 22/28 the name of a thing that opens as a page of its own; weights 400 and 600. Sizes that stand close together (13, 14, 16) read as untidy and not as an order, so none stands between 13 and 18.
+- Type on its line: 13/20 the text and, at 600, a card's or a section's name; 12/20 what stands beside it; 18/24 a page's name and a figure; 22/28 the name of a thing that opens as a page of its own, and a page's one answer; weights 400 and 600. Sizes that stand close together (13, 14, 16) read as untidy and not as an order, so none stands between 13 and 18.
 - A control is 32 px high and a small one 24. A corner is 4 px, and 8 on the sheet, a card and what floats; only a dot, a switch and a scrollbar's thumb are round.
 - Two shadows: the sheet's, and a floating layer's.
 - A distance is 4, 8, 12, 16, 24 or 32 px. The older sheets still hold 2 and 20.
@@ -77,7 +77,10 @@ hairline second and containment last.
 
 A card's head is its name at 13/600; at its right stand its choices and the way to its page, a blue word. Under it stands
 the one figure that is the answer, at 18/600 in ink, with one grey sentence beside it, and then the picture or the rows. A
-number stands once on a page. Two cards share a row and its edges, an odd last one takes the whole row, and the page's one
+number stands once on a page. A page that gives one answer
+has it first and without a frame: the name of what it is of in the quiet ink, the answer at 22/28 with what it stands on beside
+it, and its picture over the whole width; the cards under it share one row and one height, or stand one under another.
+Elsewhere two cards share a row and its edges, an odd last one takes the whole row, and the page's one
 large picture leads alone. A card with a picture is no higher than 300 px, its name, its figure and its days among them, so
 that the first screen holds the list as well; only the picture a page is of stands higher, 360 at most. A strip of figures is
 two lines high: a name, and under it the figure with what it is held against beside it, or under it where the two have no room on one
@@ -671,11 +674,11 @@ of the plot. Crosshair and hover give the readings; inline meters remain part of
 *Why:* The page is one raised sheet beside a conversation, and every department's page is one press away (the person, 2026-12-24).
 
 The page is one sheet: its top row, then the lane, which scrolls inside it while the window stays still.
-The navigation holds eleven entries: Overview; under Research, Backtests, Factor tests and Models; under Portfolio,
-Strategies, Holdings, Rebalance and Risks; under Agent, the Research log; Data and Settings at its foot. It shows no count and no badge, and
+The navigation holds twelve entries: Overview; under Research, Backtests, Factor tests and Models; under Portfolio,
+Strategies, Holdings, Rebalance and Risks; under Agent, the Research log and the Team; Data and Settings at its foot. It shows no count and no badge, and
 nothing in it unfolds. At 1000 px and under the same rows are icons. A comparison and a report have no entry: marked rows
 open the one, and a row of the research log the other. Every other page keeps its address, stands under one of
-the eleven, which it lights, and is reached from there or by the search; an object's own pages are its tabs.
+the twelve, which it lights, and is reached from there or by the search; an object's own pages are its tabs.
 Settings opens on the workspace by its folder with the two ways to another, the daily update, the network, appearance,
 language and text size. Any other setting stands there only at its own address (`row`). Risks asked for before a day is read waits on Overview, then opens that day's review and no other.
 A page opened with no address starts at the entry last left. The top row says where the page stands, its list and its own
@@ -828,6 +831,7 @@ standing; its Report owns the sealed deliverable.
 | Data | is it fresh and whole | how much of the list each kind of data covers |
 | Settings | what runs by itself | the switches |
 | Research log | what was done, and what it came to | the person's directions, how the works stand and how much was tested, then a row a work |
+| Team | who does the research, and by which instructions | the members and the skills, a row each with what it does and how many works it took part in; one opened, its versions, what each changed and the works done under it |
 | Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them, joined to the one it came from; on the Overview the dots and the mark alone |
 | Compare | which of these, on the same days | their courses over the days they share |
 | Factor tests | which factors still tell what follows | every factor by its t value and how much it separates |
@@ -842,8 +846,8 @@ by how long ago, with the minute on its hover. What a list came to stands on the
 code, logs and file names stand on none, and an id in the details of a work alone. Nothing is bought or sold on a page: a weight is new, added to, cut or
 exited. One thing is coloured and the rest is grey. A page with nothing yet says in one line what will stand there and
 gives the sentence to say to the agent.
-Overview follows the strategy with the agent's own work, what needs a yes first, then what is worth a look; then the
-rebalance, the risks, the holdings and the ten largest, each with the way to its page. A day's whole report opens in the
+Overview follows the strategy's answer with one row of three: the rebalance, the review, and the agent's own work, what
+needs a yes first in it and then what is worth a look; each has the way to its page. What is held stands on Holdings. A day's whole report opens in the
 Workbench as the page its export gives, in a frame that runs no script and fills the sheet: from the top row of the day's
 pages and from its row in the research log.
 The research log lists everything done in the workspace, a row of one line a work of whatever kind, what is under way first and

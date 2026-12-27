@@ -9,6 +9,7 @@ import csv
 import os
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -16,6 +17,7 @@ from typing import Any, cast
 import pytest
 
 from alphalattice.control.product_host.composition import data_question, data_take
+from alphalattice.control.product_host.composition.data_question import Brought
 from alphalattice.foundation.data_layer import create_data_root, history, history_runtime
 from tests.integration.data_layer.test_reading import _market
 
@@ -26,8 +28,17 @@ SLOW = "SELECT range AS n, sha256(repeat(range::VARCHAR, 3000)) AS h FROM range(
 
 
 @pytest.fixture
-def host(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Any]:
-    """An open Host's history over four sessions of prices, and its workspace."""
+def host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[Any]:
+    """An open Host's history over four sessions of prices, and its workspace, whose list holds the
+    companies asked."""
+    today = {"OLDN": "NEWN"}
+    monkeypatch.setattr(
+        data_take,
+        "bring",
+        lambda names, *_: {one: Brought(today.get(one, one), True) for one in names},
+    )
     create_data_root(tmp_path / "data")
     _market(tmp_path / "data", return_gaps=getattr(request, "param", False))
     workspace = tmp_path / "workspace"
@@ -35,7 +46,9 @@ def host(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Any]:
     history.open_history("w1", "Workspace", workspace, tmp_path / "data")
     try:
         yield SimpleNamespace(
-            review=None, workspace_session=SimpleNamespace(workspace=workspace.resolve())
+            review=None,
+            goals=SimpleNamespace(clock=lambda: datetime(2026, 12, 4, 23, tzinfo=UTC)),
+            workspace_session=SimpleNamespace(workspace=workspace.resolve()),
         )
     finally:
         history.close_history()
@@ -43,7 +56,8 @@ def host(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Any]:
 
 def _take(host: Any, **given: str) -> dict[str, Any]:
     blank = dict.fromkeys((*FIELDS, "experience_statement"))
-    call = SimpleNamespace(request=SimpleNamespace(**(blank | given)), operations=host)
+    request = SimpleNamespace(**(blank | given))
+    call = SimpleNamespace(request=request, operations=host, caller="HUMAN")
     return data_take.route(cast(Any, call))
 
 
@@ -68,10 +82,8 @@ def test_a_table_asked_by_names_is_told_once_and_says_what_it_lacks(
         _a_take_names_a_company_with_an_interior_gap(host)
         return
     done: list[str] = []
-    told = data_question.admit_companies
-    monkeypatch.setattr(
-        data_question, "admit_companies", lambda *given: done.append("told") or told(*given)
-    )
+    monkeypatch.setattr(data_question, "market_store", lambda _: object())  # it has prices
+    monkeypatch.setattr(data_question, "admit_companies", lambda *_: done.append("told"))
 
     answer = _take(host, table_names="SPLT, OLDN, HELD", table_fields="close")
 

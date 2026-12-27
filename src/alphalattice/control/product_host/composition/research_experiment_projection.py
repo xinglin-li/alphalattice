@@ -171,14 +171,17 @@ def method_currency(verifier: object) -> dict[str, object]:
     A Desk verifier that compares a sealed method with this build's installed
     catalog states its verdict. A recorded readback opens either way, so the
     verdict travels with the result instead of refusing it. Empty for a Desk
-    whose verifier states none.
+    whose verifier states none. A proof that took a sealed fit in the place of
+    a training set let go since says how many.
     """
     standing = getattr(verifier, "method_standing", None)
     if standing is None:
         return {}
+    by_fit = getattr(verifier, "sets_proved_by_their_fit", 0)
     return {
         "method_standing": standing,
         "method_refusal": getattr(verifier, "method_refusal", None),
+        **({"training_sets_proved_by_their_fit": by_fit} if by_fit else {}),
     }
 
 

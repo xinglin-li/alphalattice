@@ -4705,25 +4705,6 @@
       },
       "source_commit": "23a571a18",
       "description": "Keeps the search over what the product offers after the first question, and builds it anew once the encoder is there."
-    },
-    "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture.way_out::one-backups-ways-out": {
-      "owner": "alphalattice.control.product_host.storage",
-      "defined_by": [
-        "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture.way_out"
-      ],
-      "definition_line": 1027,
-      "key": "A folder or file of the workspace that one backup meets",
-      "dependency_coverage": "Whether the path, or a folder above it, leads out of the workspace",
-      "invalidation_rule": "A new backup asks again",
-      "size_bound": "4096 entries",
-      "bound_scope": "4096 entries of one backup, gone with it",
-      "eviction": "LRU, and the end of the backup that made it",
-      "safe_to_drop": "Yes. The same backup asks the file system again.",
-      "location": {
-        "scope": "Process",
-        "path_expression": "In-memory way_out in the backup's own call"
-      },
-      "description": "Answers once a backup whether a folder leads out of the workspace, for every file under it."
     }
   }
 }

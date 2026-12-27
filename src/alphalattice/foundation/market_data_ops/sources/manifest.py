@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID, uuid5
 
 import yaml
@@ -23,6 +23,10 @@ from alphalattice.kernel.identity import canonical_hash
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
 _LISTING_NAMESPACE = UUID("1d8862b4-a419-4d1a-999d-cf70583f9957")
+ASKED_FOR: Final = "ASKED_FOR"
+"""The membership basis of a company that is kept because it was asked about: it is in no list."""
+_ASKED_AS_OF: Final = date(1970, 1, 1)
+"""An asked name's symbol stands from before any price of it: nothing dates when it took it."""
 CURRENT_ACTIVE_SURVIVORS = "CURRENT_ACTIVE_SURVIVORS"
 CURRENT_SURVIVOR_COMPOSITE = "CURRENT_SURVIVOR_COMPOSITE"
 CURRENT_UNIVERSE_RESEARCH_ONLY = "CURRENT_UNIVERSE_RESEARCH_ONLY"
@@ -281,6 +285,10 @@ def _market_profile(config: MarketProfileDocument, *, manifest_as_of: date) -> M
     )
 
 
+def _listing_id(profile: MarketProfile, symbol: str) -> str:
+    return str(uuid5(_LISTING_NAMESPACE, f"{profile.market_profile_id}:{symbol}"))
+
+
 def current_index_profile_id(profile_path: Path) -> str:
     """Read only the stable profile identity needed to locate a resumable task."""
     return read_market_profile(profile_path).market_profile_id
@@ -308,9 +316,7 @@ def build_current_index_acquisition_manifest(
         raise ValueError("current-index acquisition profile does not match the bootstrap standard")
     listings = tuple(
         ManifestListing(
-            listing_id=str(
-                uuid5(_LISTING_NAMESPACE, f"{profile.market_profile_id}:{candidate.symbol}")
-            ),
+            listing_id=_listing_id(profile, candidate.symbol),
             symbol=candidate.symbol,
             mic="US_INDEX_CANDIDATE",
             provider_symbol=candidate.provider_symbol,
@@ -354,6 +360,37 @@ def build_current_index_acquisition_manifest(
             else qualification_policy_identity(obligations)
         ),
         qualification_obligations=obligations,
+    )
+
+
+def asked_name_manifest(profile_path: Path, symbol: str) -> UniverseManifest:
+    """The manifest of one company that no list holds, under the id every list would give it.
+
+    Args:
+        profile_path: The market profile the lists of the workspace are of.
+        symbol: Its symbol, a share class behind a full stop.
+    """
+    profile = _market_profile(read_market_profile(profile_path), manifest_as_of=_ASKED_AS_OF)
+    listing = ManifestListing(
+        listing_id=_listing_id(profile, symbol),
+        symbol=symbol,
+        mic="US_INDEX_CANDIDATE",
+        provider_symbol=symbol.replace(".", "-"),
+    )
+    revision = _canonical_hash(
+        {
+            "kind": "asked-name",
+            "profile": profile.__dict__ | {"manifest_as_of": profile.manifest_as_of.isoformat()},
+            "listing": listing.__dict__,
+        }
+    )
+    return UniverseManifest(
+        manifest_id=f"{profile.market_profile_id}:asked:{symbol}:{revision[:16]}",
+        profile=profile,
+        listings=(listing,),
+        revision_sha256=revision,
+        universe_membership_basis=ASKED_FOR,
+        is_point_in_time_historical=False,
     )
 
 

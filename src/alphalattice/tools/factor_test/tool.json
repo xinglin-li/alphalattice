@@ -1,0 +1,83 @@
+{
+  "name": {
+    "en": "Factor test",
+    "zh": "因子检验"
+  },
+  "commands": [
+    "study plan",
+    "study summary",
+    "study compare",
+    "study run",
+    "study show",
+    "study continue",
+    "study controls",
+    "study draft",
+    "study list",
+    "study export",
+    "study promote",
+    "study verify",
+    "study verify-all",
+    "trial run",
+    "trial show",
+    "trial list"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Tests whether an indicator predicts the returns that follow.",
+      "zh": "检验指标能否预测此后的收益。"
+    },
+    "unfit": {
+      "en": "It does not trade a rule. To run a rule that picks stocks over the past, use Strategy test.",
+      "zh": "不模拟交易。想回测一条选股规则，请使用策略检验。"
+    },
+    "methods": [
+      {
+        "id": "walk-forward",
+        "of": [
+          "result",
+          "comparison"
+        ]
+      },
+      {
+        "id": "rank-correlation",
+        "of": [
+          "result",
+          "comparison"
+        ]
+      },
+      {
+        "id": "mean-over-overlapping-days",
+        "of": [
+          "result",
+          "comparison"
+        ]
+      },
+      {
+        "id": "false-discovery-rate",
+        "of": [
+          "result",
+          "comparison"
+        ]
+      },
+      {
+        "id": "decile-spread",
+        "of": [
+          "result"
+        ]
+      }
+    ],
+    "given_by": {
+      "result": ["study summary", "study verify"],
+      "comparison": ["trial run", "trial show"]
+    },
+    "glyph": "factor",
+    "picture": "groups",
+    "reads": [
+      "PRICES",
+      "RESULTS"
+    ],
+    "writes": [
+      "RESULTS"
+    ]
+  }
+}

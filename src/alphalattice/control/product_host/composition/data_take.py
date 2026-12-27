@@ -7,12 +7,15 @@ writes the file (`history.take_table`).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import cache, partial
 from typing import TYPE_CHECKING, Any
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.data_question import (
     QuestionHost,
+    bring,
+    needed,
     refused_in_words,
     told,
 )
@@ -22,7 +25,11 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     workspace_feature_catalog,
 )
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.register_asked import TableAsked, table_select
+from alphalattice.foundation.data_layer.register_asked import TableAsked, nearest, table_select
+from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.kernel.telemetry import resolved_input
+from alphalattice.protocols.plugin_contract.readers import NotHeld
+from alphalattice.protocols.plugin_contract.tool import Lack, told_lack
 
 if TYPE_CHECKING:
     from .operation_route_families import WorkspaceOperationCall
@@ -31,7 +38,8 @@ if TYPE_CHECKING:
 def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
     """Take the table a request asks for, or say what to change."""
     request, operations = call.request, call.operations
-    waits = cache(partial(told, operations))  # one telling serves every read of this take
+    # One telling serves every read of this take.
+    waits = cache(partial(told, operations, request.experience_statement or ""))
 
     def read(statement: str) -> dict[str, Any]:
         found = history.read_sql(statement=statement, waits=waits)
@@ -41,6 +49,28 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
 
     def column(statement: str) -> list[str]:
         return [row[0] for row in read(statement)["rows"]]
+
+    lacks: list[Lack] = []
+
+    def unknown(name: str) -> NotHeld:
+        companies = register(read)
+        stand = {one.symbol.casefold(): one.symbol for one in companies}
+        stand |= {one.name.casefold(): one.symbol for one in companies if one.name}
+        near = nearest(name.casefold(), stand)
+        return NotHeld("data_take.name_unknown", asked=name, nearest=near)
+
+    def symbols(names: Sequence[str]) -> tuple[str, ...]:
+        """Each company's symbol today, its missing prices brought as a tool's are; one that
+        nothing stands of is left out and told."""
+        found = bring(names, operations, call.caller, unknown)
+        lacks.extend(one.lack for one in found.values() if one.lack)
+        stand = [
+            str(one.symbol) for one in found.values() if one.first is not None or one.lack is None
+        ]
+        if not stand:
+            name = next(iter(found))
+            raise needed(name, lacks[0], lacks)
+        return tuple(dict.fromkeys(stand))
 
     asked = TableAsked(
         statement=request.experience_statement,
@@ -54,15 +84,19 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
     try:
         chosen = table_select(
             asked,
-            companies=lambda: {one.symbol: one for one in register(read)},
+            symbols=symbols,
             lists=lambda: column("SELECT DISTINCT list FROM member ORDER BY list"),
             factors=lambda: (
                 workspace_feature_catalog(operations.workspace_session.workspace).factor_ids
             ),
         )
+        if chosen.listed is not None:
+            resolved_input("table_list", asked.listed, chosen.listed)
         found = history.take_table(
             statement=chosen.statement, parquet=parquet, waits=waits, requested=chosen.requested
         )
+    except NotHeld as error:
+        return {**refused(public_failure(error, "data_take.name_unknown")), **error.said}
     except DataError as error:
         body = refused_in_words(error)
         if error.failure.code in {"experience.sql_too_long", "experience.sql_too_large"}:
@@ -70,13 +104,16 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         return body
     if found is None:
         return refused("experience.history_unavailable")
+    if asked.statement is not None:
+        resolved_input("experience_statement", asked.statement, chosen.statement)
     path = repr(found["file"])
     opens = (
         f"import duckdb; table = duckdb.from_parquet({path})"
         if parquet
         else f"import csv; rows = csv.DictReader(open({path}, encoding='utf-8', newline=''))"
     )
-    return found | {"statement": chosen.statement, "open_with": opens}
+    told_lacks = {"lacks": [told_lack(one) for one in lacks]} if lacks else {}
+    return found | {"statement": chosen.statement, "open_with": opens} | told_lacks
 
 
 __all__ = ["route"]

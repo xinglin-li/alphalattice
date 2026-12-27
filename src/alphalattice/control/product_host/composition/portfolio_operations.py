@@ -38,6 +38,7 @@ from alphalattice.interface.local_application.failure_codes import (
     safe_failure_code,
 )
 from alphalattice.interface.local_application.portfolio_research import LocalApplicationError
+from alphalattice.interface.local_application.project_instructions import Work, look_behind
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -173,6 +174,9 @@ def execute(
                         "lifecycle": sent.lifecycle,
                         **({} if way_on is None else {"next_requests": way_on}),
                     }
+                if sent.task_id is not None:
+                    began = Work("task", str(sent.task_id))
+                    look_behind(operations.workspace_session.workspace, began)
                 again = {
                     "operation": request.operation,
                     "update_plan_hash": request.update_plan_hash,

@@ -50,5 +50,21 @@
   "route": "/api/tools/directions",
   "readers": [
     "kept_directions"
-  ]
+  ],
+  "shelf": {
+    "does": {
+      "en": "The requirements you have set for how research is done, in your own words.",
+      "zh": "保存你对研究提出的要求，保留原话。"
+    },
+    "unfit": {
+      "en": "It holds no findings. For what past research concluded, use Lesson search.",
+      "zh": "不包含研究结论。想查找以往结论，请使用经验检索。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "as_held": ["directions", "taken_back"],
+    "glyph": "directions",
+    "reads": [
+      "DIRECTIONS"
+    ]
+  }
 }

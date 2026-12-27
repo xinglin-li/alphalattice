@@ -170,5 +170,5 @@ const LiveFactors = (() => {
     return html`${head}<div class="page-column">${Researches.heading(titleOf(study), {question: study.question, at: study.ended_at, goal: study.goal_id})}${figures(study, x)}${picture(x, KINDS[kindIn(x)])}${table(studies, study, x)}${apart}</div>`;
   }
   const lead = (value) => { const [test, card] = value.split(':'); navigate('factor', {test, card}); };
-  return {shows, page, led, nameOf, lead, show: (kind) => { S.kind = kind; patchMain(); }, choose: (test) => { replaceHash({test, card: ''}); patchMain(); }};
+  return {shows, page, led, nameOf, worked, lead, show: (kind) => { S.kind = kind; patchMain(); }, choose: (test) => { replaceHash({test, card: ''}); patchMain(); }};
 })();

@@ -1,0 +1,69 @@
+{
+ "title": {
+  "en": "Distinguish a mean lead from compounded wealth",
+  "zh": "区分平均超额收益与复利终值"
+ },
+ "names": {
+  "en": [
+   "mean active return",
+   "geometric return",
+   "compounded path",
+   "arithmetic versus geometric return",
+   "average daily lead versus ending wealth",
+   "compounding and cash flows"
+  ],
+  "zh": [
+   "平均主动收益",
+   "几何复利",
+   "期末财富",
+   "算术与几何收益率",
+   "日均领先与期末财富",
+   "外部现金流"
+  ]
+ },
+ "claim": {
+  "en": "A mean return difference and the wealth accumulated by holding answer different performance questions.",
+  "zh": "平均收益率差衡量各期平均表现，持有期复利终值反映资金沿实际路径累积的结果。",
+  "by": [
+   "gips_firms",
+   "cfa_performance"
+  ]
+ },
+ "ignored": {
+  "en": "Volatility can leave the higher arithmetic average with lower compounded wealth. With external cash flows, the order of returns can also affect terminal wealth.",
+  "zh": "波动使算术平均收益较高的序列仍可能有较低的复利终值。有外部现金流时，收益发生的顺序也会影响资金终值。",
+  "by": [
+   "gips_firms",
+   "cfa_performance"
+  ]
+ },
+ "instead": {
+  "en": "Compound each series on matched sessions and a common net-return basis. State how cash flows are treated. Set --since in analyze compare so the paired lead and compounded returns use the same sessions. Use analyze look to read the realized path.",
+  "zh": "按统一净收益口径分别复合两组收益，并说明现金流处理。在 analyze compare 中指定 --since，使配对领先幅度与复合收益采用同一交易样本。用 analyze look 查看各序列的实现路径。",
+  "by": [
+   "gips_firms",
+   "cfa_performance"
+  ]
+ },
+ "fails": {
+  "en": "Changing the cash-flow convention, dates or costs changes the wealth comparison.",
+  "zh": "现金流处理、比较区间或成本口径变化，都会改变终值比较。",
+  "by": [
+   "gips_firms",
+   "cfa_performance"
+  ]
+ },
+ "against": {
+  "en": "Inference for the mean only addresses that mean. Compounded wealth describes the realized path under the stated convention.",
+  "zh": "均值检验的推断对象限于均值。复利终值反映既定口径下的实际路径。",
+  "by": [
+   "gips_firms",
+   "cfa_performance"
+  ]
+ },
+ "use": [
+  "analyze compare",
+  "analyze look"
+ ],
+ "checked": "2026-12-26"
+}

@@ -4,18 +4,19 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import history, reading
 from alphalattice.foundation.data_layer.history_file_tries import FileEntry
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import duckdb_session, enable_catalog_wal
 from alphalattice.foundation.data_layer.store import StorePort
+from alphalattice.kernel.execution import execution_port
 from devtools.testing.lock_order import recorded_apart
 
 FILE_ENTRY = FileEntry(
@@ -64,6 +65,18 @@ def open_store_fixture(root: Path, log: HostLog) -> StorePort:
     assert isinstance(port, _FixtureStore)
     port.session = owner
     return port
+
+
+@contextmanager
+def read_apart(port: StorePort) -> Iterator[Any]:
+    """The reading views once `port` and its log are closed, as the process that answers questions
+    has them. The two never stand in one process: the views attach the log with a second SQLite
+    library, whose open and close can cut the log's shared memory under its writer, and macOS
+    ends the process for that."""
+    port.close()
+    port.log.close()
+    with closing(reading.reading_session(port.root)) as session:
+        yield session
 
 
 class _StatementConnection(sqlite3.Connection):
@@ -117,22 +130,47 @@ def log_statements(log: HostLog) -> Iterator[list[str]]:
             connection.statements = None
 
 
-@pytest.fixture
-def recording_history(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    """Open this test process's history as a Host opens it, with a workspace of the test's own:
-    the process's Hosts share one data root, and each reads only its own workspace. A history a
-    Host of this process holds stays its own; the test's workspace is only recorded in it."""
-    workspace_id = f"test-{uuid4().hex[:12]}"
-    folder, opened_here = tmp_path_factory.mktemp(workspace_id), not history.recording()
+@contextmanager
+def workspace_recorded(workspace_id: str, folder: Path) -> Iterator[None]:
+    """Open this process's history for a workspace as its Host opens it, so what is kept has a
+    holder. A history a Host of this process holds stays its own; the workspace is only recorded."""
+    opened_here = not history.recording()
     if opened_here:
         history.open_history(workspace_id, "test", folder)
     else:
         history.workspace_on_log(folder, "test", workspace_id)
     try:
-        yield workspace_id
+        yield
     finally:
         if opened_here:
             history.release_history()
+
+
+@pytest.fixture
+def recording_history(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """This test process's history, open with a workspace of the test's own: the process's Hosts
+    share one data root, and each reads only its own workspace."""
+    workspace_id = f"test-{uuid4().hex[:12]}"
+    with workspace_recorded(workspace_id, tmp_path_factory.mktemp(workspace_id)):
+        yield workspace_id
+
+
+def instructed(kind: str, work: str) -> set[str]:
+    """The members and skills that stood as this goal, Task or bundle began, by the open history,
+    once the look its beginning started has ended."""
+    execution_port().process_threads("instructions", workers=1).submit(lambda: None).result(30)
+    opened = history.opened_log()
+    assert opened is not None
+    log, workspace = opened
+    rows = log.read(
+        "SELECT l.name FROM event e JOIN definition_version v"
+        " ON v.definition_id = json_extract(e.attrs, '$.set[0]')"
+        " AND v.version = json_extract(e.attrs, '$.set[1]'), json_each(v.spec, '$.members') m"
+        " JOIN definition_lineage l ON l.definition_id = json_extract(m.value, '$[0]')"
+        " WHERE e.type = 'work.instructed' AND e.subject_kind = ? AND e.subject_id = ?",
+        (kind, work),
+    )
+    return {name.removeprefix(f"{workspace}/") for (name,) in rows}
 
 
 NATIVE_FIRST_USE: list[tuple[str, float, int | None, str | None, str | None]] = [

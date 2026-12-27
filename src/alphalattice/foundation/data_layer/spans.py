@@ -290,10 +290,36 @@ class RowsExporter(SpanExporter):
         return SpanExportResult.SUCCESS
 
 
+def _exported_input_names(value: object) -> str:
+    """Names only, even when the exporter is configured to include content."""
+    if not isinstance(value, str):
+        return "[]"
+    try:
+        inputs = json.loads(value)
+    except (ValueError, RecursionError):
+        return "[]"
+    if not isinstance(inputs, dict):
+        return "[]"
+    kept, omitted = inputs.get("values"), inputs.get("left_out")
+    if not isinstance(kept, dict) or not isinstance(omitted, list):
+        return "[]"
+    return json.dumps(
+        sorted(
+            {
+                field
+                for field in (*kept, *omitted)
+                if isinstance(field, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", field)
+            }
+        )
+    )
+
+
 def _scrub(
     value: Any, name: str = "", *, include_content: bool = False, for_log: bool = False
 ) -> Any:
     """Apply the log admission's credential scan to values sent outside the machine."""
+    if name == telemetry.CALL_INPUTS and not for_log:
+        return _exported_input_names(value)
     if isinstance(value, Mapping):
         return {
             str(_scrub(str(key), for_log=for_log)): _scrub(

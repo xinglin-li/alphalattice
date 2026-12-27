@@ -1,0 +1,215 @@
+# What a company's own reports say of it, figure by figure. An Open Data Contract Standard file; `customProperties` holds
+# what the standard has no word for (world_tables.py). The twenty figures and the tags each is read under stand in the
+# registered rule `reported-figures`; a better rule is another reading beside this one, never a change of it.
+apiVersion: v3.2.0
+kind: DataContract
+id: reported_figure
+version: "1"
+status: active
+schema:
+  - name: reported_figure
+    physicalType: table
+    dataGranularityDescription: One value a company's report gave a figure for a period, from the report that first gave it.
+    description: >-
+      Known from the moment the SEC accepted the report. A later report that gives the period another value is a later version;
+      one that repeats the value adds nothing.
+    properties:
+      - name: issuer_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The company, by the one id issuer_binding gives it.
+        customProperties:
+          - {property: identity, value: link}
+      - name: figure
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: "The figure, by its name in the rule: revenue, net_income, earnings_per_share."
+        customProperties:
+          - {property: identity, value: "value: the figure's name in the registered rule"}
+      - name: period_start
+        logicalType: date
+        physicalType: DATE
+        primaryKey: true
+        primaryKeyPosition: 3
+        required: true
+        description: The first day of the period; for a figure of one day, that day.
+        customProperties:
+          - {property: identity, value: "value: the period's first date"}
+      - name: period_end
+        logicalType: date
+        physicalType: DATE
+        primaryKey: true
+        primaryKeyPosition: 4
+        required: true
+        description: The last day of the period.
+        customProperties:
+          - {property: identity, value: "value: the period's last date"}
+      - name: rule
+        logicalType: integer
+        physicalType: INTEGER
+        primaryKey: true
+        primaryKeyPosition: 5
+        required: true
+        description: The version of the rule it was read by.
+        customProperties:
+          - {property: identity, value: "value: the version of the registered rule reported-figures"}
+          - {property: unit, value: versions}
+      - name: value
+        logicalType: number
+        physicalType: DOUBLE
+        required: true
+        description: The value as the report prints it, before any later split.
+        customProperties:
+          - {property: unit, value: the row's own unit}
+      - name: unit
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: "What the value is counted in: USD, shares, USD/shares."
+      - name: tag
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The tag the report gave it under.
+      - name: accession
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The SEC's number of the report.
+      - name: form
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: "The report's form: 10-Q, 10-K, and /A for an amendment."
+      - name: derived
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        description: "Whether nobody printed it: a last quarter, the year less its first nine months."
+      - name: public_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: The moment the report was public, as filing_notice has it.
+      - name: fetched_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: When this store read the company's figures.
+        customProperties:
+          - {property: compared, value: false}
+    quality:
+      - id: ends_before_it_starts
+        type: custom
+        engine: alphalattice
+        description: A period ends on its first day or later.
+        implementation: period_start <= period_end
+      - id: no_number
+        type: custom
+        engine: alphalattice
+        description: The value is a number.
+        implementation: isfinite(value)
+    customProperties:
+      - {property: knownFrom, value: public_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: public_at}
+      - {property: source, value: SEC_EDGAR}
+  - name: figure
+    physicalType: view
+    description: >-
+      One row a value a company reported, under each of its shares: what the figure was, for which period, and from when to when
+      it was the latest word. For what stands today, ask with `until IS NULL`; for what a past day knew, with `public_at` before
+      it and `until` empty or after it.
+    synonyms:
+      - {synonym: figures}
+      - {synonym: fundamentals}
+      - {synonym: financials}
+      - {synonym: earnings}
+      - {synonym: revenue}
+      - {synonym: income_statement}
+      - {synonym: balance_sheet}
+      - {synonym: cash_flow}
+      - {synonym: reported_figures}
+    properties:
+      - name: symbol
+        description: The company, by its symbol today.
+      - name: figure
+        description: >-
+          revenue, cost_of_sales, operating_income, research, interest, tax, net_income, earnings_per_share, diluted_shares, cash,
+          receivables, inventory, assets, long_term_debt, equity, operating_cash_flow, capital_spending, dividends, buybacks or
+          shares_outstanding.
+      - name: period_start
+        description: The first day of the period; the same as `period_end` for a figure of one day, such as assets.
+      - name: period_end
+        description: The last day of the period.
+      - name: value
+        description: The value; earnings a share and counts of shares are in today's shares, as prices are.
+      - name: unit
+        description: "What it is counted in: USD, shares or USD/shares."
+      - name: public_at
+        description: When it was public, New York time. Most results come after 16:00, the close.
+      - name: known_day
+        description: The first trading day at whose close it was public. Judge a value from this day's close; empty until that day is held here.
+      - name: until
+        description: When a later report gave the period another value, New York time; empty while this one stands.
+      - name: form
+        description: "The report that gave it: 10-Q, 10-K, /A for an amendment."
+      - name: derived
+        description: True for a last quarter nobody printed, the year less its first nine months.
+    customProperties:
+      - {property: days, value: [period_end, period_end]}
+      - {property: marks, value: {unsaid: [until], hides: {value: [shares_today]}}}
+      - property: asks
+        value:
+          - question: What did Apple earn in each of its last eight quarters?
+            statement: >-
+              SELECT period_end, value FROM figure WHERE symbol = 'AAPL' AND figure = 'net_income' AND until IS NULL AND
+              period_end - period_start BETWEEN 75 AND 120 ORDER BY period_end DESC LIMIT 8
+          - question: What revenue of the year was known for each company on 2 January 2025?
+            statement: >-
+              SELECT symbol, last(value ORDER BY period_end) AS revenue FROM figure WHERE figure = 'revenue' AND period_end -
+              period_start > 340 AND public_at < '2025-01-02' AND (until IS NULL OR until >= '2025-01-02') GROUP BY symbol
+              ORDER BY revenue DESC
+          - question: Which companies reported results after the close this month?
+            statement: >-
+              SELECT symbol, min(public_at) AS public_at FROM figure WHERE figure = 'net_income' AND public_at >= (SELECT
+              max(public_at) FROM figure) - INTERVAL 1 MONTH AND hour(public_at) >= 16 GROUP BY symbol ORDER BY public_at
+      - property: statement
+        # The newest rule a company was read by. A share figure is moved by the splits that came into force after it was public,
+        # as far as this copy has prices, so it stands beside the prices of `price`.
+        value: |
+          WITH held AS (
+            SELECT * FROM reported_figure_known QUALIFY rule = max(rule) OVER (PARTITION BY issuer_id)
+          ), split AS (
+            SELECT a.listing_id, a.effective_date, product(a.ratio) AS ratio FROM lake.world.corporate_action a
+            JOIN (SELECT definition_id, json_extract_string(spec, '$.daily_price_basis') = 'unadjusted' AS raw FROM log.definition_version
+                  QUALIFY row_number() OVER (PARTITION BY definition_id ORDER BY version DESC) = 1) b ON b.definition_id = a.provider_id AND b.raw
+            JOIN (SELECT provider_id, listing_id, max(session_date) AS ended FROM raw_bar_latest GROUP BY ALL) e
+              ON e.provider_id = a.provider_id AND e.listing_id = a.listing_id AND a.effective_date <= e.ended
+            WHERE a.kind = 'split' AND NOT a.retracted
+              AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('corporate_action') AND s.version_id = a.version_id)
+            GROUP BY ALL
+          ), named AS (
+            SELECT b.issuer_id, m.symbol, m.listing_id FROM issuer_binding_latest b
+            JOIN market_share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value
+          ), later AS (
+            SELECT h.version_id, n.listing_id, product(s.ratio) AS shares FROM held h JOIN named n ON n.issuer_id = h.issuer_id
+            JOIN split s ON s.listing_id = n.listing_id AND s.effective_date > CAST(timezone('America/New_York', h.public_at) AS DATE)
+            WHERE h.unit IN ('shares', 'USD/shares') GROUP BY ALL
+          )
+          SELECT n.symbol, h.figure, h.period_start, h.period_end,
+                 CASE h.unit WHEN 'shares' THEN h.value * coalesce(l.shares, 1) WHEN 'USD/shares' THEN h.value / coalesce(l.shares, 1)
+                      ELSE h.value END AS value,
+                 h.unit, timezone('America/New_York', h.public_at) AS public_at, h.known_day,
+                 timezone('America/New_York', h.visible_to) AS until,
+                 h.form, h.derived
+          FROM held h JOIN named n ON n.issuer_id = h.issuer_id LEFT JOIN later l ON l.version_id = h.version_id AND l.listing_id = n.listing_id
+slaProperties:
+  - {property: retention, value: forever}

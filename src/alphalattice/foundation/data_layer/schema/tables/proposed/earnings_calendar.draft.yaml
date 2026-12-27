@@ -1,0 +1,26 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: earnings_calendar
+version: '1'
+status: proposed
+schema:
+- name: earnings_calendar
+  physicalType: table
+  dataGranularityDescription: One company's announced earnings date for a period. 一家公司某期间已公布的财报日期。
+  properties:
+  - name: report_date
+    logicalType: date
+    physicalType: DATE
+    required: true
+    description: The reported schedule for the release, even when announced in advance. 公告所列的财报发布日期，可事先公布。
+  quality:
+  - id: earnings_event_unit
+    type: custom
+    engine: alphalattice
+    description: An announcement is counted as an event. 公告单位为事件。
+    implementation: unit = 'event'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: report_date

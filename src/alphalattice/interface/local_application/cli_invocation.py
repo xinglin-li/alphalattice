@@ -20,7 +20,13 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.capabilities.domain_contracts.project_layout import (
     command_prefix as layout_command_prefix,
 )
-from alphalattice.interface.local_application.thin_cli import CLI_ENVIRONMENT, CLI_OPERATION, select
+from alphalattice.interface.local_application.thin_cli import (
+    CALL_TERMINAL,
+    CLI_ENVIRONMENT,
+    CLI_OPERATION,
+    pipe_answer_encoding,
+    select,
+)
 from alphalattice.kernel.config import current as process_config
 
 
@@ -129,9 +135,36 @@ def stream(file: TextIO | None = None, *, error: bool = False) -> TextIO:
     return chosen
 
 
+def utf8_answer_output() -> bool:
+    """Use the caller's captured codec, or prepare the local pipe for literal UTF-8."""
+    call = CLI_CALL.get()
+    if call is not None:
+        return call.stdout.encoding == "utf-8"
+    output = stream()
+    if output is None or output.isatty() or pipe_answer_encoding() != "utf-8":
+        return False
+    if isinstance(output, io.TextIOWrapper) and codecs.lookup(output.encoding).name != "utf-8":
+        output.reconfigure(encoding="utf-8")
+    return isinstance(output, io.StringIO) or (
+        output.encoding is not None and codecs.lookup(output.encoding).name == "utf-8"
+    )
+
+
+ANSWER_USES_UTF8: ContextVar[Callable[[], bool]] = ContextVar(
+    "answer_uses_utf8", default=utf8_answer_output
+)
+"""The lazy stream check, cached for one CLI invocation."""
+
+
 def interactive() -> bool:
     """A local terminal can answer a prompt from this invocation."""
     return CLI_CALL.get() is None and sys.stdin.isatty()
+
+
+def from_terminal() -> bool:
+    """Whether the CLI came from an interactive terminal, forwarded or direct."""
+    call = CLI_CALL.get()
+    return interactive() if call is None else call.environment.get(CALL_TERMINAL) == "1"
 
 
 def cli_print(

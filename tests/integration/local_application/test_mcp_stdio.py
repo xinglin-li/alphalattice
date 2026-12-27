@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from mcp import types
 from mcp.types import CONNECTION_CLOSED
 from scripts.release import release_boot
 
@@ -128,8 +129,8 @@ ROOT = Path(__file__).resolve().parents[3]
 _JOURNEY = command_table()["journey"]
 _TOOLS = {
     tool_name(line) for line, ops in command_table()["commands"].items() if set(ops) & set(_JOURNEY)
-} | {"wait_task", "resolve_data_issue", "lookup"}
-"""The registry's journey, each operation's command as a tool, and the three composed tools every
+} | {"wait_task", "resolve_data_issue", "lookup", "workbench_show"}
+"""The registry's journey, each operation's command as a tool, and the four composed tools every
 client is offered; a Windows Codex client is also offered `serve_workspace`."""
 
 
@@ -242,6 +243,7 @@ async def _read_workspace(wire, live):
     assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
         "reflection_read",  # Codex's `wait_task` also takes a first use's steps
         "lookup",
+        "workbench_show",
     }
     told = await wire.tool("lookup", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
@@ -757,7 +759,7 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
     plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_bytes())
     launch = plugin["mcpServers"]["alphalattice"]["args"]
     given = ast.literal_eval(launch[launch.index("-c") + 1].rpartition("\nmain")[2])
-    tools = json.loads(bz2.decompress(base64.b64decode(given[2])))
+    tools = json.loads(bz2.decompress(base64.urlsafe_b64decode(given[2])))
     session = release_boot.Session(io.BytesIO(), version, tools)
 
     async def replay() -> None:
@@ -771,6 +773,42 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
                     await wire.send("notifications/initialized")
 
     asyncio.run(replay())
+
+
+async def _history_of_wait_arguments(wire) -> None:
+    task = str(uuid4())
+    await wire.call(
+        "tools/call", name="wait_task", arguments={"task_id": task, "deadline_seconds": 2}
+    )
+    rejected = await wire.call(
+        "tools/call",
+        name="wait_task",
+        arguments={
+            "task_id": task,
+            "deadline_seconds": 0,
+            "caller_only_word": "free wording",
+        },
+    )
+    assert rejected["error"]["code"] == types.INVALID_PARAMS
+    history.flush()
+    opened = history.opened_log()
+    assert opened is not None
+    rows = opened[0].read(
+        "SELECT type, attrs FROM event WHERE phase = 'completed' AND ("
+        "json_extract(attrs, '$.operation') = 'STATUS' OR "
+        "(type = 'cli.call' AND json_extract(attrs, '$.failure_code') = "
+        "'local_client.usage_invalid')) "
+        "ORDER BY seq"
+    )
+    projected = [(row["type"], json.loads(row["attrs"]).get("call_inputs")) for row in rows]
+    assert [
+        (kind, sorted(json.loads(inputs)["left_out"]))
+        for kind, inputs in projected
+        if inputs is not None
+    ][-2:] == [
+        ("host.request", ["deadline_seconds", "task_id"]),
+        ("cli.call", ["deadline_seconds", "task_id", "unknown"]),
+    ]
 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
@@ -793,6 +831,7 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
             await wire.initialize("codex", "2025-11-25", {})
             await _read_workspace(wire, live)
             await _person_grant_roundtrip(wire, live)
+            await _history_of_wait_arguments(wire)
             resource_uri = await _large_saved_result(wire, live, monkeypatch)
             # A specialist's submit is routed by its bundle, as the CLI routes it.
             bundle = tmp_path / "bundle"

@@ -1,0 +1,668 @@
+"""A question put to a table in steps (tools.table.work), over stand-in readers of the Host."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import date
+from typing import Any
+
+import numpy as np
+import pytest
+
+from alphalattice.protocols.plugin_contract.readers import (
+    FactorDay,
+    NotHeld,
+    TableBars,
+    TableColumn,
+    TableKept,
+    TableRows,
+)
+from alphalattice.tools.table import blocks
+from alphalattice.tools.table.work import answer
+
+TEST_SOURCE = "src/alphalattice/tools/table/work.py"
+EVERY = np.arange(np.datetime64("2018-01-01"), np.datetime64("2026-01-01"))
+EVERY = EVERY[np.is_busday(EVERY)]
+FIRST, LAST = 300, 1300
+PRICE = "SELECT * FROM price"
+LATER = "SELECT * FROM price WHERE a_later_day_says_so"
+
+
+class Host:
+    """Made-up shares whose last month's fall comes back, and what the Host would keep."""
+
+    def __init__(self, names: int = 40) -> None:
+        rng = np.random.default_rng(3)
+        self.names = [f"S{one:03d}" for one in range(names)]
+        self.known_names = set(self.names)
+        self.returns = rng.normal(0.0, 0.02, (len(EVERY), names))
+        self.market = np.random.default_rng(1226).normal(0.0, 0.01, len(EVERY))
+        for day in range(1, len(EVERY)):
+            self.returns[day] -= 0.2 * self.returns[day - 1]
+        self.kept: dict[str, Any] = {}
+        self.looked: list[int] = []
+        self.read: list[str] = []
+
+    def rows(self, source: str, *, roster_days=(), roster_names=(), resolve_names=()) -> TableRows:
+        """A table's by its name; a file's, none dated; or a statement's, whose rows a later day
+        chose where it says so."""
+        self.read.append(source)
+        if roster_days:
+            days = np.asarray(roster_days, dtype="datetime64[D]")
+            if not set(roster_names) <= self.known_names:
+                raise NotHeld("table.coverage_keys_differ")
+            names = np.tile(np.asarray(roster_names), len(days))
+            return TableRows(
+                {
+                    "day": TableColumn(np.repeat(days, len(roster_names))),
+                    "symbol": TableColumn(names),
+                    "listing_id": TableColumn(np.char.add("listing-", names)),
+                },
+                EVERY,
+                {"from": source, "do": []},
+                None,
+                listing_matches={
+                    name: (f"listing-{name}",) if name in self.known_names else ()
+                    for name in resolve_names
+                },
+            )
+        if source in self.kept:
+            columns, steps, through = self.kept[source]
+            return TableRows(columns, EVERY[FIRST:LAST], steps, through, source)
+        count = len(self.names)
+        columns = {
+            "day": TableColumn(np.repeat(EVERY[FIRST:LAST], count)),
+            "symbol": TableColumn(np.tile(np.array(self.names), LAST - FIRST)),
+            "sector": TableColumn(
+                np.tile(np.array(["Energy", "Utilities"])[np.arange(count) % 2], LAST - FIRST),
+                hides=("industry_today",),
+            ),
+            "steady": TableColumn(np.tile(np.arange(count, dtype=np.float64), LAST - FIRST)),
+            "total_return": TableColumn(self.returns[FIRST:LAST].ravel()),
+            "mine": TableColumn(self.returns[FIRST:LAST].ravel(), known=None),
+        }
+        if source.endswith(".csv") or source == LATER:
+            hides = () if source == LATER else ("told_by_file",)
+            columns = {name: replace(one, known=None, hides=hides) for name, one in columns.items()}
+        return TableRows(columns, EVERY[FIRST:LAST], {"from": source, "do": []}, "2025-12-31")
+
+    def bars(
+        self,
+        names,
+        first: date,
+        last: date,
+        *,
+        before: int = 0,
+        ahead: int = 0,
+        include_prices: bool = False,
+        listing_ids=(),
+        beside: bool = False,
+    ):
+        if include_prices:
+            assert names == listing_ids and all(name.startswith("listing-") for name in names)
+            start, end = np.searchsorted(EVERY, (first, last))
+            sessions = EVERY[start : end + 1 + ahead]
+            prices = np.ones((len(sessions), len(names)), dtype=bool)
+            return TableBars(
+                prices,
+                prices,
+                self.market[start : end + 1 + ahead],
+                0,
+                prices,
+                sessions,
+                str(EVERY[end]),
+                worth=1 + np.broadcast_to(np.arange(len(sessions))[:, None], prices.shape) / 100,
+            )
+        assert list(names) == self.names
+        assert (first, last) == (EVERY[FIRST].item(), EVERY[LAST - 1].item())
+        used = slice(FIRST - before, LAST + ahead)
+        held = self.returns[used]
+        return TableBars(held, 1e6 + 1e9 * np.abs(held), self.market[used], before)
+
+    def factors(self, days):
+        """Two factors: what a share did that day, and nothing in particular."""
+        for day in sorted(days):
+            at = int(np.searchsorted(EVERY, np.datetime64(day)))
+            own = self.returns[at].argsort().argsort() / len(self.names)
+            other = np.random.default_rng(at).random(len(self.names))
+            yield FactorDay(day, tuple(self.names), np.column_stack([own, other]))
+
+    def look(self, spans: int) -> int:
+        self.looked.append(spans)
+        return len(self.looked)
+
+    def keep(
+        self, name, columns, steps, through, *, always=False, market_from_seq=None
+    ) -> TableKept:
+        moved = name in self.kept
+        self.kept[name] = columns, steps, through
+        return TableKept("ALWAYS" if always else "SEVEN_DAYS", moved)
+
+    def ask(self, rows_from: str = PRICE, *steps: dict[str, Any], **more: Any) -> dict[str, Any]:
+        return answer(
+            rows_from=rows_from,
+            steps=steps,
+            table_rows=self.rows,
+            table_bars=self.bars,
+            table_look=self.look,
+            table_factors=self.factors,
+            keep_table=self.keep,
+            say=lambda code: code,
+            **more,
+        )
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_question_is_answered_in_one_call_and_its_table_begins_the_next():
+    host = Host()
+    told = host.ask(
+        PRICE,
+        {"do": "transform", "new": {"past": "ts_sum(log(1 + total_return), 1)"}, "after": [1]},
+        {"do": "sort", "by": "past", "outcome": "after_1"},
+        {"do": "test", "when": "rank(past) <= 0.1", "outcome": "after_1_less_market"},
+        save_as="falls",
+    )
+    sort, test = told["found"]
+    assert (sort["shape"], sort["spread"]["stands"], sort["spread"]["value"] < 0) == (
+        "LIST",
+        True,
+        True,
+    )
+    assert (test["beside"], test["gap"]["stands"], test["gap"]["value"] > 0) == (
+        "THE_OTHERS_THAT_DAY",
+        True,
+        True,
+    )
+    assert told["looks"] == 2
+    card = told["table"]
+    assert (card["name"], card["kept"], card["names"], card["prices_through"]) == (
+        "falls",
+        "SEVEN_DAYS",
+        40,
+        "2025-12-31",
+    )
+    assert card["columns"]["after_1"] == {"known": 1, "spans": 1}
+    assert set(card["columns"]) == {
+        "day", "symbol", "sector", "steady", "total_return", "mine", "past", "after_1",
+    }  # fmt: skip
+    assert told["first_rows"][0]["day"] == str(EVERY[LAST - 1])
+    assert "past" in told["first_rows"][0]
+    assert any("today's on every day" in one for one in told["deceives"])
+    again = host.ask("falls", {"do": "describe", "columns": ["past"]}, save_as="falls")
+    assert again["table"]["made_by"] == {"from": PRICE, "steps": 1}
+    assert host.looked == [1, 1]
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_table_whose_rows_are_gone_is_made_again_by_its_own_steps():
+    """Its second table too, though that one's name stands for nothing any more."""
+    host = Host()
+    host.ask(PRICE, {"do": "transform", "new": {"twice": "total_return * 2"}}, save_as="second")
+    joined = {"do": "transform", "join": {"table": "second", "columns": ["twice"]}}
+    last = {"do": "transform", "new": {"past": "ts_mean(twice, 5)"}}
+    before = host.ask(PRICE, joined, last, save_as="both")
+    del host.kept["second"]
+    columns, steps, through = host.kept["both"]
+    host.kept["both"] = None, steps, through
+    after = host.ask("both", {"do": "describe", "columns": ["past"]})
+    assert (after["table"]["remade"], after["table"]["columns"]) == (
+        "both",
+        before["table"]["columns"],
+    )
+    made = host.kept["both"][0]
+    for name, one in columns.items():
+        assert one.values.tobytes() == made[name].values.tobytes()
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_size_and_beta_come_from_the_days_before():
+    """The first day asked for has both already, since the days before it are read for them."""
+    left = {"new": "rest", "column": "total_return", "of": ["sector", "size", "beta"]}
+    host = Host(names=12)
+    host.ask(PRICE, {"do": "transform", "left": left}, save_as="rests")
+    first = host.kept["rests"][0]["rest"].values[: len(host.names)]
+    assert np.isfinite(first).all()
+    host.returns[FIRST + 1 :] = 0.5
+    host.ask(PRICE, {"do": "transform", "left": left}, save_as="again")
+    assert host.kept["again"][0]["rest"].values[: len(host.names)].tobytes() == first.tobytes()
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_file_says_when_its_columns_were_known_and_a_statement_never_does():
+    host = Host()
+    said = {"do": "transform", "known": {"mine": 1}}
+    asked = {"do": "sort", "by": ["mine"], "outcome": "after_5"}
+    for source, steps in (("D:/a.csv", (asked,)), ("D:/a.csv", (said, asked))):
+        with pytest.raises(NotHeld, match=r"table\.driver_(unsaid|known_later)"):
+            host.ask(source, *steps)
+    with pytest.raises(NotHeld, match=r"table\.known_is_not_told"):
+        host.ask(PRICE, said)
+    now = {"do": "transform", "known": {"mine": 0}}
+    assert any("from a file" in one for one in host.ask("D:/a.csv", now, asked)["deceives"])
+    assert host.looked == [5]
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize(
+    ("step", "code", "says"),
+    [
+        pytest.param(
+            {"do": "sorted"}, "table.block_unknown", {"nearest": ["sort"]}, id="no-such-block"
+        ),
+        pytest.param(
+            {"do": "sort", "outcomes": "x"},
+            "table.step_unread",
+            {"nearest": ["outcome"]},
+            id="no-such-part",
+        ),
+        pytest.param(
+            {"do": "sort", "by": "mine"},
+            "table.step_lacks",
+            {"asked": "outcome"},
+            id="a-part-left-out",
+        ),
+        pytest.param(
+            {"do": "transform", "new": {"a": "std(total_return, 5)"}},
+            "table.formula",
+            {"nearest": ["ts_std(x, n)"]},
+            id="anothers-word",
+        ),
+        pytest.param(
+            {"do": "transform", "new": {"a": "ts_delay(total_return, 1)"}},
+            "table.formula",
+            {"nearest": ["lag(x, n)"]},
+            id="another-languages-delay",
+        ),
+        pytest.param(
+            {"do": "transform", "new": {"a": "ts_std(total_retrun, 5)"}},
+            "table.formula",
+            {"nearest": ["total_return"]},
+            id="a-column-misspelt",
+        ),
+        pytest.param(
+            {"do": "transform", "new": {"a": "ts_std(total_return)"}},
+            "table.formula",
+            {"nearest": ["ts_std(x, n)"]},
+            id="an-argument-left-out",
+        ),
+        pytest.param(
+            {"do": "transform", "new": {"a": "mine * 2"}},
+            "table.driver_unsaid",
+            {"asked": "mine"},
+            id="a-column-nobody-dates",
+        ),
+        pytest.param(
+            {"do": "transform", "after": [900]},
+            "table.too_far",
+            {"furthest": 252},
+            id="too-far-ahead",
+        ),
+        pytest.param(
+            {"do": "test", "moves_first": "total_return"},
+            "table.not_a_few",
+            {"names": 40},
+            id="who-moves-first-of-a-list",
+        ),
+    ],
+)
+def test_a_step_that_cannot_be_done_names_itself_and_the_nearest_that_works(step, code, says):
+    host = Host()
+    good = {"do": "transform", "new": {"past": "ts_mean(total_return, 5)"}}
+    with pytest.raises(NotHeld) as refused:
+        host.ask(PRICE, good, step)
+    assert (str(refused.value), refused.value.said["step"]) == (code, 2)
+    assert says.items() <= refused.value.said.items()
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_of_a_few_shares_the_one_that_moves_first_is_found_against_every_pair():
+    host = Host(names=4)
+    host.returns[1:, 2] += 0.5 * host.returns[:-1, 0]
+    told = host.ask(PRICE, {"do": "test", "moves_first": "total_return"})["found"][0]
+    best, second = told["strongest"][:2]
+    assert (told["pairs"], best["first"], best["then"], best["stands"]) == (
+        12,
+        "S000",
+        "S002",
+        True,
+    )
+    assert (second["stands"], host.looked) == (False, [1])
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_market_and_exchange_day_both_matter_to_who_moves_first():
+    """Only a lagged share-specific change on adjacent sessions names a leader."""
+    host = Host(names=4)
+    rng = np.random.default_rng(331)
+    residuals = rng.normal(0.0, 0.002, host.returns.shape)
+    host.returns[:] = residuals + host.market[:, None]
+    host.returns[1:, 1] += 2 * host.market[:-1]
+    step = {"do": "test", "moves_first": "total_return"}
+    common = host.ask(PRICE, step)["found"][0]
+    assert not any(pair["stands"] for pair in common["strongest"])
+    host.returns[1:, 1] += 1.2 * residuals[:-1, 0]
+    missing = np.arange(FIRST + 4, LAST - 1, 11)
+    host.returns[missing, 2] = np.nan
+    told = host.ask(PRICE, step)["found"][0]
+    absent = set(missing)
+    pairs = [day for day in range(FIRST, LAST - 1) if not {day, day + 1} & absent]
+    control = np.column_stack((np.ones(len(pairs)), host.returns[pairs, 1], host.market[pairs]))
+    lead = host.returns[pairs, 0]
+    result = host.returns[np.asarray(pairs) + 1, 1]
+
+    def residual(values):
+        return values - control @ np.linalg.lstsq(control, values, rcond=None)[0]
+
+    x, y = residual(lead), residual(result)
+    slope = (x @ y) / (x @ x)
+    hc0 = np.linalg.norm(x * (y - slope * x)) / (x @ x)
+    best = told["strongest"][0]
+    assert (best["first"], best["then"], best["stands"]) == ("S000", "S001", True)
+    assert (best["slope"], best["error"]) == tuple(float(f"{value:.6g}") for value in (slope, hc0))
+    assert told["sessions"] == len(pairs)
+    assert host.looked == [1, 1]
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_describe_keeps_the_names_asked_and_counts_its_outcome():
+    """An absent requested name stays in the denominator on every requested session."""
+    host = Host(names=2)
+    host.known_names.add("ABSENT")
+    days = 8
+    original = host.rows(PRICE)
+    columns = {
+        name: replace(column, values=column.values[: days * len(host.names)])
+        for name, column in original.columns.items()
+    }
+    host.kept["COVERAGE"] = columns, {"from": PRICE, "do": []}, original.through
+    told = host.ask(
+        "COVERAGE", {"do": "describe", "expected": ["S000", "ABSENT"], "outcome": "after_1"}
+    )["found"][0]["coverage"]
+    assert (told["expected_rows"], told["observed_rows"], told["extra_rows"]) == (16, 8, 8)
+    assert told["missing"]["NO_ROW"] == {"rows": 8, "names": ["ABSENT"]}
+    assert told["missing"]["NOT_YET_ENDED"] == {"rows": 1, "names": ["S000"]}
+    assert told["complete_rows"] == 7
+    assert host.looked == [1]
+
+    symbols = columns["symbol"].values
+    saved = np.full(len(symbols), 0.01)
+    saved[0] = np.nan
+    host.kept["KEYED"] = (
+        columns
+        | {
+            "listing_id": TableColumn(np.char.add("listing-", symbols)),
+            "saved_forward": TableColumn(saved, 1, 1),
+        },
+        {"from": PRICE, "do": []},
+        original.through,
+    )
+    step = {"do": "describe", "expected": ["S000"], "outcome": "saved_forward"}
+    keyed = host.ask("KEYED", step)["found"][0]["coverage"]
+    assert (keyed["observed_rows"], keyed["complete_rows"]) == (8, 6)
+    assert keyed["missing"]["NO_OUTCOME"] == {"rows": 1, "names": ["S000"]}
+
+    host.market[FIRST + 5] = np.nan
+    relative = host.ask("KEYED", step | {"outcome": "after_1_less_market"})["found"][0]["coverage"]
+    assert relative["missing"]["NO_OUTCOME"] == {"rows": 2, "names": ["S000"]}
+    assert host.looked == [1, 1, 1]
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_describe_reads_the_roster_of_each_day_and_refuses_a_reused_symbol(monkeypatch):
+    """A daily roster uses stable keys when a ticker was reused."""
+    host = Host(names=2)
+    read = host.rows
+    sessions = EVERY[FIRST:LAST]
+    symbols = np.repeat(host.names, len(sessions) // 2)
+    ambiguous: tuple[str, ...] = ()
+
+    def recorded(source, *, roster_days=(), roster_names=(), resolve_names=()):
+        if source != "list":
+            return read(source)
+        assert roster_days == sessions.tolist()
+        return TableRows(
+            {
+                "day": TableColumn(sessions),
+                "symbol": TableColumn(symbols),
+                "listing_id": TableColumn(np.char.add("listing-", symbols)),
+            },
+            sessions,
+            {"from": "list", "do": []},
+            None,
+            listing_matches={
+                name: (f"listing-{name}", "listing-other")
+                if name in ambiguous
+                else (f"listing-{name}",)
+                for name in resolve_names
+            },
+        )
+
+    monkeypatch.setattr(host, "rows", recorded)
+    step = {"do": "describe", "expected": "list"}
+    found = host.ask(PRICE, step)["found"][0]["coverage"]
+    assert (found["expected_rows"], found["observed_rows"], found["extra_rows"]) == (
+        1000,
+        1000,
+        1000,
+    )
+    assert all(day["expected"] == 1 for day in found["by_day"])
+    assert host.looked == []
+    ambiguous = ("S000",)
+    with pytest.raises(NotHeld, match=r"table\.coverage_keys_differ"):
+        host.ask(PRICE, step)
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_describe_resolves_observed_aliases_and_names_a_repeated_listing(monkeypatch):
+    """The join uses listing keys while the table and its refusals keep the row labels."""
+    host = Host(names=2)
+    match = {
+        "FB": ("listing-S000",),
+        "META": ("listing-S000",),
+        "UNKNOWN": (),
+        "REUSED": ("listing-S000", "listing-S001"),
+    }
+    one = EVERY[FIRST : FIRST + 1]
+
+    def rows(source, *, roster_days=(), roster_names=(), resolve_names=()):
+        names = roster_names if source == "list" else observed
+        columns = {
+            "day": TableColumn(np.repeat(one, len(names))),
+            "symbol": TableColumn(np.array(names)),
+        }
+        if source in {"list", "KEYED"}:
+            columns["listing_id"] = TableColumn(np.array(["listing-S000"]))
+        return TableRows(
+            columns,
+            EVERY,
+            {"from": source, "do": []},
+            one[0].astype(str),
+            listing_matches={name: match[name] for name in resolve_names},
+        )
+
+    monkeypatch.setattr(host, "rows", rows)
+    observed = ["FB", "UNKNOWN"]
+    step = {"do": "describe", "expected": ["META"]}
+    answer = host.ask("OBSERVED", step)
+    covered = answer["found"][0]["coverage"]
+    assert (covered["observed_rows"], covered["complete_rows"]) == (1, 1)
+    assert all(loss == {"rows": 0, "names": []} for loss in covered["missing"].values())
+    assert (covered["extra_rows"], covered["extra_names"]) == (1, ["UNKNOWN"])
+    assert sorted(row["symbol"] for row in answer["first_rows"]) == observed
+
+    observed = ["FB"]
+    assert (
+        host.ask("OBSERVED", step | {"expected": "KEYED"})["found"][0]["coverage"]["observed_rows"]
+        == 1
+    )
+    observed = ["FB", "META"]
+    with pytest.raises(NotHeld, match=r"table\.rows_twice") as twice:
+        host.ask("OBSERVED", step)
+    assert twice.value.said["asked"] == "FB, META"
+    assert twice.value.said["day"] == one[0].astype(str)
+
+    observed = ["REUSED"]
+    with pytest.raises(NotHeld, match=r"table\.coverage_keys_differ") as shared:
+        host.ask("OBSERVED", step)
+    assert shared.value.said["asked"] == "REUSED"
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_signal_the_factors_already_say_leaves_nothing_beyond_them():
+    """The fall comes back, and one factor held here is that fall."""
+    host = Host(names=60)
+    asked = {"do": "sort", "by": "total_return", "outcome": "after_1", "beyond_our_factors": True}
+    (told,) = host.ask(PRICE, asked)["found"]
+    left = told["beyond_our_factors"]
+    assert (told["rank_correlation"]["stands"], left["factors"]) == (True, 2)
+    assert left["already_said_by_them"] > 0.99
+    assert "rank_correlation" not in left
+    other = asked | {"by": "ts_mean(total_return, 63)"}
+    (told,) = host.ask(PRICE, other)["found"]
+    left = told["beyond_our_factors"]
+    assert left["already_said_by_them"] < 0.3
+    assert left["rank_correlation"]["days"] == left["months"]
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_rows_a_later_day_chose_are_described_and_judge_nothing():
+    """Even by a formula that reads no column of theirs, kept under a name or joined elsewhere."""
+    host = Host()
+    made = {"do": "transform", "new": {"up": "market > 0"}}
+    judged = {"do": "test", "when": "up", "outcome": "after_5"}
+    told = host.ask(LATER, made, {"do": "describe", "columns": "up"}, save_as="chosen")
+    assert (told["found"][0]["columns"]["up"]["missing"], told["table"]["columns"]["up"]) == (
+        0,
+        {"known": None},
+    )
+    joined = {"do": "transform", "join": {"table": "chosen", "columns": ["up"]}}
+    for source, steps in ((LATER, (made, judged)), ("chosen", (judged,)), (PRICE, (joined,))):
+        with pytest.raises(NotHeld, match=r"table\.driver_unsaid"):
+            host.ask(source, *steps)
+    assert host.looked == []
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_file_dates_its_own_columns_and_nothing_made_of_them():
+    host = Host()
+    dated = {"do": "transform", "known": {"mine": 0}, "after": [5]}
+    mixed = {"do": "transform", "new": {"mixed": "mine + after_5"}}
+    with pytest.raises(NotHeld, match=r"table\.known_is_not_told"):
+        host.ask("D:/a.csv", dated, mixed, {"do": "transform", "known": {"mixed": 0}})
+    of_sector = {"do": "transform", "new": {"beside": "sector_demean(mine)"}}
+    with pytest.raises(NotHeld, match=r"table\.driver_unsaid") as refused:
+        host.ask("D:/a.csv", dated, of_sector)
+    assert refused.value.said["asked"] == "sector"
+    late = {"do": "transform", "known": {"mine": 0, "sector": 3}}
+    told = host.ask("D:/a.csv", late, of_sector)
+    assert told["table"]["columns"]["beside"]["known"] == 3
+    assert any(one.startswith("beside: ") for one in told["deceives"])
+    up = {"do": "test", "when": "market > 0", "outcome": "after_5"}
+    with pytest.raises(NotHeld, match=r"table\.driver_unsaid"):
+        host.ask("D:/a.csv", up)
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_look_is_counted_when_what_came_is_told_and_only_then():
+    host = Host()
+    ahead = {"do": "transform", "after": [1]}
+    told = host.ask(PRICE, ahead, save_as="ahead")
+    assert "after_1" in told["table"]["columns"]
+    assert all("after_1" not in row for row in told["first_rows"])
+    assert "after_1" not in host.ask("ahead")["first_rows"][0]
+    sort = {"do": "sort", "by": "total_return", "outcome": "after_1"}
+    for steps in (
+        (sort, {"do": "sorted"}),
+        (sort | {"groups": 99},),
+        (sort | {"by": ["steady", "total_return"], "beyond_our_factors": True},),
+        (ahead, {"do": "describe", "columns": ["after_1", "no_such"]}),
+        ({"do": "test", "when": "steady < 0", "outcome": "after_1"},),
+        ({"do": "test", "moves_first": "total_return"},),
+    ):
+        with pytest.raises(NotHeld):
+            host.ask(PRICE, *steps)
+    assert host.looked == []
+    assert host.ask(PRICE, ahead, {"do": "describe", "columns": "after_1"})["looks"] == 1
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_share_that_stops_trading_was_held_all_the_same():
+    """Its outcome is missing from what the groups earned, never from what they held: once it
+    trades again it is not bought anew."""
+    host = Host()
+    host.returns[LAST - 200 : LAST - 170, :6] = np.nan
+    asked = {"do": "sort", "by": "steady", "outcome": "after_21"}
+    (told,) = host.ask(PRICE, asked)["found"]
+    assert told["without_an_outcome"] > 0
+    assert (told["turnover"], told["turnover_cost"]) == (0.0, 0.0)
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_formulas_are_worked_in_the_order_they_read_each_other():
+    """An object's keys have no order, and a kept table's steps are written with theirs sorted."""
+    host = Host()
+    new = {"past": "ts_sum(total_return, 5)", "a_place": "rank(past)", "low": "a_place < 0.1"}
+    host.ask(PRICE, {"do": "transform", "new": new}, save_as="places")
+    columns, steps, through = host.kept["places"]
+    host.kept["places"] = None, json.loads(json.dumps(steps, sort_keys=True)), through
+    assert host.ask("places")["table"]["remade"] == "places"
+    made = host.kept["places"][0]
+    assert list(made) == list(columns)
+    assert all(made[one].values.tobytes() == columns[one].values.tobytes() for one in new)
+    round_it = {"do": "transform", "new": {"a": "b + 1", "b": "a + 1"}}
+    with pytest.raises(NotHeld, match=r"table\.formula") as refused:
+        host.ask(PRICE, round_it)
+    assert refused.value.said["asked"] == "a"
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_second_table_is_read_once():
+    host = Host()
+    host.ask(PRICE, {"do": "transform", "new": {"twice": "total_return * 2"}}, save_as="second")
+    host.read.clear()
+    joined = {"do": "transform", "join": {"table": "second", "columns": ["twice"]}}
+    host.ask(PRICE, joined, save_as="both")
+    assert host.read == [PRICE, "second"]
+    assert host.kept["both"][1]["do"][0]["join"]["made_by"] == host.kept["second"][1]
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_every_figure_is_worked_out_before_its_look_is_counted(monkeypatch):
+    """Two shares that move alike cannot be told apart, whatever step came before; and no block
+    works anything out once a look is counted but the bar."""
+    host = Host(names=4)
+    host.returns[:, 1] = host.returns[:, 0]
+    sort = {"do": "sort", "by": "total_return", "outcome": "after_1"}
+    with pytest.raises(NotHeld, match=r"table\.pair_alike") as refused:
+        host.ask(PRICE, sort, {"do": "test", "moves_first": "total_return"})
+    assert (refused.value.said["asked"], host.looked) == (["S000", "S001"], [])
+    host = Host(names=60)
+    counted = host.look
+
+    def look(spans: int) -> int:
+        for name in ("error_of", "spearman_rank_correlation", "average_ranks", "describe"):
+            monkeypatch.setattr(blocks, name, None)
+        monkeypatch.setattr(blocks.np.linalg, "lstsq", None)
+        return counted(spans)
+
+    host.look = look
+    asked = (
+        {"do": "transform", "after": [1]},
+        {"do": "describe", "columns": "after_1"},
+        sort | {"beyond_our_factors": True},
+        {"do": "test", "when": "total_return > 0", "outcome": "after_1"},
+    )
+    assert host.ask(PRICE, *asked)["looks"] == 3
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_new_column_may_bear_the_name_of_the_market_it_is_made_of():
+    """`market` in a formula is the market's own return, and a Sector's mean reads the labels."""
+    host = Host()
+    new = {"market": "ts_sum(market, 5)", "above": "total_return - market"}
+    told = host.ask(PRICE, {"do": "transform", "new": new}, save_as="named")
+    assert {"market", "above"} <= set(told["table"]["columns"])
+    held = host.kept["named"][0]
+    own = host.market[FIRST:LAST, None]
+    np.testing.assert_array_equal(held["above"].values, (host.returns[FIRST:LAST] - own).ravel())

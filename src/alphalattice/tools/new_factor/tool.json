@@ -1,0 +1,25 @@
+{
+  "name": {
+    "en": "New factor",
+    "zh": "新建因子"
+  },
+  "commands": [
+    "plugin new"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Creates a folder for a factor of your own, with sample data and a test.",
+      "zh": "生成自定义因子的文件夹，附样例数据与测试。"
+    },
+    "unfit": {
+      "en": "It does not say whether the factor predicts anything. For that, use Factor test.",
+      "zh": "不判断因子是否有效。想检验因子，请使用因子检验。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "new-factor",
+    "reads": [],
+    "writes": [
+      "FILES"
+    ]
+  }
+}

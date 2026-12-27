@@ -128,6 +128,15 @@ const LiveActivation = (() => {
     const ways = html`${mine ? typedBtn(t('Activate'), 'activation-confirm', 'activate', 'button compact', busy) : ''}${next.deactivate ? typedBtn(t('Stop'), 'activation-confirm', 'deactivate', 'button compact', busy) : ''}`;
     return panel(html`${t('Activation')} ${stateLine(tone, {word: t(word), next: ''})}`, t('Activation binds the saved strategy; its daily research update continues it. Research, not trading advice.'), html`${refused}${mine ? html`<p>${t('Tell your agent: activate {strategy}',{strategy:codeWords(S.pkg)})}</p>` : ''}${line ? html`<p>${line}</p>` : ''}${a.review_standing ? kv([[t('Review'),reviewOf(a.review_standing)]]) : ''}${facts}${activationTiming(a)}`, ways, 'data-activation');
   }
+  /* The same from a list: what the Host offers for this strategy now, its stop or its start, or why it offers neither. */
+  async function turn(pkg) {
+    if (S.busy) return;
+    S.refused = null;
+    await ensure({source_kind: 'INSTALLED_RESULT', strategy_package_id: pkg}, true);
+    const a = S.value || {}, next = a.next_requests || {}, kind = next.deactivate ? 'deactivate' : 'activate';
+    if (next[kind]) return confirm(kind);
+    openDialog(t('Strategy'), codeWords(pkg), html`<p>${S.error ? explainCode(S.error) || S.error : t(a.held?.detail || a.detail || 'Needs a run over its whole support before activation.')}</p>`, btn(t('Close'), 'close', '', 'button'), 'alert');
+  }
   /* A person's activation or stop, confirmed with what it binds or removes; the request is the one the Host named. */
   function confirm(kind) {
     const a = S.value, request = a?.next_requests?.[kind];
@@ -136,7 +145,7 @@ const LiveActivation = (() => {
     const operation = activate ? 'STRATEGY_ACTIVATE_RUN' : request.operation;
     if (!Data.offers(operation)) return;
     S.pending = {kind, path: Data.route(operation), payload: activate ? {task_id: request.task_id} : {strategy_package_id: request.strategy_package_id}};
-    const facts = activate ? [[t('Strategy'), codeWords(S.pkg)], [t('Book'), html`<span class="mono">${short(request.task_id)}</span>`], [t('Its last session'), Data.sessions().at(-1) || ''], ...decisionRows(datesOf(a.strategy_dates)), ...(a.review_standing ? [[t('Review'), reviewOf(a.review_standing)]] : [])]
+    const facts = activate ? [[t('Strategy'), codeWords(S.pkg)], [t('Book'), html`<span class="mono">${short(request.task_id)}</span>`], [t('Its last session'), packageOf(Data.subject()) === S.pkg ? Data.sessions().at(-1) || '' : ''], ...decisionRows(datesOf(a.strategy_dates)), ...(a.review_standing ? [[t('Review'), reviewOf(a.review_standing)]] : [])]
       : [[t('Strategy'), codeWords(S.pkg)], ...(a.book_task_id ? [[t('From the book'), html`<span class="mono">${short(a.book_task_id)}</span>`]] : []), ...(a.horizon ? [[t('Horizon'), a.horizon]] : [])];
     openDialog(t('Strategy · explicit confirmation'), t(activate ? 'Run this strategy forward from this book?' : 'Stop running this strategy forward?'),
       html`${kv(facts)}<p class="caption">${t(activate ? 'Activation binds its models, seed and opening state from this book and fits nothing; the daily research update then continues it.' : 'Its bindings are removed and the daily research update no longer continues it; its history stays readable.')}</p>`,
@@ -199,5 +208,5 @@ const LiveActivation = (() => {
     finally { S.busy=false; }
   }
   const runs = () => S.pkg === packageOf(Data.subject()) && S.value?.status === 'ACTIVE';
-  return {ensure, observe, runs, panel: panelOf, confirm, commit, controls, read: () => ensure(Data.subject(), true), forwardAbsence};
+  return {turn, ensure, observe, runs, panel: panelOf, confirm, commit, controls, read: () => ensure(Data.subject(), true), forwardAbsence};
 })();

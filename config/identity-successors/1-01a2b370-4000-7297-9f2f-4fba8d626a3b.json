@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:b24ff08554f5119f5fd9d37c8db1a8ad1b6a614894cb8e2821d1f9899fd2b17b",
+   "successor": "blake3:0be44eb9f6b26afcc09a4c31c0569b775315b6d226aa2daa0031bd55a040332b",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:1523f019838ef6aabe7c868624b6567ee995dc89ed6776524577f660d63f9e88",
+   "successor": "blake3:6121312724445cd165cd7c95c7084251eff2ff43f59834f4f341ebbe21bf20ec",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:ef97193b2944d6b0e52af7d78f76b81c70f5455552c3eca023546870c27ffb07",
+   "successor": "blake3:e12541d843d0c1d55998bb62ee8f4f2adff80dbff74c552fb459cd79d4c8187b",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:e09ec4f6145e9207d398e60dcbb5bdf407a3602bc43c28e83856e96e4657c566",
+   "successor": "blake3:13a1aa3573878de6b8f0f2e3f7afe43940002636156aa0673d682d4cc7f73a24",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:2fda76c9cbf9807c0cf16b6d00150db107009c0179eb5d5a8393fdf14a934cea",
+   "successor": "blake3:3a49fb97efbcb82ebd4b9bd2e69a24c5a5c4bf9b647679473a49da888c052e1c",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:430da24c0c3f1d22d3f56d5e5ed23f76a16cd8d659fc35db381aaff1f59cbb2f",
+   "successor": "blake3:95ddfca86f5b993b499cd434125e116873f239497ab8ce31593c37b77273edf6",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d2db92a19bde5613813511889c216cdb540afdf41f974450c0beda7088d7fd0d",
+   "successor": "blake3:b6514ffd0cb312b7ad3fba6463c9be5737c9cd7d0d70e9cdfac2741285e6cf3b",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:dc470f6a412e6759829c0b9ce7aeed06fa9c28e2a46c1271c7d437fa064dced3",
+   "successor": "blake3:edd9586a7a7db95103b35353010aa267c6549a44035a5bba05bf953aa27fda1e",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:fd66f86b46d698aade5f6986d8082889f2dc9dc164a9d914e6fbfeaa8042d87c",
+   "successor": "blake3:948f4153bad9a3430f44252954bbc8a3cede7947b83f4a468868ef9f307d5c17",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:fd66f86b46d698aade5f6986d8082889f2dc9dc164a9d914e6fbfeaa8042d87c",
+   "successor": "blake3:948f4153bad9a3430f44252954bbc8a3cede7947b83f4a468868ef9f307d5c17",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:6b961b795faf75d535e2707c24685bb1a9f793ddc58a9ffb29eae9b5a4b22617",
+   "successor": "blake3:bb97a4f67aa03ba0212579dea530b49b32d055bff2484fdbf9904868bdc17098",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:7693730557810d542920537f29c7372a0c2a8358f38fb906665e69a7fe188eba",
+   "successor": "blake3:db39e3d301cc3c6a76d835bd29de52416bb9c548a83d9dde5269eebf930f8f7e",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  }
+ ]
+}

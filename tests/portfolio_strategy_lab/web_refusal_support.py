@@ -30,6 +30,8 @@ from alphalattice.interface.local_application.cli_contract import (
     INSTANCE_HEADER,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     WORKBENCH_LINK_PATH,
+    WORKBENCH_OPEN_PATH,
+    WORKBENCH_SHOW_PATH,
     WORKSPACE_HEADER,
     command_table,
     refusal_words,
@@ -233,6 +235,7 @@ PUBLIC_SEAMS = frozenset(
         "day_report",
         "listing",
         "token_urlsafe",
+        "Owners",
         "read_compared",
         "read_workbench_factor",
         "read_workbench_try",
@@ -242,7 +245,9 @@ PUBLIC_SEAMS = frozenset(
         "read_workbench_data",
         "read_workbench_factors",
         "read_workbench_models",
+        "read_workbench_plugins",
         "read_workbench_strategies",
+        "read_workbench_team",
         "read_workbench_process",
         "named_days",
         "workbench_review",
@@ -399,6 +404,8 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/api/workbench/strategies"): ({}, "read_workbench_strategies", None),
             ("GET", "/api/workbench/history"): ({"day": TASK}, "named_days", None),
             ("GET", "/api/workbench/record"): ({}, "listing", None),
+            ("GET", "/api/workbench/team"): ({}, "read_workbench_team", None),
+            ("GET", "/api/workbench/plugins"): ({}, "read_workbench_plugins", None),
             ("GET", "/api/workbench/process"): (
                 {"goal_id": TASK},
                 "read_workbench_process",
@@ -413,6 +420,8 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/api/session"): ({}, "session_projection", None),
             ("POST", "/api/session/reading"): ({}, "admit_reader", None),
             ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
+            ("POST", WORKBENCH_SHOW_PATH): ({}, "Owners", None),
+            ("POST", WORKBENCH_OPEN_PATH): ({"record": TASK}, "Owners", None),
             ("GET", "/"): ({}, "page_frame", None),
             ("GET", "/workbench.html"): ({}, "page_frame", None),
             ("GET", "/report"): ({"result_hash": HASH}, "open_html", None),
@@ -479,6 +488,10 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
     """Find the public method a route calls, with its owner when one instance is held."""
     if seam == "token_urlsafe":
         return secrets, seam, None
+    if seam == "Owners":
+        from alphalattice.control.product_host.workbench import shown
+
+        return shown, seam, None
     if seam == "page_frame":
         return workbench_assets, seam, None
     if seam == "publish":
@@ -509,6 +522,14 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import workbench_models
 
         return workbench_models, seam, None
+    if seam == "read_workbench_plugins":
+        from alphalattice.control.product_host.composition import workbench_plugins
+
+        return workbench_plugins, seam, None
+    if seam == "read_workbench_team":
+        from alphalattice.control.product_host.composition import workbench_team
+
+        return workbench_team, seam, None
     if seam == "read_workbench_data":
         from alphalattice.control.product_host.composition import workbench_data
 

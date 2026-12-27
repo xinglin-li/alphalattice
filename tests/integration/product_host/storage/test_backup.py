@@ -35,6 +35,7 @@ from alphalattice.control.product_host.storage.backup import (
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.storage import (
     market_snapshots,
     world,
@@ -43,6 +44,13 @@ from alphalattice.foundation.market_data_ops.storage import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded_refusal
+from tests.integration.market_data_ops.runtime.test_asked_names import (
+    FIRST,
+    FRIDAY,
+    MONDAY,
+    PROFILE,
+    Source,
+)
 from tests.integration.market_data_ops.storage.test_world import DAYS, NEW, _written, bars
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
@@ -57,6 +65,7 @@ from tests.workspace_maintenance.local_data_provider import (
     unchanged_membership_source,
 )
 
+THURSDAY = FRIDAY - timedelta(days=1)
 TEST_SOURCE = "src/alphalattice/control/product_host/storage/backup.py"
 TABLES = (
     "raw_bar",
@@ -78,7 +87,8 @@ def _host(workspace: Path, root: Path, name: str = "w1") -> Iterator[Any]:
         try:
             world_backup.admit(workspace, name)
             database = workspace / "market-data.duckdb"
-            world.publish_pending(database, name)
+            for store in (database, workspace / "asked-names.duckdb"):
+                world.publish_pending(store, name)
             world_companies.admit_companies(database, name, {})  # as a statement tells world first
             yield history.store()
         finally:
@@ -107,8 +117,9 @@ def _known(port: Any, at: datetime) -> list[tuple[Any, ...]]:
 
 
 class Kept(NamedTuple):
-    """A workspace's prices on the computer they came to, and its two backups: one of its first
-    day, and one after a day that brought a new session and corrected an old one."""
+    """A workspace's prices on the computer they came to, and its backups: one of its first day,
+    one after a day that brought a new session and corrected an old one, and the newest after two
+    companies were asked about, whose prices are `asked`."""
 
     folder: Path
     backups: WorkspaceBackups
@@ -118,11 +129,33 @@ class Kept(NamedTuple):
     known: list[list[tuple[Any, ...]]]
     told: dict[str, Any]
     frozen: list[tuple[Any, ...]]
+    asked: dict[str, Any]
 
 
 MOMENTS = tuple(NOW + timedelta(days=days) for days in (-5, 0, 3))
 """Before the last sessions, after the first day, and after the correction."""
 ASKED = "SELECT * FROM price ORDER BY ALL"
+NAMES = ("RKLB", "AAPL")
+"""Two companies that are asked about, one of which the list holds too."""
+
+
+def _asked(workspace: Path, source: Source) -> dict[str, Any]:
+    """The prices of `NAMES`, asked of `source` on two days; a dividend between them has one of
+    the histories read again whole."""
+    asked = AskedNames(workspace, PROFILE)
+    asked.fetch(NAMES, source, through=THURSDAY, observed_at=NOW, names={"RKLB": "Rocket Lab"})
+    source.dividends["RKLB"] = FRIDAY
+    asked.fetch(NAMES, source, through=FRIDAY, observed_at=NOW + timedelta(hours=1))
+    held = asked.held(NAMES)
+    assert held["RKLB"].first == FIRST
+    return held
+
+
+def _named() -> list[list[Any]]:
+    """Each company a question about prices finds, with its name."""
+    found = history.read_sql(statement="SELECT DISTINCT symbol, name FROM company")
+    assert found is not None
+    return [list(row) for row in found["rows"]]
 
 
 _UNMOVED = ("world/undated-session", "world/corporate_action", "world/provider_symbol")
@@ -158,24 +191,27 @@ def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
         with store.writing():
             bars(store, manifest, (DAYS[1], NEW), 107.0, 2)
         second = backups.create(reason="DATA_UPDATE")
+        asked = _asked(workspace, Source())
+        backups.create(reason="REQUEST")
         told = history.read_sql(statement=ASKED)
         assert told is not None and told["rows"]
         known = [_known(port, at) for at in MOMENTS]
         assert len({str(rows) for rows in known}) == len(MOMENTS), "each moment knew another"
         frozen = _frozen(folder / "input" / "market-data.duckdb")
-        return Kept(folder, backups, first, second, _versions(port), known, told, frozen)
+        return Kept(folder, backups, first, second, _versions(port), known, told, frozen, asked)
 
 
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
 def test_a_workspace_restored_on_an_empty_root_has_its_prices_as_they_were_known(
     kept: Kept, tmp_path: Path
 ) -> None:
-    """Each version has its id and its times, a read at each of three moments finds what it found
-    then, and a research input frozen before the backup reads the same; one that stayed on
-    the first computer is refused by name, with what to do."""
+    """Each version has its id and times; a read at each of three moments, an input frozen before
+    the backup and what was asked about beside the list, with its name, read the same; an input
+    that stayed on the first computer is refused by name, with what to do."""
     restored = tmp_path / "restored"
     answer = kept.backups.restore(restored)
     assert answer["prices"] == backup_module.PRICES_HELD
+    assert answer["asked_prices"] == backup_module.ASKED_HELD
     with _host(restored, tmp_path / "another") as port:
         here = _versions(port)
         for table in TABLES:
@@ -183,13 +219,15 @@ def test_a_workspace_restored_on_an_empty_root_has_its_prices_as_they_were_known
         assert [_known(port, at) for at in MOMENTS] == kept.known
         again = history.read_sql(statement=ASKED)
         assert again is not None and again["rows"] == kept.told["rows"]
+        assert AskedNames(restored, PROFILE).held(NAMES) == kept.asked
+        assert ["RKLB", "Rocket Lab"] in _named()
         shutil.copytree(kept.folder / "input", tmp_path / "input")
         assert _frozen(tmp_path / "input" / "market-data.duckdb") == kept.frozen
         with pytest.raises(DataError) as absent:  # an earlier study's own files are in no backup
             read_factor_bundle(restored, f"blake3:{'0' * 64}")
     refusal = worded_refusal(refused(absent.value.failure.code))
     assert refusal.items() >= refusal_words(INPUT_NOT_IN_BACKUP).items()
-    assert not (restored / world_backup.FOLDER).exists()
+    assert not any((restored / folder).exists() for folder in world_backup.FOLDERS.values())
 
 
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
@@ -341,6 +379,29 @@ def test_a_backup_holds_its_own_workspace_and_what_an_update_has_written(tmp_pat
         days = {(str(day), close) for _, day, close, _ in _known(port, MOMENTS[-1])}
     assert len(both["raw_bar"]) == 3 * len(DAYS) and len(here["raw_bar"]) == 2 * len(DAYS) + 2
     assert (str(NEW), 107.0) in days and not any(close == 103.0 for _, close in days)
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_what_was_asked_about_is_in_the_backup_of_a_workspace_with_no_list(tmp_path: Path) -> None:
+    """On a computer that never saw it a company's prices read as they were known, and only the
+    days since are asked of the source."""
+    workspace, source = tmp_path / "workspace", Source()
+    backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
+    with _host(workspace, tmp_path / "data") as port:
+        asked = AskedNames(workspace, PROFILE)
+        asked.fetch(["RKLB"], source, through=FRIDAY, observed_at=NOW)
+        held, there = asked.held(["RKLB"]), _versions(port)
+        backups.create(reason="REQUEST")
+    restored = tmp_path / "restored"
+    assert backups.restore(restored)["asked_prices"] == backup_module.ASKED_HELD
+    assert not (restored / "market-data.duckdb").exists()
+    source.asked.clear()
+    with _host(restored, tmp_path / "another") as port:
+        again = AskedNames(restored, PROFILE)
+        assert _versions(port) == there and again.held(["RKLB"]) == held
+        again.fetch(["RKLB"], source, through=MONDAY, observed_at=NOW + timedelta(days=2))
+        assert {since for _, since in source.asked} == {FRIDAY + timedelta(days=1)}
+        assert _versions(port)["raw_bar"] != there["raw_bar"]
 
 
 Line = dict[str, tuple[int, int | None]]
@@ -523,7 +584,9 @@ def test_an_older_generation_says_its_prices_are_fetched_again(
         older.setattr(backup_module, "MARKET_TABLES", held)
         assert backups.create(reason="REQUEST").prices is None
     restored = tmp_path / "restored"
-    assert backups.restore(restored)["prices"] == backup_module.NO_PRICES_HELD
+    answer = backups.restore(restored)
+    assert answer["prices"] == backup_module.NO_PRICES_HELD
+    assert answer["asked_prices"] == backup_module.NO_ASKED_HELD
     source = recording_provider()
     with history.own_root(tmp_path / "another"), _served(restored, source) as service:
         _prepared(service)

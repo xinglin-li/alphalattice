@@ -2,16 +2,95 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Final, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import (
+    REQUESTS_RESOURCE,
+    runtime_json,
+)
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+
+COMMAND_EXAMPLES: Final = "src/alphalattice/interface/local_application/command-examples.json"
+type Language = Literal["en", "zh"]
+
+
+STRATEGY_FILE_NAME: Final = (
+    "The strategy: its file's name in the workspace's strategies/, without .py."
+)
+STRATEGY_FILE_ARGUMENTS: Final = {
+    ("strategy", "check"): {"<name>": STRATEGY_FILE_NAME},
+    ("strategy", "new"): {
+        "<name>": STRATEGY_FILE_NAME,
+        "--like": (
+            "The working file to start from: a strategy of this workspace by its name, "
+            "to change one thing in it, or one that ships: every name of the list held alike "
+            "(hold-the-list), the 20 that rose most over a year in equal parts, the example a "
+            "first use starts with (strongest-twenty), the 35, half in cash in rough times "
+            "(momentum), or a ridge over every factor that learns each quarter (slow-ridge)."
+        ),
+    },
+}
+
+
+def option_conditions(
+    command: str,
+    table: Mapping[str, Any],
+    language: Language,
+    guide: Mapping[str, Any] | None = None,
+) -> dict[tuple[str, ...], str]:
+    """Read what each group of conditional arguments needs in the current language."""
+    rules = table["conditional_arguments"].get(command)
+    if not rules:
+        return {}
+    if guide is None:
+        guide = runtime_json(REQUESTS_RESOURCE)["commands"][command]["reference"]
+    return {tuple(flags): guide["options"][need][language] for need, flags in rules.items()}
+
+
+def reference_words(guide: Mapping[str, Any], language: Language) -> list[str]:
+    """Project the command's guidance in the reader's language."""
+    headings = (
+        ("Use it", "Other cases", "Next")
+        if language == "en"
+        else ("适用情形", "其他情形", "后续步骤")
+    )
+    return [
+        f"{heading} — {guide[part][language]}"
+        for heading, part in zip(headings, ("when", "instead", "next"), strict=True)
+    ]
+
+
+def example_line(guide: Mapping[str, Any], language: Language) -> str:
+    """Give the executable line using the reader's label."""
+    heading = "Example" if language == "en" else "示例"
+    return f"{heading} — {guide['example']['line']}"
+
+
+def answer_excerpt(command: str, language: Language) -> str:
+    """Read and render the captured fields for the requested command."""
+    heading = "Answer excerpt" if language == "en" else "结果节选"
+    answer = runtime_json(COMMAND_EXAMPLES)[command]
+    return f"{heading} — {json.dumps(answer, ensure_ascii=False)}"
+
+
+def command_reference(command: str, language: Language) -> list[str]:
+    """Read the command's example only for a reader who asks for its guidance."""
+    guide = runtime_json(REQUESTS_RESOURCE)["commands"].get(command, {}).get("reference")
+    if guide is None:
+        return []
+    return [
+        *reference_words(guide, language),
+        example_line(guide, language),
+        answer_excerpt(command, language),
+    ]
 
 
 class LocalCommand(NamedTuple):
@@ -57,6 +136,18 @@ LOCAL_COMMANDS = (
         changes=False,
     ),
     LocalCommand(
+        ("workbench", "show"),
+        "What the person has open in the Workbench, in words and by ID: read it first when they "
+        "say it, this or these two and name nothing.",
+        changes=False,
+    ),
+    LocalCommand(
+        ("workbench", "open"),
+        "Show the person a record on their open Workbench page, by its ID or a strategy's name; "
+        "where they are busy there, the page offers it.",
+        changes=False,
+    ),
+    LocalCommand(
         ("activity", "wait"),
         "Wait, with no timer, for a Task or a goal's work to end or need you.",
         changes=False,
@@ -65,6 +156,12 @@ LOCAL_COMMANDS = (
     LocalCommand(
         ("storage", "reclaim"),
         "Show the exact storage cleanup plan and ask before applying it.",
+        asks=True,
+    ),
+    LocalCommand(
+        ("source", "forget"),
+        "Show what a data source of yours has brought and ask before deleting it, its copies in "
+        "the backups included.",
         asks=True,
     ),
     LocalCommand(
@@ -179,13 +276,25 @@ LOCAL_COMMANDS = (
     ),
     LocalCommand(
         ("plugin", "new"),
-        "Write a factor plugin's manifest, entry module, sample slice and test "
-        "into the workspace's plugins folder; the author then writes only its logic.",
+        "Write a plugin's manifest, entry module, sample and test into the workspace's plugins "
+        "folder, a factor's or a source of data's; the author then writes only its logic.",
+        offline=True,
+    ),
+    LocalCommand(
+        ("plugin", "library"),
+        "Say which packages a data plugin's library takes from PyPI, how many megabytes and where "
+        "it may go; with the person's yes to that plan, install it apart from the product.",
+        offline=True,
+    ),
+    LocalCommand(
+        ("plugin", "record"),
+        "Ask a data plugin's real addresses once for what its sample names and keep their "
+        "answers beside it; it names the addresses first and needs the workspace's network open.",
         offline=True,
     ),
     LocalCommand(
         ("plugin", "verify"),
-        "Run a workspace plugin in its guarded child on its sample slice: each "
+        "Run a workspace plugin in its guarded child on its sample, never on the network: each "
         "check passes, or the first fault names what is wrong and what to change.",
         offline=True,
     ),

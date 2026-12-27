@@ -63,22 +63,21 @@ def host(monkeypatch, tmp_path):
     titles = {"en": {row[0]: row[2] for row in COMPANIES[:3]}, "zh": CHINESE}
     replacements = {
         "MarketDataRepository": lambda _workspace: market,
+        "market_store": lambda found: found,
+        "prepared_index": lambda _workspace: (market, "spy"),
         "history": SimpleNamespace(read_sql=_two_at_a_time),
         "company_names": lambda *_: {},
         "listed_companies": lambda _m, _r, _e, language: {
             listed[one]: (one, title) for one, title in titles[language].items()
         },
         "index_listing": lambda _workspace: "spy",
-        "listing_prices": lambda _w, wanted, *_: {one: prices[one] for one in wanted},
+        "listing_prices": lambda _w, wanted, *_, asked_for: {one: prices[one] for one in wanted},
         "index_sessions": lambda _workspace: tuple(DAYS.astype(object)),
     }
     for name, value in replacements.items():
         monkeypatch.setattr(named_courses, name, value)
-    registry = SimpleNamespace(
-        entries=[SimpleNamespace(ticker="GME"), SimpleNamespace(ticker="KO")]
-    )
     return SimpleNamespace(
-        review=SimpleNamespace(registry=registry),
+        review=None,
         workspace_session=SimpleNamespace(workspace=tmp_path),
         activations=SimpleNamespace(running=lambda: ()),
         workspace_manifest=SimpleNamespace(decision_updates=()),
@@ -142,12 +141,9 @@ def test_an_unknown_name_is_refused_with_the_nearest_and_never_guessed(host, ask
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
-@pytest.mark.parametrize(
-    ("asked", "code"), [("GME", "share_not_held"), ("book", "nothing_at_work")]
-)
-def test_what_is_known_and_not_held_says_which(host, asked, code):
-    with pytest.raises(NotHeld, match=f"analysis.{code}"):
-        named_courses.courses(host, [asked])
+def test_a_book_asked_for_with_no_strategy_at_work_says_so(host):
+    with pytest.raises(NotHeld, match=r"analysis\.nothing_at_work"):
+        named_courses.courses(host, ["book"])
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
@@ -208,13 +204,13 @@ def test_every_company_is_named_by_one_read_an_ask(host, monkeypatch):
 def test_a_session_a_share_has_no_price_on_stands_empty_between_its_others(host, monkeypatch):
     """The exchange was open: the share's days keep the place, and no return is made over it,
     though not even the index has a price there."""
-    prices = named_courses.listing_prices(None, ["nvda", "spy"])
+    prices = named_courses.listing_prices(None, ["nvda", "spy"], asked_for=())
     kept = np.array([0, 1, 3])
     held = {
         one: SimpleNamespace(**{name: rows[kept] for name, rows in vars(own).items()})
         for one, own in prices.items()
     }
-    monkeypatch.setattr(named_courses, "listing_prices", lambda *_: held)
+    monkeypatch.setattr(named_courses, "listing_prices", lambda *_, asked_for: held)
     (share,) = named_courses.courses(host, ["NVDA"])
     assert list(share.sessions) == list(DAYS)
     assert np.isnan([share.worth[2, 0], share.price[2], share.traded[2]]).all()

@@ -388,6 +388,11 @@
         "scope": "Public static references; private maintainer reader evidence is tracked separately."
       }
     },
+    "library_environment": {
+      "owner": "src/alphalattice/control/task_control/library_environment.py",
+      "tree_memory_bytes": "undeclared",
+      "description": "One step of uv, which plans or installs the packages of a data source's library after the person's yes."
+    },
     "retrieval_environment_setup": {
       "tree_memory_bytes": "undeclared",
       "defined_by": "src/alphalattice/interface/local_application/retrieval_environment.py::create",

@@ -62,8 +62,8 @@ from alphalattice.foundation.data_layer.root import (
     duckdb_session,
     enable_catalog_wal,
     hold_catalog,
-    world_table_ids,
 )
+from alphalattice.foundation.data_layer.world_tables import registered
 
 
 def open_history(
@@ -112,7 +112,7 @@ def open_history(
                                 _open["catalog_wal"] = wal
                         with log.reading() as con:
                             if not con.in_transaction:
-                                catalog_tables = world_table_ids(con)
+                                catalog_tables = registered(con)
                     session = reading_session(
                         where, log=False, owner=owner, catalog_tables=catalog_tables
                     )

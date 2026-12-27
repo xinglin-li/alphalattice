@@ -67,7 +67,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "the preparation lifecycles a plan may resume, subject to source and stage authority",
     (
         "control/product_host/composition/years_behind_task.py",
-        "YearsBehind._go_on",
+        "YearsBehind.go_on",
         "BLOCKED,CANCELLED",
     ): "the stops of the years behind that nothing takes up again, once a pause was told apart",
     (
@@ -429,11 +429,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "a data update that has not ended answers its own plan, a deferred one too, whose run "
     "resumes it once due, and a membership change among them owns its onboarding transition; "
     "a cancelling one is not waiting",
-    (
-        "control/product_host/storage/input_references.py",
-        "_RELEASED_TASK_STATES",
-        "CANCELLED,SUCCEEDED",
-    ): FINISHED,
+    ("control/task_control/registry.py", "ENDED_TASKS", "CANCELLED,SUCCEEDED"): FINISHED,
     ("control/task_control/registry.py", "_TERMINAL_TASKS", "BLOCKED,CANCELLED,SUCCEEDED"): ENDED,
     (
         "control/task_control/registry.py",

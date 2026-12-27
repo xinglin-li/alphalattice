@@ -1,0 +1,65 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: option_quote
+version: '1'
+status: proposed
+schema:
+- name: option_quote
+  physicalType: table
+  dataGranularityDescription: One listed option contract quoted for a session. 某一交易日的一只上市期权合约报价。
+  properties:
+  - name: contract_symbol
+    logicalType: string
+    physicalType: VARCHAR
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 3
+    description: The contract's resolved market symbol. 期权合约解析后的市场代码。
+  - name: expiration
+    logicalType: date
+    physicalType: DATE
+    required: true
+    description: The contract's expiration date. 期权合约到期日。
+  - name: strike
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: The strike per underlying share. 每股标的证券的行权价格。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  - name: option_type
+    logicalType: string
+    physicalType: VARCHAR
+    required: true
+    description: Call or put. 看涨或看跌。
+  - name: bid
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: The best bid per share of the underlying. 按每股标的证券报价的最优买价。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  - name: ask
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: The best ask per share of the underlying. 按每股标的证券报价的最优卖价。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  quality:
+  - id: option_quote_range
+    type: custom
+    engine: alphalattice
+    description: An option quote has ordered nonnegative prices and a valid expiry. 期权报价须有非负且顺序正确的买卖价及有效到期日。
+    implementation: expiration >= date AND option_type IN ('call', 'put') AND strike BETWEEN 0 AND
+      1e8 AND bid BETWEEN 0 AND ask AND ask <= 1e8 AND unit = 'currency_per_share'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: bid
+  - property: sessionDate
+    value: date

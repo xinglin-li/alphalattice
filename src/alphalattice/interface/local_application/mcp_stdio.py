@@ -38,11 +38,13 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
-from . import answer_heads
+from . import answer_heads, call_span, cli_invocation
 from .cli import _workspace, needs, workspace_data_root_refusal
 from .cli import main as run_command
 from .cli_contract import (
     CONTROL_OPERATIONS,
+    MCP_APP,
+    MCP_TOOL,
     READ_OPERATIONS,
     client_failure,
     client_refusal,
@@ -253,6 +255,12 @@ TOOLS = {
         "when an answer offers no next step.",
         _LOOKUP_SCHEMA,
     ),
+    "workbench_show": (
+        "WORKBENCH_SHOW",
+        "What the person has open in the Workbench. Read it first when they say it, this or these "
+        "two and name nothing.",
+        {"type": "object", "properties": {}, "additionalProperties": False},
+    ),
     "wait_task": (
         "STATUS",
         "Wait within the caller's tool deadline and read the Task's latest state.",
@@ -270,10 +278,10 @@ TOOLS = {
         _SERVE_SCHEMA,
     ),
 }
-"""The journey's tools, and four composed ones: the product asked in a sentence, a bounded wait
-on a Task's status, a data-issue choice that asks for the person's grant when it needs one, and
-the Host's start from this server, which its agent runs outside the turn's sandbox
-(`serve_held`)."""
+"""The journey's tools, and five composed ones: the product asked in a sentence, what the person
+has open, a bounded wait on a Task's status, a data-issue choice that asks for the person's
+grant when it needs one, and the Host's start from this server, which its agent runs outside
+the turn's sandbox (`serve_held`)."""
 
 
 class _ArgumentsValidator(Protocol):
@@ -890,6 +898,58 @@ def _looked_up(
     return lookup.answer(sentence, needs)
 
 
+def _shown_to(
+    named: Path | None,
+    bind: Callable[[Path], AbstractContextManager[None]],
+    *,
+    served: Path | None,
+) -> _OwnerReply:
+    """What the person has open, asked of the Host this connection reads; no file keeps it."""
+    at: tuple[Path, bool] | dict[str, Any] | None = None
+    try:
+        at = _read_workspace(named, served=served)
+        if isinstance(at, dict):
+            return _OwnerReply(at)
+        with bind(at[0]):
+            return _OwnerReply(LocalResearchClient(at[0]).workbench_show())
+    except LocalResearchClientError as error:
+        workspace = at[0] if isinstance(at, tuple) else named
+        return _OwnerReply(_local_refusal(error, {"operation": "WORKSPACE_SHOW"}, workspace))
+
+
+def tool_history_fields(name: str) -> tuple[str, ...]:
+    """Read the field names from the same declaration the server validates."""
+    return tuple(TOOLS[name][2]["properties"]) if name in TOOLS else ()
+
+
+def _record_tool_refusal(
+    name: str,
+    named: Path | None,
+    bind: Callable[[Path], AbstractContextManager[None]],
+    *,
+    served: Path | None,
+) -> None:
+    """Close a locally refused call at the workspace's existing Host, if one is serving."""
+    with suppress(LocalResearchClientError, WorkspaceDataRootRefusal, OSError, ValueError):
+        selected = _read_workspace(named, served=served)
+        if isinstance(selected, dict):
+            return
+        operation = TOOLS[name][0] if name in TOOLS else ""
+        command_words = next(
+            (form for form, ops in command_table()["commands"].items() if operation in ops),
+            "unknown",
+        )
+        with bind(selected[0]):
+            environ = dict(cli_invocation.environment())
+            token = call_span.CALL.set(None)
+            try:
+                call_span.begin(environ, command_words, inputs={"values": {}, "left_out": []})
+                call_span.at(selected[0])
+                call_span.end(environ, 1, why="local_client.usage_invalid")
+            finally:
+                call_span.CALL.reset(token)
+
+
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """Check tool input and prepare its registered workspace operation."""
     validator = _VALIDATORS.get(name)
@@ -926,6 +986,7 @@ _ANNOTATIONS: Final = {
     ),
     "reflection_read": types.ToolAnnotations(read_only_hint=True),
     "lookup": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
+    "workbench_show": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
     # additive change on this machine alone, which a client may admit without asking.
     "serve_workspace": types.ToolAnnotations(
@@ -1078,6 +1139,9 @@ def _server(
                 _looked_up, named, bind, arguments["sentence"], served=served, control=True
             )
             return await grant.run(_tool_result, _OwnerReply(told), resources, control=True)
+        if name == "workbench_show":
+            shown = await grant.run(_shown_to, named, bind, served=served, control=True)
+            return await grant.run(_tool_result, shown, resources, control=True)
         if "step" in document:
             if not (codex := member_session(client(context), context.meta, arguments)):
                 raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
@@ -1145,6 +1209,30 @@ def _server(
         except Exception as error:
             raise MCPError(types.INTERNAL_ERROR, "Unable to read the workspace") from error
 
+    async def observed_tool(
+        context: ServerRequestContext, params: types.CallToolRequestParams
+    ) -> types.CallToolResult:
+        lines = (client(context) or "").splitlines()
+        line = lines[0].strip()[:120] if lines else ""
+        token = MCP_APP.set(line if line.isprintable() else "unknown")
+        name = params.name if params.name in TOOLS else "unknown"
+        declared = tool_history_fields(name)
+        fields = tuple(
+            sorted({field if field in declared else "unknown" for field in params.arguments or {}})
+        )
+        observed = MCP_TOOL.set((name, fields))
+        try:
+            return await call_tool(context, params)
+        except MCPError as error:
+            if error.error.code == types.INVALID_PARAMS:
+                await grant.run(
+                    _record_tool_refusal, name, named, bind, served=served, control=True
+                )
+            raise
+        finally:
+            MCP_TOOL.reset(observed)
+            MCP_APP.reset(token)
+
     ((_, installed_version),) = package_versions(("alphalattice",))
     return Server(
         "alphalattice",
@@ -1152,7 +1240,7 @@ def _server(
         on_list_tools=list_tools,
         on_list_resources=list_resources,
         on_read_resource=read_resource,
-        on_call_tool=call_tool,
+        on_call_tool=observed_tool,
     )
 
 

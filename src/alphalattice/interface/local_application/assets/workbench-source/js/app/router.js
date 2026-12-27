@@ -164,12 +164,23 @@ function routeObject(q = hashParams()) {
 }
 /* A reader's addressed subject, separate from Facts/Record and viewer preferences. Both
  * pushed choices and pending reads use this same grammar, including the object's context. */
-function readingAddress(q = hashParams()) {
-  const page = q.get('page') || app.page;
+function readingKeys(page) {
   const keys = ['input', 'session', 'task', 'reference', 'team', 'actor', 'event', 'committee', 'committee_point', ...(OBJECT_KEYS[page]?.clears || [])];
   if (page === 'lab') keys.push('plan', 'origin', 'draft_source', 'research_input', 'input_binding', 'experiment_kind');
   if (['evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff'].includes(page)) keys.push('book', 'prepared_task', 'prepared_unit', 'work', 'desk', 'reach');
-  return JSON.stringify([page, routeObject(q), ...[...new Set(keys)].map(key => q.get(key) || '')]);
+  return [...new Set(keys)];
+}
+function readingAddress(q = hashParams()) {
+  const page = q.get('page') || app.page;
+  return JSON.stringify([page, routeObject(q), ...readingKeys(page).map(key => q.get(key) || '')]);
+}
+/* What the page shows, as the Host is told it: the selectors the Host reads (`shown_pages.py`) and no other, so what an
+ * address carries for the page alone, a draft's source or a search, stays here. The strategies' page shows one where its
+ * address names none, and says which. */
+const SHOWN_KEYS = ['goal', 'case', 'strategy', 'book', 'study', 'test', 'alpha_left_task', 'alpha_right_task', 'compare', 'forward_update', 'update', 'task', 'review_publication', 'foundation', 'card', 'part', 'step', 'day', 'date', 'session', 'performance'];
+function shownAddress(q = hashParams()) {
+  const page = q.get('page') || app.page, said = (key) => q.get(key) || (key === 'strategy' && page === 'strategies' ? LiveStrategies.standing() : '');
+  return new URLSearchParams([['page', page], ...SHOWN_KEYS.map((key) => [key, said(key)]).filter(([, value]) => value)]).toString();
 }
 /* The id of the object the address shows, or '' on a page's list (or a page without objects). */
 function routeObjectId() {
@@ -399,7 +410,6 @@ function patchPage() {
   // arrival is a patch of the same page -- without this, the link never opened its object.
   if (LiveGoals.pages.has(app.page)) queueMicrotask(LiveGoals.ensure);
   if (LiveModels.pages.has(app.page)) queueMicrotask(LiveModels.ensure);
-  if (LivePlugins.pages.has(app.page)) queueMicrotask(LivePlugins.ensure);
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   if (LiveReview.pages.has(app.page)) queueMicrotask(LiveReview.ensure);
   if (LiveStudy.pages.has(app.page)) queueMicrotask(LiveStudy.ensure);
@@ -537,7 +547,6 @@ function renderPage() {
   if (app.page==='lab') queueMicrotask(LiveResearch.ready);
   if (LiveGoals.pages.has(app.page)) queueMicrotask(LiveGoals.ensure);
   if (LiveModels.pages.has(app.page)) queueMicrotask(LiveModels.ensure);
-  if (LivePlugins.pages.has(app.page)) queueMicrotask(LivePlugins.ensure);
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   // the review reader learns of every navigation from the route it did not write itself
   if (typeof LiveReview.observeRoute==='function') LiveReview.observeRoute();

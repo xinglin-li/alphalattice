@@ -482,7 +482,7 @@ def _render_versions(log: HostLog, blobs: Path, due: Sequence[sqlite3.Row]) -> l
         facts = {row[0]: tuple(row[1:]) for row in log.read(_FACTS, (json.dumps(cited(written)),))}
         body = render(note, written, facts)
         named = digest(body)
-        _keep(blobs, named, body)
+        keep_body(blobs, named, body)
         attrs = {
             "version": version + 1,
             "note_seq": note_seq,
@@ -533,7 +533,7 @@ _COLUMNS: Final = (
 )
 
 
-def _keep(blobs: Path, named: str, body: bytes) -> None:
+def keep_body(blobs: Path, named: str, body: bytes) -> None:
     """Keep the verified body as blobs/<hex>, replacing any torn body under its name."""
     path = blobs / blake3_hex(named)
     try:

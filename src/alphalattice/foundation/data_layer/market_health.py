@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Literal, TypedDict
 
@@ -25,17 +26,19 @@ class MarketHealthCheck(TypedDict):
     count: int | None
 
 
-# Freshness checks the current raw-bar source against the completed market session, so
-# weekends and holidays do not age a fresh source. The integrity checks use physical
-# rows in that session. A new version of the same bar is a distinct legitimate row.
+# Freshness counts the names of the list that have no price for the completed market session, so
+# weekends and holidays do not age a fresh source, and no company outside it hides one. The
+# integrity checks use physical rows in that session. A new version of the same bar is a distinct
+# legitimate row.
 _COUNTS = """
 WITH bars AS MATERIALIZED (
     SELECT provider_id, listing_id, session_date, version_id
     FROM lake.world.raw_bar WHERE session_date = ?
 )
 SELECT
-    CASE WHEN EXISTS (SELECT 1 FROM raw_bar_latest WHERE session_date = ?)
-        THEN 0 ELSE 1 END,
+    (SELECT count(*) FROM (SELECT unnest(CAST(? AS VARCHAR[])) AS listing_id) named
+        WHERE listing_id NOT IN (SELECT CAST(listing_id AS VARCHAR) FROM raw_bar_latest
+            WHERE session_date = ? AND listing_id IS NOT NULL)),
     (SELECT count(*) FROM bars
         WHERE provider_id IS NULL OR listing_id IS NULL OR version_id IS NULL),
     (SELECT count(*) FROM (
@@ -57,12 +60,18 @@ def unavailable_market_health() -> list[MarketHealthCheck]:
     return [{"id": name, "status": "UNAVAILABLE", "count": None} for name in CHECK_IDS]
 
 
-def market_health(session: date) -> list[MarketHealthCheck]:
-    """Read the five failure counts using the Host's held StorePort projection."""
+def market_health(session: date, listings: Sequence[str]) -> list[MarketHealthCheck]:
+    """Read the five failure counts using the Host's held StorePort projection.
+
+    Args:
+        session: The completed session a Daily is of.
+        listings: World's ids of the list's own names, whose prices that Daily rests on.
+    """
     from duckdb import Error  # lazy: only the data extra has a catalog to check
 
     try:
-        with catalog_projection("daily_market_health", _COUNTS, (session,) * 3) as result:
+        given = (session, list(listings), session, session)
+        with catalog_projection("daily_market_health", _COUNTS, given) as result:
             rows = result.fetchall() if result is not None else ()
     except (Error, OSError):
         rows = ()

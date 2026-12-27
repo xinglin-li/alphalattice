@@ -1,0 +1,83 @@
+{
+ "id": "past-falls",
+ "version": 1,
+ "name": {
+  "en": "Past falls relived",
+  "zh": "历史下跌情景"
+ },
+ "question": {
+  "en": "What would today's holdings lose if a past fall came again?",
+  "zh": "历史大跌重演，当前持仓会亏多少？"
+ },
+ "asks": {
+  "en": [
+   "stress test",
+   "historical scenarios",
+   "what if 2020 again"
+  ],
+  "zh": [
+   "压力测试",
+   "情景分析",
+   "大跌重演会亏多少"
+  ]
+ },
+ "gives": {
+  "en": "What today's holdings would have lost in the bad times.",
+  "zh": "历史大跌重演时，当前持仓的亏损。"
+ },
+ "how": {
+  "en": "Today's holdings bought at each high of the index from which it then returned {fall:.0%} or worse, and held to the low that followed; and their own worst {month} sessions of the last year.",
+  "zh": "对指数每一次自高点起收益降至 {fall:.0%} 或更低的下跌，假设在该高点买入当前持仓并持有至低点，计算收益；另列过去一年中最差的 {month} 个交易日。"
+ },
+ "numbers": {
+  "fall": "alphalattice.tools.book_risk.work:FALL",
+  "month": "alphalattice.tools.book_risk.work:MONTH"
+ },
+ "ours": {
+  "en": "Historical scenarios are standard; which falls are told is our rule.",
+  "zh": "历史情景分析属通行做法，情景选取规则为自定。"
+ },
+ "why": {
+  "en": "A real fall holds ties that no model of calm days has.",
+  "zh": "真实下跌中的联动，平稳时期的模型无法反映。"
+ },
+ "aside": {
+  "en": "An invented shock.",
+  "zh": "人为设定的冲击幅度。"
+ },
+ "assumes": {
+  "en": "The next fall resembles one of these.",
+  "zh": "未来的下跌与历史情景相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "A holding that had no price then is given what the others came to.",
+   "zh": "当时尚无价格的持仓，按其余持仓的平均收益计入。"
+  },
+  "seen": {
+   "en": "Those names and their weight stand beside the figure.",
+   "zh": "旁列这些持仓及其权重。"
+  },
+  "then": {
+   "en": "Read the falls that all of them lived through.",
+   "zh": "优先参考全部持仓均有价格的情景。"
+  }
+ },
+ "needs": {
+  "en": "More than {month} sessions of prices.",
+  "zh": "超过 {month} 个交易日的价格。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Falls worked by hand.",
+    "zh": "手工核对各段下跌。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_a_past_fall_is_told_with_todays_holdings_bought_at_its_high"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:past_falls",
+  "alphalattice.tools.book_risk.work:_falls"
+ ]
+}

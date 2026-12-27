@@ -1,0 +1,29 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: analyst_estimate
+version: '1'
+status: proposed
+schema:
+- name: analyst_estimate
+  physicalType: table
+  dataGranularityDescription: One consensus EPS estimate for the named period. 指定期间的一条每股收益一致预期。
+  properties:
+  - name: estimated_eps_avg
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Consensus mean EPS in the reported currency. 以报告币种计的一致预期每股收益均值。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  quality:
+  - id: estimate_value
+    type: custom
+    engine: alphalattice
+    description: The estimated EPS is finite and stated per share. 预期每股收益须为有限数且以每股计。
+    implementation: isfinite(estimated_eps_avg) AND abs(estimated_eps_avg) <= 1000000 AND unit = 'currency_per_share'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: estimated_eps_avg

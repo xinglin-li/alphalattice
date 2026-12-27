@@ -5,7 +5,7 @@ A goal is the Host's record of a multi-step objective: it records the bound sess
 
 ## Open a goal
 
-`alphalattice goal schema --save-declaration "<workspace>/output/<session>/goal.yaml"` writes the shortest valid declaration; edit it and open it with `alphalattice goal open --file "<workspace>/output/<session>/goal.yaml"`. Give an objective, kind, scope, criteria and deliverables and, for research, purpose, comparison design and required stages. Opening binds the session; another session continues it with `alphalattice goal take <goal-id>`. Add the person's own sentence as they typed it, `--sentence "<their words>"`: it goes into no report. A goal that takes up an earlier work's next step names it as `record show` lists it in `steps`, `--from-step 3f9a21bc-a`. The answer's `end_asks` names what the end will ask beyond the declaration. For example:
+`alphalattice goal schema --save-declaration "<workspace>/output/<session>/goal.yaml"` writes the shortest valid declaration; edit it and open it with `alphalattice goal open --file "<workspace>/output/<session>/goal.yaml"`. Give an objective, kind, scope, criteria and deliverables and, for research, purpose, comparison design and required stages. Opening binds the session. Add the person's own sentence as they typed it, `--sentence "<their words>"`: it goes into no report. A goal that takes up an earlier work's next step names it as `record show` lists it in `steps`, `--from-step 3f9a21bc-a`. The answer's `end_asks` names what the end will ask beyond the declaration. For example:
 
 ```yaml
 title: One formula factor, tried and reviewed
@@ -23,6 +23,12 @@ research:
   comparison_design: The trial's Alpha study against its Factor-derived baseline on the same input.
   required_stages: [DATA_FEATURES]
 ```
+
+## Go on with a research another session began
+
+When the person says to go on with yesterday's research, or with one begun in another app, send `alphalattice goal take`. It binds nothing: it lists the works that can be gone on with, the last worked first. Match the person's words to `asked`; where two fit, ask which. Then send that work's `take`, `alphalattice goal take <id>`, the ID's last eight characters being enough. Before going on, tell the person in a few lines what `stands` says is done, what failed and what is left.
+
+Taking grants nothing and stops nothing. A Task under way goes on: follow it with the answer's `next_command`. Run each `road:` request it offers, which hands the helpers' work out again; ask each of `person_questions` again and relay the answer by its `question_id`; and ask anew for what `allowed` says has ended. A first use goes on by its own command. In an app that names no session, name the goal in each command with `--goal <goal-id>`.
 
 ## The person's directions
 

@@ -1164,18 +1164,49 @@
       ]
     },
     "workspace-plugins": {
-      "summary": "a workspace plugin's manifest, entry module, sample slice and test, written into the workspace's plugins folder",
+      "summary": "a workspace plugin's manifest, entry module, sample and test, and a data source's recorded answers without the person's key, written into the workspace's plugins folder",
       "class": "authority-setting",
       "tier": 4,
       "home": "outside the data layer: plugins/<name>/ in the workspace folder, the person's own source files, enabled by name and hash in plugins.toml",
       "location": "workspace-file",
       "bytes": null,
       "writers": [
-        "product_host.plugins.authoring:new_plugin"
+        "product_host.plugins.authoring:new_plugin",
+        "task_control.source_authoring:record"
       ],
       "readers": [
         "product_host.plugins.authoring",
-        "product_host.plugins.registry"
+        "product_host.plugins.registry",
+        "task_control.source_authoring"
+      ]
+    },
+    "library-environments": {
+      "summary": "the environment of a library a data source is read by: its exact lock, the person's yes to it in their words, the installed packages, and which sources use it",
+      "class": "authority-setting",
+      "tier": 4,
+      "home": "library-environments/<id>/ in the data root, one for each set of declared packages and Python, shared by the sources that declare the same; deleted with the last of them that is forgotten",
+      "location": "data-root",
+      "bytes": null,
+      "writers": [
+        "task_control.library_environment:_tell",
+        "task_control.library_environment:plan",
+        "task_control.library_environment:use"
+      ],
+      "readers": [
+        "task_control.library_environment"
+      ]
+    },
+    "source-rows": {
+      "summary": "the checked rows a workspace's own data source brought, a file a run, each naming the source, its fingerprint, what was asked and when",
+      "class": "external-observation",
+      "tier": 3,
+      "home": "the workspace's kept files on the held log, source-rows/<source>/<fingerprint>/<day>.<run>.parquet; kept when its source changes or goes, and then told as not kept up",
+      "location": "workspace-runtime",
+      "bytes": null,
+      "store_step": "task_control.source_rows.run_source hands the checked table to the data layer's kept files",
+      "writers": [],
+      "readers": [
+        "task_control.source_rows"
       ]
     },
     "workspace-strategies": {
@@ -1209,13 +1240,18 @@
       ],
       "writers": [
         "task_control.plugin_guard:_landlock",
+        "task_control.plugin_guard:library",
         "task_control.plugin_guard:serve",
         "task_control.plugin_staging:PluginStaging",
         "task_control.plugin_staging:write_arrow_output",
-        "task_control.plugin_staging:write_slice"
+        "task_control.plugin_staging:write_slice",
+        "task_control.source_child:write_rows",
+        "task_control.source_run:SourceRun"
       ],
       "readers": [
-        "task_control.plugin_staging"
+        "task_control.plugin_staging",
+        "task_control.source_child",
+        "task_control.source_rows"
       ]
     },
     "task-heartbeats": {
@@ -3585,6 +3621,8 @@
       "bytes": null,
       "writers": [
         "data_layer.backup:_snapshot",
+        "data_layer.backup:_snapshot_catalog",
+        "data_layer.backup:_rewrite_without",
         "data_layer.backup:backup_data_root",
         "data_layer.backup:generation_reads",
         "market_data_ops.storage.world_backup:encode",
@@ -4068,6 +4106,7 @@
         "data_layer.log:record_worker",
         "data_layer.log:replay",
         "data_layer.root:_database",
+        "data_layer.root:_one_at_a_time",
         "data_layer.root:enable_catalog_wal",
         "data_layer.root:link_body",
         "data_layer.root:publish_body",
@@ -4078,7 +4117,8 @@
         "data_layer.backup:restore_data_root",
         "data_layer.backup:relocate_catalog",
         "data_layer.backup:_snapshot",
-        "data_layer.experiences:_keep",
+        "data_layer.backup:_snapshot_catalog",
+        "data_layer.experiences:keep_body",
         "data_layer.arrays:_place",
         "data_layer.arrays:_write_staged",
         "data_layer.arrays:_encode_table",
@@ -4110,6 +4150,7 @@
     "workspace_runtime.reader_threads:_DuckDB": "the storage port's driver, which opens every DuckDB instance: the workspace database for its repositories, whose tables the storage authorities list, and the in-memory sessions"
   },
   "not_persisting": {
+    "local_application.project_instructions:_opened": "opens a file of the person's project for reading alone, as a regular file that is neither followed as a link nor waited for as a pipe",
     "data_layer.backup:verify_data_root": "opens the source log with mode=ro to bind the verified backup to its saved history prefix; it reads seals and objects and never writes a store",
     "data_layer.backup:_consistent": "opens the copied log and attaches the copied catalog with mode=ro to verify snapshot references; SQLite refuses writes",
     "data_layer.root:catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",

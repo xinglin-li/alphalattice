@@ -55,6 +55,8 @@ from tests._support.researcher_methodology_surface_hooks import offline_executio
 from tests.researcher_methodology_surface.real_workspace import OBSERVED_AT
 from tests.researcher_methodology_surface.session_workspace import copy_workspace
 
+pytestmark = pytest.mark.usefixtures("recording_history")  # it holds what they publish
+
 __all__ = ["offline_execution_environment", "real_risk_workspace"]
 
 DAYS = (date(2026, 7, 28), date(2026, 7, 30), date(2026, 7, 31))

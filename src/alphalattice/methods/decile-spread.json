@@ -1,0 +1,101 @@
+{
+ "id": "decile-spread",
+ "version": 1,
+ "name": {
+  "en": "Highest tenth less the lowest (decile spread)",
+  "zh": "多空收益差（十分位）"
+ },
+ "question": {
+  "en": "How much more did the top tenth earn than the bottom one?",
+  "zh": "最高十分之一比最低十分之一多赚多少？"
+ },
+ "asks": {
+  "en": [
+   "decile",
+   "long short spread",
+   "top minus bottom"
+  ],
+  "zh": [
+   "十分位",
+   "多空收益差",
+   "头尾组收益差"
+  ]
+ },
+ "gives": {
+  "en": "How much more the names a factor puts first earned than those it puts last.",
+  "zh": "因子排名最高组与最低组此后的收益差。"
+ },
+ "how": {
+  "en": "On each day the names are ranked by the factor, equal values sharing their mean rank. The mean simple return ahead of the highest tenth, less that of the lowest; then the mean over the days.",
+  "zh": "每个交易日按因子值排名（并列取平均秩），计算最高十分之一与最低十分之一股票此后的平均简单收益之差，再对各日取均值。"
+ },
+ "numbers": {
+  "names": "alphalattice.foundation.factor_research.evaluation:MINIMUM_CROSS_SECTION_OBSERVATIONS"
+ },
+ "ours": {
+  "en": "Sorting into tenths is standard; no paper is claimed.",
+  "zh": "十分位分组属通行做法，不引用论文。"
+ },
+ "why": {
+  "en": "It says what the order was worth, where a rank correlation says only that there is one.",
+  "zh": "说明排序带来多少收益；秩相关仅说明排序是否有效。"
+ },
+ "aside": {
+  "en": "A spread of thirds, which mixes in names the factor hardly tells apart.",
+  "zh": "按三分位计算：会混入因子难以区分的股票。"
+ },
+ "assumes": {
+  "en": "Both ends could be traded at those prices.",
+  "zh": "两端股票均可按该价格成交。"
+ },
+ "fails": {
+  "when": {
+   "en": "The two ends are a few small companies.",
+   "zh": "两端集中于少数小公司。"
+  },
+  "seen": {
+   "en": "The names of the end groups turn over from day to day.",
+   "zh": "两端股票逐日频繁更换。"
+  },
+  "then": {
+   "en": "Read it after costs, in a strategy's test.",
+   "zh": "在策略检验中查看扣除成本后的结果。"
+  }
+ },
+ "needs": {
+  "en": "{names} names on a day.",
+  "zh": "每日至少 {names} 只股票。"
+ },
+ "example": {
+  "given": {
+   "en": "Twenty names in the order of a factor, each earning a little more than the one before it.",
+   "zh": "二十只股票按因子排序，收益逐只略增。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "earned = np.linspace(-0.010, 0.028, 20)",
+   "tenth = len(earned) // 10",
+   "print(f\"{earned[-tenth:].mean() - earned[:tenth].mean():.2%}\")"
+  ],
+  "prints": [
+   "3.60%"
+  ],
+  "means": {
+   "en": "The two highest earned 3.60% more than the two lowest.",
+   "zh": "最高两只比最低两只平均多赚 3.60%。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "One working for one factor and for many, bit for bit.",
+    "zh": "单因子与多因子实现逐位一致。"
+   },
+   "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_session_major_oos_evidence_is_the_one_factor_statistic_bit_for_bit"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.screening_statistics:decile_spread_from_ranks"
+ ]
+}

@@ -21,7 +21,12 @@ import pyarrow.compute as pc
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.workspace_runtime.database import open_workspace_database, table_columns
+from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
+    WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
+    open_workspace_database,
+    table_columns,
+)
 from alphalattice.control.workspace_runtime.reader_threads import sql_row_hashes
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import sql_path
@@ -33,8 +38,8 @@ from alphalattice.kernel import storage
 
 from . import market_snapshots
 from .world import (
+    ASKED_ALIAS,
     CALENDARS,
-    DATASET,
     DISPLAY_ALIAS,
     JOURNAL,
     LISTING_ALIAS,
@@ -45,6 +50,7 @@ from .world import (
     _log_rows,
     _record_admission_summary,
     admit_universe_manifest,
+    dataset_of,
     world_listing,
 )
 from .world_companies import LIST, _columns
@@ -52,9 +58,14 @@ from .world_companies import LIST, _columns
 FORMAT: Final = "alphalattice.world-rows.v1"
 """The form of the rows in a backup; a product that does not know a form refuses it by name."""
 FOLDER: Final = Path("held-state") / "world"
-"""Where a restore leaves the rows for the Host that opens the workspace first (`admit`)."""
-_DONE: Final = Path("held-state") / "world-admitted"
-"""The same folder once world has the rows, while it is being removed."""
+FOLDERS: Final = {
+    WORKSPACE_MARKET_DATA_DATABASE_FILENAME: FOLDER,
+    ASKED_NAMES_DATABASE_FILENAME: Path("held-state") / "asked-world",
+}
+"""Where a restore leaves the rows of each store of prices for the Host that opens the workspace
+first (`admit`)."""
+_ADMITTED: Final = "-admitted"
+"""After a folder's name: the same folder once world has the rows, while it is being removed."""
 CARRIED: Final = (
     "session",
     "listing",
@@ -92,6 +103,8 @@ _UUIDS: Final = {
     "selection": ("version_id", "catalog_listing_id"),
 }
 """The columns that hold an id of world, where a table's are not its version's and its listing's."""
+_ALIASES: Final = f"('{LISTING_ALIAS}', '{DISPLAY_ALIAS}', '{ASKED_ALIAS}')"
+"""The names a company goes by here, none of them a price source's."""
 _AT: Final = {"superseded": "superseded_asof", "rewritten": "source_observed_at"}
 """When world says a version was ended, or written again."""
 _CATALOG: Final = "workspace_market"
@@ -184,8 +197,7 @@ def _select(connection: Any, workspace_id: str, snapshot: int, root: Path) -> No
         }
         of_company = " WHERE r.listing_id IN (SELECT listing_id FROM held_company)"
         chosen["provider_symbol"] += (
-            f" OR p.name IN ('{LISTING_ALIAS}', '{DISPLAY_ALIAS}')"
-            " AND r.listing_id IN (SELECT listing_id FROM held_company)"
+            f" OR p.name IN {_ALIASES} AND r.listing_id IN (SELECT listing_id FROM held_company)"
         )
         chosen["listing"] = chosen["sector"] = of_company
         chosen["universe_member"] = (
@@ -359,7 +371,7 @@ def _newest_as_written(connection: Any) -> str:
         " UNION ALL SELECT 'provider_symbol', l.local_id, r.provider_id, r.valid_from, '',"
         " r.version_id, r.listing_id, NULL, NULL, NULL, NULL, NULL"
         f" FROM held_provider_symbol{standing.format('provider_symbol')}"
-        f" AND r.provider_id NOT IN ('{LISTING_ALIAS}', '{DISPLAY_ALIAS}')"
+        f" AND r.provider_id NOT IN {_ALIASES}"
     )
     connection.unregister("held_adjusted")
     connection.unregister("held_local")
@@ -446,26 +458,28 @@ def _files(folder: Path, table: str) -> list[Path]:
     return [*found, *([whole] if whole.is_file() else [])]
 
 
-def _rows(folder: Path, table: str) -> str:
-    """One table's rows in the files a restore left, as a relation."""
-    files = ", ".join(f"'{sql_path(path)}'" for path in _files(folder, table))
-    return f"read_parquet([{files}], union_by_name => true)"
+def _rows(folders: Sequence[Path], table: str) -> str:
+    """One table's rows in the files a restore left, as a relation: of several stores each row
+    once, since a company may stand in more than one."""
+    files = [f"'{sql_path(path)}'" for folder in folders for path in _files(folder, table)]
+    rows = f"read_parquet([{', '.join(files)}], union_by_name => true)"
+    return rows if len(folders) == 1 else f"(SELECT DISTINCT * FROM {rows})"
 
 
-def _load(connection: Any, folder: Path) -> None:
-    """Read the rows a restore left in `folder` as the temporary tables `held_<table>`."""
+def _load(connection: Any, *folders: Path) -> None:
+    """Read the rows a restore left in `folders` as the temporary tables `held_<table>`."""
     for table in DATED:
-        _load_one(connection, folder, table)
-    _load_one(connection, folder, "definition")
+        _load_one(connection, folders, table)
+    _load_one(connection, folders, "definition")
 
 
-def _load_one(connection: Any, folder: Path, table: str) -> None:
+def _load_one(connection: Any, folders: Sequence[Path], table: str) -> None:
     ids = _UUIDS.get(table, ("version_id", "listing_id"))
     casts = ", ".join(f"CAST({column} AS UUID) AS {column}" for column in ids)
     replaced = f" REPLACE ({casts})" if casts else ""
     connection.execute(
         f"CREATE OR REPLACE TEMP TABLE held_{table} AS SELECT *{replaced}"
-        f" FROM {_rows(folder, table)}"
+        f" FROM {_rows(folders, table)}"
     )
 
 
@@ -518,41 +532,49 @@ def refuse_unfit(folder: Path, root: Path) -> None:
             _refuse_conflicts(lake, log, folder)
 
 
-def _refuse_conflicts(lake: Any, log: Any, folder: Path) -> None:
+def _refuse_conflicts(lake: Any, log: Any, *folders: Path) -> None:
     """Refuse by name, of all the tables at once, rows the catalog holds with another content."""
     ids, columns = _ids(lake, log), _world_columns(lake)
     refuse_conflict(
         lake,
         {
-            table: (_by_this_log(_rows(folder, table), ids, kinds), kinds)
+            table: (_by_this_log(_rows(folders, table), ids, kinds), kinds)
             for table, kinds in columns.items()
         },
     )
 
 
 def admit(workspace: Path, workspace_id: str) -> int | None:
-    """A Host's open: write to world the prices a restore left in the workspace's folder, as they
+    """A Host's open: write to world the prices a restore left in the workspace's folders, as they
     were known, before anything reads or publishes there. World has each version once, so an open
-    cut short is finished by the next one. The rows leave the folder when world has them all.
+    cut short is finished by the next one. The rows leave a folder when world has them all.
     Returns the versions written; None where a restore left none."""
-    done, folder = workspace / _DONE, workspace / FOLDER
-    if done.is_dir():  # an open that ended before the folder was gone
-        shutil.rmtree(done)
+    for folder in FOLDERS.values():
+        if (done := workspace / folder.with_name(folder.name + _ADMITTED)).is_dir():
+            # an open that ended before the folder was gone
+            shutil.rmtree(done)
     port = history.store()
-    if port is None or not folder.is_dir():
+    left = {file: workspace / one for file, one in FOLDERS.items() if (workspace / one).is_dir()}
+    if port is None or not left:
         return None
-    database = workspace / "market-data.duckdb"
     started = port.log.clock()
     own = "starts_with(r.universe_id, '{}/')".format(workspace_id.replace("'", "''"))
     with port.writing() as lake:
         with port.log.reading() as log:
-            _refuse_conflicts(lake, log, folder)  # before the first table is carried
+            _refuse_conflicts(lake, log, *left.values())  # before the first table is carried
         try:
-            _load(lake, folder)
+            # The stores as one set: a version one of them has and another lacks is not this
+            # machine's own, which it would be to a second carry.
+            _load(lake, *left.values())
             _register(lake)
-            (providers,) = _columns(
+            files, named = _columns(
                 lake.sql(
-                    "SELECT name FROM temp.held_definition WHERE family = 'provider' ORDER BY 1"
+                    " UNION ".join(
+                        f"SELECT '{file}' AS file, name FROM {_rows((folder,), 'definition')}"
+                        " WHERE family = 'provider'"
+                        for file, folder in left.items()
+                    )
+                    + " ORDER BY ALL"
                 )
             )
             provider = port.log.require_lineage("provider", CALENDARS)
@@ -581,20 +603,9 @@ def admit(workspace: Path, workspace_id: str) -> int | None:
             for table in CARRIED:
                 written += carry(table, f"NOT {own}" if table == "universe_member" else "true")
             # A profile's own universe has its id from its first manifest, whose symbols are read
-            # from the prices just written.
-            with closing(open_workspace_database(database, read_only=True)) as connection:
-                market_snapshots.bind_market_reads(connection, database)
-                reader = UniverseWorkspaceReader(workspace, through=connection)
-                (manifests,) = _columns(
-                    connection.sql(
-                        "SELECT manifest_id FROM universe_manifest"
-                        " ORDER BY market_profile_id, as_of_date, manifest_id"
-                    )
-                )
-                for manifest in manifests:
-                    admit_universe_manifest(
-                        reader._workspace_load_universe_manifest(manifest), workspace_id
-                    )
+            # from the prices just written. A company that was asked about is in no universe.
+            if WORKSPACE_MARKET_DATA_DATABASE_FILENAME in left:
+                _admit_manifests(workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME, workspace_id)
             with port.log.reading() as log:
                 ids = _ids(lake, log)
             written += carry("universe_member", own)
@@ -603,13 +614,33 @@ def admit(workspace: Path, workspace_id: str) -> int | None:
                 "; ".join(f"DROP TABLE IF EXISTS temp.held_{one}" for one in (*DATED, "definition"))
             )
     # The rows are this workspace's own, published: a publish now takes what its journal names.
-    _record_admission_summary(
-        workspace_id, providers, {"dataset": DATASET, "journal": None, "rows": {}}, started
-    )
+    for file in left:
+        published = {"dataset": dataset_of(Path(file)), "journal": None, "rows": {}}
+        own_providers = [name for one, name in zip(files, named, strict=True) if one == file]
+        _record_admission_summary(workspace_id, own_providers, published, started)
     history.flush()
-    folder.rename(done)
-    shutil.rmtree(done)
+    for folder in left.values():
+        done = folder.with_name(folder.name + _ADMITTED)
+        folder.rename(done)
+        shutil.rmtree(done)
     return written
+
+
+def _admit_manifests(database: Path, workspace_id: str) -> None:
+    """Register in this machine's log the lists a restored store of prices has."""
+    with closing(open_workspace_database(database, read_only=True)) as connection:
+        market_snapshots.bind_market_reads(connection, database)
+        reader = UniverseWorkspaceReader(database.parent, through=connection)
+        (manifests,) = _columns(
+            connection.sql(
+                "SELECT manifest_id FROM universe_manifest"
+                " ORDER BY market_profile_id, as_of_date, manifest_id"
+            )
+        )
+        for manifest in manifests:
+            admit_universe_manifest(
+                reader._workspace_load_universe_manifest(manifest), workspace_id
+            )
 
 
 def _register(lake: Any) -> None:

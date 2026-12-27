@@ -1,7 +1,7 @@
 {
   "name": {
-    "en": "Foretell",
-    "zh": "预测"
+    "en": "Range forecast",
+    "zh": "区间预测"
   },
   "question": {
     "en": "How far may it move next, and how sure is that?",
@@ -105,5 +105,81 @@
     "said_ranges",
     "session_after",
     "keep"
-  ]
+  ],
+  "shelf": {
+    "does": {
+      "en": "A price range for the next day, week or month, checked against the close when it is due.",
+      "zh": "给出未来一天、一周或一个月的价格区间，到期后自动核对。"
+    },
+    "unfit": {
+      "en": "It gives no direction and no price target. To test whether a pattern predicts returns, use Factor test.",
+      "zh": "不预测涨跌方向，也不给出目标价。想检验规律能否预测收益，请使用因子检验。"
+    },
+    "methods": [
+      {
+        "id": "own-past-range",
+        "of": [
+          "low",
+          "high",
+          "low_price",
+          "high_price"
+        ],
+        "when": {
+          "en": "For the next session.",
+          "zh": "预测下一交易日时。"
+        }
+      },
+      {
+        "id": "range-over-a-longer-span",
+        "of": [
+          "low",
+          "high",
+          "low_price",
+          "high_price"
+        ],
+        "when": {
+          "en": "For a span of several sessions.",
+          "zh": "预测多个交易日时。"
+        }
+      },
+      {
+        "id": "ewma-volatility",
+        "of": [
+          "volatility_over_the_span"
+        ]
+      },
+      {
+        "id": "coverage-of-past-ranges",
+        "of": [
+          "held_before",
+          "held_since"
+        ],
+        "when": {
+          "en": "Once earlier ranges have ended.",
+          "zh": "此前的区间已到期后。"
+        }
+      },
+      {
+        "id": "traded-value-range",
+        "of": [
+          "traded_middle",
+          "traded_low",
+          "traded_high"
+        ],
+        "when": {
+          "en": "For a share or SPY.",
+          "zh": "个股或 SPY。"
+        }
+      }
+    ],
+    "glyph": "range",
+    "picture": "range",
+    "reads": [
+      "PRICES",
+      "PREDICTIONS"
+    ],
+    "writes": [
+      "PREDICTIONS"
+    ]
+  }
 }

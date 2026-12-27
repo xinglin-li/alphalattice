@@ -21,7 +21,7 @@ from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
 from alphalattice.evidence.live_evidence.online_sources import extract_canonical_markdown
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.egress import HttpEgress, HttpResponse, HttpSource
+from alphalattice.kernel.egress import PACE, HttpEgress, HttpResponse, HttpSource, Pace
 from alphalattice.protocols.plugin_contract.evidence_source import (
     EvidenceSourceRequest,
     SourceReadBinding,
@@ -241,7 +241,7 @@ class HttpxSecOfficialTransport:
         timeout_seconds: float = 15.0,
         maximum_attempts: int = 3,
         transport: object | None = None,
-        requests_per_second: float = 5.0,
+        requests_per_second: float | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         sleeper: Callable[[float], object] = pause,
         maximum_total_attempts: int | None = None,
@@ -274,12 +274,13 @@ class HttpxSecOfficialTransport:
         self._maximum_total_attempts = maximum_total_attempts
         self._maximum_total_response_bytes = maximum_total_response_bytes
         self.budget_refusals: dict[str, int] = {"attempts": 0, "bytes": 0}
-        if requests_per_second <= 0.0 or requests_per_second > 5.0:
+        limit = HttpSource.SEC.per_second
+        assert limit is not None  # the SEC's own rule, which its policy states
+        if requests_per_second is None:
+            requests_per_second = limit
+        if not 0.0 < requests_per_second <= limit:
             raise ValueError("alternative_evidence.sec_request_rate_invalid")
-        self._minimum_interval = 1.0 / requests_per_second
-        self._monotonic = monotonic
         self._sleeper = sleeper
-        self._last_request_started: float | None = None
         self._closed = False
         self.request_count = 0
         self.retry_count = 0
@@ -290,6 +291,10 @@ class HttpxSecOfficialTransport:
             timeout_seconds=self._timeout_seconds,
             headers={"User-Agent": self._user_agent, "Accept-Encoding": "gzip"},
             transport=transport,
+            per_second=requests_per_second,
+            # A supplied transport reaches no host, so it takes no turn from one that does.
+            pace=PACE if transport is None else Pace(monotonic),
+            sleep=sleeper,
         )
 
     def close(self) -> None:
@@ -313,17 +318,6 @@ class HttpxSecOfficialTransport:
     def closed(self) -> bool:
         """Report whether the underlying HTTP client is closed."""
         return self._closed
-
-    def _throttle(self) -> None:
-        if self._closed:
-            raise ValueError("alternative_evidence.sec_transport_closed")
-        now = self._monotonic()
-        if self._last_request_started is not None:
-            remaining = self._minimum_interval - (now - self._last_request_started)
-            if remaining > 0.0:
-                self._sleeper(remaining)
-                now = self._monotonic()
-        self._last_request_started = now
 
     @staticmethod
     def _retry_delay(response: HttpResponse, attempt: int) -> float:
@@ -396,7 +390,8 @@ class HttpxSecOfficialTransport:
                     reservation = self._ledger.reserve(
                         url=url, resource=resource, maximum_bytes=maximum_bytes
                     )
-                self._throttle()
+                if self._closed:
+                    raise ValueError("alternative_evidence.sec_transport_closed")
                 self.request_count += 1
                 with self._client.stream(url) as response:
                     content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()

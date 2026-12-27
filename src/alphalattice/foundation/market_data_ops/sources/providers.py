@@ -139,6 +139,13 @@ class MarketDataProvider(Protocol):
         ...
 
 
+def fetches_locally(provider: object) -> bool:
+    """Whether `provider` declares `fetches_locally`: it reaches no network, so it needs no yes
+    to it, and delivers a listing sooner than a batch's fixed write cost, so its writes need not
+    overlap its fetches. One that says nothing reaches the network."""
+    return bool(getattr(provider, "fetches_locally", False))
+
+
 @dataclass(frozen=True)
 class HydrationEvidence:
     """One bounded history response split into governed evidence surfaces.
@@ -257,6 +264,14 @@ def _error(exc: Exception) -> ProviderFetchError:
         )
     return ProviderFetchError(
         "data.provider_fetch_failed", detail or type(exc).__name__, retryable=False
+    )
+
+
+def names_no_symbol(error: ProviderFetchError) -> bool:
+    """Whether the source answered that it has no such symbol; False where it did not answer."""
+    kinds = type(error.__cause__).__mro__  # the library's own word for it, loaded only with it
+    return error.code == "data.empty_payload" or any(
+        kind.__name__ == "YFTickerMissingError" for kind in kinds
     )
 
 

@@ -1,0 +1,136 @@
+{
+ "id": "bar-for-tries",
+ "version": 1,
+ "name": {
+  "en": "A bar that rises with every try (Šidák)",
+  "zh": "多次尝试校正（Šidák）"
+ },
+ "question": {
+  "en": "I tried many versions. Does the best one still count?",
+  "zh": "试了很多版本，最好的那个还算数吗？"
+ },
+ "asks": {
+  "en": [
+   "multiple testing",
+   "Sidak",
+   "data snooping",
+   "overfitting",
+   "p-hacking",
+   "deflated Sharpe ratio"
+  ],
+  "zh": [
+   "多重检验",
+   "多策略检验",
+   "过拟合",
+   "试了很多次还算数吗"
+  ]
+ },
+ "gives": {
+  "en": "How far a result must stand from nothing, given how many were tried.",
+  "zh": "在已尝试次数下，结果需达到的显著性门槛。"
+ },
+ "how": {
+  "en": "The number of errors above zero that a result must stand, set so that luck alone calls any of all the tries better {luck:.0%} of the time. It is read from Student's t, with one degree of freedom less than the runs of days the span holds.",
+  "zh": "设定门槛，使全部尝试中任意一次因偶然而达标的概率为 {luck:.0%}；分布采用 t 分布，自由度为区块数减一。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Critical value",
+    "zh": "临界值"
+   },
+   "tex": "c_m = F_{t_\\nu}^{-1}\\!\\left((1 - \\alpha)^{1/m}\\right), \\qquad \\nu = \\frac{n}{b} - 1",
+   "where": {
+    "en": "m files were tried over n sessions; b = {together} sessions are kept together, or more for a model that looks far ahead; α = {luck:.0%}; F is the distribution of Student's t with ν degrees of freedom.",
+    "zh": "m 为已尝试次数，n 为交易日数，区块长度 b = {together}（模型预测期较长时更大），α = {luck:.0%}；F 为自由度 ν 的 t 分布函数。"
+   }
+  }
+ ],
+ "numbers": {
+  "luck": "alphalattice.capabilities.validation.chance:_LUCK",
+  "together": "alphalattice.capabilities.validation.chance:TOGETHER",
+  "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM",
+  "runs": "alphalattice.capabilities.validation.chance:LEAST_RUNS"
+ },
+ "sources": [
+  "sidak"
+ ],
+ "library": [
+  "scipy.special.stdtrit"
+ ],
+ "why": {
+  "en": "Trying many finds one that led by luck; the bar knows how many, and how long the span is.",
+  "zh": "尝试越多，越容易偶然出现领先者；门槛同时考虑尝试次数与样本长度。"
+ },
+ "aside": {
+  "en": "The normal curve's bar: of a hundred files, it called one better by luck in 13% of made-up sets of two years, against 4% by this one.",
+  "zh": "正态分布门槛：在两年期模拟数据中，一百个文件里因偶然而达标的概率为 13%，本方法为 4%。"
+ },
+ "assumes": {
+  "en": "Every try is counted, and the tries are separate. Where they lean the same way it asks for more than it must.",
+  "zh": "全部尝试均已计入且相互独立；若尝试之间正相关，门槛偏严。"
+ },
+ "fails": {
+  "when": {
+   "en": "Tries made elsewhere, which nobody counted.",
+   "zh": "在其他地方进行、未被计入的尝试。"
+  },
+  "seen": {
+   "en": "It cannot be seen in the figures.",
+   "zh": "无法从数据中看出。"
+  },
+  "then": {
+   "en": "Judge on days that came after the choice.",
+   "zh": "以选定之后的新数据检验。"
+  }
+ },
+ "needs": {
+  "en": "{spoken} sessions, and {runs} runs of days.",
+  "zh": "{spoken} 个交易日，且至少 {runs} 个区块。"
+ },
+ "example": {
+  "given": {
+   "en": "Nine years of days, 2268 sessions, and one, ten or a hundred files tried.",
+   "zh": "样本为九年共 2268 个交易日，分别尝试 1、10、100 个文件。"
+  },
+  "run": [
+   "from scipy.special import stdtrit",
+   "",
+   "sessions, together, luck = 2268, 21, 0.05",
+   "for files in (1, 10, 100):",
+   "    print(files, f\"{stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)):.2f}\")"
+  ],
+  "numbers": [
+   "together",
+   "luck"
+  ],
+  "prints": [
+   "1 1.66",
+   "10 2.61",
+   "100 3.38"
+  ],
+  "means": {
+   "en": "The first file must stand 1.66 errors above zero, the tenth 2.61 and the hundredth 3.38.",
+   "zh": "第 1 个文件的临界值为 1.66，第 10 个为 2.61，第 100 个为 3.38。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The bar rises with the tries and on a shorter span.",
+    "zh": "门槛随尝试次数增加、随样本缩短而提高。"
+   },
+   "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_the_bar_rises_with_the_files_tried_and_on_a_shorter_span"
+  },
+  {
+   "against": {
+    "en": "20,000 made-up series that know nothing, over two, four and nine years: 4.9 to 6.1 in a hundred passed as the only one tried, and the best of twenty in 1.0 to 6.5.",
+    "zh": "以 20,000 组无效应的模拟数据核对（两年、四年、九年）：单次检验误报 4.9% 至 6.1%，二十次取最优误报 1.0% 至 6.5%。"
+   },
+   "test": null
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.chance:bar"
+ ]
+}

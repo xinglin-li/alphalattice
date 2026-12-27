@@ -12,6 +12,10 @@
    "table": "listing",
    "key": [
     "listing_id"
+   ],
+   "valid": [
+    "last_session",
+    "first_session"
    ]
   },
   {
@@ -20,6 +24,10 @@
    "key": [
     "provider_id",
     "symbol",
+    "valid_from"
+   ],
+   "valid": [
+    "valid_to",
     "valid_from"
    ]
   },
@@ -30,6 +38,10 @@
     "universe_id",
     "listing_id",
     "valid_from"
+   ],
+   "valid": [
+    "valid_to",
+    "valid_from"
    ]
   },
   {
@@ -39,7 +51,12 @@
     "provider_id",
     "listing_id",
     "session_date"
-   ]
+   ],
+   "valid": [
+    "session_date"
+   ],
+   "timed": true,
+   "part": "session_date"
   },
   {
    "order": 7,
@@ -50,7 +67,11 @@
     "effective_date",
     "kind",
     "action_id"
-   ]
+   ],
+   "valid": [
+    "effective_date"
+   ],
+   "timed": true
   },
   {
    "order": 8,

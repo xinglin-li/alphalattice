@@ -1,5 +1,7 @@
 """A question asked of a list's filings through the Host, to the sentences that answer it."""
 
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -276,3 +278,55 @@ def test_a_search_borrows_the_reviews_client_and_waits_its_turn(live) -> None:
         assert spent["refused"][0]["failure_code"] == "evidence_search.budget_spent"
     finally:
         admission.source.close()
+
+
+@pytest.mark.proves("product_host.an_idle_release_waits_for_a_source_outside_every_lock")
+def test_an_idle_release_and_a_call_with_the_source_both_end(live) -> None:
+    """The call reads the review meanwhile and ends first; the one composed for it stands on its own
+    runtime, and the released one's is given back after the call, ten times. One that cannot be
+    composed closes its source under no lock either."""
+    operations, compose = live.operations, live.operations.review_factory
+    admitted: list[SecEdgarSource] = []
+    closing, closed, runtimes = threading.Event(), [], []
+
+    def admit() -> OfficialSourceAdmission:
+        admitted.append(source := SecEdgarSource(_sec()))
+        source.close = lambda: closed.append(source)
+        return OfficialSourceAdmission(
+            source=source, network_consent=True, transport_origin="INJECTED"
+        )
+
+    def composed():
+        assert runtimes == [], "composed on a runtime about to be closed"
+        runtimes.append(object())
+        review = compose()
+        review.official_source, close = admit, review.close_source
+        review.close_source = lambda held=False: (held or closing.set(), close(held=held))
+        return review
+
+    def call() -> tuple[object, Future[object]]:
+        """Hold the source until the idle release waits for it, and ask for the review then."""
+        with operations.sec_source():
+            released = pool.submit(operations.release_idle_review, runtimes.pop)
+            assert closing.wait(20)
+            assert not released.done() and closed == admitted[:-1]
+            return operations.review, released
+
+    def broken():
+        review = composed()
+        review.evidence_task_adapter = SimpleNamespace()  # one with no runtime to bind
+        return review
+
+    operations.review_factory = broken
+    with pytest.raises(AttributeError, match="runtime"):
+        _ = operations.review
+    assert closing.is_set() and runtimes.pop() is not None
+    operations.review_factory = composed
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for _turn in range(10):
+            closing.clear()
+            before, runtime = operations.review, runtimes[0]
+            after, released = pool.submit(call).result(20)
+            assert released.result(20) is runtime and closed == admitted
+            assert after is not before and operations.review is after
+            assert len(runtimes) == 1 and runtimes[0] is not runtime

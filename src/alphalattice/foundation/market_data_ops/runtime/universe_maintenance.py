@@ -58,6 +58,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     HydrationEvidence,
     MarketDataProvider,
     ProviderFetchError,
+    fetches_locally,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     CorruptedPayload,
@@ -160,12 +161,6 @@ def current_universe_maintenance_id(
 
 _Chunk = list[CurrentUniverseMaintenanceListing]
 _Job = tuple[CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date]
-
-
-def fetches_locally(provider: object) -> bool:
-    """Whether `provider` declares `fetches_locally`: it delivers a listing sooner than a
-    batch's fixed write cost, so its writes need not overlap its fetches."""
-    return bool(getattr(provider, "fetches_locally", False))
 
 
 def chunk_apply_at(provider: object, chunk_size: int) -> int:

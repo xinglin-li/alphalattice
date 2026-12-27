@@ -539,7 +539,8 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
     with store.database.connect(read_only=False) as mended:
         mended.execute("DROP TABLE feature_input_agent_case")
     assert day_facts.index_listing(workspace) is None
-    assert day_facts.listing_prices(workspace, ["one"], date(2026, 12, 1), date(2026, 12, 24)) == {}
+    span = date(2026, 12, 1), date(2026, 12, 24)
+    assert day_facts.listing_prices(workspace, ["one"], *span, asked_for=()) == {}
 
     _started(workspace).stop()
     store.bootstrap(acquisition_manifest())

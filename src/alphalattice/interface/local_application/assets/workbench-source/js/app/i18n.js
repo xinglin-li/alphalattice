@@ -281,7 +281,7 @@ const I18N = (() => {
       'strategy_deploy.not_judged', 'strategy_deploy.file_did_not_run',
       'strategy_activation.another_runs', 'strategy_activation.book_too_short', 'strategy_activation.update_unfinished',
       'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified',
-      'data.issues.decided_by_rule']) {
+      'data.issues.decided_by_rule', 'data_layer.array_collected']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       // Every slot the sentence names is captured, and each Chinese slot takes its own value, one named twice in its turn.

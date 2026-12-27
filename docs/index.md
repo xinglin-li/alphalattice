@@ -1,6 +1,8 @@
-# AlphaLattice Reference
-Date: 2026-09-27
+# AlphaLattice documentation
 
-This local reference is generated from the source tree. Signatures and types come from Python; prose comes from Google-style docstrings. The [package reference](reference/alphalattice/index.md) starts at the root package. Written product guidance is maintained in the source checkout under `docs/public-source/`.
+- [Guides, reference and worked examples](https://alphalattice.dev/docs/)
+- [简体中文文档](https://alphalattice.dev/docs/zh/)
+- [Markdown index for agents](https://alphalattice.dev/docs/llms.txt)
+- [GitHub handbook](public-source/README.md)
 
-The build publishes a Markdown twin for every page, `llms-full.txt`, and a root `llms.txt` that points to one index per section.
+The site is built from the method and command declarations and the paired guides in this repository.

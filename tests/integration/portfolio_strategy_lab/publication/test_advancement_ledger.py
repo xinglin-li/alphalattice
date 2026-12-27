@@ -99,7 +99,7 @@ def test_the_ledger_names_an_equal_file_again_instead_of_writing_it(tmp_path, mo
                             lambda *args, **kw: encode(*args, **{**kw, "compression": "snappy"}),
                         )
                     held = history.keep_array(
-                        {"value": values if same_shape else values.reshape(3, 4)}
+                        {"value": values if same_shape else values.reshape(3, 4)}, use="score"
                     )
                 body = history.array_body_path(held)
                 codec = pq.ParquetFile(body).metadata.row_group(0).column(0).compression

@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+    WORKSPACE_LOCK_NAME,
     WorkspaceDataRootRefusal,
     recorded_research_workspace,
     workspace_in_project,
@@ -97,6 +99,46 @@ def workspace_absence_recovery(absence: WorkspaceAbsence, detail: str) -> tuple[
     return no_choices, None
 
 
+def may_open(workspace: Path) -> bool:
+    """Whether a question may make this folder a research workspace: nothing stands in it, and no
+    research workspace stands in its project, so a misspelt path is told and never opened.
+
+    Args:
+        workspace: The folder the question names.
+    """
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: a new folder
+        NativeBridgeError,
+        session_project,
+    )
+
+    try:
+        asked, cwd = workspace.resolve(), cli_invocation.cwd().resolve()
+        if asked.exists() and any(one.name != WORKSPACE_LOCK_NAME for one in asked.iterdir()):
+            return False
+        # The folder's own project, wherever the question is asked from, before the caller's.
+        try:
+            project = session_project(asked, None).resolve()
+        except NativeBridgeError:
+            project = cwd
+        own = asked.parent.parent if asked.parent.name == "workspaces" else asked.parent
+        projects = {project} if asked == project else {own}
+        if workspace_in_project(asked, project):
+            projects.add(project)
+        for each in projects:
+            if recorded_research_workspace(each) is not None:
+                return False
+            folders = [each, *_folders(each), *_folders(each / "workspaces")]
+            if any((one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() for one in folders):
+                return False
+    except (OSError, ValueError):  # what cannot be read is not taken for a new project
+        return False
+    return True
+
+
+def _folders(folder: Path) -> list[Path]:
+    return [one for one in folder.iterdir() if one.is_dir()] if folder.is_dir() else []
+
+
 def serving_workspaces(
     project: Path, *, admissible: Callable[[Path], bool] | None = None
 ) -> dict[str, Any]:
@@ -181,7 +223,7 @@ def failure_with_hosts(
     cwd = cli_invocation.cwd()
     project = None
     no_host = code == "local_client.service_not_running"
-    if no_host and not answered and sent_work is None and os.name == "nt":
+    if no_host and os.name == "nt":
         session = agent_session(cli_invocation.environment())
         if session is not None and session[0] == "codex":
             from alphalattice.interface.local_application.native_bridge import (  # lazy: Windows

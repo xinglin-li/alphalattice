@@ -704,7 +704,7 @@ CREATE INDEX tag_lookup ON tag(key_id, value, subject_kind);
 
 -- What keeps an artifact's body from collection: a running task, an active book, a publication, a kept trial, a
 -- backup, a workspace that keeps it (an array it cites), a person's pin. A body no row holds is collected 7 days
--- after it was produced (data_layer.governance). A crash may over-retain, never under-retain.
+-- after it was produced, or after its last reference ended (data_layer.governance). A crash may over-retain, never under-retain.
 CREATE TABLE live_ref (
   artifact_id TEXT NOT NULL REFERENCES artifact(artifact_id),
   root_kind TEXT NOT NULL CHECK (root_kind IN ('task', 'book', 'publication', 'trial', 'backup', 'workspace', 'pin')),

@@ -1,0 +1,103 @@
+{
+ "id": "total-return",
+ "version": 1,
+ "name": {
+  "en": "Total return",
+  "zh": "总收益率"
+ },
+ "question": {
+  "en": "What did a dollar put in come to?",
+  "zh": "投入一元，现在值多少？"
+ },
+ "asks": {
+  "en": [
+   "return",
+   "performance",
+   "dividends reinvested"
+  ],
+  "zh": [
+   "收益率",
+   "涨幅",
+   "含分红收益",
+   "复权"
+  ]
+ },
+ "gives": {
+  "en": "What a dollar put in came to, less the dollar.",
+  "zh": "期初投入一元，期末的增值比例。"
+ },
+ "how": {
+  "en": "The last value over the first, less one. Each dividend is put back in on the day it was paid, and splits are taken out. Beside it the same by the price alone.",
+  "zh": "期末价值除以期初价值再减一；分红于除息日再投资，并剔除拆股影响。另列仅按价格计算的结果。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "Plain arithmetic; no paper is claimed.",
+  "zh": "基础算术，不引用论文。"
+ },
+ "why": {
+  "en": "It is what a holder really had.",
+  "zh": "反映持有人的实际所得。"
+ },
+ "aside": {
+  "en": "The price alone, which leaves dividends out.",
+  "zh": "仅看价格，会遗漏分红。"
+ },
+ "assumes": {
+  "en": "Dividends could be put back in at that day's price, at no cost and no tax.",
+  "zh": "分红可按当日价格再投资，不计税费。"
+ },
+ "fails": {
+  "when": {
+   "en": "A strategy's return beside a share's: only one of them has paid its costs.",
+   "zh": "将策略收益与个股收益直接对比：只有前者扣除了交易成本。"
+  },
+  "seen": {
+   "en": "The answer names the costs a strategy bears.",
+   "zh": "回答中会注明策略所承担的成本。"
+  },
+  "then": {
+   "en": "Compare two strategies at the same costs.",
+   "zh": "在相同成本下比较两个策略。"
+  }
+ },
+ "needs": {
+  "en": "Two sessions with a price.",
+  "zh": "两个有价格的交易日。"
+ },
+ "example": {
+  "given": {
+   "en": "A share goes from 100 to 104 and pays a dividend of 1 on the way.",
+   "zh": "某股票从 100 涨到 104，其间派息 1。"
+  },
+  "run": [
+   "price, dividend = [100, 102, 104], [0, 1, 0]",
+   "worth = 1.0",
+   "for before, now, paid in zip(price, price[1:], dividend[1:]):",
+   "    worth *= (now + paid) / before",
+   "print(f\"{worth - 1:.2%}\")",
+   "print(f\"{price[-1] / price[0] - 1:.2%}\")"
+  ],
+  "prints": [
+   "5.02%",
+   "4.00%"
+  ],
+  "means": {
+   "en": "A dollar put in returned 5.02%; the price alone says 4.00%.",
+   "zh": "投入资金的总收益率为 5.02%；仅看价格为 4.00%。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Worked by hand on a made-up path.",
+    "zh": "以构造的价格序列手工核对。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_since",
+  "alphalattice.tools.compare.work:_own"
+ ]
+}

@@ -39,6 +39,7 @@ from alphalattice.control.product_host.composition.roads import ROAD_STEP
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.project_instructions import Work, look_behind
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -230,12 +231,20 @@ def execute(
             result = committee.issued(store, _review_outcome_body(prepared), now, file)
             if dated is not None and route and result.get("status") == "AGENT_BUNDLE_READY":
                 result["agent_type"] = committee.bundle_agent_type(result["agent_role"])
+            goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
+            task = request.task_id or getattr(selector, "update_task_id", None)
+            member = result.get("agent_type") or committee.reader_of(request.agent_role)
+            read: list[Work] = []
             for bundle in result.get("parts", (result,)):
                 if bundle is not result:
                     committee.issued(store, bundle, now, file)
                 reference = bundle.get("bundle_reference")
                 if bundle.get("status") == "AGENT_BUNDLE_READY" and isinstance(reference, str):
                     operations.dispatcher.admit_reader(reference, seconds=_BUNDLE_READER_SECONDS)
+                    of = (None if one is None else str(one) for one in (goal, task))
+                    read.append(Work("bundle", reference, member, *of))
+            if read:
+                look_behind(workspace, *read)
             return _of_its_day(operations, book, result)
         case "AGENT_ANSWER_SUBMIT":
             result = submit_agent_answer(operations, request, caller, _selector)

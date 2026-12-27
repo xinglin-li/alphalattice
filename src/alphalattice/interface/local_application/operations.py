@@ -17,11 +17,12 @@ import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, get_args
+from typing import Annotated, Any, Final, get_args, get_origin
 
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from pydantic_core import core_schema
 
+from alphalattice.foundation.data_layer.register_asked import TAKE_FILTERS, TAKE_SELECTORS
 from alphalattice.interface.local_application.activity import READ_OPERATIONS, WORKSPACE_SETTINGS
 from alphalattice.interface.local_application.goals import (
     GoalDeclaration,
@@ -30,6 +31,7 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     EMBEDDED_OPERATION,
+    HistoryType,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     FIRST_USE_STEPS,
@@ -37,6 +39,9 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperation,
     PortfolioResearchOperationRequest,
     full_request_document,
+)
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    STRATEGY_JUDGE_ENTRY_FIELDS,
 )
 from alphalattice.interface.local_application.tool_table import COMMANDS as TOOL_COMMANDS
 from alphalattice.kernel.identity import BLAKE3_PATTERN
@@ -63,6 +68,8 @@ class Command:
     """The operation that owns this command when the two are alternate selector branches."""
     internal_consumers: tuple[str, ...] = ()
     """The composed clients of an operation without a standalone command."""
+    record_select: bool = False
+    """Whether this command's positional SELECT belongs in local call history."""
 
     @property
     def internal(self) -> bool:
@@ -730,8 +737,10 @@ GRAMMAR: Final[dict[str, Command]] = {
     "GOAL_TAKE": Command(
         "goal",
         "take",
-        "Binds this agent session to an open goal, so its requests are recorded under it.",
-        "goal_id",
+        "Goes on with a research begun in another app or an earlier conversation: with no id, "
+        "lists the works that can be gone on with; with an id, or its last eight characters, binds "
+        "this agent session to it and says what is done, what failed and what is left.",
+        "record_id",
     ),
     "MODEL_ACTIVATE": Command(
         "model",
@@ -912,6 +921,16 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a "
         "statement it refuses is told what to change.",
         "experience_statement",
+        record_select=True,
+    ),
+    "DATA_FETCH": Command(
+        "data",
+        "fetch",
+        "Brings the daily prices, splits and dividends of up to 20 companies no index list here "
+        "holds, by symbol or name, from Yahoo under the workspace's network setting, and each "
+        "company's filings and dated figures from the SEC once the person has agreed to filings; "
+        "what is held already is not asked for again.",
+        "companies",
     ),
     "DATA_TAKE": Command(
         "data",
@@ -920,6 +939,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and "
         "days given.",
         "experience_statement",
+        record_select=True,
     ),
     "EXPERIENCE_RECORD": Command(
         "experience",
@@ -1093,7 +1113,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STORAGE_CONFIRM": Command(
         "storage",
         "confirm",
-        "Applies a storage clean-up plan: deletes the Panel chunks or missing workspace it names.",
+        "Applies a storage plan: deletes the Panel chunks, missing workspace or source's rows it "
+        "names.",
     ),
     "STORAGE_EVIDENCE_REBUILD": Command(
         "storage",
@@ -1108,7 +1129,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STORAGE_PLAN": Command(
         "storage",
         "plan",
-        "Plans a storage clean-up of Panel chunks, and one of each missing workspace, to confirm.",
+        "Plans a storage clean-up of Panel chunks, one of each missing workspace, or a source's "
+        "rows, to confirm.",
     ),
     "STORAGE_CAP_SHOW": Command(
         "storage", "cap", "Shows the operator storage cap, its automatic estimate and free disk."
@@ -1359,6 +1381,7 @@ FLAGS: Final[dict[str, str]] = {
     "experience_limit": "limit",
     "experience_query": "query",
     "experience_statement": "statement",
+    "companies": "companies",
     "lesson_id": "lesson",
     "lesson_about": "about",
     "lesson_found": "found",
@@ -1418,6 +1441,7 @@ FLAGS: Final[dict[str, str]] = {
     "score_plan_hash": "plan",
     "score_snapshot_hash": "snapshot",
     "session_limit": "session-limit",
+    "source_name": "source",
     "storage_plan_hash": "plan",
     "strategy_package_id": "package",
     "task_id": "task",
@@ -1562,6 +1586,36 @@ def _field_paths(
             yield from _field_paths(items, definitions, f"{path}[]", seen)
 
 
+def _recorded_annotation(annotation: object) -> list[dict[str, Any]]:
+    """Read the field author's local history type, including a list's declared item type."""
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is Annotated:
+        local = [{"kind": kind.value} for kind in arguments[1:] if isinstance(kind, HistoryType)]
+        return local or _recorded_annotation(arguments[0])
+    if origin in (list, tuple):
+        items = [kind for argument in arguments for kind in _recorded_annotation(argument)]
+        return [{"kind": "list", "items": items}] if items else []
+    return [kind for argument in arguments for kind in _recorded_annotation(argument)]
+
+
+def _recorded_field(spec: dict[str, Any], definitions: dict[str, Any]) -> list[dict[str, Any]]:
+    """Project the schema types that may reach local call history; plain strings stay out."""
+    kept: list[dict[str, Any]] = []
+    for option in _schema_options(spec, definitions):
+        if choices := option.get("enum") or ([option["const"]] if "const" in option else []):
+            kept.append({"kind": "choice", "values": choices})
+        elif option.get("format") == "date" or option.get("pattern") == r"^\d{4}-\d{2}-\d{2}$":
+            kept.append({"kind": "day"})
+        elif option.get("type") in ("number", "integer", "boolean"):
+            kept.append({"kind": option["type"]})
+        elif isinstance(items := option.get("items"), dict):
+            if types := _recorded_field(items, definitions):
+                kept.append({"kind": "list", "items": types})
+        elif _reference({k: v for k, v in option.items() if k != "anyOf"}):
+            kept.append({"kind": "id"})
+    return kept
+
+
 def _first_sentence(text: str) -> str:
     """A field's meaning, its description's first sentence on one line."""
     line = " ".join(text.split())
@@ -1612,7 +1666,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
         (
             ("workspace", "The workspace: its inputs, recent studies and Tasks, what flows need."),
             ("session", "An agent session's binding to its workspace: bind, unbind, usage."),
-            ("workbench", "Get a fresh single-use link from the serving Host."),
+            ("workbench", "The page the person has open: what it shows, a record opened, a link."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("data", "The market here, asked in one SELECT: what may be read, and the question."),
@@ -1696,6 +1750,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     (
         "The workspace's care",
         (
+            ("source", "Forget what a data source of your own brought."),
             ("storage", "Storage clean-up, pins and rebuilds."),
             ("backup", "Backups of what the workspace cannot rebuild, and restores."),
             ("network", "Whether the workspace may reach the network."),
@@ -1746,6 +1801,7 @@ TOOL_OPERATIONS: Final[frozenset[str]] = frozenset(
         "CANCEL",
         "RUN",
         "GOAL_SHOW",
+        "GOAL_TAKE",
         "REFLECTION_READ",
         "GOAL_SUBMIT",
         "DATA_ISSUES",
@@ -1804,6 +1860,29 @@ ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
 as its `oneOf` (the review's F4). The gate holds each group to the request's own fields."""
 
 
+def _conditional_arguments() -> dict[str, dict[str, list[str]]]:
+    """Project the field groups shared with the request owners' conditional checks."""
+    take = {
+        "statement": "experience_statement",
+        "names": "table_names",
+        "listed": "table_list",
+        "fields": "table_fields",
+        "first_day": "first_day",
+        "last_day": "last_day",
+    }
+    names = {
+        field: f"<{flag_name(dest)}>" if field == "statement" else f"--{flag_name(dest)}"
+        for field, dest in take.items()
+    }
+    return {
+        "strategy judge": {"entry": [f"--{flag_name(one)}" for one in STRATEGY_JUDGE_ENTRY_FIELDS]},
+        "data take": {
+            "input": [names[one] for one in TAKE_SELECTORS],
+            "filters": [names[one] for one in TAKE_FILTERS],
+        },
+    }
+
+
 def table() -> dict[str, Any]:
     """Describe the CLI command and request-field contract.
 
@@ -1812,6 +1891,7 @@ def table() -> dict[str, Any]:
         request field's JSON types from the request document schema.
     """
     document = full_request_document().model_json_schema()
+    annotations = full_request_document().model_fields
     properties = document["properties"]
     definitions = document.get("$defs", {})
     contracts = {operation: fields(operation) for operation in OPERATIONS}
@@ -1861,6 +1941,19 @@ def table() -> dict[str, Any]:
         # Each field the contract types as a hash or an id: the only ones where the client reads
         # a beginning the compact view shows back as the whole value.
         "references": sorted(references),
+        "recorded_inputs": {
+            name: kinds
+            for name, spec in sorted(properties.items())
+            if (
+                kinds := _recorded_annotation(annotations[name].rebuild_annotation())
+                or _recorded_field(spec, definitions)
+            )
+        },
+        "recorded_selects": {
+            op: command.positional
+            for op, command in sorted(GRAMMAR.items())
+            if command.record_select
+        },
         "request_paths": sorted(paths - properties.keys()),
         "request_roots": sorted(request_roots),
         "workspace_settings": sorted(WORKSPACE_SETTINGS),
@@ -1880,6 +1973,7 @@ def table() -> dict[str, Any]:
         # The top-level help's common path and its objects in the research's order.
         "help_groups": [[group, [list(pair) for pair in nouns]] for group, nouns in HELP_GROUPS],
         "common_path": list(COMMON_PATH),
+        "conditional_arguments": _conditional_arguments(),
     }
 
 

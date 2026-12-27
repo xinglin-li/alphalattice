@@ -35,7 +35,10 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     FeatureActivation,
     FeatureExtensionRegistry,
 )
-from alphalattice.control.product_host.research_authoring.feature_research import CATEGORY
+from alphalattice.control.product_host.research_authoring.feature_research import (
+    CATEGORY,
+    ResearchFeatureDefinitions,
+)
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     desktop_core_feature_bundle,
@@ -69,6 +72,7 @@ from alphalattice.foundation.feature_engine.producers.preprocessing.catalog impo
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel.identity import blake3_from_filename
+from alphalattice.kernel.telemetry import resolved_input
 
 _LISTING_PAGE = 50
 """Formula factors one page of `FEATURE_EXTENSIONS` lists: the Local Web's table page."""
@@ -182,7 +186,48 @@ class FeatureExtensions:
             ValueError: `feature_extension.extensions_page_out_of_range:<n> of <m>` for a page
                 past the last.
         """
-        definitions = self.trials.feature_builds.definitions()
+
+        def passes(spec: FactorSpec, recipe: str | None, plan: ResearchFeaturePlan) -> bool:
+            contract = self._contract(spec, recipe, plan.request.input_binding_hash)
+            return bool(contract["status"] == "PASSED")
+
+        rows, refused_plans = self._planned(passes)
+        damaged_trials = self.trials.listing()["damaged"]
+        page_count = max(1, math.ceil(len(rows) / _LISTING_PAGE))
+        number = 1 if page is None else page
+        if not 1 <= number <= page_count:
+            raise ValueError(
+                f"feature_extension.extensions_page_out_of_range:{number} of {page_count}"
+            )
+        return {
+            "status": "FEATURE_EXTENSIONS",
+            "factors": rows[(number - 1) * _LISTING_PAGE : number * _LISTING_PAGE],
+            **({"refused_plans": refused_plans} if refused_plans else {}),
+            "page": number,
+            "page_count": page_count,
+            "total": len(rows),
+            "damaged": damaged_trials,
+            "next_requests": {}
+            if number == page_count
+            else {"next": {"operation": "FEATURE_EXTENSIONS", "extensions_page": number + 1}},
+        }
+
+    def standing(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Each formula factor of the workspace once, by the plan tried last, with whether it is
+        active and the request that turns it over; and the plans that cannot be read. No contract
+        is run: an activation is offered where a trial completed, and `activate` itself checks the
+        formula."""
+        rows, refused_plans = self._planned(lambda *_: True)
+        latest = {row["factor_id"]: row for row in reversed(rows)}
+        return [row for row in rows if latest[row["factor_id"]] is row], refused_plans
+
+    def _planned(
+        self, passes: Callable[[FactorSpec, str | None, ResearchFeaturePlan], bool]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """A row for each plan and formula factor its edits declare, the latest tried first, and a
+        refusal for each plan that cannot be read. `passes` says whether a formula that was tried
+        and is admitted meets its contract; it is asked only where that decides an offer."""
+        definitions = ResearchFeatureDefinitions(self.workspace)  # and no build owner's modules
         plans: list[ResearchFeaturePlan] = []
         refused_plans: list[dict[str, Any]] = []
         for filename in definitions.store.files.names(CATEGORY):
@@ -261,11 +306,11 @@ class FeatureExtensions:
                 recipe = plan.preprocessing_recipes.get(factor_id)
                 state = "ACTIVE" if factor_id in active else "NOT_ACTIVE"
                 admitted = self._admission(spec, recipe)
-                # The contract runs only where it decides an offer.
                 passed = (
-                    self._contract(spec, recipe, plan.request.input_binding_hash)["status"]
-                    if state == "NOT_ACTIVE" and completed and admitted["admitted"]
-                    else None
+                    state == "NOT_ACTIVE"
+                    and bool(completed)
+                    and admitted["admitted"]
+                    and passes(spec, recipe, plan)
                 )
                 latest = trials[-1] if trials else None
                 rows.append(
@@ -295,7 +340,7 @@ class FeatureExtensions:
                                 state,
                                 factor_id,
                                 plan.plan_hash,
-                                offered=passed == "PASSED" and factor_id not in shipped,
+                                offered=passed and factor_id not in shipped,
                             ),
                         },
                     }
@@ -307,25 +352,7 @@ class FeatureExtensions:
             reverse=True,
         )
         rows.sort(key=lambda row: row["trial"] is None)
-        damaged_trials = self.trials.listing()["damaged"]
-        page_count = max(1, math.ceil(len(rows) / _LISTING_PAGE))
-        number = 1 if page is None else page
-        if not 1 <= number <= page_count:
-            raise ValueError(
-                f"feature_extension.extensions_page_out_of_range:{number} of {page_count}"
-            )
-        return {
-            "status": "FEATURE_EXTENSIONS",
-            "factors": rows[(number - 1) * _LISTING_PAGE : number * _LISTING_PAGE],
-            **({"refused_plans": refused_plans} if refused_plans else {}),
-            "page": number,
-            "page_count": page_count,
-            "total": len(rows),
-            "damaged": damaged_trials,
-            "next_requests": {}
-            if number == page_count
-            else {"next": {"operation": "FEATURE_EXTENSIONS", "extensions_page": number + 1}},
-        }
+        return rows, refused_plans
 
     def _admission(self, spec: FactorSpec, recipe: str | None) -> dict[str, Any]:
         """Whether the active Panel admits the factor: by its recipe, and a research leaf never."""
@@ -364,6 +391,7 @@ class FeatureExtensions:
         )
         if spec is None:
             raise ValueError(f"feature_extension.factor_absent:{factor_id}")
+        resolved_input("feature_factor_id", factor_id, factor_id)
         if spec.formula_ref not in FORMULA_IDS:
             raise ValueError(f"feature_extension.not_a_formula_factor:{factor_id}")
         recipe = plan.preprocessing_recipes.get(factor_id)
@@ -695,6 +723,7 @@ class FeatureExtensions:
         kept = tuple(value for value in registry.active if value.factor_id != factor_id)
         if len(kept) == len(registry.active):
             raise ValueError(f"feature_extension.not_active:{factor_id}")
+        resolved_input("feature_factor_id", factor_id, factor_id)
         registry.model_copy(update={"active": kept}).write(self.workspace)
         if self.rebind is not None:
             self.rebind()

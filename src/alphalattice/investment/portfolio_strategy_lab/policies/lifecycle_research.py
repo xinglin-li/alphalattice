@@ -360,6 +360,45 @@ def lifecycle_authority(
     )
 
 
+def study_lanes(output_root: Path) -> tuple[frozenset[str], bool]:
+    """The lanes a prepared study's authorities cite, and whether each authority could be read.
+
+    Args:
+        output_root: The study's own folder of prepared inputs, in the workspace.
+
+    Returns:
+        The digests of the lanes, and False when an authority there could not be read. One reached
+        through a link is no authority of this folder.
+
+    Raises:
+        OSError: The folder cannot be listed.
+    """
+    cited: set[str] = set()
+    whole = True
+    folder = output_root.resolve() / "portfolio-strategy-lab" / CATEGORY
+    for path in sorted(folder.iterdir()) if folder.is_dir() else ():
+        if path.suffix != ".json" or path.resolve() != path:
+            continue
+        try:
+            _, authority = lifecycle_authority(path)
+        except (OSError, ValueError):
+            whole = False
+            continue
+        cited.update(component.scores_hash for component in authority.components)
+        cited.update(
+            (
+                authority.decision_hash,
+                authority.execution_hash,
+                authority.returns_hash,
+                authority.adv_hash,
+                authority.marks_hash,
+                authority.curve_hash,
+                authority.latest_calibration_hash,
+            )
+        )
+    return frozenset(cited), whole
+
+
 def study_book(
     strategy_id: str, components: tuple[LifecycleScoreEvidence, ...]
 ) -> FrozenHistoricalBookRecipe | None:
