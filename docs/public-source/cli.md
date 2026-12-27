@@ -86,6 +86,22 @@ It needs no Host and no workspace, starts nothing, changes nothing and sends not
 machine. It searches by words and by meaning; until the retrieval model is installed it searches
 by words alone, and `searched_by` says which.
 
+## The example workspace
+
+`alphalattice demo` opens a finished example workspace in the browser. It needs no
+workspace, Host, network or agent, and it writes no folder. It prints its link, and
+ends after 30 minutes without a read, or when you press Ctrl+C. `--no-browser` prints
+the link alone; `--port` fixes the port.
+
+The companies in it are real, its figures were computed from public data on the days it
+shows, and none of it is investment advice. A company, the S&P 500 and the list a strategy
+picks from stand at each month's end, since the daily prices behind them are not ours to
+pass on. The strategy's own line is daily. A list that was cut says how much of it is there.
+
+`alphalattice demo show` prints the example's research whole: what was asked, each version
+tried and why it was left, the conclusion and the lesson. An agent reads it as a model
+before a workspace's first research. It is never evidence.
+
 ## Background Host residency
 
 Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.

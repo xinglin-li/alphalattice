@@ -64,7 +64,6 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     seal_payload_digest,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
@@ -1975,8 +1974,7 @@ def settle_automatic_backup(
             tries -= 1
             continue
         moved = len(stored) > before
-        with suppress(WaitTimeout):  # who waited takes the free gate before this asks for it again
-            wait_until(lambda _: not gate.has_waiters(), timeout=1.0, what="the one who waited")
+        gate.let_in(1.0)  # who waited takes the free gate before this asks for it again
     return failure
 
 

@@ -804,6 +804,11 @@
   "detail": "A five-minute trial keeps the person's sentence as they gave it, so its goal is not revised, and no goal becomes one. Submit or abandon it; the next trial opens from their next sentence.",
   "next_action": "SUBMIT_OR_ABANDON_THE_TRIAL"
  },
+ "example.unreadable": {
+  "message_id": "example.unreadable.detail",
+  "detail": "This build carries no example that opens. Install a release of AlphaLattice, which has one.",
+  "next_action": "INSTALL_A_RELEASE"
+ },
  "tryout.not_first_use": {
   "message_id": "tryout.not_first_use.detail",
   "detail": "This workspace holds a five-minute trial. Use a research workspace for first use.",

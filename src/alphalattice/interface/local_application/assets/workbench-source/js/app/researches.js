@@ -50,14 +50,14 @@ const Researches = (() => {
   const directions = () => ask('/api/tools/directions'); // what the person said of how research should go
   /* The last move of a work under way that has been still for so long: the Host may call it finished by now, with nothing in the feed. */
   const stilled = new Map(), still = (id) => {
-    const {state, moved_at: at} = kept.get(pathOf('record', {id}))?.value || {};
+    const {state, moved_at: at} = kept.get(pathOf('/api/workbench/record', {id}))?.value || {};
     if (state === 'running' && Date.now() - Date.parse(at) > QUIET) stilled.set(id, at);
     return stilled.get(id) || '';
   };
-  const pathOf = (path, more) => `/api/workbench/${path}?` + new URLSearchParams(more), work = (path, id, more) => ask(pathOf(path, more), `${moment()} ${heard(id)} ${still(id)}`);
-  const entry = (id) => work('record', id, {id});
-  const steps = (goal) => work('process', goal, {goal_id: goal}); // how it was done
-  const step = (goal, key) => work('process', goal, {goal_id: goal, step: key}); // one step, its texts whole
+  const pathOf = (path, more) => path + '?' + new URLSearchParams(more), work = (path, id, more) => ask(pathOf(path, more), `${moment()} ${heard(id)} ${still(id)}`);
+  const entry = (id) => work('/api/workbench/record', id, {id});
+  const steps = (goal) => work('/api/workbench/process', goal, {goal_id: goal}); // how it was done
+  const step = (goal, key) => work('/api/workbench/process', goal, {goal_id: goal, step: key}); // one step, its texts whole
   /* How many steps each of these goals took and how many were lost, by its id: a few goals at a time from the first. */
   function walked(works) {
     const goals = works.filter((x) => x.source === 'goal').map((x) => x.id), came = {};

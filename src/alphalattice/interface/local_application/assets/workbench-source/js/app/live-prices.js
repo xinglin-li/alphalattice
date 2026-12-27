@@ -19,13 +19,14 @@ const LivePrices = (() => {
       .finally(() => { if (S.reading === reading && ['data', 'issues'].includes(app.page)) patchMain(); });
   }
 
+  const listed = (v) => v.listed ?? v.companies.length; // the example has the number alone, and by name those not used
   const years = (sessions) => sessions / 252, out = (v) => v.companies.filter((x) => x.why);
   /* How far the prices go and how much of the list they cover, the price issues that wait, and the filings held. */
   function figures(v, {waits, settled}) {
     const filed = v.kinds.find((x) => x.kind === 'filings').through;
     const cells = [
       {name: say('stands'), value: v.through.slice(5), tip: v.through, note: say('closed', {day: v.closed.slice(5)})},
-      {name: say('used'), value: count(v.used), note: say('listed', {n: count(v.companies.length)})},
+      {name: say('used'), value: count(v.used), note: say('listed', {n: count(listed(v))})},
       {name: say('history'), value: many(Math.round(years(v.sessions)), 'years'), note: say('since', {day: v.since})},
       {name: say('issues'), value: waits === null ? undefined : count(waits), note: settled ? say('issues_settled', {n: count(settled)}) : ''},
       {name: say('kind_filings'), value: count(v.filings), note: filed ? aged(filed, say('filings_to', {day: ago(filed)})) : say('filings_none')},
@@ -34,7 +35,7 @@ const LivePrices = (() => {
   }
   /* A row for each kind of data: the part of the list it covers, and how old the last of it is. The index is one line of its own. */
   function kinds(v) {
-    const list = count(v.companies.length), columns = [
+    const list = count(listed(v)), columns = [
       {key: 'kind', word: say('kind'), say: (x) => say('kind_' + x.kind)},
       {key: 'covers', word: say('covers'), width: 'figures', say: (x) => x.covered === null ? say('kind_index_said') : html`${count(x.covered)} <small>/ ${list}</small>`},
       {key: 'through', word: say('through'), width: 'date', say: (x) => aged(x.through)},

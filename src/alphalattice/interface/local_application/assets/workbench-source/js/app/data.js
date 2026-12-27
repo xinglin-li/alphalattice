@@ -47,6 +47,20 @@ const Data = (() => {
     : ticket.generation === navigationGeneration && ticket.page === app.page && ticket.object === readingObject();
   const portfolioReading = () => opening?.inPlace && opening.ticket === generation && navigationCurrent(opening.navigation)
     && DATA_PAGES.has(app.page) && app.book === opening.task ? opening : null;
+  /* The example workspace (`alphalattice demo`) has no Host behind it: each read it holds stands in a file beside the page, named
+   * by the reader's language, the path and its fields in order (`example_pack.read_key`), and nothing is written. */
+  const EXAMPLE = typeof window !== 'undefined' && window.ALPHA_EXAMPLE || null, MOVING = new Set(['after', 'language', 'tz', 'wait', 'watch']);
+  const unheld = (code, words) => Object.assign(Error(code + ': ' + words), {body: {refused: code}});
+  function addressOf(path) {
+    if (!EXAMPLE) return path;
+    const [at, asked = ''] = path.split('?'), fields = [...new URLSearchParams(asked)].filter(([key]) => !MOVING.has(key)).map((one) => one.join('=')).sort();
+    const held = EXAMPLE.reads[`${viewerLanguage()} ${at}${fields.length ? '?' : ''}${fields.join('&')}`];
+    if (!held) throw unheld('example.not_recorded', t('workbench.example.not_recorded'));
+    return held;
+  }
+  /* Whether a read with this field may be asked: any of a Host, and in the example one that it holds. */
+  const HELD = new Set(EXAMPLE ? Object.keys(EXAMPLE.reads).flatMap((key) => (key.split('?')[1] || '').split('&').map((one) => key.split(' ')[0] + ' ' + one)) : []);
+  const holds = (field, value) => !EXAMPLE || HELD.has(`${viewerLanguage()} ${field}=${value}`);
   // Share only an unfinished wire read, not its accepted value or a mutation. Each caller
   // still checks its own generation and refusal policy before accepting the owner's answer.
   // A cancelled subscriber leaves immediately; the wire stops only after its last reader.
@@ -60,7 +74,7 @@ const Data = (() => {
       wire = {controller, readers: 0, settled: false, pending: null};
       reads.set(key, wire);
       wire.pending = (async () => {
-        const response = await fetch(path, {credentials: 'same-origin', headers: {Accept: acceptedMedia, 'X-Alphalattice-Language': language}, ...(controller ? {signal: controller.signal} : {})});
+        const response = await fetch(addressOf(path), {credentials: 'same-origin', headers: {Accept: acceptedMedia, 'X-Alphalattice-Language': language}, ...(controller ? {signal: controller.signal} : {})});
         return {ok: response.ok, status: response.status, headers: response.headers, text: await response.text()};
       })().finally(() => {
         wire.settled = true;
@@ -267,6 +281,7 @@ const Data = (() => {
   /* Every request of the page: behind its Host, and said to nobody else. `press`: a read that a person's press begins,
    * refused at once where the Host is gone; a click never takes effect later. */
   async function request(path, payload, allowUnavailable = false, representation = 'json', signal = undefined, press = false) {
+    if (payload !== undefined && EXAMPLE) throw unheld('example.read_only', t('workbench.example.read_only'));
     const command = payload !== undefined;
     for (let again = 0; ; again++) {
       if (host.lost && (command || press)) throw ended();
@@ -294,6 +309,7 @@ const Data = (() => {
       text = payload === undefined ? response.text : await response.text();
     } catch (e) {
       if (e.name === 'AbortError' || signal?.aborted) throw cancelled();
+      if (e.body) throw e; // the example says itself what it does not hold
       // No answer at all (the service stopped or is restarting, or the path to it is gone). That is not an owner's
       // refusal and is named apart from one, with the browser's own words kept: nothing was read, but a command may
       // have been taken before its answer was lost, and no browser says which.
@@ -1025,7 +1041,7 @@ const Data = (() => {
   const today = () => { observeToday(); return home; };
   const todayAgain = () => { homeVersion++; refresh(); };
   return {
-    read: pageRead, readShared: read, visitPage, leavePage, post, route, offers, posts, navigationIntent, navigationCurrent, beginNavigation, uniqueRows, readDocument:pageDocument, postDocument:(path,payload)=>request(path,payload),
+    example: EXAMPLE, addressOf, holds, read: pageRead, readShared: read, visitPage, leavePage, post, route, offers, posts, navigationIntent, navigationCurrent, beginNavigation, uniqueRows, readDocument:pageDocument, postDocument:(path,payload)=>request(path,payload),
     currentGoal, today, todayAsked, todayAgain, reviewOf, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
     riskLinks: (task) => (task && riskLinks.task === task ? riskLinks.links : null), riskLinkRefusals: (task) => (task && riskLinks.task === task ? riskLinks.refusals || [] : []), get riskLinksError() { return riskLinks.error; },
     discoverRiskLinks: async (task) => { if (await discoverRiskLinks(task)) refresh(); },

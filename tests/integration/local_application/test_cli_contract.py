@@ -2307,7 +2307,7 @@ def test_the_global_options_are_read_anywhere_on_the_line(
 ) -> None:
     """The global options are read anywhere on the line."""
 
-    from alphalattice.interface.local_application import cli
+    from alphalattice.interface.local_application import cli, cli_contract, example_host
 
     seen = fake_host.workspaces
     fake_host.answer = lambda document: {"status": "OK", "task_id": document["task_id"]}
@@ -2328,6 +2328,23 @@ def test_the_global_options_are_read_anywhere_on_the_line(
     refused = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert refused["failure_code"] == "local_client.workspace_unbound", refused
     assert "--workspace" in refused["detail"] and seen == [tmp_path]
+    # A command that runs without an action reads them too, and its mistyped option is named.
+    opened: list[str] = []
+
+    def open_example(*_: Any, **__: Any) -> int:
+        opened.append(cli_contract.ANSWER_LANGUAGE.get())
+        return 0
+
+    monkeypatch.setattr(example_host, "open_example", open_example)
+    assert cli.main(["demo", "--no-browser", "--lang", "zh"], serve=lambda _: 99) == 0
+    for line, named in (
+        (["demo", "--no-bowser"], "alphalattice demo --help"),
+        (["lookup", "what fell most", "--viwe", "full"], "alphalattice lookup --help"),
+    ):
+        with pytest.raises(SystemExit) as ended:
+            cli.main(line, serve=lambda _: 99)
+        assert ended.value.code == cli_contract.EXIT_CODES["INVALID_INPUT"] and opened == ["zh"]
+        assert named in capsys.readouterr().out
 
 
 def test_a_compact_answer_holds_its_next_requests_to_the_read(

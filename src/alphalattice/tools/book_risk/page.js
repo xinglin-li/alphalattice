@@ -78,7 +78,7 @@ const BookRisk = (() => {
     const small = (one) => ({key: one.from, name: nameOf(one), note: under(one), on: one === worst, days: one.path.sessions,
       lines: [{kind: 'index', name: say('falls_index'), values: one.path.index}, {kind: 'ours', name: say('falls_book'), values: one.path.book}]});
     return Board.card('falls', {name: say('falls'), value: loss(worst.book), note: say('falls_note', {span: nameOf(worst)})},
-      Chart.several('book-risk-falls', {label: say('falls'), all: all.map(small), tell: loss, beside: html`<p>${say('falls_said')}</p>`}));
+      Chart.several('book-risk-falls', {label: say('falls'), all: all.map(small), tell: loss, monthly: x.grain === 'month', beside: html`<p>${say('falls_said')}</p>`}));
   }
   /* A day a dot, under it the loss the model gave one day in twenty to pass; a day that passed it is orange. */
   function record(x) {

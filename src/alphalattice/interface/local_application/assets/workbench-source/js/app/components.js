@@ -234,7 +234,7 @@ function pickerItems(rows, {action, multiple, chosen, selected}) {
   });
 }
 const pickerMore = (n) => n > 0 ? html`<p class="menu-more">${t('{n} more', {n: count(n)})}</p>` : ''; // the search field above says how to narrow
-function picker(id, choices, {placeholder = '', disabled = false, action = 'picker-choose', selected = '', kind = 'long', labelId = '', label = '', searchThreshold = 8, attrs = '', multiple = false, face = null, context = ''} = {}) {
+function picker(id, choices, {placeholder = '', disabled = false, action = 'picker-choose', selected = '', kind = 'long', labelId = '', label = '', searchThreshold = 8, attrs = '', multiple = false, face = null, context = '', foot = ''} = {}) {
   const rows = choices.map(pickerChoice), chosen = multiple ? new Set(Array.isArray(selected) ? selected : []) : null, current = multiple ? null : rows.find((row) => row.value === selected), popupId = id + 'Popup', listId = id + 'List', searchable = rows.length > searchThreshold;
   // a picker with nothing to choose is held and says so: its face a word, no empty popup to open
   const empty = !multiple && !rows.length, held = disabled || empty;
@@ -249,7 +249,7 @@ function picker(id, choices, {placeholder = '', disabled = false, action = 'pick
     shown = rows.slice(from, from + PICKER_WINDOW); more = rows.length - shown.length;
     PICKER_ROWS.set(popupId, {rows, action, selected});
   } else PICKER_ROWS.delete(popupId);
-  const items = html`${pickerItems(shown, {action, multiple, chosen, selected})}${pickerMore(more)}`;
+  const items = html`${pickerItems(shown, {action, multiple, chosen, selected})}${pickerMore(more)}${foot ? html`<p class="menu-more">${foot}</p>` : ''}`;
   const labelled = labelId ? html` aria-labelledby="${labelId} ${id}"` : html` aria-label="${label}"`;
   const faceCls = kind === 'theme' ? 'ui-field picker-trigger theme-select' : kind === 'text' ? 'ui-field picker-trigger picker-text' : kind === 'chip' ? 'filter-chip-main picker-trigger picker-chip' : kind === 'switch' ? 'icon-btn compact picker-trigger picker-switch' : 'ui-field picker-trigger';
   const faceWords = kind === 'switch' ? icon('chevron') : html`<span class="picker-trigger-label">${title}</span><span class="picker-chevron" aria-hidden="true">${icon('chevron')}</span>`; // a switch is the chevron beside a name the head already says (E1)

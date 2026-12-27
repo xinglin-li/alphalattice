@@ -171,6 +171,10 @@ naming this workspace. Follow the same first-use and goal rules above.
 The [README overview](../../README.md#what-you-can-say-to-it) describes
 both supported uses. To see one before you start, ask for the trial:
 
+- **Example workspace:** run `alphalattice demo`. It opens a finished workspace in
+  your browser: a strategy, its holdings over a few days, the reviews and one
+  research with every version it tried. Nothing is downloaded, no agent runs and
+  nothing can be changed in it.
 - **Five-minute trial:** say `Show me a five-minute trial.` It downloads about
   150 MB the first time: prices of the Nasdaq-100 stocks, SEC filings for the
   eight it reviews and two small models that search them. All of it stays on this

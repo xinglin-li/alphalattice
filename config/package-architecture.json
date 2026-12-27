@@ -902,6 +902,8 @@
     "alphalattice.control.product_host.composition.committee": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.company_name_display": "Loaded by the read that names companies; a Host's start runs none of it.",
     "alphalattice.control.product_host.composition.evidence_review_delivery": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
+    "alphalattice.interface.local_application.example_host": "Serve the example only for the command that opens it.",
+    "alphalattice.interface.local_application.example_pack": "Load the example's pack only for the command that opens the example.",
     "alphalattice.control.product_host.composition.index_change_rule": "Loaded with the first data update; a Host's start runs none of it.",
     "alphalattice.control.product_host.composition.first_use_evidence": "Admit the first use's Evidence install at its book run, or read the install it admitted, only under a first use.",
     "alphalattice.control.product_host.composition.first_use_journey": "Load the first-use policy when the validated Goal kind selects it.",

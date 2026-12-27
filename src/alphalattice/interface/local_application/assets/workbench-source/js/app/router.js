@@ -244,6 +244,7 @@ function setLocale(lang) {
     const changed = I18N.locale !== normalized;
     I18N.set(normalized);
     savePreference('lang', normalized);
+    if (changed && Data.example) { history.replaceState(null, '', location.pathname); location.reload(); return; } // each language of the example is a workspace of its own, asked in it
     if (changed && DATA_PAGES.has(app.page)) void Data.reload(); // a book's company names are read in the viewer's language
     replaceHash({lang: normalized, page: hashParams().get('page') || app.page});
     render();

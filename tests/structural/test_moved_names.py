@@ -86,6 +86,15 @@ CASES = {
         "monkeypatch.setattr('sklearn.linear_model.Lasso', 1)\n",
         "regularized_linear.Lasso moved",
     ),
+    # a type once imported, now declared where it was bound: its importers still find it
+    "declared type": (
+        f"src/{HOST.replace('.', '/')}/statistics.py",
+        "from numpy import floating as Values\ntype Row = tuple[int, ...]\n",
+        "type Values = tuple[float, ...]\n",
+        f"from {HOST}.statistics import Row\n",
+        f"from {HOST}.statistics import Values\n",
+        f"it is now {HOST}.statistics.Values",
+    ),
     # a module moved under identity bindings: its import is refused, its stable name is kept
     "stable name": (
         "src/alphalattice/capabilities/quant/cross_section.py",

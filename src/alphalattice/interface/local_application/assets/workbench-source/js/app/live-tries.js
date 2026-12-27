@@ -58,7 +58,7 @@ const LiveTries = (() => {
   }
   const aheadBy = (v) => Board.led(share(v.ahead), t('workbench.page.strategies_excess')); // over the whole of its days, by the Host's own sum
   const lineOver = (v) => v.days.map((date, i) => ({date, ours: v.came_to.strategy[i], index: v.came_to.list[i]}));
-  const lined = (x, v, draws = 'net', under = '') => Chart.lines(`try:${x.trial}:${draws}${under}`, {line: lineOver(v), names: [nameOf(x), say('its_list')], draws, under, label: nameOf(x)});
+  const lined = (x, v, draws = 'net', under = '') => Chart.lines(`try:${x.trial}:${draws}${under}`, {line: lineOver(v), names: [nameOf(x), say('its_list')], draws, under, label: nameOf(x), monthly: v.grain === 'month'});
   /* What the lines between the dots are: the blue ones where a best has one, and the others. */
   function roadSaid(one) {
     const road = roadOf(one), on = DataTable.ticked('tries').size < 2 && road.size > 1, joined = placedOf(one).filter((x) => placedOf(one).some((from) => from.trial === x.changed_from));

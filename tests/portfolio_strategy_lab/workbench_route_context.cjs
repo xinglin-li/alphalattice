@@ -28,7 +28,7 @@ const failures = [], counts = {routes:0, rendered_routes:0, registered_pages:0, 
 const H = 'a'.repeat(64), ID = '11111111-2222-3333-4444-555555555555';
 const clone = value => JSON.parse(JSON.stringify(value));
 
-function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[],rawHistory=[],realData=false,inspectorDom=false} = {}) {
+function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[],rawHistory=[],realData=false,inspectorDom=false,example=null} = {}) {
   const storage = new Map(), records = {pushes:[], replaces:[], reloads:0, missingData:new Set(), requests:[], readVisits:[]};
   const main = {dataset:{},innerHTML:'', childElementCount:1, querySelector(){return null;}, querySelectorAll(){return [];}, insertAdjacentHTML(_where, value){this.innerHTML += value;}};
   const live = {textContent:''}, dialog = {dataset:{},open:false, close(){this.open=false;}, showModal(){this.open=true;}};
@@ -64,7 +64,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   const localStorage = {getItem:key=>storage.get(key)||null, setItem:(key,value)=>storage.set(key,value)};
   const c = {console:{...console,error(){}}, URL,URLSearchParams,TextEncoder,Intl,Date,Math,Set,Map,Promise,Data,document,location,localStorage,sessionStorage:localStorage,
     history:{state:{alpha:1},pushState(state,_title,address){this.state=state;records.pushes.push(address);setAddress(address);},replaceState(state,_title,address){this.state=state;records.replaces.push(address);setAddress(address);}},
-    window:{AlphaStaticMark:require(path.resolve(appDir,'../engines/static-mark.js')),innerWidth:1100,innerHeight:1000,addEventListener(){},removeEventListener(){},confirm:()=>true,matchMedia:()=>({matches:false,addEventListener(){}})},
+    window:{ALPHA_EXAMPLE:example,AlphaStaticMark:require(path.resolve(appDir,'../engines/static-mark.js')),innerWidth:1100,innerHeight:1000,addEventListener(){},removeEventListener(){},confirm:()=>true,matchMedia:()=>({matches:false,addEventListener(){}})},
     navigator:{platform:'Win32'},innerWidth:1100,innerHeight:1000,matchMedia:()=>({matches:false,addEventListener(){}}),
     addEventListener(){},removeEventListener(){},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},queueMicrotask(){},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
     MutationObserver:class{observe(){} disconnect(){}},ResizeObserver:class{observe(){} disconnect(){}},HTMLElement:class{},CSS:{escape:String},

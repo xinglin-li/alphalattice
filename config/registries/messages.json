@@ -1649,6 +1649,13 @@
     "workbench.page.settings_impact_held_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} task cannot resume", "zh-CN": "{n} 项任务无法继续"}},
     "workbench.page.settings_impact_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No impact", "zh-CN": "无影响"}},
     "workbench.page.settings_network_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Network access was disabled at launch and cannot be enabled here.", "zh-CN": "启动时已关闭网络访问，此处无法开启。"}},
+    "workbench.board.monthly": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Month-end values", "zh-CN": "月末值"}},
+    "workbench.board.monthly_of": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name"], "words": {"en": "{name} at month ends", "zh-CN": "{name} 为月末值"}},
+    "workbench.example.name": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Example", "zh-CN": "示例"}},
+    "workbench.example.note": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Real companies; figures computed from public data on that day; not investment advice", "zh-CN": "真实公司，数据由当日公开数据计算，不构成投资建议"}},
+    "workbench.example.days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "all"], "words": {"en": "The example holds {n} of {all} days.", "zh-CN": "示例收录 {n} 天，共 {all} 天。"}},
+    "workbench.example.not_recorded": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not included in the example.", "zh-CN": "示例未收录此项。"}},
+    "workbench.example.read_only": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The example is read-only. To start your own, tell your agent what to research.", "zh-CN": "示例只读。要开始自己的研究，请把研究问题告诉智能体。"}},
     "workbench.board.lost": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "ids"], "words": {"en": "Records unavailable ({n}): {ids}", "zh-CN": "{n} 条记录读取失败：{ids}"}},
     "workbench.board.waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} pending decisions", "zh-CN": "{n} 项待决定"}},
     "workbench.page.data_overview": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prices", "zh-CN": "行情"}},
@@ -2057,6 +2064,7 @@
     "workbench.page.today_was": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Before", "zh-CN": "调仓前"}},
     "workbench.page.today_now": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "After", "zh-CN": "调仓后"}},
     "workbench.page.today_reason": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reason", "zh-CN": "原因"}},
+    "workbench.page.company_grown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Growth from 100", "zh-CN": "以 100 为起点"}},
     "workbench.page.company_price": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price", "zh-CN": "股价"}},
     "workbench.page.company_why": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reason held", "zh-CN": "持有原因"}},
     "workbench.page.company_why_not": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reason not held", "zh-CN": "未持有原因"}},
@@ -2192,6 +2200,7 @@
     "workbench.page.overview_done_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "None completed", "zh-CN": "无已完成工作"}},
     "workbench.page.overview_done_open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "View completed work", "zh-CN": "查看当日完成"}},
     "workbench.page.overview_done_not_read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Completed count unavailable", "zh-CN": "完成数读取失败"}},
+    "workbench.page.overview_tested": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["index", "name", "ours"], "words": {"en": "Backtest {ours}, {name} {index} over the same days", "zh-CN": "回测 {ours}，同期{name} {index}"}},
     "workbench.page.overview_days_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Nothing completed in {n} days", "zh-CN": "近 {n} 日无已完成工作"}},
     "workbench.page.overview_step": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["at", "all"], "words": {"en": "step {at} of {all}", "zh-CN": "第 {at} 步，共 {all} 步"}},
     "workbench.page.overview_worth": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} worth attention", "zh-CN": "重要结果 {n} 项"}},
@@ -3855,6 +3864,16 @@
         "zh-CN": "五分钟试用按本人所说的原话保存，因此它的目标不能修改，其他目标也不能改成试用。请提交或放弃它；下一次试用由本人的下一句话开始。"
       }
     },
+    "example.research": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An example of a research done well, from the question to what it taught. It is no evidence for yours.", "zh-CN": "一次完整研究的示例，从提问到结论与经验。它不能作为你研究的依据。"}},
+    "example.unreadable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This build carries no example that opens. Install a release of AlphaLattice, which has one.",
+        "zh-CN": "此版本未包含可打开的示例。请安装 AlphaLattice 正式版。"
+      }
+    },
     "tryout.not_first_use.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -4481,6 +4500,8 @@
         "zh-CN": "Host 无法验证当前安装里的启动命令。请修复该安装并重启 Host，再重新获取命令。"
       }
     },
+    "example.open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["url", "day"], "words": {"en": "Example as of {day}: {url}", "zh-CN": "示例（{day}）：{url}"}},
+    "example.ends": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["minutes"], "words": {"en": "It closes after {minutes} minutes unread; Ctrl-C closes it now.", "zh-CN": "{minutes} 分钟无人查看后自动关闭；按 Ctrl-C 立即关闭。"}},
     "host.idle": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",

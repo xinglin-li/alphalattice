@@ -23,13 +23,14 @@ const LiveOverview = (() => {
   }
 
   /* ---- the line ---- */
-  /* The strategy that runs, else the first there is: its line over a span, and over it what the last day came to. Its place is
-   * held while the strategies are read, where one `ran`. */
+  /* The strategy that runs, else the first there is: its line over a span, and over it what the last day came to, or before any
+   * day of its own has a result what its backtest did beside the index. Its place is held while the strategies are read, where
+   * one `ran`. */
   function strategy(v, ran) {
     const x = LiveStrategies.first(), failed = LiveStrategies.failed(), r = v?.result;
     if (!x && !failed && !(ran && x === undefined) && !v) return ''; // no day, and no strategy is known of
-    const day = r ? {value: r.ours, note: say('day', {day: r.day.slice(5), name: r.names[1], value: r.index})} : v ? {value: LiveToday.say('unsettled'), note: waited(v)} : {};
-    const drawn = x && LiveStrategies.drawn(x, v);
+    const drawn = x && LiveStrategies.drawn(x, v), tested = drawn && say('tested', {ours: signedShare(drawn.ends.ours), name: x.against, index: signedShare(drawn.ends.index)});
+    const day = r ? {value: r.ours, note: say('day', {day: r.day.slice(5), name: r.names[1], value: r.index})} : {value: tested || (v && x !== undefined ? LiveToday.say('unsettled') : ''), note: v ? waited(v) : ''};
     return Board.card('strategy', {name: x?.name || v?.strategy || t(dockWord('strategies')), ...day, tools: html`${drawn?.lengths || ''}${way('strategy', 'strategies')}`}, x === undefined ? Board.held(true) : failed || drawn?.picture || '');
   }
 

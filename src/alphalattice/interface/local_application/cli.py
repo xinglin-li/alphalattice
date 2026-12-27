@@ -328,7 +328,9 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
                 parsed, unknown = root.parse_known_args(arguments)
                 bad = unknown[0]
                 wrong = bad.partition("=")[0]
-                name = " ".join((root.prog, parsed.noun, getattr(parsed, "verb", ""))).rstrip()
+                name = " ".join(
+                    (root.prog, parsed.noun, getattr(parsed, "verb", None) or "")
+                ).rstrip()
                 owner = next(child for child in _commands_of(root) if child.prog == name)
                 help_line = f"{owner.prog} --help"
                 choices = owner._option_string_actions
@@ -365,7 +367,7 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
                 args.primary_file = args.file if args.from_response is not None else None
                 args.file = args.choices if args.from_response is not None else args.file
                 request = client._next_request(args)
-            elif args.noun == "serve" or hasattr(args, "client_command"):
+            elif not hasattr(args, "operations"):
                 raise ValueError("cli.not_an_operation_command")
             else:
                 request = _line_document(repaired, args)()
@@ -909,6 +911,13 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
     )
     start = nouns.add_parser("serve", description=ROOT_COMMANDS["serve"])
     _serve_options(start)
+    example = nouns.add_parser("demo", description=ROOT_COMMANDS["demo"])
+    example.add_argument("--port", type=int, default=0, help="The port; the system picks one.")
+    example.add_argument("--no-browser", action="store_true", help="Print the link alone.")
+    shown = "Its research as a model of a good one, to read before a first research; no evidence."
+    example.add_subparsers(dest="verb", metavar="show").add_parser(
+        "show", help=shown, description=shown
+    )
     whole = nouns.add_parser("request", description=ROOT_COMMANDS["request"])
     whole.add_argument(
         "--file",
@@ -1131,14 +1140,17 @@ def _global_options(parser: argparse.ArgumentParser, *, anywhere: bool) -> None:
 
 
 def _commands_of(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
-    """Each command's own parser: an object's actions, or an object that has none."""
+    """Each command's own parser: an object's actions, and an object that runs without one."""
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             for child in action.choices.values():
-                if any(isinstance(item, argparse._SubParsersAction) for item in child._actions):
-                    yield from _commands_of(child)
-                else:
+                verbs = [
+                    one for one in child._actions if isinstance(one, argparse._SubParsersAction)
+                ]
+                if not any(one.required for one in verbs):
                     yield child
+                if verbs:
+                    yield from _commands_of(child)
 
 
 def _own_needs(command: argparse.ArgumentParser, declared: str) -> list[str]:
@@ -1811,6 +1823,30 @@ def _declaration_fields(path: Path) -> str:
     return ""
 
 
+def _demo(args: argparse.Namespace, started: float, *, line: Sequence[str]) -> int:
+    """Open the example, or print its research; it reads no workspace and asks no Host."""
+    from alphalattice.interface.local_application import (  # lazy: the example alone
+        example_host,
+        example_pack,
+    )
+
+    note_loaded(example_host.__name__)
+    try:
+        if args.verb is None:
+            return example_host.open_example(args.port, browser=not args.no_browser)
+        shown = example_pack.example_research(example_pack.read_example(), ANSWER_LANGUAGE.get())
+        body = {"status": "EXAMPLE_RESEARCH", "detail": worded("example.research"), **shown}
+        elapsed = time.perf_counter() - started
+        print(
+            answer_json(
+                envelope(operation="DEMO_SHOW", outcome="OK", body=body, elapsed_seconds=elapsed)
+            )
+        )
+        return EXIT_CODES["OK"]
+    except ValueError as error:
+        return _refused(str(error), started, line=line)
+
+
 def _offline(args: argparse.Namespace, started: float) -> int:
     known = sorted(command_table()["fields"])
     # A command's words name its operations, each a branch of its schema.
@@ -2029,6 +2065,8 @@ def _command_line(
                 return _refused(error, started, line=arguments)
         if selected in WORKSPACE_FREE:
             return _unbind(args, started)
+        if args.noun == "demo":
+            return _demo(args, started, line=arguments)
         if args.noun == "lookup":
             return _lookup(args, named, started, bind_data_root)
         # Read anywhere on the line; left out, it is the session's binding's.

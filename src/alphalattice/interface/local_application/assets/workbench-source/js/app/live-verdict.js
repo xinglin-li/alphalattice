@@ -196,7 +196,7 @@ const LiveVerdict = (() => {
     if (!filing?.filed || error || x && !told) return '';
     if (!x) return part(say('price'), Board.held(true));
     const on = x.days.findIndex((one) => one >= filing.filed), from = Math.max(0, Math.min(on - BEFORE, x.days.length - AROUND));
-    return part(say('price'), html`${Board.led(html`<span class="${told.tone}">${told.value}</span>`, told.note)}${Chart.lines('risk:' + h.ticker, {label: say('price'), draws: 'level', scaled: Chart.near, tell: (value) => fmt(value, 2), days: x.days.slice(from), lines: [{name: t('workbench.page.company_price'), kind: 'ours', values: x.close.slice(from)}], since: {at: on - from, name: filing.form}})}`);
+    return part(say('price'), html`${Board.led(html`<span class="${told.tone}">${told.value}</span>`, told.note)}${Chart.lines('risk:' + h.ticker, {label: say('price'), draws: 'level', scaled: Chart.near, monthly: x.grain === 'month', tell: (value) => fmt(value, x.grain ? 0 : 2), days: x.days.slice(from), lines: [{name: t('workbench.page.company_' + (x.grain ? 'grown' : 'price')), kind: 'ours', values: x.close.slice(from)}], since: {at: on - from, name: filing.form}})}`);
   }
   /* The other companies whose risk is about the same, a bar each, pressed to be read. */
   function alike(v, h) {

@@ -5187,6 +5187,12 @@
       "seconds": 2,
       "lower_layer": "The real HTTP owner calls client admission and Host observation, which import process owners outside the unit layer."
     },
+    "local_application.an_agent_reads_the_examples_research_whole": {
+      "description": "An original teaches an agent more than a rule about it; one cut short, too long to read or full of requests nothing answers would teach the wrong thing.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.an_agent_statement_is_answered_through_the_cli": {
       "description": "If `experience sql` did not reach the Host's reading process through the real CLI entry, or a refusal's data named a path, an agent could not query its history or would learn the machine's layout.",
       "lower_layer": "The answer crosses the CLI's parser, the Host's operation route and the reading process over the Host's own log; only a served Host shows them together.",
@@ -5391,6 +5397,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 5
+    },
+    "local_application.each_address_of_a_page_is_judged_for_the_example": {
+      "description": "If a page began to read an address nobody judged, the example would open that page on a hole, or its next recording would carry an answer whose prices may not leave this machine.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "It reads the source of every page beside the recorder's own list, which no unit test may open.",
+      "seconds": 1
     },
     "local_application.each_command_is_one_call_span": {
       "description": "Each CLI command is one call span, its own trace's root, live before it ends, over its Host steps, acting for its session and linked to that session's previous call.",
@@ -5730,6 +5743,24 @@
       "seconds": 1,
       "lower_layer": "The test reads the shipped guide at its real path under the checkout, which the isolated unit layer refuses."
     },
+    "local_application.the_example_keeps_no_providers_price": {
+      "description": "The example leaves this machine; a day's price of a company or an index in it, or growth that gives one back, would redistribute a provider's data.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.the_example_names_nothing_of_the_persons": {
+      "description": "The example is recorded from a real workspace; a folder or a session of the person's in it would be published with it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.the_example_opens_every_page_from_files": {
+      "description": "The first minute shows a finished workspace; a read without its file, an address bound to one server or a write taken would break it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.the_first_answers_are_the_servers_own": {
       "description": "If the hosts' start command answered an opening question otherwise than the release's server does, a host would keep a wrong tool list for its whole session.",
       "owner": "alphalattice.interface.local_application",
@@ -5762,6 +5793,26 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "Only a fresh interpreter shows what the server's start imports, since a unit test's process has already loaded DuckDB."
+    },
+    "local_application.the_pack_that_ships_holds_no_providers_days": {
+      "description": "If the pack in the wheel were made another way than by the recorder, a provider's daily prices could leave this machine with every copy of the product.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "It reads the shipped pack itself, a file of the package, which no unit test may open.",
+      "seconds": 3
+    },
+    "local_application.the_pack_that_ships_names_nothing_of_the_workshop": {
+      "description": "If a packed answer named a folder, a contact, a key or a conversation of the machine it was made on, every copy of the product would carry it, and the public scan reads no packed file.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "It reads the shipped pack itself, a file of the package, which no unit test may open.",
+      "seconds": 3
+    },
+    "local_application.the_recording_packs_what_pages_reach_and_one_research": {
+      "description": "If the recording kept an answer no page reaches, or took an unfinished or endless research for the model, the wheel would carry what nobody reads and an agent would learn from a poor example.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.the_scheduler_never_waits_for_the_log": {
       "description": "If the dispatcher waited for the log under its own lock, a session read that holds the log and asks what runs would hang the Host for good as a Task's command returned.",

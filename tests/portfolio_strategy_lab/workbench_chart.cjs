@@ -128,6 +128,9 @@ run('workbench_chart',async()=>{
     assert.deepEqual(scale(markup).map(marks=>[marks[0],marks.at(-1)]),[['\u221240%','0%'],['\u221220%','0%']]);assert.equal(high[0],2*high[1],'a step is as high in both');
     assert.deepEqual(ended(markup).map(([name])=>name),['\u221230.0%','\u221240.0%','\u221210.0%','\u221220.0%']);assert.deepEqual(marked(markup,'plot-key').length,2);
     assert.equal((String(markup).match(/<h3 class="is-on">2020</g)||[]).length,1);
+    const example=String(Chart.several('falls-kept',{label:'Falls',monthly:true,all:[one('2020',[0,-0.2,-0.4],[0,null,-0.3])]}));
+    assert.equal(/class="plot-line is-index[^"]*" d="([^"]*)"/.exec(example)[1].match(/M/g).length,1,'its month ends are one line');
+    assert.equal(words(example).match(/S&P 500 at month ends/g)?.length,1,words(example));
   });
   await check('pairs stand on one scale, a ring where each was and a dot where it is, the first two named over their marks; one that did not move is a dot, and one read against nothing the one series',async()=>{
     const row=(key,was,now,tone,said)=>({key,name:key,was,now,tone,said,tip:was+' \u2192 '+now});
@@ -157,6 +160,14 @@ run('workbench_chart',async()=>{
     const late=Array.from({length:60},(_,i)=>i<50?i/50:i<54?1:0.99),near=Chart.lines('late',{label:'Trend',names:['Trend','S&P 500'],line:late.map((ours,i)=>({date:new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10),ours,index:0})),calls:[{at:50,of:1,name:'peak'}]});
     assert.deepEqual(called(near),[['peak','over']],'nor beside it where the line ends a little way on: a wider picture draws it under the name');
     assert.deepEqual([called(high),called(low)],[[['peak','over']],[['peak','over']]],'where the line itself passes at either side of it');assert.deepEqual([high,low].map(one=>marked(one,'is-headed').length),[1,0]);
+  });
+  await check('an index that stands at month ends alone is joined between them and said to be, and no figure is made up for a day between two',async()=>{
+    const line=days(40).map((date,i)=>({date,ours:i/100,index:[0,30,39].includes(i)?i/200:null})),drawn=more=>Chart.lines('months',{label:'Trend',names:['Trend','S&P 500'],line,...more});
+    const joined=drawn({monthly:true}),road=markup=>/class="plot-line is-index[^"]*" d="([^"]*)"/.exec(String(markup))[1];
+    assert.equal(road(joined).match(/L/g).length,2);assert.equal(road(drawn({})).match(/L/g),null,'elsewhere a day without a value leaves the line open');
+    assert.ok(/S&P 500 \w/.test(words(joined))&&!/S&P 500 \w/.test(words(drawn({}))),'its name says at what days it stands, only there: '+words(joined));
+    const say=sheet('months'),told=Array.from({length:40},()=>say('ArrowLeft'));assert.deepEqual([told[0],told[1]].map(one=>[one.includes('S&P 500 \u2013'),one.includes('Excess')]),[[true,false],[true,false]],told.slice(0,2).join(' | '));
+    const both=Chart.lines('grown',{label:'Price',names:['APA','S&P 500'],line:line.filter(x=>x.index!==null),monthly:true});assert.ok(words(both).includes('Month-end values'),words(both));
   });
   await check('dots on two axes may stand beside the line on which both are the same, named at its end; the few that are told have the colour',async()=>{
     const one=(key,x,y,told='')=>({key,name:key,x,y,told,kind:told?'lead':'',said:[['Weight',x+'%'],['Risk',y+'%']]});

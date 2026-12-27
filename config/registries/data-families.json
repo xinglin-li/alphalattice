@@ -4126,6 +4126,7 @@
     "product_host.composition.research_update_automation:ResearchUpdateAutomation": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "portfolio_strategy_lab.publication.finalization_ledger:PortfolioFinalizationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "model_validation.protected_gate:ProtectedValidationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
+    "local_application.example_host:open_example": "opens the person's browser at a URL with webbrowser.open",
     "product_host.serving:_serve": "opens the person's browser at a URL with webbrowser.open",
     "execution.linux_scope:LinuxScope": "reads Linux cgroup counters and signals the kernel through cgroup.kill without writing application data",
     "execution.linux_scope:release_limit": "clears the memory cap an unready observer left on its own Host's owned transient Linux scope without writing application data",

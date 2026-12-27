@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const library = require('./workbench_library.cjs');
+const {makeContext} = require('./workbench_route_context.cjs');
 const finish = library.guard('workbench_collection_reads');
 const root = process.argv[2];
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -438,6 +439,15 @@ async function documentWireInterpretation() {
     assert.equal((await read).error?.body?.refused,'local_web.service_answer_unreadable');
   }
 }
+/* The example has no Host: a read it holds comes from its file whatever the order of its fields, one it does not hold is said by
+ * name, and nothing is written; neither of the two asks anything. */
+async function exampleDoor() {
+  const held='/api/workbench/company?company=APA&date=2026-12-23',c=makeContext({realData:true,body:()=>({ticker:'APA'}),example:{day:'2026-12-23',reads:{['en '+held]:'answers/a.json'}}}),{Data}=c.probe;
+  for(const asked of [held,'/api/workbench/company?language=en&date=2026-12-23&company=APA&watch=x'])assert.equal((await Data.readShared(asked)).ticker,'APA');
+  const asked=c.records.requests.length;assert.deepEqual(c.records.requests.slice(-2),['answers/a.json','answers/a.json']);
+  const absent=await outcome(Data.readShared('/api/workbench/company?company=MU')),write=await outcome(Data.post('/api/goals/open',{}));
+  assert.deepEqual([absent,write].map(one=>one.error?.body?.refused),['example.not_recorded','example.read_only']);assert.equal(c.records.requests.length,asked);
+}
 async function failedTextRetry() {
   const e=environment(),url='/api/fixture/text-failure';
   const held=e.hold(url,null,{phase:'body',textError:new Error('fixture body read failed')});
@@ -549,6 +559,7 @@ async function servedWire(launch) {
   await revisitWireCleanup();
   await documentWireInterpretation();
   await failedTextRetry();
+  await exampleDoor();
   await mutationWireIsolation();
   finish();
 })().catch(error=>{console.error(error);process.exitCode=1;});

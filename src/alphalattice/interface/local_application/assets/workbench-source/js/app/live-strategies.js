@@ -29,7 +29,7 @@ const LiveStrategies = (() => {
   /* What a course is marked with: its highest day, unless it ends there, and, of the `whole` alone since a part of it starts both
    * from nothing again, the month from which it has stood ahead of the index where it once was behind. */
   function marked(line, whole) {
-    const top = line.reduce((best, x, i) => x.ours > line[best].ours ? i : best, 0), ahead = line.findLastIndex((x) => x.ours < x.index) + 1;
+    const top = line.reduce((best, x, i) => x.ours > line[best].ours ? i : best, 0), ahead = line.every((x) => Number.isFinite(x.index)) ? line.findLastIndex((x) => x.ours < x.index) + 1 : 0; // between two month ends nobody knows
     return {calls: top && top < line.length - 1 ? [{at: top, of: 1, name: signedShare(line[top].ours)}] : [], since: whole && ahead && ahead < line.length ? {at: ahead, name: say('since_month', {month: line[ahead].date.slice(0, 7)})} : null};
   }
   /* Its line beside the index over one of its spans, and the spans to choose from. Under the line stand how it was judged and
@@ -40,8 +40,8 @@ const LiveStrategies = (() => {
     if (!spans.length) return null;
     const keyOf = (span) => span.key || span.name, shown = spans.find((span) => keyOf(span) === S.span) || x.spans.at(-1) || spans[0], {line} = shown;
     const ways = new Map(shown.key === RAN ? (LiveHistory.ran(x.key) || []).map((one) => [one.day, one.way]) : []), go = (i) => { const [page, extra] = ways.get(line[i].date) || []; return page && {word: say('that_day'), page, extra: {...extra, list: ''}}; };
-    return {led: Chart.led(line), lengths: spans.length > 1 ? Board.choose(say('span'), 'strategy-span', keyOf(shown), spans.map((span) => [keyOf(span), span.name])) : '',
-      picture: Chart.lines(`${x.key}:${keyOf(shown)}:${under}`, {line, names: [x.name, shown.key === RAN ? S.value.names[1] : x.against], ...marked(line, shown.key === RAN || shown === x.spans.at(-1)), under, go, label: x.name, beside: said && shown === x.spans.at(-1) ? '' : html`<span class="plot-beside">${Board.judged({...x.judged, from: line[0].date, to: line.at(-1).date})}${shown.key === RAN ? '' : html`<span>${x.basis.join(' \u00b7 ')}</span>`}</span>`})};
+    return {led: Chart.led(line), ends: line.at(-1), lengths: spans.length > 1 ? Board.choose(say('span'), 'strategy-span', keyOf(shown), spans.map((span) => [keyOf(span), span.name])) : '',
+      picture: Chart.lines(`${x.key}:${keyOf(shown)}:${under}`, {line, names: [x.name, shown.key === RAN ? S.value.names[1] : x.against], ...marked(line, shown.key === RAN || shown === x.spans.at(-1)), under, go, label: x.name, monthly: S.value.grain === 'month', beside: said && shown === x.spans.at(-1) ? '' : html`<span class="plot-beside">${Board.judged({...x.judged, from: line[0].date, to: line.at(-1).date})}${shown.key === RAN ? '' : html`<span>${x.basis.join(' \u00b7 ')}</span>`}</span>`})};
   }
   /* Its course beside the index, with how far it stood below its own peak. */
   function course(x, v) {
@@ -95,7 +95,7 @@ const LiveStrategies = (() => {
     const rows = heldIn(value);
     return rows.length ? Board.card('holds', {name: say('holds'), ic: 'pie', tools: holdings(x, say('holds_all', {n: count(rows.length)}))}, DataTable.render('holds', {label: say('holds'), rows: rows.slice(0, TEN), key: (row) => 'held:' + row.ticker, plain: true, open: true,
       peek: (row) => LiveCompany.small(row, {name: LiveToday.company(row), sector: row.sector, weight: html`${row.before > 0 ? html`<span class="still">${fmt(row.before, 2)} \u2192</span> ` : ''}${share(row)}`, days: value.days.length}), columns: [
-      LiveToday.names(), {key: 'sector', word: LiveToday.say('sector'), say: (row) => LiveToday.sectorKind(row.sector)}, {key: 'days', word: say('days', {n: count(value.days.length)}), say: (row) => Chart.spark(row.close), width: 'number'}, {key: 'weight', word: LiveToday.say('weight'), say: share, width: 'number'}]})) : '';
+      LiveToday.names(), {key: 'sector', word: LiveToday.say('sector'), say: (row) => LiveToday.sectorKind(row.sector)}, {key: 'days', word: say('days', {n: count(value.days.length)}), say: LiveCompany.lately, width: 'number'}, {key: 'weight', word: LiveToday.say('weight'), say: share, width: 'number'}]})) : '';
   }
   /* A company it holds, opened on the day the book is of. */
   function opened(x, v, value, key) {

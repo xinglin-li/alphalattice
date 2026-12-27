@@ -42,7 +42,7 @@ const DayReport = (() => {
     // a frame's address carries the session as a read does
     Data.behind(() => {
       if (S.src !== src || host.firstElementChild) return;
-      view.src = src;
+      try { view.src = Data.addressOf(src); } catch (error) { Object.assign(S, {state: 'refused', refused: error}); return; }
       host.append(view);
     });
   }
@@ -66,10 +66,14 @@ const DayReport = (() => {
   /* The faces the Workbench draws with, which a file that stands alone cannot carry. */
   function faces(view) {
     const drawn = view.document.fonts;
-    for (const rule of [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])) {
-      if (!(rule instanceof CSSFontFaceRule)) continue;
-      const said = (name) => rule.style.getPropertyValue(name);
-      drawn.add(new view.FontFace(said('font-family').replace(/"/g, ''), said('src'), {weight: said('font-weight'), display: said('font-display'), unicodeRange: said('unicode-range') || 'U+0-10FFFF'}));
+    for (const sheet of document.styleSheets) {
+      const from = sheet.href || document.baseURI; // the frame reads a face's address as its own page's, so it is given whole
+      for (const rule of sheet.cssRules) {
+        if (!(rule instanceof CSSFontFaceRule)) continue;
+        const said = (name) => rule.style.getPropertyValue(name);
+        const src = said('src').replace(/url\("?([^")]+)"?\)/g, (_, file) => `url("${new URL(file, from)}")`);
+        drawn.add(new view.FontFace(said('font-family').replace(/"/g, ''), src, {weight: said('font-weight'), display: said('font-display'), unicodeRange: said('unicode-range') || 'U+0-10FFFF'}));
+      }
     }
   }
   /* The appearance chosen here, whatever the system's is, and that the page stands on the Workbench's sheet, at its

@@ -62,11 +62,11 @@ const LiveHoldings = (() => {
   }
   const RAN = 'ran:';
   /* Every day of the book in view, the newest first: those it ran, then its replay's; a comparison reads a replayed one, and what a
-   * day changed is told of those it ran alone. */
+   * day changed is told of those it ran alone. The example holds a few of the replay's, and says how many. */
   function days() {
     const v = app.page !== 'compare' && (running() || asked() && Data.today().value), read = book() && !changesAsked() ? Data.sessions() : [];
     const ran = v?.days || [], own = v?.date && !ran.includes(v.date) ? [...ran, v.date].sort().reverse() : ran; // a day it did not run stands among them, as on the first page
-    return [...own.map((d) => RAN + d), ...[...read].reverse()];
+    return [...own.map((d) => RAN + d), ...read.filter((day) => Data.holds('portfolio_session', day)).reverse()];
   }
   /* The day the figures on screen are of, as their own read says it. */
   const figuresOf = () => !replayed() ? current()?.date || dated()?.entry_session || '' : book()?.holdings_basis?.formation_session || Data.subject()?.session || '';
@@ -83,7 +83,7 @@ const LiveHoldings = (() => {
   function switcher() {
     const v = running(), noted = v ? LiveHistory.noted(v.book_task_id) : new Map();
     const shown = shownDay(), all = days().map((value) => ({value, title: LiveToday.dayWords(value.replace(RAN, '')).join(''), meta: value.startsWith(RAN) ? noted.get(value.slice(RAN.length)) || '' : say('replayed')}));
-    return shown.replace(RAN, '') ? Board.days('holdingsSession', 'holdings-day', all, shown, shown.replace(RAN, ''), reading(), chosenDay()) : '';
+    return shown.replace(RAN, '') ? Board.days('holdingsSession', 'holdings-day', all, shown, shown.replace(RAN, ''), reading(), chosenDay(), Data.example && !changesAsked() ? t('workbench.example.days', {n: count(all.length), all: count(all.length + Data.sessions().filter((day) => !Data.holds('portfolio_session', day)).length)}) : '') : '';
   }
   /* The review's state in one word: the day's own, or the standing of the book a replay is of. */
   function standing() {

@@ -565,6 +565,18 @@
     "把设置文件改成 YAML 格式。"
    ]
   },
+  "demo": {
+   "en": [
+    "Can I see what a finished workspace looks like before I set one up?",
+    "Show me the example workspace.",
+    "Let me look around the pages without installing any data."
+   ],
+   "zh": [
+    "我想先看看做完之后是什么样子，再决定要不要用。",
+    "打开示例工作区给我看看。",
+    "不下载数据，能先浏览一下页面吗？"
+   ]
+  },
   "direction keep": {
    "en": [
     "Stay away from very volatile stocks from now on.",
@@ -2864,6 +2876,7 @@
   "data-update": "It fetches data and makes no positions: `research-update run`. To ask the data a question, use `data ask`.",
   "decision": "It lists and answers questions put to the person; a data problem's options are `issue list`.",
   "declaration": "It changes a file's format, not its content; what a study may choose is `study controls`.",
+  "demo": "It opens a finished example and holds nothing of yours; your own pages are `workbench link`.",
   "direction": "It keeps the person's wishes; what research has taught is `experience recall`.",
   "event": "It notes that something happened; a conclusion is kept by `goal note`, a lesson by `experience record`.",
   "evidence": "It reads what filings say, not how a price moved: `analyze look`. The judgment on a book is `review request`.",

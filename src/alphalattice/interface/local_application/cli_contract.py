@@ -1892,6 +1892,7 @@ def client_refusal(code: str) -> ClientRefusal:
         )
     if code in {
         "agent_bundle.not_prepared",
+        "example.unreadable",
         "workspace_backup.generation_before_blake3",
         "market_data_ops.backup_prices_newer",
         "data_layer.carried_version_conflict",

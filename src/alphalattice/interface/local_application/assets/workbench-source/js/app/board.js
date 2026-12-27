@@ -50,11 +50,11 @@ const Board = (() => {
 
   /* The day in view between the day before and the day after, and every day in its list. `all`: each day's value, its words
    * and what is known of it, the newest first; one that is the day above it once more is `again`, and no step stops at it. `from`:
-   * the day last asked for, which the arrows go on from while it is read. */
-  function days(id, action, all, shown, face, busy = false, from = shown) {
+   * the day last asked for, which the arrows go on from while it is read; `foot`: a line under the list. */
+  function days(id, action, all, shown, face, busy = false, from = shown, foot = '') {
     const whole = (one) => !one.again, each = all.filter(whole), here = all.slice(0, all.findIndex((one) => one.value === from) + 1).filter(whole).length - 1;
     const step = (one, word) => btnAttrs(icon('chevron', 'is-' + word), action, one?.value || '', 'icon-btn', html`aria-label="${say(word)}" data-tip="${one ? one.title : say(word)}"${one ? '' : ' disabled'}`);
-    return html`<span class="day-switch"${busy ? ' aria-busy="true"' : ''}>${step(here < 0 ? null : each[here + 1], 'before')}${picker(id, all, {kind: 'text', selected: shown, label: say('day'), face: html`<span class="num">${face}</span>`})}${step(here < 0 ? null : each[here - 1], 'after')}</span>`;
+    return html`<span class="day-switch"${busy ? ' aria-busy="true"' : ''}>${step(here < 0 ? null : each[here + 1], 'before')}${picker(id, all, {kind: 'text', selected: shown, label: say('day'), foot, face: html`<span class="num">${face}</span>`})}${step(here < 0 ? null : each[here - 1], 'after')}</span>`;
   }
 
   /* ---- a company's row ---- */

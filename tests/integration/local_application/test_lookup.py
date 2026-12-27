@@ -11,7 +11,7 @@ from uuid import UUID
 
 import pytest
 
-from alphalattice.interface.local_application import cli, client, lookup
+from alphalattice.interface.local_application import cli, client, example_host, lookup
 from alphalattice.interface.local_application.cli_contract import command_table, flag
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
@@ -340,6 +340,7 @@ def test_no_command_asks_for_more_than_its_answer_names(
             return reached
 
     monkeypatch.setattr(client, "LocalResearchClient", Host)
+    monkeypatch.setattr(example_host, "open_example", reached)  # it would stay open, in a browser
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(UUID(int=1)))
     monkeypatch.chdir(tmp_path)
     document = tmp_path / "document.json"
