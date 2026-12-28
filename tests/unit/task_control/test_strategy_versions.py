@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, Sequence
+from itertools import product
+from random import Random
+
 import pytest
 
 from alphalattice.control.task_control import strategy_versions as versions
@@ -129,9 +133,51 @@ def test_two_values_a_name_would_say_alike_are_two_files() -> None:
     assert len(set(names)) == 4 and names[1::2] == ["calm-count-1", "calm-count-0-5"]
     words = ["low_cap", "low-cap", "Low_cap", "True", "'True'", "true"]
     assert len({one.name for one in _written(BASE, "calm", {"side": words})}) == len(words)
-    two = read_strategy(BASE.source.replace(b'side = "low"', b'X = "a"\nY = "b"'))
-    fields = {"X": ["red", "red_y_blue"], "Y": ["blue_y_green", "green"]}
-    assert len({one.name for one in _written(two, "calm", fields)}) == 4
+
+
+def _named(lines: Sequence[str], versions_of: Iterable[Mapping[str, versions.Plain]]) -> list[str]:
+    """The names of versions of one file with these lines, each asked for by itself."""
+    top = "\n".join(f'{line} = "own"' for line in lines)
+    file = read_strategy(BASE.source.replace(b"count = 20", top.encode()))
+    each = ({line: [value] for line, value in one.items()} for one in versions_of)
+    return [versions.written(file, "calm", one)[0].name for one in each]
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ({"X": "red", "Y": "blue_y_green"}, {"X": "red_y_blue", "Y": "green"}),
+        ({"X": 2, "_1": 1.4}, {"X": 2.1, "_1": 4}),
+        ({"look": "back", "x_y": 2}, {"look_back": "x", "y": 2}),
+        ({"a_2": 1}, {"a": 2.1}),
+        ({"X": 2}, {"x": 2}),
+        ({"a": True, "b": 1}, {"a_true_b": 1}),
+        ({"a": 2}, {"a": "2"}),
+    ],
+    ids=["word", "digit-first", "look-back", "digit-last", "small-letters", "yes", "typed"],
+)
+def test_two_versions_that_read_alike_have_two_names(
+    one: dict[str, versions.Plain], other: dict[str, versions.Plain]
+) -> None:
+    """Whether they are asked for at once or a day apart."""
+    first, second = _named(sorted({*one, *other}), [one, other])
+    assert first != second
+
+
+@pytest.mark.parametrize("seed", range(12), ids=str)
+def test_no_two_versions_of_a_file_have_one_name(seed: int) -> None:
+    """A small file of any two or three lines, with every choice of its lines and of four values."""
+    drawn = Random(seed)
+    lines = drawn.sample(["a", "A", "b", "ab", "a_b", "b_a", "_1", "a_1", "a1", "_"], 2 + seed % 2)
+    values = drawn.sample(
+        [1, 2, 21, 0.5, 1.2, 2.1, -1, 1e-07, True, "a", "b", "a_b", "1", "b-1"], 4
+    )
+    asked = [
+        {line: value for line, value in zip(lines, chosen, strict=True) if value is not None}
+        for chosen in product([None, *values], repeat=len(lines))
+    ]
+    names = _named(lines, filter(None, asked))
+    assert len(set(names)) == len(names) == 5 ** len(lines) - 1
 
 
 def test_the_list_a_file_runs_on_is_a_line_like_any_other() -> None:

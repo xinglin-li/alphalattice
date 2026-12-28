@@ -138,8 +138,11 @@ class VersionsJudged(_Answer):
     notes: list[str]
     """What to read the table with: which versions were refused, had begun before the set or were
     judged by other prices."""
+    lines: dict[str, str]
+    """What each line that varies is called."""
     rows: list[dict[str, Any]]
-    """Each version: its `number`, the `name` of its file, what it `varies`, its `trial` and its
+    """Each version: its `number`, the `name` of its file, the `title` a person knows it by, what
+    it `varies` and how each value is `said`, its `trial` and its
     `state` (`waiting`, `running`, `judged`, `failed`, `refused` by its check, `never_ran` or
     `cut_short` in a set that was ended, or `unread`); of a judged one its `word`, its `lead` a
     year over holding the list with its error and the lead it needed, its deepest fall, its costs

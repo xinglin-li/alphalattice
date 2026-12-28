@@ -173,6 +173,7 @@ def test_every_shipped_instruction_link_reaches_its_checkout_target() -> None:
         for name in tracked
         if name
         and (name in roots or name.startswith(scopes))
+        and not name.endswith(".py")  # a script a page links to is no page
         and classify(name, set(), set(), set())[0] == "PUBLIC"
     )
     assert roots <= set(names)

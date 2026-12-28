@@ -475,6 +475,11 @@ def _forms(
     return forms, claims
 
 
+def _without_verbs(entry: dict[str, Any]) -> dict[str, Any]:
+    """An entry of an answer without its family's other verbs, any other entry as it is."""
+    return {key: value for key, value in entry.items() if key != "also" or "family" not in entry}
+
+
 def _whole_methods(
     entries: list[dict[str, Any]], language: Language, fits: Callable[[], bool], sentence: str
 ) -> None:
@@ -664,17 +669,23 @@ def told(
         place(lesson["experience"], learned_here=[*body.get("learned_here", ()), lesson])
     for name, thing in zip(names[1:], things[1:], strict=False):
         place_thing(name, thing)
+        if name in more:  # a family's other verbs stand in its help; this has no other place
+            fuller, plain = body["found"], [_without_verbs(one) for one in body["found"]]
+            body["found"] = plain
+            place_thing(name, thing)
+            if name in more:
+                body["found"] = fuller
     if not body.get("learned_here", True):
         del body["learned_here"]
     # A family's next nearest commands take what room is left, its best family first.
     for at, entry in enumerate(body["found"]):
         for name in nearest.get(("family", entry.get("family", "")), ())[1:]:
-            rest = [one for one in entry["also"] if one != name.partition(" ")[2]]
             fuller = {
                 **entry,
                 "commands": [*entry["commands"], _command(name, held.commands[name])],
             }
-            fuller["also"] = rest
+            if "also" in entry:
+                fuller["also"] = [one for one in entry["also"] if one != name.partition(" ")[2]]
             found = [*body["found"][:at], fuller, *body["found"][at + 1 :]]
             if sent(whole({"found": found}, more)) > ANSWER_BYTES:
                 break

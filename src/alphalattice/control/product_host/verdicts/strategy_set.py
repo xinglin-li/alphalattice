@@ -39,7 +39,11 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     standing_try,
     still_asked,
 )
-from alphalattice.control.product_host.composition.strategy_scorecards import kept_file, kept_line
+from alphalattice.control.product_host.composition.strategy_scorecards import (
+    kept_file,
+    kept_line,
+    version_names,
+)
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_SET_TASK_KIND
 from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.product_host.strategies import kept_tables
@@ -98,6 +102,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import session
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, worded
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.strategy_lines import line_named, value_said
 from alphalattice.interface.local_application.strategy_set_report import came_to, notes
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
@@ -375,6 +380,16 @@ class StrategySetCommand(StrategyJudgeCommand):
             self._row(at, one, held, tries.get(one.trial or ""), at_work)
             for at, one in enumerate(held.versions, 1)
         ]
+        labels = [
+            stood.label if (stood := tries.get(x.trial or "")) else None for x in held.versions
+        ]
+        called = [
+            (label or _varied(one.varies) or one.name, one.file)
+            for label, one in zip(labels, held.versions, strict=True)
+        ]
+        titles = version_names(self.session.workspace, called, lambda: [None] * len(called))
+        for row, title in zip(rows, titles, strict=True):
+            row["title"] = title
         lists = {one["varies"].get(versions.LIST_LINE) for one in rows} - {None}
         if len(lists) < 2:  # they all run on one list, which is no part of what sets them apart
             for one in rows:
@@ -399,6 +414,7 @@ class StrategySetCommand(StrategyJudgeCommand):
         return said | {
             "in_words": came_to(rows, came, better, ends_at, held.ended, one_list=len(lists) < 2),
             "notes": notes(rows),
+            "lines": {line: line_named(line) for one in rows for line in one["varies"]},
             "rows": rows,
         }
 
@@ -415,6 +431,7 @@ class StrategySetCommand(StrategyJudgeCommand):
             "number": number,
             "name": one.name,
             "varies": dict(one.varies),
+            "said": {line: value_said(line, value) for line, value in one.varies.items()},
             "trial": one.trial,
         }
         if stood is None:
@@ -615,7 +632,11 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
 def _label(one: versions.Written, vary: Sequence[str] | None) -> str:
     """What a version is called among the tries: by the lines the request varies, or by the name
     its author gave its file."""
-    return ", ".join(f"{line} {one.varies[line]}" for line in one.varies) if vary else one.name
+    return _varied(one.varies) if vary else one.name
+
+
+def _varied(varies: Mapping[str, str]) -> str:
+    return ", ".join(f"{line} {value}" for line, value in varies.items())
 
 
 def _files(workspace: Any, names: Sequence[str]) -> list[versions.Written]:

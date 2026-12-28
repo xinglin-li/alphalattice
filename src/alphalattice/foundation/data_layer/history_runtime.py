@@ -2314,28 +2314,28 @@ def goal_trace(
     workspace: str | None = None,
 ) -> dict[str, Any] | None:
     """A goal's waterfall and time breakdown, read from the log: each CLI call `workspace` (else
-    the Host's) recorded naming the goal or made by one of `sessions` (those that worked for it),
-    each whole, its end as its start, and one that names another goal is that goal's alone; and the
-    steps under each call, its agents' gaps split by their conversations' `native` records
+    the Host's) recorded naming the goal, or made by one of `sessions` (those that worked for it)
+    naming none while the goal was the one it worked for, each whole (`breakdown.whole_calls`);
+    and the steps under each call, its agents' gaps split by their conversations' `native` records
     where there are any (`breakdown.goal_trace`). A session working in another workspace on the
     same log adds nothing. None outside a Host."""
     log = _open.get("log")
     if log is None:
         return None
     where = workspace or _open["workspace"]
-    named = sorted(set(sessions)) or [""]  # a session id is never empty
+    asked_from = sorted(set(sessions)) or [""]  # a session id is never empty
     columns = (
-        "type, phase, span_id, trace_id, parent_span_id, actor_id, occurred_us, started_us, attrs"
+        "seq, type, phase, span_id, trace_id, parent_span_id, actor_id, occurred_us, started_us,"
+        " attrs"
     )
     calls = [
         dict(row)
         for row in log.read(
             f"SELECT {columns} FROM event WHERE type = '{telemetry.SPAN_CLI_CALL}'"
             f" AND workspace_id = ? AND (json_extract(attrs, '$.\"{telemetry.GOAL_ID}\"') = ?"
-            f" OR json_extract(attrs, '$.\"{telemetry.GOAL_ID}\"') IS NULL"
-            f" AND json_extract(attrs, '$.\"{telemetry.GEN_AI_CONVERSATION_ID}\"') IN"
-            f" ({', '.join('?' * len(named))})) ORDER BY seq",
-            (where, goal_id, *named),
+            f" OR json_extract(attrs, '$.\"{telemetry.GEN_AI_CONVERSATION_ID}\"') IN"
+            f" ({', '.join('?' * len(asked_from))})) ORDER BY seq",
+            (where, goal_id, *asked_from),
         )
     ]
     traces = sorted({row["trace_id"] for row in calls})
@@ -2352,7 +2352,15 @@ def goal_trace(
             ),
         )
     steps = [row for row in rows if row["type"] != telemetry.SPAN_CLI_CALL]
-    calls = whole_calls(goal_id, calls, rows)
+    named = sorted(
+        {goal_id, *(json.loads(row["attrs"]).get(telemetry.GOAL_ID) or "" for row in calls)}
+    )
+    goals = log.read(
+        "SELECT goal_id, set_seq, closed_seq FROM goal"
+        " WHERE goal_id IN (SELECT value FROM json_each(?)) ORDER BY set_seq",
+        (json.dumps(named),),
+    )
+    calls = whole_calls(goal_id, calls, rows, goals)
     return traced_goal(calls, steps, native=native)
 
 

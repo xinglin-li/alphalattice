@@ -310,13 +310,14 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 /* the Data figures carry dates and sizes -- two a line under the narrow lane, not three */
 .es-measures .meter { --meter-max: 100%; }
 /* A one-line list (rule R2): the title and its words on one line, the words cut with
-   an ellipsis (the whole sentence on hover), the row 36 px; the lead sits on the line. */
+   an ellipsis, or left out where the line has no room for a few of them (the whole on
+   hover), the row 36 px; the lead sits on the line. */
 .card-list.lines > .list-row { min-height: var(--row-dense); padding-top: var(--space-1); padding-bottom: var(--space-1); }
-.card-list.lines .list-row-main { display: flex; align-items: baseline; gap: var(--space-2); white-space: nowrap; }
+.card-list.lines .list-row-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); max-height: var(--style-text-leading); overflow: hidden; white-space: nowrap; }
 .card-list.lines .list-row-main > strong { flex: 0 0 auto; max-width: 100%; } /* the title whole, up to the line; the words give way first (W: a long sentence shrank the title with it, to a few px at 375) */
-.card-list.lines .list-row-why { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@container reading-lane (width < 800px) {
-.card-list.lines .list-row-main { display: grid; gap: 0; } /* the words stand under the title */
+.card-list.lines .list-row-why { flex: 1 1 min(var(--row-title-floor), 100%); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container reading-lane (width < 640px) {
+.card-list.lines .list-row-main { display: grid; gap: 0; max-height: none; } /* the words stand under the title */
 }
 .card-list.lines > .list-row > .feature-icon { align-self: center; margin-top: 0; }
 /* The properties' keys lead with a glyph (Linear's property rows). */

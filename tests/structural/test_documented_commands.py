@@ -339,10 +339,17 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
         registry.parent.mkdir(parents=True)
         table = json.loads((root / interface_registry.COMMAND_TABLE).read_text(encoding="utf-8"))
         registry.write_text(json.dumps(table), encoding="utf-8")
-        for name in (interface_registry.REQUESTS_RESOURCE, interface_registry.COMMAND_EXAMPLES):
-            (tmp_path / name).write_bytes((root / name).read_bytes())
+        chinese = interface_registry.CHINESE_COMMAND_REFERENCE
         page = tmp_path / interface_registry.COMMAND_REFERENCE
         page.parent.mkdir(parents=True)
+        for name in (
+            interface_registry.REQUESTS_RESOURCE,
+            interface_registry.COMMAND_EXAMPLES,
+            interface_registry.CHINESE_COMMANDS,
+            chinese,
+        ):
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).write_bytes((root / name).read_bytes())
         published = (root / interface_registry.COMMAND_REFERENCE).read_text(encoding="utf-8")
 
         def entry(command: str) -> str:
@@ -362,6 +369,15 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
         assert interface_registry.command_reference_problems(tmp_path) == [
             f"interface_registry.stale_command_reference: {interface_registry.COMMAND_REFERENCE}",
         ]
+        words = json.loads((tmp_path / interface_registry.CHINESE_COMMANDS).read_text("utf-8"))
+        told = words["commands"].pop("task cancel")
+        (tmp_path / interface_registry.CHINESE_COMMANDS).write_text(json.dumps(words), "utf-8")
+        assert interface_registry.command_reference_problems(tmp_path) == [
+            "interface_registry.chinese_commands_differ: task cancel"
+        ]
+        assert told in (root / chinese).read_text(encoding="utf-8")
+        words["commands"] |= {"task cancel": told, "experience unnamed": "一条没有说明的命令。"}
+        (tmp_path / interface_registry.CHINESE_COMMANDS).write_text(json.dumps(words), "utf-8")
         table["commands"]["experience unnamed"] = ["EXPERIENCE_UNNAMED"]
         table["fields"]["EXPERIENCE_UNNAMED"] = {"allowed": [], "required": []}
         registry.write_text(json.dumps(table), encoding="utf-8")
@@ -1131,3 +1147,13 @@ def test_the_telemetry_page_says_what_its_source_says() -> None:
     ours = {one["key"]: one["brief"] for one in source["attributes"]}
     ours |= {one["type"]: " ".join(one["brief"].split()) for one in source["spans"]}
     assert {name: words for name, words in said if not name.startswith("gen_ai.")} == ours
+
+
+@pytest.mark.proves("testing.the_chinese_guides_are_written_in_the_font_they_ship")
+def test_the_chinese_guides_are_written_in_the_font_they_ship() -> None:
+    """Only the public documentation build compares the two: a character that came with a sentence
+    is told here. `docs/site/README.md` says how the font is made again."""
+    site = SCRIPT.parents[1] / "docs/site"
+    kept = (site / "theme/assets/noto-docs-glyphs.txt").read_text(encoding="utf-8")
+    written = "".join(one.read_text(encoding="utf-8") for one in (site / "prose/zh").rglob("*.md"))
+    assert {one for one in written if ord(one) >= 0x3000} <= set(kept)

@@ -1,11 +1,12 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.2
 
 ## Upgrade from 0.3.1
 
 0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -30,8 +31,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 **Historical: 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.1.**
 
 0.3.1 opens a 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -56,8 +58,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 **Historical: 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.0.**
 
 0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -82,8 +85,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 **Historical: 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.2.16.**
 
 0.2.16 opens a 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -318,8 +322,8 @@ cover installation requirements and setup repairs.
    For an isolated wheel, keep that release's `uvx` prefix, including its wheel,
    runtime requirements and overrides. Replace `serve` and its options with `host stop`.
 
-   The Host gives Tasks time to reach a safe point and keeps completed work.
-   Task status remains readable while it stops. See [what happens when the
+   The Host gives Tasks 30 seconds to reach a safe point and keeps completed work. While it stops, its
+   reply lists any Tasks still settling. See [what happens when the
    shutdown window runs out](cli.md#background-host-residency) and wait until
    the Host has released the workspace before replacing the installation.
 
@@ -340,7 +344,7 @@ through step 4. Continue with your saved workspace below.
 
 Download the replacement wheel to a separate installation directory. Replace
 `<version>` with its version. Set `--python` to the series that wheel declares:
-3.14 for this version, 3.12 for the published 0.2.9 wheel. Extract the requirements and
+3.14 for this version. Extract the requirements and
 resolver overrides from that same wheel. The replacement command uses
 `--force` to replace the existing tool installation.
 
@@ -365,7 +369,6 @@ alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
 If startup asks for a person-owned terminal, run its offered command once there
 and tell the agent to continue. This is separate from the standing network
 permission in your existing workspace.
-
 Open its printed Workbench link in your coding app's built-in browser. In the
 same agent project, ask for your next daily update as usual, for example
 `Positions for <next session>, reviewed.`
@@ -395,8 +398,7 @@ stores to still equal their pre-upgrade copies. Keep the recorded generations
 available until the upgrade finishes.
 
 An interrupted start resumes the first unfinished family. A failed comparison
-names that family and leaves its reader on the old store; the Host does not
-serve a partial upgrade. Repair the named problem before starting again. A
+names that family; the Host does not serve a partial upgrade. Repair the named problem before starting again. A
 completed family does not migrate again on the next start.
 
 The runner moves these families, in this order: market data, execution
@@ -414,6 +416,6 @@ alphalattice problem report --output "<workspace>/output/<session>/report.json"
 ```
 
 Review the whole report before sharing it. Then [open a GitHub issue](https://github.com/xinglin-li/alphalattice/issues)
-with the command, what you expected, the refusal and the reviewed report. An
-agent asks your permission before sending it. The [reporting procedure](../../.agents/skills/alphalattice-research/references/operating.md#report-a-problem)
+with the command, what you expected, the refusal and the reviewed report. The
+agent asks your permission before it sends it; the command itself only writes the file. The [reporting procedure](../../.agents/skills/alphalattice-research/references/operating.md#report-a-problem)
 describes the report and its issue link.

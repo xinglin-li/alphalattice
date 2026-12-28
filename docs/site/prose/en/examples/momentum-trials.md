@@ -43,7 +43,7 @@ Use 2,010 sessions and eight tries in the [cutoff formula](https://alphalattice.
 ```python docs-example
 from scipy.special import stdtrit
 
-cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))
+cutoff = stdtrit(2010 / 21 - 1, 0.95 ** (1 / 8))
 assert 1.66 <= cutoff
 print(round(cutoff, 5), bool(1.66 > cutoff))
 ```

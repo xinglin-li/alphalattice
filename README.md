@@ -168,6 +168,8 @@ Does buying the past year's biggest winners beat holding every large US company?
 
 Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the 2017–2025 run at the top of this page all eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs on its own trading days with your daily update, its results beside the range its own past leads you to expect.
 
+Give the agent the versions together. AlphaLattice can generate files from the values you specify or judge files you already wrote. It runs the set as one Task and reports the verdict, try count and date range for each judged version, with reasons for any refused versions. Each file can use the same list or select a supported index, industry, set of tickers or group of the most traded names from data the workspace holds. You can also start from a score column in a saved table. See [strategy files and version sets](docs/public-source/extending.md#a-strategy-of-your-own).
+
 ### Add a factor of your own
 
 ```text
@@ -242,6 +244,7 @@ See the [design principles](docs/public-source/design-principles.md) for details
 - **Daily downloads require your consent.** Your agent asks once. Approval lasts until you withdraw it. Default limits are 3 filings per company and 20 MB each, up to 600 filings and 3 GB overall.
 - **A data issue no rule settles is yours to decide when it touches a company you hold or are about to hold.** By default, each update settles up to 10 data issues touching at most 2% of the stocks by rule. Past that, your agent chooses for the other companies while its goal is open. You are also asked when your holdings cannot be checked.
 - **The committee can decline to endorse the entire portfolio** or leave a decision to you. It can’t change the numbers.
+- **Set limits for strategies in this workspace.** Caps on stock and sector weights and on daily buys and sells constrain proposed trades. A drawdown pause stops purchases until you approve resumption. The record shows what the limits changed. Set them through your agent or read them with `strategy limits`.
 - **Stop at any time.** Tell your agent to stop the strategy, or turn **Daily update** off in **Settings**. Asking your agent to turn the network off ends it too.
 - [See which decisions require your approval](AGENTS.md#what-only-a-person-decides).
 
@@ -265,7 +268,7 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 | **Backtests** | Every test of a strategy and the threshold its t value has to clear, which rises with each test |
 | **Factor tests** | The factors tested, the t value of each and which ones clear the threshold |
 | **Models** | The strategies each model serves and whether its scores agreed with later returns |
-| **Strategies** | The return, drawdown, turnover and cost of each strategy |
+| **Strategies** | A strategy's return beside its benchmark, with drawdown, turnover and costs. Read its backtest verdict, tries and date range in the scorecard. |
 | **Holdings** and **Rebalance** | Each weight, and what is new, increased, reduced or exited. Open a company for its own history and reasons |
 | **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
 | **Risk analysis** | Which companies and Sectors carry your holdings’ risk, which move together, and what each past fall would have cost |
@@ -285,7 +288,7 @@ Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With
 - Use your own **Claude Code or Codex** account. Your provider bills usage separately.
 - **The first run** downloads Python 3.14, locked dependencies, prices and filings. Your agent asks before downloading anything else.
 - **The background service has a 10 GB memory budget.** Leave extra memory for your OS and coding app, plus disk space for AlphaLattice, its data and your workspace.
-- You can **back up workspace data and results** and restore them to a new folder. The latest 7 backups are kept by default. See [Data and care](docs/public-source/data-and-care.md).
+- You can **back up workspace data and results** and restore them to a new folder. A backup can carry saved tables that judged strategies use, with any missing tables named in the restore. The latest 7 backups are kept by default. See [Data and care](docs/public-source/data-and-care.md).
 
 ## Time and cost
 
@@ -319,8 +322,6 @@ If you are building an agent app of your own and want to see each step it takes,
 
 To see the steps of a finished study in MLflow or another OpenTelemetry receiver, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` before starting the Host. See [which fields are exported and how to configure the receiver](docs/public-source/privacy.md#optional-trace-export).
 
-## 0.3.1, now
-
 ## 0.3.2, now
 
 **0.3.2 is the current release.** Ask about any US share, fund or index in an empty folder and get an answer, with no list to choose first. Your agent can put a question of its own to a whole list, run a script of its own, and go on in another app where you stopped. A backup now holds your whole research record. See the [0.3.2 release notes](docs/public-source/release-notes.md#032).
@@ -351,7 +352,6 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 Still to come:
 
-- **Next: each strategy brings its own list.** An index, an industry, tickers you write down or the most traded names; many versions judged in one request with the app closed; a strategy made from a score in a table; and limits you set on its positions.
 - **More markets.** Hong Kong first, then others.
 - **Where a return came from.** The market, the industry or the choice of stocks, and when a strategy stopped working.
 - **Later:** news with your consent and several strategies in one portfolio.

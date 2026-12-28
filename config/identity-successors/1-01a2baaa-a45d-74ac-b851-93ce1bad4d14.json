@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:2fe1111edffc3320cc921109cdd742c67f53384ca6793dba5286ad8b8f15a0e4",
+   "successor": "blake3:3eac04e4e2696c65cb0f3ab6fbeda14044e96d55a3d5ac1923c9b6992a34929f",
+   "change": "0.3.2's last words",
+   "reason": "the version before it"
+  }
+ ]
+}

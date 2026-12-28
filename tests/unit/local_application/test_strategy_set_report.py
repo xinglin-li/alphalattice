@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from alphalattice.interface.local_application import cli_contract, strategy_set_report
+from alphalattice.interface.local_application.message_catalog import filled
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/strategy_set_report.py"
 
@@ -16,7 +17,7 @@ def words(code: str, **facts: object) -> str:
 
 
 def row(name: str, state: str = "judged", **more: Any) -> dict[str, Any]:
-    said = {"name": name, "varies": {"names": name}, "state": state, "from": "a", "to": "b"}
+    said = {"title": name, "varies": {"names": name}, "state": state, "from": "a", "to": "b"}
     lead = {"yearly": 0.031, "error": 0.01}
     return said | {"files_counted": 9, "t": 3.1, "lead": lead, **more}
 
@@ -94,3 +95,20 @@ def test_a_set_is_offered_as_the_command_that_names_it() -> None:
     asked |= {"strategy_vary": ["names=10,20", "days=weekly"]}
     told = cli_contract.command(asked, prefix=("alphalattice",), quoting="posix")
     assert told == "alphalattice strategy judge calm --vary names=10,20 --vary days=weekly"
+
+
+@pytest.mark.proves("local_application.a_sets_words_say_what_came_of_it")
+def test_a_sets_words_are_in_the_language_of_the_page_that_asks() -> None:
+    rows = [row("10"), row("20", judged_before=True)]
+    asked = cli_contract.BROWSER_LANGUAGE.set("zh")
+    try:
+        said = [
+            *strategy_set_report.came_to(rows, rows, [], None, None),
+            *strategy_set_report.notes(rows),
+        ]
+    finally:
+        cli_contract.BROWSER_LANGUAGE.reset(asked)
+    slots = {"none_passed": {"of": 2, "files": 9}, "judged_before": {"names": "20"}}
+    assert said == [
+        filled(f"strategy_set.{code}", held, locale="zh-CN") for code, held in slots.items()
+    ]

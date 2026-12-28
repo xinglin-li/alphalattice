@@ -773,10 +773,18 @@ def _cash_warning(
 
 def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
     """What a file adds to those before it, with which of those it names was `better` itself when
-    it was judged: that word never changes, and is read from what each kept."""
+    it was judged: that word never changes, and is read from what each kept. Those that were
+    entered under one label go by the name each file gives itself."""
+    log, held = ledger()
+    shown = before["shown_by"]
+    names = version_names(
+        workspace,
+        [(one["name"], files_of(log, held, one["trial"])[0]) for one in shown],
+        lambda: [None] * len(shown),
+    )
 
     def better(trial: str) -> bool:
-        result = file_result(ledger()[0], trial)
+        result = file_result(log, trial)
         assert result is not None  # it was judged before this one
         try:
             line = kept_line(workspace, result.scorecard)
@@ -790,7 +798,10 @@ def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
         )
         return bool(read["word"] == Word.BETTER.value)
 
-    named = [one | {"better": better(one["trial"])} for one in before["shown_by"]]
+    named = [
+        one | {"name": name, "better": better(one["trial"])}
+        for one, name in zip(shown, names, strict=True)
+    ]
     return {**before, "shown_by": named}
 
 

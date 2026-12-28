@@ -17,6 +17,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
 from alphalattice.interface.local_application.labels import label
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.strategy_lines import titled
 
 _OPENED: Final = (
     *("total", "beyond"),
@@ -345,7 +346,7 @@ def model_name(component: str, language: Language) -> str | None:
 
 def _name(one: Strategy, language: Language) -> str:
     if one.named:
-        return one.named
+        return titled(one.named)
     if one.package:
         return strategy_name(one.package, language)
     return _word("study", language, day=_day(one.saved, language))

@@ -38,11 +38,16 @@ def on_config(config):
 def on_page_markdown(markdown: str, page, config, files) -> str:
     """Render display formulas outside fenced examples, and refuse an unmatched delimiter."""
     lines, rendered = markdown.splitlines(), []
+    listed = False
     math: list[str] | None = None
     fence: str | None = None
     for line in lines:
         if line.lstrip().startswith(("~~~", "\x60\x60\x60")) and math is None:
             mark = line.lstrip()[:3]
+            # The mark that names an example for its check is no language a fence knows.
+            line = line.replace(" docs-example", "")
+            if line.lstrip()[3:].startswith("mermaid"):
+                raise ValueError(f"{page.file.src_uri}: a reader would see the diagram's code")
             fence = mark if fence is None else None if fence == mark else fence
         if fence is None and line.strip() == "$$":
             if math is None:
@@ -56,13 +61,42 @@ def on_page_markdown(markdown: str, page, config, files) -> str:
         elif math is not None:
             math.append(line)
         else:
+            if fence is None and line.startswith("<details>"):
+                # Without the mark, what it folds is shown as it was typed.
+                line = line.replace("<details>", '<details markdown="1">')
+            # GitHub begins a list right under its sentence; this renderer needs a line between.
+            item = fence is None and LIST_ITEM.match(line)
+            above = rendered[-1] if rendered else ""
+            if item and not listed and above.strip() and not above.startswith(("#", "|")):
+                rendered.append("")
+            listed = bool(item) or (listed and bool(line.strip() or fence))
             rendered.append(line)
     if math is not None:
         raise ValueError(f"{page.file.src_uri}: an unterminated display formula")
     return "\n".join(rendered)
 
 
+LIST_ITEM = re.compile(r"\s*(?:[-*+]|1\.)\s+\S")
+CODE = re.compile(r"<(pre|code|math)\b.*?</\1>", re.S)
+LEFT_AS_WRITTEN = re.compile(
+    r"\x60{3}|docs-example|\]\([^)\s]+\)|\{#[\w-]+\}|\*\*\S|&lt;/?(?:details|summary)"
+    "|[\u3002\uff1a\uff1b.:;]\\s+-\\s+\\S"  # a list that ran on as one paragraph
+)
+CHINESE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def check_shown(html: str, page, config) -> None:
+    """Refuse a page that shows its own markup, or the other language, to its reader."""
+    shown = re.sub(r"<[^>]+>", " ", CODE.sub(" ", html))
+    faults = [LEFT_AS_WRITTEN] + ([CHINESE] if config["extra"]["code"] == "en" else [])
+    for fault in faults:
+        if found := fault.search(shown):
+            near = " ".join(shown[max(0, found.start() - 40) : found.end() + 40].split())
+            raise ValueError(f"{page.file.src_uri}: a reader would see {near!r}")
+
+
 def on_page_content(html: str, page, config, files) -> str:
+    check_shown(html, page, config)
     said = page.meta.get("description")
     if "</h1>" not in html:
         raise ValueError(f"{page.file.src_uri}: a first-level heading is required")
@@ -92,12 +126,6 @@ def on_page_content(html: str, page, config, files) -> str:
     def shot(found: re.Match[str]) -> str:
         alt, src = found.group(1), found.group(2)
         dark = f'<img class="dk" alt="{alt}" src="{src}" loading="lazy">'
-        film = re.sub(r"cover-(\w\w)-dark\.webp$", r"replay-\1.mp4", src)
-        if film != src:
-            dark = (
-                f'<video class="dk" muted loop playsinline preload="none" poster="{src}"'
-                f' aria-label="{alt}"><source data-src="{film}" type="video/mp4"></video>'
-            )
         light = (
             f'<img class="lt" alt="{alt}" src="{src.replace("-dark", "-light")}" loading="lazy">'
         )

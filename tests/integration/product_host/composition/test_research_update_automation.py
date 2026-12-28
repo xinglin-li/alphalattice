@@ -439,7 +439,8 @@ def test_a_schedule_that_goes_on_again_never_runs_an_earlier_day_still_open(
     state[0] = ended
     if ended == "CANCELLED":  # the person's cancellation, which no worker returns from
         monkeypatch.setattr(portfolio_operations_results, "task_status_body", lambda _: {})
-        dispatcher = SimpleNamespace(request_cancel=lambda *_, **__: True, status=lambda _: None)
+        day = SimpleNamespace(task_kind="portfolio.update")
+        dispatcher = SimpleNamespace(request_cancel=lambda *_, **__: True, status=lambda _: day)
         host: Any = SimpleNamespace(
             dispatcher=dispatcher,
             data_update=None,

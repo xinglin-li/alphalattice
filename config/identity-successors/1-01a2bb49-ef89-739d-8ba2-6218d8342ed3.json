@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:7faf59e5e1e11c6e2d9b507e2551ac834f797b2f354d6e4d00469c1cf864cba1",
+   "successor": "blake3:07603f2c674c7ec3be922cae34778447e7cf532f3a0be75d3bdb9dcde9532a83",
+   "change": "0.3.2 as it goes out",
+   "reason": "0.3.3 stood without 0.3.2's last repairs"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d965001b20cb5b11ac480c31766a9f7e3755f95ee02cf93762370a53d6aef0f6",
+   "successor": "blake3:07603f2c674c7ec3be922cae34778447e7cf532f3a0be75d3bdb9dcde9532a83",
+   "change": "0.3.2 as it goes out",
+   "reason": "0.3.3 stood without 0.3.2's last repairs"
+  }
+ ]
+}

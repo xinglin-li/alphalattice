@@ -84,6 +84,7 @@ LITERAL_SEEDS = {
     "storage_cap_bytes": "auto",
     "review_subject": "trial:probe",
     "review_verdict": "success",
+    "strategy_file": "low-vol",
     "decision_answer": "approve",
     "lesson_found": "holds",
     "lesson_by": f"goal:{TASK}",

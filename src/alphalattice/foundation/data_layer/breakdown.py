@@ -71,20 +71,58 @@ def _spans(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     return spans
 
 
+def _under_way(seq: int, goals: Sequence[Mapping[str, Any]]) -> str | None:
+    """Which of a conversation's `goals`, in the order they were set, its call at this place of
+    the log worked for: the last set of those open there, else the next, which it led up to, else
+    the last that ended."""
+    before = [goal for goal in goals if goal["set_seq"] <= seq]
+    still = [goal for goal in before if goal["closed_seq"] is None or goal["closed_seq"] > seq]
+    ended = sorted(before, key=lambda goal: goal["closed_seq"] or 0)
+    of = next(iter([*still[-1:], *goals[len(before) :], *ended[-1:]]), None)
+    return None if of is None else str(of["goal_id"])
+
+
 def whole_calls(
-    goal_id: str, found: Iterable[Mapping[str, Any]], rows: Iterable[Mapping[str, Any]]
+    goal_id: str,
+    found: Sequence[Mapping[str, Any]],
+    rows: Iterable[Mapping[str, Any]],
+    goals: Sequence[Mapping[str, Any]],
 ) -> list[Mapping[str, Any]]:
-    """Every row of the calls one of whose rows was `found`, out of the `rows` of their traces: a
-    call's start names its goal and its end does not. One that names another goal is that goal's."""
+    """Every row of a goal's own calls, out of the `rows` of their traces.
+
+    Args:
+        goal_id: The goal.
+        found: The rows that name it and those of the conversations that worked for it.
+        rows: Every row of the traces of those: a call's start names its goal, its end does not.
+        goals: The goals `found` names, as the log holds them (`goal_id`, `set_seq` and
+            `closed_seq`), in the order they were set.
+
+    Returns:
+        The calls that name the goal, and those that name none and were made by a conversation
+        while the goal was the one it worked for.
+    """
     whole: dict[str, list[Mapping[str, Any]]] = {row["span_id"]: [] for row in found}
     for row in rows:
         if row["span_id"] in whole:
             whole[row["span_id"]].append(row)
-    mine = {goal_id, None}
+    worked: dict[str | None, set[str]] = defaultdict(lambda: {goal_id})
+    calls = []
+    for call in whole.values():
+        attrs: dict[str, Any] = {}
+        for row in call:
+            attrs |= _attrs(row)
+        by, named = attrs.get(telemetry.GEN_AI_CONVERSATION_ID), attrs.get(telemetry.GOAL_ID)
+        calls.append((call, by, named))
+        if named is not None:
+            worked[by].add(named)
     return [
         row
-        for call in whole.values()
-        if {_attrs(row).get(telemetry.GOAL_ID) for row in call} <= mine
+        for call, by, named in calls
+        if goal_id
+        == (
+            named
+            or _under_way(call[0]["seq"], [one for one in goals if one["goal_id"] in worked[by]])
+        )
         for row in call
     ]
 

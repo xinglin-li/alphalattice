@@ -548,14 +548,18 @@ def described(con: Any, *, waits: str | None = None) -> dict[str, Any]:
     its questions, how many rows it holds and the first and last day they are of; each view of the
     history with its line and the names of its columns."""
     here = SURFACE["sources"] | (SURFACE["market"] if _has_market(con) else {})
+    # One script whose statements the engine works one after another: every view in one statement
+    # passes the session's memory.
+    first, *others = (
+        f"SELECT '{name}' AS name, count(*) AS held, min({view['days'][0]})::VARCHAR AS first_day,"
+        f" max({view['days'][1]})::VARCHAR AS last_day FROM {name}"
+        for name, view in here.items()
+    )
+    counted = [f"CREATE OR REPLACE TEMP TABLE view_span AS {first}"]
+    counted += [f"INSERT INTO view_span {one}" for one in others]
     with storage.transaction(con):
-        read = con.sql(
-            " UNION ALL ".join(
-                f"SELECT '{name}', count(*), min({view['days'][0]})::VARCHAR,"
-                f" max({view['days'][1]})::VARCHAR FROM {name}"
-                for name, view in here.items()
-            )
-        ).to_arrow_table()
+        con.execute(";\n".join(counted)).complete()
+        read = con.sql("FROM view_span").to_arrow_table()
     names, *held = (column.to_numpy(zero_copy_only=False) for column in read.columns)
     spans = dict.fromkeys(SURFACE["market"], (0, None, None))
     spans |= dict(zip(names, zip(*held, strict=True), strict=True))

@@ -185,6 +185,37 @@ def test_what_has_no_end_on_record_is_no_pause(ended: int | None) -> None:
     assert page([*stopped, call("goal note", 6_410, 6_411)], ended=ended).paused_seconds() == 0
 
 
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_the_time_before_and_after_a_work_is_in_no_figure_of_it() -> None:
+    """It took four minutes: what its agent did an hour before takes nothing off them, and what
+    it did once the work had ended is no step of it."""
+    calls = [
+        call("experience record", -3_700, -3_699),
+        call("strategy judge", 10, 200),
+        call("experience weigh", 3_840, 3_841),
+    ]
+    shown = page(calls, ended=240)
+
+    assert shown.answer() == page(calls[:-1], ended=240).answer()
+    assert shown.tally()["paused_seconds"] == 0
+    assert shown.answer()["steps"][0]["seconds"] == 241
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_a_try_an_earlier_work_ran_takes_no_time_of_this_one() -> None:
+    """A set names a file judged two days before: it stands under the call that named it, with
+    what it came to and none of the days between."""
+    earlier, own = tried("20 names", -172_800, -172_750), tried("50 names", 12, 60)
+    earlier[0]["asked_us"] = 11 * S
+    judged = task(-172_800, -172_750, "strategy_judge", trial="20 names")
+    shown = page([call("strategy judge", 10, 61)], tries=[earlier, own], tasks=[judged], ended=70)
+
+    whole, *steps = shown.answer()["steps"]
+    told = {step["name"]: (step["seconds"], step["more"]) for step in steps}
+    assert told["20 names"] == (0, told["50 names"][1]) and told["50 names"][0] == 48
+    assert whole["seconds"] == 70
+
+
 AGAIN = [call("goal submit", 10, 12, 2), call("goal submit", 13, 15, 1)]
 
 

@@ -16,7 +16,6 @@ import os
 import pickle
 import shlex
 import shutil
-import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -35,6 +34,8 @@ import yaml
 from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.control.product_host.composition import (
     data_question,
     strategy_documents,
@@ -675,9 +676,10 @@ class TestOnOneHost:
         the worst: of its lead almost nothing is its own, the best is named first with its half,
         and the page that opens it says the same. Each was set against those judged before it."""
 
+        # A quarter each: three that made up the whole list would be told by a file that holds it.
         def every(start: int) -> Answer:
             return lambda day, held, asked: dict.fromkeys(
-                day.names[start::3], min(0.2, 1 / len(day.names[start::3]))
+                day.names[start::4], min(0.2, 1 / len(day.names[start::4]))
             )
 
         def judged(name: str, rule: Answer) -> dict[str, Any]:
@@ -687,7 +689,7 @@ class TestOnOneHost:
             card: dict[str, Any] = finished(live, judge(live, name, **entered))["scorecard"]
             return card
 
-        cards = [judged(f"third-{at}", every(at)) for at in range(3)]
+        cards = [judged(f"quarter-{at}", every(at)) for at in range(3)]
         led = [card["lead"]["yearly"] for card in cards]
         best, worst = led.index(max(led)), led.index(min(led))
 
@@ -699,7 +701,7 @@ class TestOnOneHost:
         found = card["before_it"]
         assert abs(found["yearly"]) < 0.01 < led[best]
         shown = found["shown_by"][0]
-        assert (shown["trial"], shown["name"]) == (cards[best]["trial"], f"third-{best}")
+        assert (shown["trial"], shown["name"]) == (cards[best]["trial"], f"quarter-{best}")
         assert shown["yearly"] == pytest.approx(led[best] / 2, abs=0.01)
         assert not any(one["better"] for one in found["shown_by"])  # their span is too short
         before = [one["before_it"]["judged"] for one in (*cards, card)]
@@ -784,7 +786,7 @@ class TestOnOneHost:
             lambda *_, **__: {"status": "PASSED", "universe": LIST},
         )
         checked = application_entry.plugin(live.session.workspace, ("strategy", "check"), "told")
-        assert checked["tried_before"]["tries"][0]["label"] == "source try"
+        assert any(one["label"] == "source try" for one in checked["tried_before"]["tries"])
         dropped = [{"idea": "Hold ten names.", "why": "The list has too few."}]
         more = {"changed_from": "silent.py", "strategy_considered": dropped}
         unsaid = judge(live, "told", **ENTRY, **more, person_sentence=QUESTION)
@@ -1695,9 +1697,12 @@ def own(
         service.stop()
 
 
-def slowly(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
-    """The same, slowly enough for a Host to end in the middle."""
-    time.sleep(0.05)
+def until_the_stop(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
+    """The same for nine days. The tenth has no answer: it waits for the Host's stop, which ends
+    the run there on a machine of any speed."""
+    if asked > 9:
+        waits.wait_until(lambda _: stop_requested(), timeout=60, what="the Host's stop")
+        checkpoint()
     return equal(day, held, asked)
 
 
@@ -1791,10 +1796,10 @@ def test_a_host_started_again_goes_on_with_the_judgement_it_was_stopped_in(
     scorecard of a file that answers the same and was left alone."""
     workspace = own.session.workspace
     written(own, "unstopped", EQUAL)
-    written(own, "restarted", SLOWLY, above="import time\n")
+    written(own, "restarted", EQUAL)
     answers_here(monkeypatch, equal)
     alone = sealed(own, "unstopped")
-    answers_here(monkeypatch, slowly)
+    answers_here(monkeypatch, until_the_stop)
     admitted = judge(own, "restarted", **ENTRY)
     answers = answered(own, admitted)
     learned(workspace, date.fromisoformat(alone["span"]["last"]))

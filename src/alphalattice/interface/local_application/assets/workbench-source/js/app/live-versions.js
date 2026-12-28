@@ -23,11 +23,11 @@ const LiveVersions = (() => {
   const listOf = (x) => x.varies[LIST] === OWN ? word('own_list') : x.varies[LIST];
   function table(set, goal) {
     const lines = [...new Set(set.rows.flatMap((x) => Object.keys(x.varies)))].filter((line) => line !== LIST);
-    const vary = (line, i) => ({key: 'line-' + line, word: line, width: 'number', off: i >= LINES, say: (x) => x.varies[line], by: (x) => valued(x.varies[line])});
+    const vary = (line, i) => ({key: 'line-' + line, word: set.lines[line], width: 'number', off: i >= LINES, say: (x) => x.said[line], by: (x) => valued(x.varies[line])});
     const figure = (key, name, of, least) => ({key, word: name, width: 'number', least, say: (x) => judged(x) ? of(x) : '', by: (x) => x[key]});
     return DataTable.render('versions-' + set.set, {label: word('table'), rows: set.rows, key: (x) => String(x.number), plain: true, under: noted,
       open: (x) => judged(x) ? {page: 'portfolio-studies', extra: {goal, card: x.trial, part: ''}} : null,
-      columns: [{key: 'name', word: word('name'), say: (x) => x.name}, {key: 'state', word: say('ended'), width: 'state', say: (x) => Board.kind('result', kindOf(x))}, ...(apart(set) ? [{key: 'list', word: word('list'), say: listOf}] : []), ...lines.map(vary),
+      columns: [{key: 'name', word: word('name'), say: (x) => x.title}, {key: 'state', word: say('ended'), width: 'state', say: (x) => Board.kind('result', kindOf(x))}, ...(apart(set) ? [{key: 'list', word: word('list'), say: listOf}] : []), ...lines.map(vary),
         {key: 'excess', word: say('excess'), width: 'figures', sum: alike(set.rows, years), say: excess, by: (x) => Researches.excessOf(x)?.part},
         figure('deepest_fall', say('fall'), (x) => share(x.deepest_fall), 1), figure('costs_a_year', say('cost'), (x) => plain(x.costs_a_year, 2), 2), figure('cash', word('cash'), (x) => plain(x.cash), 2)]});
   }

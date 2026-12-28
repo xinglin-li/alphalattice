@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:18ea8995603b4a8216654edb5d5fe08bf34bce60288b79cfd80c63bc0121e9fd",
+   "successor": "blake3:bb3b01de1f0f821761d662cfc5a47db60fc6dedd79db7ebfa9ac39b979dae741",
+   "change": "A stopped day is ended where it is planned again",
+   "reason": "a stopped update stayed in the list of tasks, and two plans could meet its end half done"
+  }
+ ]
+}

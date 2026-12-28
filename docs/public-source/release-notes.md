@@ -1,4 +1,5 @@
 # AlphaLattice release notes
+
 Last checked: 2026-12-28 against 0.3.2
 
 Latest released version: [0.3.2](#032). Earlier measurements describe their own versions.
@@ -166,8 +167,6 @@ For those who build on it: `strategy new --like`, `model new|check|judge`, `stra
 
 > **Known problems in 0.3.0.** `strategy judge` measures past years on today's companies, so please do not rely on the "better" it gives yet. A workspace backup does not include price history: restoring on another computer means downloading prices again. Both are fixed in 0.3.1.
 >
-> **0.3.0 已知问题：** `strategy judge` 用今天的成分股去算过去，它给出的“更好”请先不要当真。工作区备份不含行情，换电脑恢复时需要重新下载。两处都已在 0.3.1 修复。
-
 **AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.**
 
 You talk to Claude Code or Codex as before. What your agent finishes now stands beside the conversation, as a report: done, with its figures, its picture and its conclusion.
@@ -316,7 +315,7 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 - With Claude Code, first use's three questions reach you about nine minutes after you begin, because the agent waits for its first step before it speaks. Your data is being prepared in the meantime. Codex asks within about two minutes. 0.2.15.2 does the same.
 - If the background Host is stopped by force while a first use prepares, its answer may not name the next command. Ask your agent to go on, and the first use continues from what it has.
 
-**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice--卸载-alphalattice), with what stays on your computer.
+**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice), with what stays on your computer.
 
 <details><summary>For those who build on it</summary>
 
@@ -745,7 +744,6 @@ On a Windows desktop with four cores, both versions installed from their wheels,
 - A Host trial's review can stay awaiting with no result body stored.
 - Opening Evidence's history reads 0.93 to 0.99 s against 0.2.9's 0.66 s on the same desktop. Both versions take the same steps; the versions run on different Python interpreters, and the remaining share of each is being measured.
 
-
 **Start with a fresh data root and research workspace.** AlphaLattice now uses
 BLAKE3 for internal identities and verification. It opens only data created in
 the new format. Use the original release to open data roots, workspaces, and
@@ -964,6 +962,7 @@ launch, or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 - `view:full` full stdout is deprecated (`read.legacy_full_deprecated`); use `--view summary --output PATH` for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.
 
 ## 0.1.0
+
 Date: 2026-10-08
 
 The `0.1.0` first release is a local equity research workstation for a person and a Claude Code or Codex agent. Factor evidence and curation lead to Alpha; Risk runs on the same input. Portfolio consumes Alpha and only uses Risk when its allocation reads it. Evidence and the CRO review the exact book and retain coverage gaps. A report-only Risk association does not mean weights used a Risk model.

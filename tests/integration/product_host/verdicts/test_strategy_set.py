@@ -207,6 +207,8 @@ class TestOnOneHost:
         assert (unfinished["trial"], unfinished["varies"]) == (None, {})
         assert learns["failed"]["code"] == "strategy_judge.learns_without_sectors"
         assert (first["trial"], first["judged_before"]) == (known["trial"], True)
+        assert (first["title"], last["title"]) == (ENTRY["strategy_label"], "next")
+        assert found["notes"][-1].endswith(f": {ENTRY['strategy_label']}.")
         assert first["files_counted"] == known["files_tried"]["when_judged"]
         assert (refused["trial"], refused["varies"]) == (None, {"count": "8"})
         assert refused["failed"]["code"] == "task_control.strategy_answer_invalid"
@@ -226,6 +228,11 @@ class TestOnOneHost:
 
         assert states(found) == ["refused", "refused", "judged", "judged"]
         assert found["rows"][0]["failed"]["code"].startswith("strategy_file.")
+        assert found["lines"] == {"parts": "Tranches", "offset": "offset"}
+        assert {row["title"] for row in found["rows"][2:]} == {
+            "offset -1, 1 tranche",
+            "offset 2, 1 tranche",
+        }
         for row in found["rows"]:
             source = (live.session.workspace / f"strategies/{row['name']}.py").read_text("utf-8")
             assert f"offset = {row['varies']['offset']}\n" in source

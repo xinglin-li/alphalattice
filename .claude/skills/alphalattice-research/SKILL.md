@@ -70,10 +70,16 @@ a change in another version's words is refused. `--considered` says what you wei
 Several values of one idea are named at once, before the first runs, never one after another:
 `strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3` (up to thirty, each written as a
 file), or `strategy judge one two three`. One Task judges them with the app closed; the same command
-gives the table so far, and `in_words` is the sentence to say.
+gives the table so far, and `in_words` is the sentence to say. Set each file's `universe`
+when the person names another supported list. Compare a version with its own list and
+give its verdict, try count and judged dates with any return you cite.
 When a table you kept scores each name a day, as `Ranks` in its column `rise`, write no code for it:
 `alphalattice strategy new my-ranks --from-table Ranks --score rise --names 20 --days weekly`
 writes the file that holds the highest, and its scorecard says that rule in one sentence.
+Check and judge the new file. Before daily use, check that the table has a recipe the
+Host can run again. A table taken from a file or script can be judged on its saved rows.
+Read `strategy limits` for workspace limits. Follow `strategy set-limit`'s decision offer
+when setting, widening or removing a cap, or resuming purchases after a drawdown.
 Judge every version asked for in this same turn, then submit the goal with the conclusion
 in the scorecards' own words, what you considered and did not run, and what it taught.
 

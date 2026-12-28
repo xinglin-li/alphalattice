@@ -34,9 +34,11 @@ def identities_read_no_source(patch: pytest.MonkeyPatch) -> None:
 def judged(
     live: LocalPortfolioWebSession, name: str, body: str, above: str = "", universe: str = LIST
 ) -> dict[str, Any]:
-    """A file's scorecard, judged now."""
+    """A file's scorecard, judged now; where there is none, how its judgement ended."""
     written(live, name, body, above, universe)
-    return dict(finished(live, judge(live, name, **ENTRY))["scorecard"])
+    status = finished(live, judge(live, name, **ENTRY))
+    assert "scorecard" in status, status
+    return dict(status["scorecard"])
 
 
 def deploy(live: LocalPortfolioWebSession, name: str) -> dict[str, Any]:

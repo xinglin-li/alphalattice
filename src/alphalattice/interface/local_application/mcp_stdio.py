@@ -1352,7 +1352,8 @@ _ANNOTATIONS: Final = {
     "reflection_read": types.ToolAnnotations(read_only_hint=True),
     "lookup": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     "read": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
-    # Marked as the heaviest command it takes, so an app asks as it would for that one's line.
+    # Marked as the heaviest command it takes, so an app asks as it would for that one's line;
+    # Codex, which asks nothing of the line, is told so (`tools_for`).
     "run": types.ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True),
     "workbench_show": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
@@ -1372,6 +1373,10 @@ _ANNOTATIONS: Final = {
 }
 """What a tool tells its client about its effects, for the client's approval of each call. A listed
 operation with none here is told by its effect (`_effect_hint`)."""
+
+
+ANSWERS: Final = ("bundle_submit", "committee_submit")
+"""The tools that file an answer the person's yes already asked for."""
 
 
 def _effect_hint(operation: str) -> types.ToolAnnotations | None:
@@ -1400,12 +1405,19 @@ def tool_list() -> list[types.Tool]:
 
 
 def tools_for(client: str | None) -> list[types.Tool]:
-    """The tools a client is offered: the same for every app, with the hint that admits a review's
-    answer unasked for Codex alone."""
+    """The tools a client is offered: the same for every app, with the hints that admit an answer
+    to a review or to a committee, and `run`, unasked for Codex alone.
+
+    Codex refuses each call it would ask about where nobody may be asked, though it runs the same
+    command by its line there. What needs the person's yes (the network, a decision, a strategy
+    put to work, a clearing of storage) the Host asks for itself, whoever calls."""
     listed = tool_list()
+    codex = (client or "").lower().startswith("codex")
     for tool in listed:
-        if tool.name == "bundle_submit" and not (client or "").lower().startswith("codex"):
+        if tool.name in ANSWERS and not codex:
             tool.annotations = None
+        elif tool.name == "run" and codex:
+            tool.annotations = _ANNOTATIONS["serve_workspace"]
     return listed
 
 

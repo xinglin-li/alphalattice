@@ -2531,7 +2531,7 @@ body[data-page] .data-ask .button[data-control] { min-height: var(--plain-press)
 .plain-rows .form-row > .form-control { flex: none; }
 .plain-rows .form-title { font-weight: var(--weight-strong); }
 /* What an upgrade moved reads whole: a study's name, then why, each on its own lines. */
-.settings-moved .card-list.lines .list-row-main { display: grid; gap: var(--space-1); white-space: normal; }
+.settings-moved .card-list.lines .list-row-main { display: grid; gap: var(--space-1); max-height: none; white-space: normal; }
 .settings-moved .card-list.lines .list-row-main > :is(strong, .list-row-why) { overflow: visible; margin: 0; white-space: normal; text-overflow: clip; }
 .risk-facts { display: grid; grid-template-columns: repeat(2, minmax(0, var(--risk-fact-col))) minmax(0, 1fr); align-items: end; }
 .risk-facts > div { display: grid; gap: var(--risk-fact-gap); min-width: 0; }

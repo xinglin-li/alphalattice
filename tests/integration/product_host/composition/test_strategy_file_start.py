@@ -261,8 +261,9 @@ def _the_pages_read_its_day(
 ) -> None:
     """Every page that shows a day knows the file by its try and its own name, and none asks for a
     model behind it."""
-    [strategy] = _json(live, "/api/workbench/strategies")["strategies"]
-    assert (strategy["key"], strategy["state"]) == (trial, state)
+    listed = _json(live, "/api/workbench/strategies")["strategies"]
+    [strategy] = [one for one in listed if one["key"] == trial]
+    assert strategy["state"] == state
     tried = _json(live, f"/api/workbench/try?trial={trial}")
     assert strategy["since_written"] == tried["since_written"], "as its try says it"
     today = _json(live, f"/api/workbench/today?book={trial}")

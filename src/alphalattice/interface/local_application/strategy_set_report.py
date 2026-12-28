@@ -10,7 +10,8 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from alphalattice.interface.local_application.cli_contract import worded
+from alphalattice.interface.local_application.message_catalog import filled
+from alphalattice.interface.local_application.record_report import spoken
 
 
 def came_to(
@@ -29,7 +30,7 @@ def came_to(
     said = []
     files = max((one["files_counted"] for one in came), default=0)
     if better and not one_list:
-        names = ", ".join(one["name"] for one in better)
+        names = _titles(better)
         passed = {"passed": len(better), "of": len(came), "files": files}
         said.append(_said("passed_apart", **passed, names=names))
     elif better:
@@ -40,7 +41,7 @@ def came_to(
                 passed=len(better),
                 of=len(came),
                 files=files,
-                name=first["name"],
+                name=first["title"],
                 lead=f"{100 * first['lead']['yearly']:.1f}",
             )
         )
@@ -66,11 +67,12 @@ def notes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     }
     lists = {one["varies"].get("universe") for one in rows} - {None}
     apart = [_said("other_lists")] if len(lists) > 1 else []
-    return apart + [
-        _said(code, names=", ".join(one["name"] for one in held))
-        for code, held in among.items()
-        if held
-    ]
+    return apart + [_said(code, names=_titles(held)) for code, held in among.items() if held]
+
+
+def _titles(rows: Sequence[Mapping[str, Any]]) -> str:
+    """Several versions by their titles, the Chinese ones beside each other as Chinese lists are."""
+    return ("\u3001" if spoken() == "zh" else ", ").join(one["title"] for one in rows)
 
 
 def _apart(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -89,7 +91,8 @@ def _apart(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 
 def _said(code: str, **slots: object) -> str:
-    return str(worded(f"strategy_set.{code}", slots=slots))
+    """The words of `code` in the language of whoever asks."""
+    return filled(f"strategy_set.{code}", slots, locale="zh-CN" if spoken() == "zh" else "en")
 
 
 __all__ = ["came_to", "notes"]

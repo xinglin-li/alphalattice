@@ -231,7 +231,7 @@ const LiveTries = (() => {
     if (!against) return [];
     const named = ({trial, name, better, yearly: part}) => html`<span>${one.tries.some((y) => y.trial === trial) ? btnAttrs(name, 'card', trial, 'text-btn') : name} <span class="num">${share(part)}</span></span>${better ? html`<small>${say('shown_better')}</small>` : ''}`;
     return [[say('own'), html`<span class="num" data-tip="${say('own_tip')}" tabindex="0">${say('own_error', {value: share(yearly), error: plain(error)})}</span><small>${say('own_of', {n: count(against)})}</small>`],
-      ...(shown.length ? [[say('shown_by'), html`${shown.map(named)}`]] : [])];
+      ...(shown.length ? [[say('shown_by'), html`${shown.map((one) => html`<div>${named(one)}</div>`)}`]] : [])];
   }
   /* What it is: its id, when it was asked for, over which companies and days and at what cost; how it trades; and how it was judged,
    * by the mark of the day and by the one that every try since has raised. */

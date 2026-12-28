@@ -110,7 +110,7 @@ def written(base: StrategyFile, stem: str, choices: Mapping[str, Sequence[Plain]
         if not now:
             found.append(Written(stem, base.source, varies, None))
             continue
-        name = _file_name(stem, {line: asked[line] for line in varies})
+        name = _file_name(stem, {line: asked[line] for line in varies}, lines)
         change, refused = _in_words({**lines, **asked}, lines), None
         try:
             source = _with(base, stem, name, now, varies).encode()
@@ -232,14 +232,20 @@ def _put(text: str, value: ast.expr, new: str) -> str:
     return "".join(lines)
 
 
-def _file_name(stem: str, values: Mapping[str, Plain]) -> str:
-    """The base's name with what this version varies; with a mark of its own values where a file's
-    name cannot say them, as the sign of -1, and cut short where that is too long for one."""
+def _file_name(stem: str, values: Mapping[str, Plain], lines: Collection[str]) -> str:
+    """The base's name with what this version varies, where that reads back one way only: a line is
+    one word of letters and no other of the file's `lines` in small letters, and each value is said
+    whole. Else, and where it is too long for a file's name, it has a mark of its own values."""
     told = "-".join(
         re.sub(r"[^a-z0-9]+", "-", f"{k}-{v}".lower()).strip("-") for k, v in values.items()
     )
     name = f"{stem}-{told}"
-    if len(name) <= _LONGEST_FILE and all(map(_said_whole, values.values())):
+    small = [line.lower() for line in lines]
+    one_way = all(
+        re.fullmatch(r"[A-Za-z]+", line) and small.count(line.lower()) == 1 and _said_whole(value)
+        for line, value in values.items()
+    )
+    if len(name) <= _LONGEST_FILE and one_way:
         return name
     mark = identity(repr(sorted(values.items())).encode()).rpartition(":")[2][:8]
     return f"{name[: _LONGEST_FILE - 9].rstrip('-_')}-{mark}"

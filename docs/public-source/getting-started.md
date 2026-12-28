@@ -1,16 +1,131 @@
 # Getting started
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
-For the versioned wheel command and Claude Code plugin, see
-[Install and start](install.md) / [安装并启动](install.md).
 
-Give your agent the repository link and one research intent. It sets AlphaLattice up
-in your folder, following [For AI agents](../../README.md#for-ai-agents), and asks you to
-open a new session there and send the intent again. The Claude Code plugin continues in
-the same session. The
-[setup procedure](../../.agents/skills/alphalattice-research/references/operating.md)
-covers locked Python 3.14 and uv dependencies, the editable checkout or installed
-wheel, and Local Web. The [README](../../README.md) states the scope of platform checks.
+Open a new, empty folder in your agent app and [install AlphaLattice there](install.md). Then say what
+you want to know. This page goes from the first question to the first portfolio, and ends with what an
+engineer needs to run it from the source.
+
+To hand the setup to your agent, give it the repository's link and one request. It follows
+[For AI agents](../../README.md#for-ai-agents), sets the folder up and asks you to open a new session
+and send the request again. The Claude Code plugin goes on in the same session.
+
+## Ask a question first
+
+Ask about any company, fund or index by its name or symbol:
+
+```text
+How has Rocket Lab done this year?
+```
+
+AlphaLattice makes the workspace, asks once whether it may use the network, brings in the prices and
+answers. There is no list to choose first. An industry, a ranking or a strategy needs a list; the answer
+says so and names the first use, which can come later in the same folder.
+
+## First preparation
+
+For research positions on a day, name the day:
+
+```text
+Positions for December 22, 2026, reviewed.
+```
+
+1. Your agent prepares the Nasdaq-100's data and runs one short strategy file, which you can open, ask
+   about and change. For some 500 companies and two trained models, ask for the S&P 500.
+2. It follows the day's positions through a review of the companies' SEC filings and a committee, and
+   writes the report.
+3. While you read, the prices of the earlier years come in by themselves and the file is judged on them,
+   each day read on the companies the index held that day. **Strategies** then shows the result and names
+   each company whose prices are missing. Nobody asks you for this; stop its Task on the page to end it.
+
+### The one question it asks
+
+First use asks whether to keep the workspace up to date each day, and goes on without waiting for your
+answer. A yes allows, until you say stop:
+
+- market data and SEC filings within the default budget: 3 per issuer, 600 documents and 3 GB overall;
+- up to three helpers of your agent to read the filings, on your own plan's usage. In an app that starts no
+  helpers, the question says that the same agent reads them;
+- once the first use is over, the daily update of the strategy that runs;
+- the changes an index makes to its own companies, once two trading days have read the same change and none
+  between them read another. The report names who joined and who left, and the next trading day's names the
+  position that exits.
+
+It still asks you about an unusual change, such as many companies at once or a company that only changed
+its ticker. You can change any part by saying so.
+
+### What your agent may do for you
+
+Your first sentence becomes the goal, and nobody rewrites it. For 24 hours your agent handles the
+preparation and starts the strategy, and tells you each act. A finished, abandoned or expired first use
+ends that. The yes to the daily update stands until you take it back. The
+[agent guide](../../AGENTS.md) lists [what only a person decides](../../AGENTS.md#what-only-a-person-decides).
+
+## Each trading day
+
+With the daily update on, prices and research positions are updated on every trading day while
+AlphaLattice runs. The update does not review by itself. For a reviewed report, open a new session in the
+same folder and say `Positions for <next session>, reviewed.` It updates the data, reviews that day's
+positions and follows your committee setting. It asks nothing further unless a decision is yours.
+
+A first use holds its own committee. A later day gives the portfolio manager's view instead; ask for a
+committee on one day, or on every day, whenever you like.
+
+Ask the agent to stop the book or to run [another strategy in its place](cli.md#put-another-strategy-to-work).
+**Daily update** in Settings turns the automatic updates off. **Stop** in the Workbench ends a goal; a
+running Task is canceled separately.
+
+## Try a strategy idea
+
+```text
+Does buying last year's biggest winners beat holding the whole list? Try eight versions, one change at a time.
+```
+
+Your agent writes the versions and judges each. Read a version's return together with its verdict, how many
+were tried and which days were judged ([how to read it](https://alphalattice.dev/docs/guide/strategy-lead/)).
+
+- `strategy judge` with `--vary` writes and judges a set of versions of one file. Name several files together,
+  without `--vary`, to judge files you have.
+- `universe` in each file chooses the list, from those the workspace can read.
+- `strategy new my-idea --from-table ranked --score score` starts from a saved table that already ranks the names.
+- `strategy limits` shows the limits you have set. Tell the agent what to cap; it asks for your decision
+  where one is needed.
+
+On **Evaluation** you adopt a finished result, ask for another try or drop it. See
+[a strategy of your own](extending.md#a-strategy-of-your-own).
+
+## Look before you begin
+
+- **Example workspace:** run `alphalattice demo`. It opens a finished workspace in
+  your browser: a strategy, its holdings over a few days, the reviews and one
+  research with every version it tried. Nothing is downloaded, no agent runs and
+  nothing can be changed in it.
+- **Five-minute trial:** say `Show me a five-minute trial.` It downloads about
+  150 MB the first time: prices of the Nasdaq-100 stocks, SEC filings for the
+  eight it reviews and two small models that search them. All of it stays on this
+  computer, and the trial's network access closes when it ends. The agent ranks
+  the Nasdaq-100 by each stock's return over the past year, its last month left
+  out, reviews the first eight and shows a sample report: an illustration, never
+  positions to hold.
+
+## When it stops or refuses
+
+Every answer names a next step. A refusal says what is missing: data, a permission or a decision of yours.
+Read the reason, then run the command it gives.
+
+- After a fault in a first use, the agent follows the printed step in the same workspace. What was done stays.
+- When the price provider asks to wait, the stocks and names already fetched are kept, and the preparation
+  goes on from there.
+- When the Host stopped after it took a piece of work, the answer shows how to start it again and read that Task.
+
+[Data and care](data-and-care.md) explains recovery.
+
+## Network access
+
+A workspace starts with its network closed. `ALPHALATTICE_NETWORK_DISABLED=1` keeps AlphaLattice offline
+even where the workspace allows access. Research computes offline. Your agent goes to the network only when
+an answer names it as the missing step and your yes covers it; a first use never replaces your own setting.
+[Privacy](privacy.md#workspace-network-and-consent) gives the exact words of consent, what is shown of each
+access and how to stop it.
 
 ## Prerequisites by system
 
@@ -165,82 +280,6 @@ alphalattice --workspace "./alphalattice-workspace" serve --no-browser
 Keep this data root for subsequent commands. If the doctor asks you to bind
 the Session, use its `session bind` command from the intended agent session,
 naming this workspace. Follow the same first-use and goal rules above.
-
-## First preparation
-
-The [README overview](../../README.md#what-you-can-say-to-it) describes
-both supported uses. To see one before you start, ask for the trial:
-
-- **Example workspace:** run `alphalattice demo`. It opens a finished workspace in
-  your browser: a strategy, its holdings over a few days, the reviews and one
-  research with every version it tried. Nothing is downloaded, no agent runs and
-  nothing can be changed in it.
-- **Five-minute trial:** say `Show me a five-minute trial.` It downloads about
-  150 MB the first time: prices of the Nasdaq-100 stocks, SEC filings for the
-  eight it reviews and two small models that search them. All of it stays on this
-  computer, and the trial's network access closes when it ends. The agent ranks
-  the Nasdaq-100 by each stock's return over the past year, its last month left
-  out, reviews the first eight and shows a sample report: an illustration, never
-  positions to hold.
-- **A question first:** in a new folder, ask about any company by its symbol, such as `How has
-  RKLB done this year?`. It is answered at once and needs no list; the first use can come later.
-- **First use:** start in a new folder with your intent, or
-  `Positions for <date>, reviewed.` The agent prepares the Nasdaq-100's data and
-  starts one short strategy file, which you can open, ask about and change, then
-  follows the date's positions through review, committee discussion and a report.
-  While you read that first portfolio, the prices of the earlier years come in by
-  themselves and the file is judged on them, with each day read on the companies the
-  index held that day. Strategies then shows the result and names each company whose
-  prices are missing. Nobody asks you for this; stop its Task on the page to end it.
-  To train two models on about 500 companies instead, ask for the S&P 500.
-  It asks one question: whether to keep the workspace up to date each day. A yes
-  allows market data and SEC filings within the default budget (3 per issuer, 600
-  documents and 3 GB overall), and up to three helpers of your agent to read the
-  filings on your own plan's usage, until you tell it to stop. In an app that starts no
-  helpers, the question says that the same agent reads the filings itself. Once the first use is
-  over, the same yes turns the daily update on for the strategy that runs: each trading
-  day, while AlphaLattice is running, it updates the data and the research positions by
-  itself. The yes also covers the changes an index makes to its own companies: once two
-  trading days have read the same change, and none between them read another, the update
-  takes it. The report names who joined and who left, and the next trading day's names the
-  position that exits. It still asks
-  you about an unusual one, such as many companies at once or a company that only changed
-  its ticker. You can change any part by saying so. First use continues without waiting
-  for your answer. First use convenes its own committee and completes after the floor
-  closes. A later
-  date gives the portfolio manager's view instead. You can ask for a committee on
-  one date, or on every day, at any time.
-- **A day's review:** the daily update does not review by itself. Open a new session
-  in the same folder and say `Positions for <next session>, reviewed.` It uses the
-  installed strategy and standing network yes to update data and produce that session's
-  reviewed research positions, following your daily committee setting. It asks nothing
-  further unless a decision belongs to you.
-
-Your first-use sentence becomes the goal's unchanged objective. Its delegation
-lasts 24 hours from opening: the agent handles the admitted preparation and
-starts the strategy, telling you each act. Accepted submission, abandonment or
-expiry ends that delegation. The separate continuing permission above survives
-it. The [agent guide](../../AGENTS.md) owns the flow and the list of
-[person decisions](../../AGENTS.md#what-only-a-person-decides).
-
-Follow Tasks, results and review in the Workbench. Ask the agent to stop the book or to
-run [another strategy in its place](cli.md#put-another-strategy-to-work). **Daily update** in
-Settings turns the automatic updates off. To stop the goal, use **Stop** in Local Web or ask the agent to
-abandon it; cancel a running Task separately.
-
-An answer can name a next step. A refusal can identify a data shortfall, missing
-permission or required decision; read its explanation and permitted continuation.
-A provider deferral retains fetched listings and names when the existing
-preparation can resume. After a fault in a first use, the agent follows the printed continuation in the same workspace. If the Host stopped after accepting work, the answer shows how to restart it and read the existing Task.
-[Data and care](data-and-care.md) explains recovery.
-
-Workspace network access starts closed, and `ALPHALATTICE_NETWORK_DISABLED=1`
-keeps the process offline even when its workspace setting allows access.
-Research calculations are held offline. An admitted preparation answer's offered
-confirmation is sent; network access becomes a step only when a refusal names it.
-A first-use delegation can authorize that step only while its terms hold and
-never replaces your own network setting. [Privacy](privacy.md#workspace-network-and-consent)
-gives the exact consent words, activity disclosure and controls for stopping access.
 
 ## Measured preparation and CPU budget
 

@@ -35,6 +35,7 @@ from alphalattice.interface.local_application import (
     cli,
     example_host,
     mcp_stdio,
+    retrieval_environment,
     thin_cli,
 )
 from alphalattice.interface.local_application.cli_contract import agent_session
@@ -171,7 +172,8 @@ def _run(monkeypatch: pytest.MonkeyPatch, line: list[str], *, thin: bool = False
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """One workspace its data root's log last saw open in `original`, and no Host on it."""
+    """One workspace its data root's log last saw open in `original`, and no Host on it. The
+    checkout's own retrieval environment is not read: with one built, serve starts a Host in it."""
     manifest = ResearchWorkspaceManifest.research_only("w").model_copy(
         update={"data_root": str((tmp_path / "data").resolve())}
     )
@@ -180,6 +182,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str((tmp_path / "data").resolve()))
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s")
+    monkeypatch.setattr(retrieval_environment, "ENVIRONMENT", tmp_path / "no-environment")
     return tmp_path
 
 

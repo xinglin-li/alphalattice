@@ -1,5 +1,5 @@
 # Work with research agents
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.2
 
 The agent of your app leads your research; AlphaLattice calculates, validates and
 records it. With the Claude Code plugin, the installing agent continues in the same
@@ -11,11 +11,10 @@ procedures. On Claude Code desktop, the agent can start the Host in the app's
 Terminal panel. Without a panel, it gives the person the exact offered terminal
 command. On Windows Codex, a command the agent runs cannot start the Host: the
 agent calls the alphalattice MCP tool `serve_workspace`, which starts it outside
-the turn's sandbox. If Codex lists no such tool, open a new session in the folder. The
-plugin's server needs no trust; one set up by the project's own configuration starts only in a
-trusted folder.
-With network access already approved, startup and binding need no person step.
-The first authenticated research request binds the Codex session. If Codex denies
+the turn's sandbox. If Codex lists no such tool, open a new session in the folder.
+Codex loads the project's own configuration, with the AlphaLattice server and its specialists, only in a trusted folder. If the folder is not trusted, first use names the one step to trust it.
+Once network access is approved and the folder is trusted, startup and binding need no step from you.
+On Codex, a session in a folder with no project declaration binds to the workspace on its first authenticated research request. If Codex denies
 the local Host connection, the agent asks once for network approval. See
 [Getting started](getting-started.md).
 
@@ -27,23 +26,23 @@ the local Host connection, the agent asks once for network approval. See
 | Factor | Interpret screening evidence and curation |
 | Alpha | Interpret candidates, folds and predictive support |
 | Risk | Interpret diagnostics and coverage |
-| Portfolio | Interpret product-calculated books and compatible comparisons |
+| Portfolio | Interpret exact Portfolio research results and legal construction alternatives |
 | Evidence Analyst | Submit cited issuer findings from its prepared bundle |
 | CRO | Separately challenge the selected book against those findings |
 
 Specialists interpret AlphaLattice's prepared material. Their judgment grants
-no calculation, publication or activation authority. Read each result's five
+no calculation or activation authority; an accepted CRO answer publishes its risks as a Task. Read each result's five
 standing fields: `comparison`, `execution`, `contract`, `evidence` and
 `activation`. Their statements explain each mark; a completed Task alone
 establishes no scientific correctness or activation. [Research flows](research-flows.md)
 covers prerequisites and claims. [Extending](extending.md) covers trials and activation.
 
-In the committee, initial stances stay blind until they are revealed. Each specialist then uses its discussion turn with a `CHALLENGE` or `REPLY`, or yields it with `PASS`. A pass names no target or position and ends that specialist's participation. A specialist can submit up to three challenges or replies while the discussion is open. The portfolio manager rules on every challenge. The floor is settled once every specialist has spoken or passed and no challenge remains unruled, or once its short discussion window after the reveal has passed: a specialist silent past it has passed (silent), and a challenge still unruled is reported as unruled; the portfolio manager can then give the verdict. A time-box close can still leave a member unaddressed. The verdict is the committee's discussion record, not an approval or advice: `PROCEED_WITH_NOTES` by default, with reservations carried as notes; a problem with particular holdings is a note and a suggestion to avoid or reduce them, never a `DECLINE`; `DECLINE` only for a named book-level hard defect (a data error affecting the book, a breached book Risk bound, or key evidence missing for the book as a whole); `FOR_THE_PERSON` only for a named decision of the person. Members may suggest avoiding, reducing or adding specific holdings, with reasons from the materials. The report's first screen gives the verdict, the holdings to watch and each objection with its ruling. The committee's record below it leads with those suggestions, then the verdict, and ends by saying that the committee changed no number and that whether to act on its suggestions is the person's decision.
+In the committee, initial stances stay blind until they are revealed. Each specialist then uses its discussion turn with a `CHALLENGE` or `REPLY`, or yields it with `PASS`. A pass names no target or position and ends that specialist's participation. A specialist can submit up to three challenges or replies while the discussion is open. The portfolio manager rules on every challenge. The floor is settled once every specialist has spoken or passed and no challenge remains unruled, or once its short discussion window after the reveal has passed: a specialist silent past it has passed (silent), and a challenge still unruled is reported as unruled; the portfolio manager can then give the verdict. A time-box close can still leave a member unaddressed. The verdict is the committee's discussion record, not an approval or advice. The portfolio manager is instructed to give `PROCEED_WITH_NOTES` by default, with reservations carried as notes; a problem with particular holdings is a note and a suggestion to avoid or reduce them, never a `DECLINE`; `DECLINE` only for a named book-level hard defect (a data error affecting the book, a breached book Risk bound, or key evidence missing for the book as a whole); `FOR_THE_PERSON` only for a named decision of the person. The Host records any of the four verdicts and does not check these grounds. Members may suggest avoiding, reducing or adding specific holdings, with reasons from the materials. The report's first screen gives the verdict, the holdings to watch and each objection with its ruling. The committee's record below it leads with those suggestions, then the verdict, and ends by saying that the committee changed no number and that whether to act on its suggestions is the person's decision.
 
 ## Goals and Team
 
-**Goals** records the objective, criteria, deliverables, bounds and unresolved
-work. The Host checks the submission's shape and bindings: declared criteria,
+**Goals** records the objective, criteria and deliverables, and lists the open
+work the goal waits on. The Host checks the submission's shape and bindings: declared criteria,
 deliverable references, Task states and open problems. It does not judge an
 interpretation's truth. Follow the goal's **Timeline**, **Conversation** and **Results**.
 
@@ -55,5 +54,5 @@ answers, decision notes and observed usage. An Evidence Analyst or CRO submits
 its own answer with its bundle's key and is recorded as its author; a stage role's
 answer the lead submits stays `NOT_OBSERVED`. Prepared bundles awaiting answers
 appear as open assignments and do not block submission. Usage shows each member's
-latest reading separately. [Privacy](privacy.md) explains the reader and
-controls; raw conversation and private reasoning are not published.
+latest reading separately. [Privacy](privacy.md) explains what the Host reads
+and the controls you have. The research Host does not watch live conversations.

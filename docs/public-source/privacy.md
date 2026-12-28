@@ -1,10 +1,12 @@
 # Privacy and native usage reading
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+
+Last checked: 2026-12-28 against 0.3.2
 
 The workspace Host accepts native agent OTLP on its existing authenticated loopback
 socket. Before storage it discards prompt and tool text, bodies, opt-in attributes and
-unknown fields. DuckLake keeps only numerical usage, times and explicit attribution:
-conversation, session, agent, goal and trial identifiers when provided. Unplaced records
+unknown fields. DuckLake keeps only numerical usage, times and attribution: conversation, session,
+agent, goal and trial identifiers when provided, plus the vendor, event name, model,
+reasoning effort, response id, agent role, parent agent id, and trace and span ids. Unplaced records
 are counted; missing exports, counts, parents and member claims remain unmeasured.
 Native observation grants no research or membership authority.
 Only known native event and metric names are retained; other names become unplaced.
@@ -20,27 +22,23 @@ An app that starts no helpers is asked in its own words: there the same agent re
 
 Your relayed yes sets the default SEC acquisition consent, who reads the filings and the workspace network. It is your own continuing permission, separate from the first-use goal's 24-hour delegation. The delegation never overwrites your network setting, including a setting that keeps it off. A research run's offline hold and the operator's offline switch still take precedence.
 
-A five-minute trial asks no question: your own request for it, such as "Show me a five-minute trial." or "Start the trial.", lets your agent open the network of the trial's own workspace, for its prices, up to 3 SEC filings for each stock it reviews, and two small models that search them. That lasts until the trial ends, at most 24 hours, and closes by itself. A question about the trial, or a sentence that asks for anything beside it, opens nothing, and the agent asks you. A setting of yours that keeps that network off stands.
+A five-minute trial asks no question: your own request for it, such as "Show me a five-minute trial." or "Start the trial.", lets your agent open the network of the trial's own workspace, for its prices and up to 3 SEC filings for each stock it reviews. That lasts until the trial ends, at most 24 hours, and closes by itself. A question about the trial, or a sentence that asks for anything beside it, opens nothing, and the agent asks you. A setting of yours that keeps that network off stands.
 
-An admitted network step reports `network_use`, with `under` naming whose setting allowed it and `words` giving the one-line disclosure. Activity records the same permission source when available, including for automated updates; observation gaps are named.
+An admitted network step reports `network_use`, with `under` naming whose setting allowed it and `words` giving the one-line disclosure. When a network step reports its `under`, activity records the same permission source.
 
 Say "Turn AlphaLattice's network off" to your agent, or turn it off in **Settings**. Your stop also blocks SEC acquisition before its next request; a data update already fetching finishes its current stage unless its Task is cancelled. It also turns off the daily update that your yes at the first use turned on. A delegation cannot reopen your setting after that stop. A later change needs your decision again. Earlier inputs, Evidence and activity records remain available. Source and model terms are in [Downloads and data terms](third-party-and-data.md).
 
 ## Optional trace export
 
-The Host keeps its history locally. To also send traces and metrics to an OTLP/HTTP backend, set `OTEL_EXPORTER_OTLP_ENDPOINT` to the collector's base URL in the Host process environment before starting the Host. The Host appends `/v1/traces` and `/v1/metrics` to that base. To use a specific URL, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to the full URL. It takes precedence over the base URL. Use an HTTP or HTTPS URL without credentials or a query string. The metrics are the duration of each traced Host request (`http.server.request.duration`, by method and route): a client's step or a write, never a polling read, which opens no trace. A point's exemplars carry the trace and span ids of sampled requests in it, so a slow point opens its trace. With no endpoint, the Host opens no export connection and records no metric. The workspace network control and the operator's offline switch still apply, including when the network is turned off after startup. While offline, the Host sends only to a receiver at a literal loopback address (`127.0.0.1` or another `127.x.x.x` address, or `::1`), and only while the workspace's own network control is on; such a send never uses a proxy, so it does not leave the machine. A host name, even `localhost`, is refused.
+The Host keeps its history locally. To also send traces and metrics to an OTLP/HTTP backend, set `OTEL_EXPORTER_OTLP_ENDPOINT` to the collector's base URL in the Host process environment before starting the Host. The Host appends `/v1/traces` and `/v1/metrics` to that base. To use a specific URL, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to the full URL. It takes precedence over the base URL. Use an HTTP or HTTPS URL without credentials or a query string. The metrics are the duration of each traced Host request (`http.server.request.duration`, by method and route). A request is traced when it writes or comes from an external client on a traced route; the Workbench's own polling reads open no trace, and the CLI's operations route is not traced. A point's exemplars carry the trace and span ids of sampled requests in it, so a slow point opens its trace. With no endpoint, the Host opens no export connection and records no metric. The workspace network control and the operator's offline switch still apply, including when the network is turned off after startup. While offline, the Host sends only to a receiver at a literal loopback address (`127.0.0.1` or another `127.x.x.x` address, or `::1`), and only while the workspace's own network control is on; such a send never uses a proxy, so it does not leave the machine. A host name, even `localhost`, is refused.
 
-When a goal is submitted or abandoned, the Host also sends it to the traces address as one trace: the work, and under it each step its page shows, up to 500, with its name, its times and how it ended; the first of them says whether the goal was submitted (`alphalattice.goal.state` is `COMPLETE`) or abandoned (`ABANDONED`), and a step the goal left open is marked `alphalattice.left_open` and claims no end. It goes in one request once the Host is idle, so neither ending a work nor stopping the Host waits for the receiver. A work the receiver took is not sent again, even where its answer came while the Host was stopping. One that did not arrive, because the receiver could not be reached, the network was off, or the work's own record could not be read just then, is sent again after the Host's next start, and the log says what failed. A work over 20 MB is left out whole, and the log says so. The names are OpenInference's (`openinference.span.kind`, `session.id`, `input.value`, `output.value`). What a step took and gave is content, so it is sent only with the setting below; without it a receiver still sees the steps' names, a strategy file's own among them. A work sent again has the same ids.
+When a goal is submitted or abandoned, the Host also sends it to the traces address as one trace: the work, and under it each step its page shows, up to 500, with its name, its times and how it ended; the first of them says whether the goal was submitted (`alphalattice.goal.state` is `COMPLETE`) or abandoned (`ABANDONED`), and a step the goal left open is marked `alphalattice.left_open` and claims no end. It goes in one request once the Host is idle, so ending a work does not wait for the receiver, and stopping the Host waits at most half a second for it. A work the receiver took is not sent again, unless its answer came after the Host's log had closed; that work is sent again after the next start. One that did not arrive, because the receiver could not be reached, the network was off, or the work's own record could not be read just then, is sent again after the Host's next start. The log says what failed when a send raised an error, a work was too large, or the export was refused; a send the receiver did not take without an error, and a work whose record could not be read, write no log line. A work over 20 MB is left out whole, and the log says so. The names are OpenInference's (`openinference.span.kind`, `session.id`, `input.value`, `output.value`). What a step took and gave is content, so it is sent only with the setting below; without it a receiver still sees the steps' names, a strategy file's own among them. A work sent again has the same ids.
 
-Any receiver of OpenTelemetry traces can take it, MLflow for one. MLflow takes traces and no metrics, so before the Host starts name the traces address alone and the experiment they go to: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:5000/v1/traces` and `OTEL_EXPORTER_OTLP_HEADERS=x-mlflow-experiment-id=1`.
+Any receiver of OpenTelemetry traces can take it, MLflow for one. MLflow takes traces, so before the Host starts name the traces address alone and the experiment they go to: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:5000/v1/traces` and `OTEL_EXPORTER_OTLP_HEADERS=x-mlflow-experiment-id=1`.
 
-Local command history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, while other inputs and exported command inputs keep only field names.
+Local command history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, when the whole input line stays within 4,096 bytes; otherwise none of its values is kept. Other inputs and exported command inputs keep only field names.
 
-`alphalattice script run <file.py>` keeps the script's file and what it printed, at most the first and last 32 KB of each and with credentials taken out, in the local history: as long as the research it was run for, or seven days where there was none. An agent reads both back with `record show`; the Workbench shows what was printed and never the code, and no report, export or span carries either.
-
-本地命令历史记录请求架构允许的参数值（包括经产品模块确认的标识和名称）和不超过 2,000 字符的智能体 SELECT 语句，其他参数和导出的命令参数只保留字段名。
-
-`alphalattice script run <file.py>` 在本地历史中保存脚本文件及其输出，各自最多保留首尾 32 KB 并去除凭据：随所属研究保存，不属于任何研究的保存七天。智能体可用 `record show` 读回；工作台只显示输出，不显示代码；报告、导出和遥测均不包含两者。
+`alphalattice script run <file.py>` keeps the script's file and what it printed, at most the first and last 32 KB of each and with credentials taken out, in the local history: as long as the research it was run for, or seven days where there was none, unless the setting `ALPHALATTICE_RETENTION_DAYS` sets another window. An agent reads both back with `record show`; the Workbench shows what was printed and never the code. The code reaches no report, export or span, and the printed text reaches an exported span only when content capture is switched on, as below.
 
 Exported span attributes are checked for credentials and redacted. Prompt, message and result content is left out by default. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only` in the Host environment only if you choose to include content in exported spans. Credential redaction still applies when content is enabled. In a finished goal's steps, their names included, a file or folder of a computer is also taken out. A folder's name may hold spaces, so everything from where a path begins to the end of its line, or of the double quotes it stands in, reads `[path]`. Restart the Host to apply changes to export settings. The local history remains the record of truth.
 
@@ -55,7 +53,7 @@ again after a Host restart because its existing loopback port and credentials ch
 
 No receiver component or extension download is needed: the Host decodes OTLP with its
 installed protocol dependency and commits each accepted batch through StorePort, the
-catalog's one writer. A repeated delivery keeps the same event rows. Vendor usage maps
+catalog's one writer. A repeated delivery of the same batch keeps the same event rows; a record sent again in a different batch becomes a new row. Vendor usage maps
 to one GenAI reading; counter snapshots are not added to their corresponding events.
 The same response's later observation replaces its counts. A trial's close records its
 observed native sums in the log, or explicitly records UNMEASURED.
@@ -73,9 +71,7 @@ the same file at its start, each for one setting: the list of tools the app gave
 to find the one that starts helpers, and whether its first turn's sandbox may only read. Each
 stops at that record, at most the sixteenth, and nothing a person or an agent wrote is kept,
 returned or sent. This authorization
-source is separate from observational lineage in the catalog. Prior file-derived
-usage observations remain readable in the release that owns them. Since 0.2.10 the product opens
-its new storage format. It allocates no transcript-reading checkpoints.
+source is separate from observational lineage in the catalog. The product allocates no transcript-reading checkpoints.
 
 Offline developer checks can still read explicitly supplied native evidence files to
 verify recorded token counts and member-key evidence. These checks do not run in the

@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:b5fc7201c1953d6dabebe2d03c186ac242aa04c24b21b674bd15ffe85d718789",
+   "successor": "blake3:6c2fa8c512a248fe47fdec07ded5780e59f76ce6a98bfe6c6716e05ebf05a61c",
+   "change": "Run a strategy every day on the list its file names",
+   "reason": "a running file reads its day on the list it names, two files run side by side, and the day and the page say the list; a book on the workspace's own list keeps every value, as the development replay shows"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:75b5da31efeb760d0247cbe99667d79e0f326c4505bebd658c1b917c729f62f4",
+   "successor": "blake3:d965001b20cb5b11ac480c31766a9f7e3755f95ee02cf93762370a53d6aef0f6",
+   "change": "Run a strategy every day on the list its file names",
+   "reason": "a running file reads its day on the list it names, two files run side by side, and the day and the page say the list; a book on the workspace's own list keeps every value, as the development replay shows"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:2904c22358ba089df1147bc03e095ab71c07ce9198ddea1a1dbc670347656a73",
+   "successor": "blake3:78c3d6ed482abc9875da1715d83a91cbca64d56f9ce112a96a32cb27019ab93b",
+   "change": "Run a strategy every day on the list its file names",
+   "reason": "a running file reads its day on the list it names, two files run side by side, and the day and the page say the list; a book on the workspace's own list keeps every value, as the development replay shows"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:76917afe26c96b1ad8d7a25b2202bcb20d7aaab7eb2e49a3a1fefedceab196f0",
+   "successor": "blake3:07c761720282710f178cf86306b52a535fcd0435a453fc966d85720ca9879215",
+   "change": "Run a strategy every day on the list its file names",
+   "reason": "a running file reads its day on the list it names, two files run side by side, and the day and the page say the list; a book on the workspace's own list keeps every value, as the development replay shows"
+  }
+ ]
+}

@@ -89,7 +89,7 @@ run('workbench_record',async()=>{
     const r=reader({'/api/workbench/record':listing(all)}),[a,b,c]=rows(await r.open()).map(row=>row[1]);assert.deepEqual([a,b,c],['Answered '+all[0].conclusion,'Answered '+all[1].conclusion,'Failed '+line],'the list draws them whole, and a factor test begins with its verdict');
     const until=(text,parts,free,fits)=>{const tries=r.in('DataTable').shorter(text,parts,free);let said,ok;for(;;){const {value,done}=tries.next(ok);if(done)return [...said];said=value;ok=fits(...value);}};
     assert.deepEqual(until('8 tests',2,false,()=>true),[2,'8 tests']);assert.deepEqual(until('8 tests',3,false,n=>n<3),[2,'8 tests']);assert.deepEqual(until('8 tests',2,false,()=>false),[1,'8 tests'],'a figure is never cut');
-    const room=most=>(n,text)=>text.length<=most;assert.deepEqual(until(all[0].conclusion,1,true,room(130)),[1,line+' \u2026']);
+    const room=most=>(n,text)=>text.length<=most;assert.deepEqual(until(all[0].conclusion,1,true,room(130)),[1,line],'a whole sentence needs no points');
     for(const most of [40,77,130]){const [,text]=until(all[1].conclusion,1,true,room(most));assert.match(text,/^(winners )+\u2026$/);assert.ok(text.length<=most&&text.length+'winners '.length>most,'as many words as fit '+most);}
     vm.runInContext("I18N.set('zh-CN');",r.c);assert.deepEqual(until('\u516b\u4e2a\u7248\u672c\u5747\u672a\u901a\u8fc7\uff0c\u4e0d\u80fd\u8ba4\u5b9a\u66f4\u597d\u3002',1,true,room(10)),[1,'\u516b\u4e2a\u7248\u672c\u5747\u672a\u901a\u8fc7\u2026'],'no comma is left before the cut');
   });

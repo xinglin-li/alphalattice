@@ -1,0 +1,62 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:7be5ba4741bb3aa79fdde7bc8ac49f69079125e383ee5a33dd1cbc3aecca5328",
+   "successor": "blake3:95d016be2dfbb4912eea3be7bcebe071f337ab67a4e9b9020238fc57b12ffeed",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:86c9ec35337ac0a9b350f13aced02d67051d6b544b5357e7ba61dc44d9b49f02",
+   "successor": "blake3:95d016be2dfbb4912eea3be7bcebe071f337ab67a4e9b9020238fc57b12ffeed",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:2e700a690e268c9c84952c4c3d610f569166c8235e82c5c4b594bbfe347d55d2",
+   "successor": "blake3:3edf8e3363aee2c1e0fd44e41df002538542422f5b1e4dd93a8570571fdab1fb",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:b377edd9950479bc7f643baeb37014eae1c3652da7f9b976f9c37ef6ac0776c2",
+   "successor": "blake3:3edf8e3363aee2c1e0fd44e41df002538542422f5b1e4dd93a8570571fdab1fb",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:554403690fba920f4f4f69e9ee5c2b5bfe9d1ba7760a71828de7b96ffdd4b3bc",
+   "successor": "blake3:cc60c6812838665555b64f481ac1fd9b19ab5fbdd7b8f2fa69c4dd6a5e5d27e7",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:b6f593e661b5d1b12254ee744d4dcbb1cec748292efc2f77d3057ea2b31ad3c1",
+   "successor": "blake3:cc60c6812838665555b64f481ac1fd9b19ab5fbdd7b8f2fa69c4dd6a5e5d27e7",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3c4358d49b02ebd8bbe2f8aed5f9d1938bc523341b3c01ab0b13fbfc7c134552",
+   "successor": "blake3:017222c279f28b552b9cc2c401243013acd79e11ccf664c79040f4cc0c8cbc96",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:6bfd21b2b50a9238b53926f6f5a4758b17f962e9bfec1ee926af463485d2a1e0",
+   "successor": "blake3:017222c279f28b552b9cc2c401243013acd79e11ccf664c79040f4cc0c8cbc96",
+   "change": "A strategy's book keeps the limits its owner set",
+   "reason": "The owner's limits and the rows joined before them, each side's values as they were"
+  }
+ ]
+}

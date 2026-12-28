@@ -67,7 +67,7 @@ const LivePrices = (() => {
     const span = count(Math.round(years(v.sessions)));
     const group = (why) => {
       const held = out(v).filter((x) => x.why === why), word = say('why_' + why, {years: span}), young = why === 'young', fresh = why === 'new';
-      const columns = [{key: 'name', word: t('workbench.page.review_company'), say: (x) => html`${x.name}${x.name === x.ticker ? '' : html`<small>${x.ticker}</small>`}`, by: (x) => x.name},
+      const columns = [{key: 'name', word: t('workbench.page.review_company'), say: LiveToday.company, by: (x) => x.name},
         young && {key: 'years', word: say('years_held'), width: 'number', say: (x) => fmt(x.years, 1), by: (x) => x.years},
         fresh && {key: 'sessions', word: say('sessions_held'), width: 'number', say: (x) => count(x.sessions), by: (x) => x.sessions},
         fresh && {key: 'ranked', word: say('ranked_from'), say: (x) => x.ranked_from, by: (x) => x.ranked_from}].filter(Boolean);

@@ -54,9 +54,10 @@ html body[data-page] #main .table-controls > h2 { margin: 0; }
   .is-sheet col.is-fifth { width: var(--strip-fifth); }
   .is-sheet col.is-name.is-quarter { width: calc(var(--strip-quarter) + var(--strip-first)); }
   .is-sheet col.is-name.is-fifth { width: calc(var(--strip-fifth) + var(--strip-first)); }
-  /* What was done and why share one cell's width: a chip and a place have all of it, in either language. */
+  /* What was done and why share one cell's width, and where that is too little for a place and its score the industry gives the rest, then the track. */
   .is-sheet:has(col.is-after-move) col.is-move { width: calc(var(--table-number) + var(--space-2)); }
-  .is-sheet col.is-after-move { width: calc(var(--strip-fifth) - var(--table-number) - var(--space-2)); }
+  .is-sheet col.is-after-move { width: max(calc(var(--strip-fifth) - var(--table-number) - var(--space-2)), calc(var(--table-figures) + var(--space-6))); }
+  .is-sheet:has(col.is-after-move) col.is-fifth:not(.is-name) { width: clamp(calc(var(--table-figures) + var(--space-1)), calc(2 * var(--strip-fifth) - var(--table-number) - var(--space-2) - var(--table-figures) - var(--space-6)), var(--strip-fifth)); }
   .is-sheet:has(col.is-after-move) :is(td, th):is(.is-move, .is-after-move) { padding-right: 0; }
   .is-sheet:has(col.is-fifth) col.is-road { width: auto; }
   /* What it was stands under the strip's last cell, and what it is on the column's own edge. */

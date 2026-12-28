@@ -135,8 +135,9 @@ run('workbench_table',async()=>{
     // a table of a fixed width: a column has its own width or its sheet's, those without either share the rest, and what is left over is shared by all
     const fitted=(wide,all)=>{ const cols=all.map(()=>({style:{width:''}})),own=i=>cols[i].style.width==='auto'?null:parseFloat(cols[i].style.width)||all[i].base,sum=()=>all.reduce((n,_,i)=>n+(own(i)||0),0),free=()=>all.filter((_,i)=>own(i)===null).length;
       const width=i=>own(i)===null?Math.max(0,wide-sum())/free():free()||sum()>wide?own(i):own(i)*wide/sum(),cell=i=>({cellIndex:i,get offsetWidth(){return width(i);}});
-      const figures=all.flatMap((x,i)=>x.figure?[{parentElement:cell(i),get clientWidth(){return width(i)-ROOM;},get scrollWidth(){return Math.max(x.figure,width(i)-ROOM);}}]:[]),words=all.flatMap((x,i)=>x.word?[{offsetWidth:x.word,closest:()=>cell(i),parentElement:{get clientWidth(){return width(i)-ROOM;}}}]:[]);
+      const figures=all.flatMap((x,i)=>x.figure?[{closest:()=>cell(i),words:x.figure,getBoundingClientRect:()=>({width:width(i)-ROOM})}]:[]),words=all.flatMap((x,i)=>x.word?[{offsetWidth:x.word,closest:()=>cell(i),parentElement:{get clientWidth(){return width(i)-ROOM;}}}]:[]);
       const table={classList:{remove(){}},rows:[],parentElement:{clientWidth:wide},get offsetWidth(){return free()?wide:Math.max(wide,sum());},querySelectorAll:what=>what==='col'?cols:what.startsWith('td')?figures:words};
+      c.document.createRange=()=>{let held;return {selectNodeContents(one){held=one;},getBoundingClientRect:()=>({width:held.words})};};
       c.document.querySelectorAll=what=>what==='table.is-sheet'?[table]:[];DataTable.fit();return all.map((_,i)=>Math.round(width(i))); };
     const date=112,count=52;
     assert.deepEqual(fitted(300,[{base:date},{base:count,word:26},{base:count,word:26}]),[156,72,72],'what fits is left as the sheet has it');

@@ -86,6 +86,7 @@ from alphalattice.interface.local_application.record_report import (
     work_name,
 )
 from alphalattice.interface.local_application.review_page import verdict_words
+from alphalattice.interface.local_application.strategy_lines import change_said
 from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
@@ -1306,7 +1307,7 @@ def _change(one: TryFacts | None, workspace: Path | None) -> dict[str, Any]:
     worked out from the two files as their checks kept them; None where one is no longer kept."""
     said = {
         "parent": None if one is None else one.parent,
-        "change": None if one is None else one.change,
+        "change": None if one is None or one.change is None else change_said(one.change),
         "difference": None,
     }
     if one is None or one.parent_file is None or workspace is None:

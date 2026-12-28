@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:de66a102cb38fc938e8d60039746cbb2c9f0ba32502ad3308d67bf9acb41e6da",
+   "successor": "blake3:aebef31c5af336309ed57b6e2bb5fe2faa325d5d44d6129c49ca3b3364d364a5",
+   "change": "Judge a strategy on an index, an industry, names or the largest",
+   "reason": "the running file's day reads the days' own source, which gained the named lists and hands on the moments a list was read at; a list of its own is never started, and every value is the same"
+  }
+ ]
+}

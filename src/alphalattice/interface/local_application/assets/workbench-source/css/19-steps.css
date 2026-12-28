@@ -23,7 +23,8 @@ body[data-page] .step-face { display: flex; flex: 1 1 0; align-items: center; mi
 .step-row.is-chosen .kind.is-tile { outline: 1px solid var(--accent); }
 .step-words { display: grid; flex: 1 1 0; min-width: 0; }
 .step-words > b { overflow: hidden; font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); text-overflow: ellipsis; white-space: nowrap; }
-.step-words > small { display: flex; gap: var(--space-3); overflow: hidden; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; }
+/* What has no room beside its time is left out whole: the opened step says it. */
+.step-words > small { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); height: var(--style-aside-leading); overflow: hidden; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; }
 .step-words > small:empty { display: none; }
 .step-mark { margin-left: var(--space-1); color: var(--warning); vertical-align: text-bottom; }
 .step-lane { position: relative; flex: 0 0 50%; align-self: stretch; margin-left: var(--space-3); }
@@ -53,7 +54,7 @@ html body[data-page] #main .step-one > .tabs { margin: 0; padding: 0 var(--space
 .step-given { display: grid; gap: var(--space-4); margin: 0; }
 .step-given dt { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-weight: var(--weight-strong); }
 .step-given dd { margin: var(--space-1) 0 0; }
-.step-attempts > li { display: flex; align-items: center; gap: var(--space-4); }
+.step-attempts > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); }
 .step-attempts small, .step-link > small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 body[data-page] .step-link { display: flex; align-items: center; gap: var(--space-2); width: 100%; height: auto; padding: var(--space-1); border: 0; border-radius: var(--radius-control); background: none; color: var(--text); font: inherit; text-align: left; white-space: normal; }
 body[data-page] .step-link:hover { background: var(--over); }

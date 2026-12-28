@@ -156,7 +156,7 @@ const DataTable = (() => {
     if (spec.rows) { const held = new Set(spec.rows.map(spec.key)); for (const set of [s.ticked, s.hidden]) for (const key of [...set]) if (!held.has(key)) set.delete(key); }
     return html`<section class="table" data-table="${id}" aria-label="${spec.label}">${controls(id, s)}<div class="table-body">${body(id, s)}</div></section>`;
   }
-  /* A figure is never cut, and neither is the word over it: a column that is too narrow for either takes the widest one's width. The
+  /* A figure is never cut, nor is what was done with a holding, nor the word over it: a column that is too narrow for either takes the widest one's width. The
    * others are measured again then, since the room between the columns has changed, and where all of them are more than the table has, the
    * name gives it. In a narrow table a name without room for its words on two lines, or for what came of it beside it, has a line of its own,
    * and the rest of its row stands under it; its last figure ends the name's line where the rest is still too wide. */
@@ -172,14 +172,16 @@ const DataTable = (() => {
     tracks(own - 1);
     table.classList.add('is-paired');
   }
+  /* How much wider a cell's words are than the cell: a figure cut by a part of a pixel ends in an ellipsis as well. */
+  const over = (cell) => { const words = document.createRange(); words.selectNodeContents(cell); return Math.ceil(words.getBoundingClientRect().width - cell.getBoundingClientRect().width - 0.05); };
   function fit() {
     for (const table of $$('table.is-sheet')) {
       table.classList.remove('is-stacked', 'is-paired');
-      const cols = [...table.querySelectorAll('col')], figures = [...table.querySelectorAll('td:is(.is-number, .is-count, .is-figures, .is-bar) > .table-cell')], words = [...table.querySelectorAll('th:is(.is-number, .is-count, .is-figures, .is-bar) > .table-order > span')];
+      const cols = [...table.querySelectorAll('col')], figures = [...table.querySelectorAll('td:is(.is-number, .is-count, .is-figures, .is-bar) > .table-cell, td.is-move .kind > span')], words = [...table.querySelectorAll('th:is(.is-number, .is-count, .is-figures, .is-bar) > .table-order > span')];
       for (let turn = 0; turn < cols.length; turn++) {
-        const held = new Map(), needs = (cell, more) => { if (more > 0) held.set(cell.cellIndex, Math.max(held.get(cell.cellIndex) || 0, cell.offsetWidth + more + 1)); };
-        for (const cell of figures) needs(cell.parentElement, cell.scrollWidth - cell.clientWidth - 1);
-        for (const word of words) needs(word.closest('th'), word.offsetWidth - word.parentElement.clientWidth);
+        const held = new Map(), needs = (cell, more) => { if (more > 0) held.set(cell.cellIndex, Math.max(held.get(cell.cellIndex) || 0, cell.offsetWidth + more)); };
+        for (const cell of figures) needs(cell.closest('td'), over(cell));
+        for (const word of words) { const more = word.offsetWidth - word.parentElement.clientWidth; needs(word.closest('th'), more > 0 ? more + 1 : 0); }
         if (!held.size) break;
         for (const [i, wide] of held) cols[i].style.width = `${wide}px`;
         if (table.offsetWidth > table.parentElement.clientWidth) cols[0].style.width = 'auto';
@@ -195,7 +197,7 @@ const DataTable = (() => {
     for (let n = parts; n > 0; n--) if (yield [n, text]) return;
     if (!free) return;
     const ends = (granularity) => [...new Intl.Segmenter(I18N.locale, {granularity}).segment(text)].filter((x) => granularity === 'sentence' || x.isWordLike).map((x) => x.index + x.segment.trimEnd().length);
-    const words = ends('word'), cut = (at) => [1, `${text.slice(0, at).replace(/[\s,;:\uff0c\uff1b\uff1a]+$/, '')}${I18N.zh ? '' : ' '}\u2026`];
+    const words = ends('word'), cut = (at) => { const said = text.slice(0, at).replace(/[\s,;:\uff0c\uff1b\uff1a]+$/, ''); return [1, /[.!?\u3002\uff01\uff1f]$/.test(said) ? said : `${said}${I18N.zh ? '' : ' '}\u2026`]; };
     let low = 0, high = words.length - 1;
     while (low < high) { const mid = Math.ceil((low + high) / 2); if (yield cut(words[mid])) low = mid; else high = mid - 1; }
     yield cut(ends('sentence').filter((at) => at <= words[low]).at(-1) || words[low] || text.length);

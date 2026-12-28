@@ -63,6 +63,7 @@ _SETS: Final = (
 )
 _RAN: Final = (
     "SELECT json_group_array(json_object('trial', t.trial_id, 'state', t.state,"
+    " 'label', json_extract(t.context, '$.label'),"
     " 'began_seq', b.seq, 'began_us', b.recorded_us,"
     " 'ended_seq', e.seq, 'ended_us', e.recorded_us,"
     " 'of_set', json_extract(b.attrs, '$.set'),"
@@ -137,6 +138,8 @@ class VersionRan(NamedTuple):
     files_now: int
     """How many it counts today, never fewer."""
     result: TryResult | None
+    label: str | None = None
+    """What its author called it."""
 
 
 def key_of(goal: str | None, files: Collection[str]) -> str:
@@ -259,6 +262,7 @@ def ran(log: HostLog, sets: Sequence[StandingSet]) -> dict[str, dict[str, Versio
                 files_then=files,
                 files_now=origin or max(now, files or 0),
                 result=try_result(con, row["trial"]) if ended else None,
+                label=row["label"],
             )
 
         return {

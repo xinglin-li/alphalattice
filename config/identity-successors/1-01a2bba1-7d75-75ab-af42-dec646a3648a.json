@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:bb3b01de1f0f821761d662cfc5a47db60fc6dedd79db7ebfa9ac39b979dae741",
+   "successor": "blake3:99087004c3426a599ca2da201c5b41e856eaa331c5ace795e3a7b7e02dcd95cf",
+   "change": "A stopped day is judged under the writer",
+   "reason": "a day could be ended by a reading that no longer held"
+  }
+ ]
+}

@@ -72,7 +72,7 @@ const LiveStrategies = (() => {
     const own = new Map(settled.map((one) => [one.date, one])), of = (row) => own.get(row.day) || {ours: row.net == null ? row.counts ? say('unsettled') : '' : signed(100 * row.net, 'ratio', 1).replace(/%?$/, '%')};
     const kind = (move) => ({key: move, word: LiveToday.say(move), width: 'count', least: 1, by: (row) => row.counts?.[move], say: (row) => row.counts?.before == null ? '' : count(row.counts[move] || 0)});
     return [{key: 'when', word: t('workbench.page.history_day'), say: (row) => row.day, by: (row) => row.day}, ...sides(S.value.names[1], of).map((x) => ({...x, by: undefined, least: x.key === 'index' ? 1 : undefined})), ...MOVES.map(kind),
-      {key: 'review', word: LiveToday.say('review'), say: (row) => row.verdict ? Board.state(TONES[row.verdict.tone], t('report.' + row.verdict.word, row.verdict.slots)) : row.waits ? LiveToday.unfinished({review: row.waits}) : ''}];
+      {key: 'review', word: LiveToday.say('review'), width: 'state', say: (row) => row.verdict ? Board.state(TONES[row.verdict.tone], t('report.' + row.verdict.word, row.verdict.slots)) : row.waits ? LiveToday.unfinished({review: row.waits}) : ''}];
   }
   /* The days it has run, the newest first: undefined while they are read. */
   const settled = (x, v) => x.forward && v?.result?.days || [];

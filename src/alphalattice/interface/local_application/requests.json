@@ -2820,7 +2820,7 @@
     "Why has my strategy stopped buying?"
    ],
    "zh": [
-    "我给策略设了哪些限额？",
+    "我给策略设了哪些上限？",
     "现在一只股票最多能占多少？",
     "策略怎么不买了？"
    ]
@@ -3914,7 +3914,7 @@
     {
      "asks": "Which stocks fell out of this comparison? Which industry fills most of the highest score group? Does a pattern hold in weak markets, or which of a few shares moves first?",
      "route": "`alphalattice analyze table \"SELECT day, symbol, total_return FROM price\" --steps @steps.json`",
-     "note": "For one share, a few or the whole list. Each step is `{\"do\": ...}`: `transform`, `describe`, `sort` or `test`; Use describe with expected for missing rows, test with regime after a sort for a state contrast, or test with moves_first for an adjacent-session lead. A list sort gives the highest group's industry beside its share of the list. Give the person the `value` with its `error` and whether it `stands`: where it does not, say no difference was found, and `would_have_seen` says how large one had to be. `looks` counts every look at what came after in this goal, and each raises the bar, so ask the question you mean and do not try variants until one stands. Report `deceives` and `warnings`, and say which `checks` did not run. Ask a price level with `close_as_traded`. A pattern that stands is a candidate, judged as a strategy file with `strategy judge`. `--save-as` keeps the table under a name, and the next question takes that name in place of the SELECT; it goes after seven days, and stays with `--keep-always` when the person wants it kept. It needs no yes and is no advice."
+     "note": "For one share, a few or the whole list. Each step uses `{\"do\": ...}`. Use `check` before interpreting a table, `describe` with `expected` for missing rows, `regress` to assess a signal beside controls, test with regime after a sort for a state contrast, or test with moves_first for an adjacent-session lead. A list sort gives the highest group's industry beside its share of the list. Give the person the `value` with its `error` and whether it `stands`: where it does not, say no difference was found, and `would_have_seen` says how large one had to be. `looks` counts every look at what came after in this goal, and each raises the bar, so ask the question you mean and do not try variants until one stands. Report `deceives` and `warnings`, and say which `checks` did not run. Ask a price level with `close_as_traded`. A pattern that stands is a candidate, judged as a strategy file with `strategy judge`. `--save-as` keeps the table under a name, and the next question takes that name in place of the SELECT; it goes after seven days, and stays with `--keep-always` when the person wants it kept. It needs no yes and is no advice."
     },
     {
      "asks": "How did a price move day by day, which companies fit, or what else do the market's prices, lists and filings say?",
@@ -3935,6 +3935,16 @@
      "asks": "Can AlphaLattice use the prices or figures of a provider I pay, or a file of mine? Delete everything that source brought.",
      "route": "`alphalattice plugin new <id> --kind data` → `alphalattice plugin record <id>` → `alphalattice plugin verify <id>` → `alphalattice plugin run <id>`",
      "note": "One declaration and one function; where OpenBB, akshare or ccxt reads the provider already, a declaration alone. `plugin new` writes one that passes as it stands, to be changed; each field is told on `https://alphalattice.dev/docs/guide/handbook/plugins/`, under Add a source of data. The person's key stands in the environment variable that page names, never in a file, a command or the conversation. The person approves the source, and each run. Ask what it brought with `alphalattice data ask` from `source_price` and `source_value`; studies and strategies still read the market's own prices, so say that. `alphalattice source forget <id>` deletes every row it brought, in each backup too, on the person's yes."
+    },
+    {
+     "asks": "Does the price gap between two companies close?",
+     "route": "`alphalattice analyze gap --help`",
+     "note": "Use two named prices. Read the fit period and the later evidence on the unchanged relationship. A fitted relationship is no guarantee of later convergence."
+    },
+    {
+     "asks": "A language model supplied a score for my table.",
+     "route": "`alphalattice analyze table --help`",
+     "note": "In a `transform` step give that column's `made_by` with both `model` and `knowledge_ends`. Read earlier results separately. Only later dates support a verdict, and a short later span has none."
     },
     {
      "asks": "Can you work out something for these twenty companies that none of the tools has, or mix the tools with a library in one program?",
