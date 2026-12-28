@@ -202,6 +202,11 @@ only read, a review's specialist hands its answer to `bundle_submit`, which need
 and the Host writes the answer file. In every app, the lead's own next steps of an open first
 use go through `wait_task`: `first-use prepare` run again, `strategy-book controls`,
 `strategy-book review` and `review continue`. That Codex session needs no approval for them.
+In Codex, `run` and `committee_submit` need no approval of the app either, as the same
+commands need none in its terminal: `tools/list` tells Codex alone that they are additive and
+local. A yes that only you can give, to the network, a data decision, a strategy put to work or
+a clearing of storage, is still yours: AlphaLattice refuses each from an agent that does not
+send your own words with it, by a tool as by a command.
 The Host takes them only from the session that leads the first use, for that first use's own
 review, until it closes or 24 hours pass; otherwise the answer gives the command, as a `run`.
 

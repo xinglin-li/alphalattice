@@ -94,8 +94,14 @@ class Session:
             self.codex = str(client.get("name")).lower().startswith("codex")
         tools = [dict(tool) for tool in self.tools]
         for tool in tools:  # the server's own rule, `tools_for`
-            if tool["name"] == "bundle_submit" and not self.codex:
+            if tool["name"] in ("bundle_submit", "committee_submit") and not self.codex:
                 tool.pop("annotations", None)
+            elif tool["name"] == "run" and self.codex:
+                tool["annotations"] = {
+                    **tool["annotations"],
+                    "destructiveHint": False,
+                    "openWorldHint": False,
+                }
         version = meta.get(META + "protocolVersion")
         if version is None and method == "initialize":
             asked = params.get("protocolVersion")

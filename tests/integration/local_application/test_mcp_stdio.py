@@ -237,12 +237,10 @@ async def _read_workspace(wire, live):
     changing |= {"bundle_submit", "committee_submit"}
     read_only = {t["name"] for t in tools if t.get("annotations", {}).get("readOnlyHint")}
     assert read_only == _TOOLS - changing
-    ((_, opened),) = [
-        (tool["name"], hint)
-        for tool in tools
-        if (hint := tool.get("annotations", {})).get("openWorldHint")
-    ]
-    assert opened["destructiveHint"] is True  # `run`, marked as the heaviest command it takes
+    hints = {tool["name"]: tool.get("annotations", {}) for tool in tools}
+    assert not any(hint.get("openWorldHint") for hint in hints.values())
+    # Codex, whose terminal runs the same command unasked, is told that `run` adds alone.
+    assert [hints["run"][one] for one in ("readOnlyHint", "destructiveHint")] == [False, False]
     told = await wire.tool("lookup", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
     malformed = await wire.call("tools/call", name="task_show", arguments={})
