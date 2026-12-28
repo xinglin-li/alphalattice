@@ -1,4 +1,4 @@
-# AlphaLattice research workstation
+# All guides
 Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
 
 Give your Claude Code or Codex agent one research intent and the repository link.

@@ -2,7 +2,7 @@
 
 ## 从哪里开始 {#start}
 
-- 首次使用时，先读[安装并启动](install.md)，再按[第一次准备工作区](getting-started.md)准备当日数据。
+- 首次使用时，先读[安装并启动](install.md)，再看[开始使用](getting-started.md)：在新文件夹里可以直接提问。
 - 在智能体应用中发起研究，先读[和研究智能体协作](agents.md)，再看[研究流程](research-flows.md)。
 - 核对结果时，先查[时间口径](temporal-statements.md)，再看[研究与检验方法](https://alphalattice.dev/docs/zh/guide/handbook/methods.md)。
 - 核对权限和数据去向，参见[隐私和用量](privacy.md)与[外部数据来源](third-party-and-data.md)。
