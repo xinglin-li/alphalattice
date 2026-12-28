@@ -410,11 +410,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         self, request: PortfolioResearchOperationRequest, current: EvidenceSourceConsent
     ) -> dict[str, object] | None:
         """Read back only the person's budget whose requested fields still match."""
-        if (
-            current.actor != "HUMAN"
-            or request.evidence_documents_per_issuer != current.documents_per_issuer
-            or request.evidence_total_documents not in (None, current.total_documents)
-            or request.evidence_total_bytes not in (None, current.total_bytes)
+        if not current.matches_person_budget(
+            request.evidence_documents_per_issuer,
+            request.evidence_total_documents,
+            request.evidence_total_bytes,
         ):
             return None
         return {
@@ -1306,19 +1305,23 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             total_documents = current.total_documents if documents is None else documents
             byte_budget = request.evidence_total_bytes
             total_bytes = current.total_bytes if byte_budget is None else byte_budget
-            if caller != "HUMAN":
+            confirmation = request.person_confirmation
+            if caller != "HUMAN" or (
+                confirmation is not None and confirmation.question_code == "network.daily_updates"
+            ):
                 standing = self._standing_consent(request, current)
-                if standing is None:
-                    return refused("evidence_review.consent_human_only")
-                review = self.review
-                if review is not None and (installs := review.offered_installs()):
-                    standing["next_requests"] = {
-                        "install": {
-                            "operation": "EVIDENCE_INSTALL",
-                            "evidence_setup": shlex.join(installs[0]),
+                if standing is not None:
+                    review = self.review
+                    if review is not None and (installs := review.offered_installs()):
+                        standing["next_requests"] = {
+                            "install": {
+                                "operation": "EVIDENCE_INSTALL",
+                                "evidence_setup": shlex.join(installs[0]),
+                            }
                         }
-                    }
-                return standing
+                    return standing
+                if caller != "HUMAN":
+                    return refused("evidence_review.consent_human_only")
             delegated = self._delegating_goal()
             assert per_issuer is not None
             try:

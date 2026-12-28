@@ -183,12 +183,8 @@ def test_session_bind_uses_the_host_writer_and_never_claims_attachment(
     )
     answer = json.loads(capsys.readouterr().out)
     assert answer["status"] == "BOUND"
-    offered = "workbench" in answer
-    assert offered, "Session bind omitted the top-level Workbench offer"
-    launch = answer["workbench"]["launch_url"]
-    assert [_launch_status(launch) for _ in "ab"] == [303, 403]
+    assert "workbench" not in answer
     assert "workbench" not in json.loads(output.read_bytes())
-    assert launch.encode() not in output.read_bytes()
     assert answer["detail"]
     assert answer["data"]["project"] == str(project)
     # No hook exists to trust or attach: the answer claims neither.
@@ -1121,11 +1117,12 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     again = client.request({**opening, "goal_declaration": {**declaration, "title": "Another"}})
     assert again["status"] == "GOAL_SAVED", again
     assert binding.record_path(root).read_bytes() == record
-    # Startup opens once, on the Session's first answer (an explicit bind's, where it bound
-    # first); ordinary repeats offer none; a sealed Goal opens its own view.
-    offered = (opened if declared else asked)["workbench"]
+    # Binding a workspace alone offers no page. Opening a goal offers it once, and a
+    # sealed Goal opens its own view.
+    if not declared:
+        assert "workbench" not in asked
+    offered = opened["workbench"]
     assert offered["next_action"] == "OPEN_THE_WORKBENCH" and "workbench" not in again
-    assert declared or "workbench" not in opened
     assert offered["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
     assert [_launch_status(offered["launch_url"]) for _ in "ab"] == [303, 403]
     done = dict(again["next_requests"]["submit"])
@@ -1144,6 +1141,12 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     assert closed["workbench"]["goal_hash"] == closed["goal_hash"]
     assert closed["workbench"]["words"] == offered["words"]  # no day's report to end the reply on
     assert [_launch_status(link) for _ in "ab"] == [303, 403]
+    _session(monkeypatch, host, "fixture-helper")
+    seen = client.request({"operation": "GOAL_SHOW", "goal_id": closed["goal_id"]})
+    assert "workbench" not in seen
+    followed = client.request({"operation": "GOAL_TAKE", "goal_id": opened["goal_id"]})
+    assert followed["status"] == "GOAL_TAKEN", followed
+    assert followed["workbench"]["next_action"] == "OPEN_THE_WORKBENCH"
     _session(monkeypatch, host, "fixture-other")
     monkeypatch.chdir(project)
     path = tmp_path / "goal.json"
@@ -1245,6 +1248,38 @@ def test_one_research_command_binds_the_session_and_opens_its_goal(
     capsys.readouterr()
     assert len(client.request({"operation": "GOAL_LIST"})["goals"]) == 1
     assert binding.record_path(root).read_bytes() == record_bytes
+
+
+@pytest.mark.proves("composition.session_observation_attribution")
+def test_two_first_requests_are_recorded_under_the_goal_they_share(live, monkeypatch):
+    """Concurrent arrivals reach the documented REUSED_EXACT path at the real Host."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _session(monkeypatch, "codex", "fixture-simultaneous")
+    operations = live.operations
+    application = type(operations.goals)
+    original = application.operate
+    both = threading.Barrier(2)
+
+    def opening(self, request, caller, provenance=None):
+        if request.operation == "GOAL_OPEN":
+            both.wait(timeout=10)
+        return original(self, request, caller, provenance)
+
+    monkeypatch.setattr(application, "operate", opening)
+    request = {"operation": "PLAN", "spec": {}}
+
+    def plan():
+        return LocalResearchClient(live.workspace).request(request)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = (pool.submit(plan), pool.submit(plan))
+        results = [one.result(timeout=25) for one in (first, second)]
+    [goal] = LocalResearchClient(live.workspace).request({"operation": "GOAL_LIST"})["goals"]
+    assert [one.get("attributed_goal_id") for one in results] == [goal["goal_id"]] * 2
+    work = operations.goals.store.attributed(UUID(goal["goal_id"]))
+    assert sum(one.get("operation") == "PLAN" for one in work) == 2
+    assert sum(one.get("goal_origin") == "SESSION_WORK" for one in work) == 1
 
 
 def test_a_session_bound_by_a_read_names_the_goal_its_first_request_opens(

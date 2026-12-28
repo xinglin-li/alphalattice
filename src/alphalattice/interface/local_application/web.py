@@ -469,6 +469,9 @@ class LocalWebApplication:
     external_workspace_id: str | None = None
     workspace: Path | None = field(default=None, repr=False)
     workspace_purpose: WorkspacePurpose | None = None
+    workbench_session: Callable[[RequestProvenance, str | None], bool] | None = field(
+        default=None, repr=False
+    )
     call_option_fields: InitVar[Callable[[str], Collection[str]] | None] = None
     mcp_tool_fields: Callable[[str], Collection[str]] | None = field(default=None, repr=False)
     cookie_name: str = field(default=SESSION_COOKIE, init=False, repr=False)
@@ -858,8 +861,8 @@ class LocalWebApplication:
         """Offer this Session's first view and its sealed Goal, each with a one-use key.
 
         A daily Session works on a Host already serving and never sees `serve`'s launch line, so
-        its first answer carries `workbench`: OPEN_THE_WORKBENCH's words and a launch link of its
-        own that opens the Workbench once. The Host's own launch key never leaves its line.
+        the first answer after it opens or takes a Goal carries `workbench`: OPEN_THE_WORKBENCH's
+        words and a one-use launch link. The Host's own launch key never leaves its line.
 
         Completion is identified by operation and status, never a nested report.
         Its new key stays one-use even when the first key was spent.
@@ -868,15 +871,27 @@ class LocalWebApplication:
         the start's words. goal_hash binds its sealed revision.
         Other repeated reads keep the existing no-key behavior.
         """
-        session = (getattr(provenance, "vendor", None), getattr(provenance, "session", None))
-        loopback = [host for host in self.allowed_hosts if host.startswith(LOOPBACK_HOST)]
-        if not (session[0] and session[1]) or not isinstance(answer, dict) or not loopback:
+        if (
+            provenance is None
+            or not provenance.vendor
+            or not provenance.session
+            or not isinstance(answer, dict)
+            or self.workbench_session is None
+        ):
             return answer
+        session = (provenance.vendor, provenance.session)
         closing = operation == "GOAL_SUBMIT" and answer.get("status") == "COMPLETE"
+        if (session in self.offered and not closing) or not any(
+            host.startswith(LOOPBACK_HOST) for host in self.allowed_hosts
+        ):
+            return answer
+        named = answer.get("goal_id") if closing else provenance.goal_id
+        if not self.workbench_session(provenance, str(named) if named is not None else None):
+            return answer
         with self._offers:
             if session in self.offered and not closing:
                 return answer
-            self.offered.add((str(session[0]), str(session[1])))
+            self.offered.add(session)
             offer = self._mint_workbench_offer(answer if closing else None)
         return {**answer, "workbench": offer}
 
@@ -1041,6 +1056,8 @@ class LocalWebApplication:
                 if (
                     not reflection_read
                     and not route.otlp
+                    and not payload.get("committee_key")
+                    and "committee_key" not in admitted.query
                     and route.path
                     not in {
                         CALL_PATH,

@@ -126,11 +126,13 @@ def parts_owed(workspace: Path, asked: AskedQuestion) -> bool:
 
     consent, scope = evidence_source_consent(workspace), daily_reading_limit(asked.goal).review
     reading = analyst_consent_for(analyst_reading_record(workspace), scope)
-    given = datetime.fromisoformat(asked.request["answered_at"])
+    requested = DAILY_REQUESTS[0][1]
     return not (
-        consent.actor == "HUMAN"
-        and consent.granted_at is not None
-        and datetime.fromisoformat(consent.granted_at) >= given
+        consent.matches_person_budget(
+            requested["evidence_documents_per_issuer"],
+            requested.get("evidence_total_documents"),
+            requested.get("evidence_total_bytes"),
+        )
         and reading is not None
         and analyst_answer_scoped(reading, str(scope))
     )

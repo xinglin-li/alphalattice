@@ -1293,13 +1293,14 @@ def test_cursor_reconnect_restart_and_typed_read_refusals(
         assert refused["failure_code"] == "local_web.host_start_in_agent_sandbox"
         assert refused["next_action"] == "SERVE_WITH_THE_MCP_TOOL"
         assert type(original).read(live.workspace) == client.connection
-        # The launch link still needs a native Session on the reuse call.
         monkeypatch.delenv("CODEX_THREAD_ID")
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "reuse-control")
     assert serve_conflict(live.workspace, monkeypatch) == 0
     offered = json.loads(capsys.readouterr().out)
-    assert offered["workbench"]["launch_url"].startswith(client.connection.url)
+    assert "workbench" not in offered
     assert client.connection.token not in json.dumps(offered)
+    link = client.workbench_link()["workbench"]["launch_url"]
+    assert link.startswith(client.connection.url)
 
 
 def test_declared_sessions_are_read_from_their_owner_not_the_feed_tail(

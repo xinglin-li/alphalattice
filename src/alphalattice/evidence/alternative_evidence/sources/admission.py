@@ -150,6 +150,20 @@ class EvidenceSourceConsent:
             and self.total_bytes <= budget.total_bytes
         )
 
+    def matches_person_budget(
+        self,
+        per_issuer: int | None,
+        total_documents: int | None,
+        total_bytes: int | None,
+    ) -> bool:
+        """Whether the person's recorded budget matches every amount the request names."""
+        return (
+            self.actor == "HUMAN"
+            and self.documents_per_issuer == per_issuer
+            and total_documents in (None, self.total_documents)
+            and total_bytes in (None, self.total_bytes)
+        )
+
     @property
     def campaign_id(self) -> str:
         """The durable campaign this consent's totals are spent from, one per budget.

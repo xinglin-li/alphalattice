@@ -716,6 +716,17 @@ class GoalApplication:
 
     # ------------------------------------------------------------------ attribution
 
+    def workbench_session(self, provenance: RequestProvenance, goal_id: str | None) -> bool:
+        """An automatic Workbench offer follows a session's own Goal binding."""
+        session = self._session(provenance)
+        if session is None:
+            return False
+        try:
+            goal = self.store.named(session) if goal_id is not None else self.store.bound(session)
+        except ValueError:
+            return False
+        return goal is not None and (goal_id is None or str(goal.goal_id) == goal_id)
+
     def attributed_goal(
         self,
         provenance: RequestProvenance | Goal | None,

@@ -640,11 +640,17 @@ def test_a_yes_said_in_parts_is_one_answer_and_a_part_said_again_is_read_back(li
 @pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
 @pytest.mark.parametrize(
     ("vendor", "stopped"),
-    [("codex", False), ("codex", True), ("agent", False), ("agent", True)],
-    ids=["whole", "after-the-budget", "one-agent-whole", "one-agent-after-the-budget"],
+    [("codex", False), ("codex", True), ("agent", False), ("agent", True), ("codex", "existing")],
+    ids=[
+        "whole",
+        "after-the-budget",
+        "one-agent-whole",
+        "one-agent-after-the-budget",
+        "existing-budget",
+    ],
 )
 def test_a_yes_relayed_by_its_question_alone_is_each_request_it_stands_for(
-    live: Any, vendor: str, stopped: bool
+    live: Any, vendor: str, stopped: bool | str
 ) -> None:
     """One command, `decision answer`: the Host sends what the question named, in order, each
     recorded as that relay's own. After a stop it sends what is missing; said again, nothing. An
@@ -658,7 +664,17 @@ def test_a_yes_relayed_by_its_question_alone_is_each_request_it_stands_for(
     asked = UUID(opening.question["question_id"])
     yes = {"operation": "DECISION_ANSWER", "decision_id": asked, "decision_answer": "approve"}
     said = {"question": None, "words": "Yes, every day.", "question_id": str(asked)}
-    if stopped:
+    earlier = None
+    if stopped == "existing":
+        earlier = EvidenceSourceConsent(
+            DEFAULT_SOURCE_CONSENT.documents_per_issuer,
+            DEFAULT_SOURCE_CONSENT.total_documents,
+            DEFAULT_SOURCE_CONSENT.total_bytes,
+            actor="HUMAN",
+            granted_at=(live.clock() - timedelta(days=1)).isoformat(),
+        )
+        record_evidence_source_consent(live.workspace, earlier)
+    elif stopped:
         opening.relay(dict(DAILY_REQUESTS[0][1]), said["words"])
         assert not _network(live)
     goals = live.operations.goals
@@ -675,6 +691,8 @@ def test_a_yes_relayed_by_its_question_alone_is_each_request_it_stands_for(
         )
         assert relays() == [(r["operation"], said["words"]) for _words, r in DAILY_REQUESTS[:3]]
     assert _network(live) and opening.again() == {}
+    if earlier is not None:
+        assert evidence_source_consent(live.workspace) == earlier
     assert _held(live)["reading"]["mode"] == ("IN_SESSION" if alone else "SUBAGENTS")
     stranger = Agent(live).send(said, **yes)
     assert stranger["failure_code"] == "person_confirmation.question_not_issued", stranger

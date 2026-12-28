@@ -1459,8 +1459,7 @@ def test_a_member_speaks_only_with_its_own_key(tmp_path: Path, readback: dict[st
 def test_the_pm_starts_and_waits_for_its_members_as_its_app_does(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
-    """Claude Code and Codex keep the words that name them; any other app's PM reads the call and
-    the wait its own file declares, and one whose app starts no helpers holds every seat."""
+    """Each app uses its own start and wait; an app without helpers holds every seat."""
     store, _now = _floor(tmp_path, readback)
     opened = committee.floor_of(store, TASK)
     assert opened is not None
@@ -1468,15 +1467,17 @@ def test_the_pm_starts_and_waits_for_its_members_as_its_app_does(
         floor = replace(opened, opened={**opened.opened, "session": [host, "s-1"]})
         route, opens = " ".join(committee.pm_route(floor)), committee_words.opens_with(host)
         named = host in {"claude-code", "codex"}
-        assert (committee_words.MEMBER_START in route) is named
-        assert (committee_words.MEMBER_START in opens) is named
         assert (committee_words.HOLD_EVERY_SEAT in route) is (app.start_member is None)
         assert (committee_words.HOLD_EVERY_SEAT in opens) is (app.start_member is None)
         assert named or app.follow[1:] in route
         assert f"--max-wait {longest_wait(host, 540)}" in route
-        if not named and app.start_member is not None:
-            call = app.start_member.partition("{role}")[0] + "<agent_type>"
-            assert call in route and call in opens
+        if app.start_member is not None:
+            for text in (route, opens):
+                assert app.start_member.partition("(")[0] + "(" in text, host
+                assert "<bundle path>" in text, host
+                assert "answer file" not in text and "Read Analyst bundle" not in text, host
+                if "description=" in app.start_member:
+                    assert 'description="<seat title>"' in text, host
 
 
 @pytest.mark.parametrize("sender", ["s-1", "child-alpha"])

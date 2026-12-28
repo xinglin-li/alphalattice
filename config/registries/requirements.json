@@ -1588,6 +1588,7 @@
       "description": "A named sandbox-bound Session keeps its request attribution while an anonymous request remains unassigned and Activity names that attribution unknown.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
+      "lower_layer": "The overlapping client calls must pass through the served Host to prove that both requests reach the same durable Goal record.",
       "seconds": 30
     },
     "composition.the_factor_page_reads_one_study_at_a_time": {

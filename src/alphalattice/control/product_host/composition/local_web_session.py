@@ -1057,6 +1057,7 @@ class LocalPortfolioWebSession:
         self.operations.day_shown = self.forward_prewarm.wake
         attach_native_usage(self, self.operations, activity)
         web_application = build_local_web_application(operations=self.operations, activity=activity)
+        web_application.workbench_session = self.operations.goals.workbench_session
         web_application.admission = self.dispatcher.admit_request
         # The HTTP scope holds off trimming. Its workspace admission reopens the writer.
         web_application.request_scope = partial(
