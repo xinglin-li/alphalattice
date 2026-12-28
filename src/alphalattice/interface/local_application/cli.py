@@ -639,7 +639,7 @@ def _first_use_options(child: argparse.ArgumentParser) -> None:
         type=Path,
         help="A new/empty folder, or this review's own output: the review of the date's positions "
         "is prepared into it, one Analyst bundle per subfolder, after the whole road runs. Without "
-        "it the first use ends at its prepared data.",
+        "it the road continues and prepares the review in output/first-use/review.",
     )
     child.add_argument(
         "--package",

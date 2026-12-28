@@ -154,9 +154,6 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/serving.py", "stop_command"): (
             "the stop line: the person's own launch and this workspace's host stop"
         ),
-        ("control/product_host/serving.py", "link_command"): (
-            "a reuse's fresh link: the person's own launch and this workspace's workbench link"
-        ),
         ("interface/local_application/cli.py", "_global_options"): "the option and its help",
         ("interface/local_application/mcp_stdio.py", "run"): "the stdio launcher's own option",
         ("interface/local_application/cli.py", "_repair"): (

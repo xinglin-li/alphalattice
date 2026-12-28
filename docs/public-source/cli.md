@@ -251,7 +251,10 @@ reuses the Host of a workspace inside the folder Codex opened and returns the
 launch line; any other app is given the line to start it. Codex runs its MCP servers outside a turn's sandbox and each command
 a turn runs inside it, so a Codex session's own `serve` is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
-CLI does, and a Host it starts ends with the Codex session. Once the project's first use
+CLI does, and a Host it starts ends with the Codex session. From a source checkout, an already
+serving workspace returns `ALREADY_SERVING` with its Workbench link. If the server refuses a start
+because its installation lies inside the project, run the command in its reply from your own
+terminal. Once the project's first use
 has opened, the tool named with no workspace serves the one that first use recorded. While
 that first use is unfinished, starting a new workspace, here or with `serve`, starts the
 recorded one instead; the answer's `first_use` gives its date and the commands that resume
@@ -783,6 +786,7 @@ trial it first answers `product_host.evidence_task_adapter_absent` with one `ins
 request that names those eight. Send it as it stands, then send `evidence` again.
 
 `first-use prepare` starts on the Nasdaq-100; `--list large` starts on about 500 companies with two trained models, and a first use taken up again keeps its list.
+Without `--dir`, the road continues and prepares the review in `output/first-use/review`.
 On the large list nothing can be called better: its past days are read on [today's companies](extending.md#a-strategy-of-your-own), so a result that would have passed reads Undetermined. Model and factor studies read today's members on both lists.
 After the first positions on the Nasdaq-100, the Host reads the list's earlier prices as one Task,
 `years_behind`, whenever it has nothing else to do, and then judges the first strategy file on

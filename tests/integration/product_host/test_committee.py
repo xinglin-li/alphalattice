@@ -1249,6 +1249,10 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
     assert "next_templates" not in answer
     assert f"reply_to: {', '.join(unruled)} / outcome: ADOPT, FOR_THE_PERSON, REJECT" in detail
     _say(store, now, "PM", "RULING", reply_to=unruled[0], outcome="ADOPT")
+    wrong = request("PM", "RULING", "Keep H1.", reply_to="M1", outcome="PROCEED")
+    answer, detail = refused(wrong, "SHAPE")
+    assert "next_templates" not in answer
+    assert f"reply_to: {unruled[1]} / outcome: ADOPT, FOR_THE_PERSON, REJECT" in detail
     typed = request("PM", "RULING", "头寸降至4%。", reply_to="M1", outcome="ADOPT")
     answer, detail = refused(typed, "REPLY_TO")
     assert "next_templates" not in answer and "NUMBER" in detail

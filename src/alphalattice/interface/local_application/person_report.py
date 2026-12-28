@@ -1115,7 +1115,7 @@ class _Page:
         alone = [q for q in asked if len(self.reading.questions[q].holdings) == 1]
         sentences = _sentences(_without_facts(text))
         near = self._naming({alias, *alone}, ticker, sentences)
-        far = self._naming(set(asked), ticker, sentences, shared=True)
+        far = self._naming(set(asked), ticker, sentences)
         about = near or far or ([] if any(map(_aliases, sentences)) else sentences)
         objected = {a for s in sentences if _objects(s) for a in _aliases(s)}
         points = [q for q in asked if q in objected] or (asked if len(asked) == 1 else [])
@@ -1130,15 +1130,13 @@ class _Page:
                 return said, shown, on
         return on, shown, on
 
-    def _naming(
-        self, names: Set[str], ticker: str, sentences: Iterable[str], *, shared: bool = False
-    ) -> list[str]:
-        """The sentences naming one of `names`, and of `shared` questions no holding; an objection
+    def _naming(self, names: Set[str], ticker: str, sentences: Iterable[str]) -> list[str]:
+        """Sentences naming one of `names` and no other holding. An objection
         alone takes with it the sentences after it that name nothing, which are its reason."""
         said, bare = list[str](), False
         for sentence in sentences:
             named = _aliases(sentence)
-            ours = bool(named & names) and not (shared and any(n[0] == "H" for n in named))
+            ours = bool(named & names) and not any(n[0] == "H" for n in named - names)
             if named:
                 bare = _objects(sentence) and not self._gives_a_reason(sentence, ticker)
                 bare = bare and ours

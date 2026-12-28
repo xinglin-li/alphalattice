@@ -1621,7 +1621,7 @@
  },
  "local_client.installation_inside_project": {
   "message_id": "local_client.installation_inside_project.detail",
-  "detail": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened, so this server starts no Host: the agent's turns can write that code, and the Host would run it with your own token. Have the product installed outside the project, as the guide installs it; a developer starts a checkout's Host from their own terminal.",
+  "detail": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened. Start the checkout's Host from your own terminal with `{command}`. The agent's turns can change the checkout, so the server refuses to start it with your credentials.",
   "next_action": "INSTALL_THE_PRODUCT_OUTSIDE_THE_PROJECT"
  },
  "local_client.call_invalid": {

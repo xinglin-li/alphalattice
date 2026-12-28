@@ -7362,11 +7362,12 @@
       "kind": "MESSAGE",
       "arguments": [
         "installation",
-        "project"
+        "project",
+        "command"
       ],
       "words": {
-        "en": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened, so this server starts no Host: the agent's turns can write that code, and the Host would run it with your own token. Have the product installed outside the project, as the guide installs it; a developer starts a checkout's Host from their own terminal.",
-        "zh-CN": "alphalattice 安装位于 {installation}，在代理打开的文件夹 {project} 之内，因此本服务器不启动 Host：代理的回合可以改写这些代码，而 Host 会以你自己的令牌运行它们。请按指南把产品安装在项目之外；开发者从自己的终端启动检出版本的 Host。"
+        "en": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened. Start the checkout's Host from your own terminal with `{command}`. The agent's turns can change the checkout, so the server refuses to start it with your credentials.",
+        "zh-CN": "代理打开的目录 {project} 包含 alphalattice 的安装目录 {installation}。请在你自己的终端运行 `{command}`，启动这份检出代码的 Host。代理可以修改目录里的代码，因此服务端不会用你的权限代为启动。"
       }
     },
     "local_client.call_invalid.detail": {

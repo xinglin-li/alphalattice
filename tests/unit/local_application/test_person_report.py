@@ -1159,6 +1159,7 @@ def test_a_row_never_shows_or_opens_what_is_said_of_another_holding(text):
     """A member who spoke of another holding alone is shown with what they ask, or the point."""
     assert _why(text) == ("", "suggests reducing")
     assert _why(text, T7=("KEPT_BY_RULE", BOTH)) == (LARGE, "")
+    assert _why(text, T7=("KEPT_BY_RULE", ("P",))) == (LARGE, "")
 
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
