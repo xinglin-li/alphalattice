@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NamedTuple, cast
 from uuid import UUID
+from weakref import ref
 
 import pytest
 
@@ -548,6 +549,28 @@ def test_a_factor_test_reads_in_the_readers_language(by_themselves: Bench) -> No
         "2 \u4e2a\u56e0\u5b50\uff0c\u9884\u6d4b\u5176\u540e 21 \u4e2a\u4ea4\u6613\u65e5",
     )
     assert not re.search("[A-Za-su-z]", row["conclusion"]), row["conclusion"]
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_a_factor_line_survives_its_experiment_reader(by_themselves: Bench) -> None:
+    """The workspace reuses a finished Task's result without retaining the reader."""
+    host = by_themselves.host
+    readback = host.experiments.readback
+
+    class Reader:
+        def readback(self, task: UUID) -> dict[str, Any]:
+            return readback(task)
+
+    host.experiments = Reader()
+    owner = ref(host.experiments)
+    first = listed(by_themselves)["one factor test"]
+
+    def unexpected_read(task: UUID) -> dict[str, Any]:
+        pytest.fail(f"Reading a finished factor line again: {task}")
+
+    host.experiments = SimpleNamespace(readback=unexpected_read)
+    assert owner() is None
+    assert listed(by_themselves)["one factor test"]["conclusion"] == first["conclusion"]
 
 
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")

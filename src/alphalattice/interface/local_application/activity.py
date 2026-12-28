@@ -68,6 +68,7 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "DATA_ISSUE_CONFIRM",
         "DATA_ISSUE_DELEGATE",
         "DATA_ISSUE_REVOKE",
+        "DATA_ISSUE_REOPEN",
         "DATA_ISSUE_PREVIEW",
         "DATA_UPDATE_PLAN",
         "DATA_UPDATE_RUN",

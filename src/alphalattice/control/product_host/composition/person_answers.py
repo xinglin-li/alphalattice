@@ -144,6 +144,13 @@ def _open(host: _Host) -> list[AskedQuestion]:
     return [asked for asked in host.goals.store.decisions.asked() if live(host, asked, heads)]
 
 
+def goal_still_asks(asked: AskedQuestion, goal: Goal | None) -> bool:
+    """A workspace committee question can remain after its issuing Goal completes."""
+    return goal is not None and (
+        goal.state == "OPEN" or (goal.state == "COMPLETE" and asked.code == "committee.daily")
+    )
+
+
 def live(host: _Host, asked: AskedQuestion, heads: dict[str, Goal | None]) -> bool:
     """Whether an open question can still take an answer: its goal goes on, or it asks of the
     workspace's own setting after a first use; its review still waits for it, no answer the
@@ -154,9 +161,7 @@ def live(host: _Host, asked: AskedQuestion, heads: dict[str, Goal | None]) -> bo
     if asked.goal:
         if asked.goal not in heads:
             heads[asked.goal] = host.goals.store.head(UUID(asked.goal))
-        head = heads[asked.goal]
-        finished = asked.code == "committee.daily" and head is not None and head.state == "COMPLETE"
-        if head is None or not (head.state == "OPEN" or finished):
+        if not goal_still_asks(asked, heads[asked.goal]):
             return False
     if asked.code == ANALYST_READS_QUESTION:
         from .evidence_review_bundles import analyst_question_covered  # lazy: only its question

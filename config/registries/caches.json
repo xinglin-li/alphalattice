@@ -4506,22 +4506,22 @@
       "source_commit": "0aa95337f5c5c30427664dd33f9e2f4cc0075325",
       "description": "Keeps the input status the process last read whole for a workspace; a later request, Task or thread rechecks it instead of reading it whole again."
     },
-    "src/alphalattice/control/product_host/composition/research_experiment_projection.py::factor_came": {
+    "src/alphalattice/control/product_host/composition/research_experiment_projection.py::_factor_line_cache": {
       "owner": "alphalattice.control.product_host.composition",
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/research_experiment_projection.py::factor_came"
+        "src/alphalattice/control/product_host/composition/research_experiment_projection.py::_factor_line_cache"
       ],
-      "definition_line": 356,
-      "key": "the readback of a Host's experiment owner, equal only for the same owner, and the Task's ID",
+      "definition_line": 359,
+      "key": "the workspace path and the Task's ID",
       "dependency_coverage": "Yes: only a finished study is asked for, and its published results are written once; the line keeps the study's own figures and factor names, with no word of a language in it. A study that cannot be read raises and is not kept",
-      "invalidation_rule": "none is owed: another study has another Task ID, and another Host's owner is another key, held in memory with all it holds until the last of its lines is evicted or the process ends",
+      "invalidation_rule": "none is owed: the result is sealed for that Task in its workspace; the reader is used on a miss and is never kept",
       "size_bound": "512 entries",
       "bound_scope": "process",
       "eviction": "LRU at the bound",
       "safe_to_drop": "Yes: the study is read again through the Host",
       "location": {
         "scope": "process",
-        "path_expression": "In-memory lru_cache of factor_came"
+        "path_expression": "In-memory bounded memo of finished factor lines"
       },
       "description": "Keeps, of each finished factor study a session ran by itself, what it was asked and came to, since the research log says them at every visit."
     },

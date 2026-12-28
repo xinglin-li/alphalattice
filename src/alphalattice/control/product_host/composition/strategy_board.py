@@ -387,7 +387,7 @@ def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strate
 
 def _word_today(scorecard: Mapping[str, Any], result: StandingResult) -> str:
     """What a file's judge says of its try with every file tried since counted."""
-    then, now = result.files_then, result.files_now
+    then, now = result.files_then, result.files_from_backup or result.files_now
     said: str = read_try(scorecard, result, files_then=then, files_now=now)["word_today"]
     return said
 

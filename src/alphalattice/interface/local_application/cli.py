@@ -2590,7 +2590,7 @@ def _saved_answer(args: argparse.Namespace, started: float) -> int:
             **diagnostics,
         )
         exit_code = EXIT_CODES[refusal.outcome]
-    print(answer_json(result, default=client._json_value))
+    print(client.saved_section_json(result))
     return exit_code
 
 

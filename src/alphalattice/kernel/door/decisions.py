@@ -62,6 +62,7 @@ class AskedQuestion:
     request: dict[str, Any]
     open: bool
     said: str | None = None
+    issued_key: str = ""
 
 
 class Decisions:
@@ -617,7 +618,8 @@ class Decisions:
             ) as connection:
                 (found,) = connection.execute(
                     "SELECT json_group_array(json_object('id', id, 'operation', operation, "
-                    "'key', json(issued), 'request', json(request), 'open', open, 'said', answer"
+                    "'key', json(issued), 'issued_key', issued, "
+                    "'request', json(request), 'open', open, 'said', answer"
                     ")) FROM (SELECT id, operation, request, answer, "
                     "answer IS NULL AND consumed = 0 AS open, "
                     "COALESCE(external_key, json_extract(request, '$.issued_key')) AS issued "
@@ -639,6 +641,7 @@ class Decisions:
                 request=each["request"],
                 open=bool(each["open"]),
                 said=each["said"],
+                issued_key=each["issued_key"],
             )
             for each in json.loads(found)
         ]

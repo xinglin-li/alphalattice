@@ -752,7 +752,10 @@ def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
         except (ValueError, LookupError, OSError):
             return False
         read = strategy_scorecard.read_try(
-            line, result, files_then=result.files_then, files_now=result.files_now
+            line,
+            result,
+            files_then=result.files_then,
+            files_now=result.files_from_backup or result.files_now,
         )
         return bool(read["word"] == Word.BETTER.value)
 
@@ -1519,7 +1522,12 @@ def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str
     try:
         scorecard = kept_line(workspace, one.result.scorecard)
         read = judge_of(scorecard).read_try
-        return said | read(scorecard, one.result, files_then=one.files_then, files_now=files_now)
+        return said | read(
+            scorecard,
+            one.result,
+            files_then=one.files_then,
+            files_now=one.files_from_backup or files_now,
+        )
     except (ValueError, LookupError, OSError) as error:
         code, why = _unread(error)
         missing = code.startswith("content_store.artifact_missing")

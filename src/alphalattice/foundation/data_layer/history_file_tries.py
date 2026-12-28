@@ -77,6 +77,13 @@ _HELD: Final = (
     "SELECT json_group_array(t.trial_id) FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
     " WHERE r.method_id = ? AND t.trial_id IN (SELECT value FROM json_each(?))"
 )
+BACKUP_FILE_COUNT: Final = (
+    "(SELECT json_extract(b.attrs, '$.files_at_start.' || json_quote({trial})) FROM event b"
+    " WHERE b.type = 'record.brought'"
+    " AND json_type(b.attrs, '$.files_at_start.' || json_quote({trial})) = 'integer' LIMIT 1)"
+)
+"""A backed-up try's original count, stored outside its own sealed events on restore."""
+
 _STARTED: Final = (
     "SELECT seq, span_id, trace_id, occurred_us FROM event"
     " WHERE type = 'trial' AND subject_id = ? AND phase = 'started'"
@@ -90,6 +97,10 @@ _TRIAL_VERSION_KEYS: Final = (
     f"SELECT t.trial_id, {_VERSION_KEY} AS version_key FROM trial t"
     " JOIN recipe r ON r.recipe_key = t.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
+)
+_START_COUNT: Final = (
+    f"SELECT seq, {BACKUP_FILE_COUNT.format(trial='?1')} FROM event"
+    " WHERE type = 'trial' AND subject_id = ?1 AND phase = 'started'"
 )
 FIRST_STARTS: Final = (
     "SELECT min(b.seq) AS seq FROM recipe r JOIN trial t ON t.recipe_key = r.recipe_key"
@@ -780,12 +791,18 @@ def counted(log: HostLog, trial: str | None = None) -> FilesTried:
     """The files this store has started, whatever their span, judge, workspace or end; as they
     stood at the start of `trial` when one is named."""
     with log.reading() as con:
-        began = None if trial is None else con.execute(_STARTED, (trial,)).fetchone()
-        if trial is not None and began is None:
-            raise _not_open(trial)
-        until = None if began is None else began["seq"]
-        method = project.lineage(con, "method", METHOD)
-        return FilesTried(*con.execute(_COUNTED, (method, until)).fetchone())
+        files, origin = counted_in(con, trial)
+    return files if origin is None else files._replace(files=origin)
+
+
+def counted_in(con: sqlite3.Connection, trial: str | None = None) -> tuple[FilesTried, int | None]:
+    """The counts in this read scope, with the count at its start from its backup if known."""
+    began = None if trial is None else con.execute(_START_COUNT, (trial,)).fetchone()
+    if trial is not None and began is None:
+        raise _not_open(trial)
+    until, origin = (None, None) if began is None else began
+    method = project.lineage(con, "method", METHOD)
+    return FilesTried(*con.execute(_COUNTED, (method, until)).fetchone()), origin
 
 
 def said_in_scripts(log: HostLog, trial: str) -> int | None:

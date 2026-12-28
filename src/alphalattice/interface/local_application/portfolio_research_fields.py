@@ -95,6 +95,10 @@ requirements = {
         data_issue_fields | {"task_id"},
         data_issue_fields | {"task_id"},
     ),
+    "DATA_ISSUE_REOPEN": (
+        frozenset({"data_issue_symbol"}),
+        frozenset({"data_issue_symbol", "data_issue_quarantine_hash"}),
+    ),
     "DATA_ISSUE_REVOKE": (
         frozenset({"data_issue_grant_hash"}),
         frozenset({"data_issue_grant_hash"}),

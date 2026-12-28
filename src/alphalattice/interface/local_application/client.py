@@ -1620,6 +1620,44 @@ def saved_answer_json(body: dict[str, Any]) -> bytes:
     return _saved_lines(delivery_record(body)).encode("utf-8")
 
 
+_SAVED_SECTION_LINE_BYTES = 200_000
+
+
+def saved_section_json(answer: dict[str, Any]) -> str:
+    """Display an oversized selection as one JSON document with a short outline before its items."""
+    displayed = display_answer(answer, default=_json_value)
+    section = displayed.get("data")
+    if not isinstance(section, dict) or "section" not in section:
+        return printed_json(displayed, default=_json_value)
+    value = section["value"]
+    section_json = json.dumps(value, ensure_ascii=False, default=_json_value)
+    size = len(section_json.encode("utf-8", errors="surrogatepass"))
+    if size <= _SAVED_SECTION_LINE_BYTES:
+        return printed_json(displayed, default=_json_value)
+
+    outline: dict[str, object] = {"size_bytes": size}
+    if isinstance(value, list):
+        outline["items"] = len(value)
+        items = (printed_json(item, default=_json_value) for item in value)
+        value_json = "[\n" + ",\n".join(items) + "\n]"
+    elif isinstance(value, dict):
+        outline["sections"] = list(value)
+        items = (
+            f"{printed_json(key)}: {printed_json(item, default=_json_value)}"
+            for key, item in value.items()
+        )
+        value_json = "{\n" + ",\n".join(items) + "\n}"
+    else:
+        value_json = printed_json(value, default=_json_value)
+
+    header = printed_json(
+        {key: item for key, item in displayed.items() if key != "data"}, default=_json_value
+    )
+    metadata = {key: item for key, item in section.items() if key != "value"}
+    detail = printed_json({**metadata, "outline": outline}, default=_json_value)
+    return header[:-1] + ',\n"data": ' + detail[:-1] + ',\n"value": ' + value_json + "\n}}"
+
+
 def _save_output(path: Path, body: dict[str, Any], format: str, *, replace: bool = False) -> None:
     """Save full JSON/YAML or HTML; replace only refusal retries or this admission's successor."""
     if format == "json":

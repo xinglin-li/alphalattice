@@ -21,7 +21,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     SCORECARDS,
     SESSIONS,
 )
-from alphalattice.foundation.data_layer.history_file_tries import METHOD, STARTS
+from alphalattice.foundation.data_layer.history_file_tries import BACKUP_FILE_COUNT, METHOD, STARTS
 from alphalattice.foundation.data_layer.history_work_facts import CONCLUDED
 from alphalattice.foundation.data_layer.log import HostLog
 
@@ -120,6 +120,7 @@ _TRIED: Final = (
     "'trial', t.trial_id, 'state', t.state, 'label', json_extract(t.context, '$.label'),"
     " 'idea', (SELECT x.text FROM event_text x WHERE x.seq = asked.seq),"
     " 'asked_us', a.recorded_us,"
+    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id')},"
     f" 'lead', {_MEASURED.format(names=(LEAD, RANKING))},"
     f" 'error', {_MEASURED.format(names=(LEAD_ERROR, RANKING_ERROR))},"
     f" 'sessions', {_MEASURED.format(names=(SESSIONS, RANKED_DAYS))},"
@@ -299,6 +300,7 @@ class EntryTry(NamedTuple):
     adds: tuple[float, float | None] | None = None
     """What a strategy's file added to those judged before it, a year, with its error. Its
     scorecard alone says it; None where nobody read it, or it was not asked then."""
+    files_from_backup: int | None = None
 
 
 class EntryTask(NamedTuple):

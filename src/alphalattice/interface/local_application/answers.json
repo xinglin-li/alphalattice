@@ -9467,7 +9467,7 @@
     "name": "left_out",
     "kind": "array",
     "required": true,
-    "meaning": "Each sentence to tell the person: a company a data fault kept from being judged, why, and what was done. What a rule settled otherwise stays in this record, unsaid."
+    "meaning": "Each sentence to tell the person: a company a data fault kept from being judged, why, what was done, and the exact request to take back a price exclusion the person decided, when available."
    },
    {
     "name": "delegations",
@@ -9678,6 +9678,40 @@
     "kind": "string",
     "required": false,
     "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   }
+  ]
+ },
+ "DATA_ISSUE_REOPEN": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "REOPENED: the person's standing price exclusion was withdrawn."
+   },
+   {
+    "name": "symbol",
+    "kind": "string",
+    "required": true,
+    "meaning": "The company whose price decision was withdrawn."
+   },
+   {
+    "name": "withdrawal_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The record of the person's withdrawal, by its id."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": true,
+    "meaning": "The request that reads the current data issues."
+   },
+   {
+    "name": "attributed_goal_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The open goal the Host counted this request toward, when one applies."
    }
   ]
  },

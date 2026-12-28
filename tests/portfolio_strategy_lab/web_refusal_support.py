@@ -144,6 +144,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "data_issue_case_token",
         "data_issue_evidence_hash",
         "data_issue_grant_hash",
+        "data_issue_symbol",
         "data_issue_option_hash",
         "data_issue_option_id",
         "decision_answer",

@@ -9582,6 +9582,10 @@
 "owner": "feature_input",
 "category": "FAILED_PRECONDITION"
 },
+"feature_input.quarantine_not_withdrawable": {
+"owner": "feature_input",
+"category": "FAILED_PRECONDITION"
+},
 "feature_input.resolution_absent": {
 "owner": "feature_input",
 "category": "FAILED_PRECONDITION"

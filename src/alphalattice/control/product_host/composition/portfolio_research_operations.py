@@ -144,7 +144,9 @@ class PortfolioResearchOperations(
             and (refusal := self._prepare_operation(request)) is not None
         ):
             return refusal
-        call = WorkspaceOperationCall(self, request, caller, agent_execution)
+        call = WorkspaceOperationCall(
+            self, request, caller, agent_execution, direct_person=direct_person
+        )
         dispatch = partial(self.door.dispatch, request.operation, call)
         try:
             if (

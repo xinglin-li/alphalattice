@@ -1270,11 +1270,35 @@ def test_a_person_is_asked_once_about_one_refused_row(
     (standing,) = panel.active_listing_quarantines(
         listed.revision_sha256, include_profile_history=True
     )
-    panel.clear_listing_quarantine(
-        quarantine_hash=standing.quarantine_hash,
-        qualification_receipt_hash=fixture_digest("taken back"),
-        cleared_at=NOW + timedelta(days=1, hours=1),
-    )
+    if resumed:
+        profile = "us-current-index-research"
+        held_on = NOW.date() + timedelta(days=1)
+        scope = {
+            "market_profile_id": profile,
+            "sessions": [held_on],
+            "listing_ids": [standing.listing_id],
+        }
+        sealed = panel.panel_source_exclusions(**scope)
+        (left_out,) = issues["left_out"]
+        offered = left_out["next_requests"][f"reopen:{decided}"]
+        with boot(NOW + timedelta(days=1, hours=1)) as live:
+            request = PortfolioResearchOperationRequest(**offered)
+            denied = live.operations.execute(request, caller="EXTERNAL_AUTOMATION")
+            assert str(denied["status"]).startswith("REFUSED")
+            assert live.operations.execute(request)["status"] == "REOPENED"
+        assert panel.panel_source_exclusions(**scope) == sealed
+        assert (
+            panel.quarantine_lineage(market_profile_id=profile, listing_id=standing.listing_id)[-1][
+                1
+            ]
+            == "WITHDRAWN"
+        )
+    else:
+        panel.clear_listing_quarantine(
+            quarantine_hash=standing.quarantine_hash,
+            qualification_receipt_hash=fixture_digest("corrected price evidence"),
+            cleared_at=NOW + timedelta(days=1, hours=1),
+        )
     with boot(NOW + timedelta(days=2)) as live:
         assert day(live)[:2] == (review, [decided])
 

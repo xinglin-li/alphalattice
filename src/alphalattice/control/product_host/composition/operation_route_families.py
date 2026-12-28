@@ -32,6 +32,7 @@ class WorkspaceOperationCall[Owner]:
     read_files: tuple[str, ...] | None = None
     agent_run: AgentRun | None = None
     accepted_bundle: AgentBundleRecord | None = None
+    direct_person: bool = False
 
 
 _ROUTES = (
@@ -57,6 +58,7 @@ _ROUTES = (
             "DATA_ISSUE_DELEGATE",
             "DATA_ISSUE_PREVIEW",
             "DATA_ISSUE_REVOKE",
+            "DATA_ISSUE_REOPEN",
             "DATA_UPDATE_PLAN",
             "DATA_UPDATE_READBACK",
             "DATA_UPDATE_RUN",

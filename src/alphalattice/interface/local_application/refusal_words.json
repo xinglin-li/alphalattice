@@ -2787,6 +2787,11 @@
   "detail": "The option or evidence does not match this data case's current offered catalogue, so nothing was applied. Read the data issues and use an exact offered choice.",
   "next_action": "DATA_ISSUES"
  },
+ "feature_input.quarantine_not_withdrawable": {
+  "detail": "No matching price exclusion decided by the person is still in force for this symbol. Read the current data issues.",
+  "message_id": "feature_input.quarantine_not_withdrawable_detail",
+  "next_action": "DATA_ISSUES"
+ },
  "feature_input.resolution_conflict": {
   "detail": "Another decision for this case is already recorded, so this one conflicts with it and was not applied. Read the data issues for where the case stands now and follow its offer.",
   "next_action": "DATA_ISSUES"

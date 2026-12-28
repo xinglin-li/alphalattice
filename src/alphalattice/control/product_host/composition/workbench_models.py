@@ -331,7 +331,7 @@ def _judged(workspace: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]
             "rule": None,
             "candidates": [],
             "unread": None,
-            **read_model(line, files_now=files_now),
+            **read_model(line, files_now=one.files_from_backup or files_now),
         }
         for one, line in newest.values()
     ], lost

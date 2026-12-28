@@ -1557,16 +1557,25 @@ class GoalApplication:
             held = self.store.bound(session)
             if goal is None or held is None or held.goal_id != goal.goal_id:
                 raise _relay_session_required(missing_goal=True)
-        if confirmation.question_id is not None and (
-            (found := self.store.decisions.asked(confirmation.question_id))
-            and found[0].request.get("road") == "page"
-            and self.asked(found[0], provenance)
-        ):
+        found = (
+            self.store.decisions.asked(confirmation.question_id) if confirmation.question_id else []
+        )
+        named = found[0] if found else None
+        can_answer_named = named is not None and self.asked(named, provenance)
+        if named is not None and named.request.get("road") == "page" and can_answer_named:
             from .person_answers import stands  # lazy: only after the person's own click
 
             raise RelayRefusal(
-                "person_confirmation.question_answered", recovery={"detail": stands(found[0])}
+                "person_confirmation.question_answered", recovery={"detail": stands(named)}
             )
+        if named is not None and named.goal and can_answer_named:
+            from .person_answers import goal_still_asks  # lazy: only for a Goal's own question
+
+            origin = goal
+            if origin is None or str(origin.goal_id) != named.goal:
+                origin = self.store.head(UUID(named.goal))
+            if not goal_still_asks(named, origin):
+                raise RelayRefusal("person_confirmation.question_not_issued")
         document = {field.name: getattr(request, field.name) for field in fields(request)}
         decision = relayed_decision(document, confirmation)
         road_binding: dict[str, object] = {}
@@ -1635,7 +1644,13 @@ class GoalApplication:
                 queued_key, question = selected
                 road = question.get("road_id")
                 scope = analyst_question_scope(question)
-                if queued_key != question_key(*parts, road=scope):
+                issued_here = (
+                    can_answer_named
+                    and named is not None
+                    and named.code == ANALYST_READS_QUESTION
+                    and named.issued_key == queued_key
+                )
+                if not issued_here and queued_key != question_key(*parts, road=scope):
                     raise AnalystOfferChanged()
                 road_binding = {"question_key": queued_key, "question_id": question_id}
                 if road:
@@ -1646,7 +1661,8 @@ class GoalApplication:
                 raise AnalystOfferChanged(question, question_id)
             issued = question
             if question.get("first_use_analyst_question"):
-                question = {**question, "analyst_review": f"first-use:{goal.goal_id}"}
+                issued_for = named.goal if named is not None else str(goal.goal_id)
+                question = {**question, "analyst_review": f"first-use:{issued_for}"}
             if question.get("analyst_review"):
                 road_binding["analyst_question"] = question
         claim = None
@@ -1654,8 +1670,12 @@ class GoalApplication:
             ANALYST_READS_QUESTION
         ):
             code = confirmation.question_code
-            held_by = self._asker(confirmation.question_id, session)
-            if goal is not None and goal.state == "COMPLETE":
+            held_by = (
+                named.session if named is not None and can_answer_named else session.session_id
+            )
+            if named is not None and named.code == code and can_answer_named:
+                keys = frozenset({named.issued_key})
+            elif goal is not None and goal.state == "COMPLETE":
                 keys = frozenset({question_key(code, str(goal.goal_id), held_by)})
             elif goal is not None:
                 keys = frozenset(
@@ -1666,6 +1686,7 @@ class GoalApplication:
             claim = self._issued_question(
                 request,
                 confirmation,
+                named,
                 keys,
                 decision,
                 choice=relayed_choice(request),
@@ -1863,6 +1884,7 @@ class GoalApplication:
         self,
         request: PortfolioResearchOperationRequest,
         confirmation: PersonConfirmation,
+        named: AskedQuestion | None,
         keys: frozenset[str],
         decision: str,
         **kept: Any,
@@ -1883,9 +1905,8 @@ class GoalApplication:
         if confirmation.question_id is None:
             raise ValueError("person_confirmation.question_id_required")
         code = str(confirmation.question_code)
-        issued = self.store.decisions.asked(confirmation.question_id)
-        # One not this relay's to answer is refused by name as it is claimed.
-        asked = next((q for q in issued if question_key(q.code, q.goal, q.session) in keys), None)
+        # The write still checks this exact issued key, in the same transaction as settlement.
+        asked = named if named is not None and named.issued_key in keys else None
         if (
             code in OWN_REQUEST
             and asked is not None

@@ -112,6 +112,9 @@ def kept(
     its data root, its months and the two tries. Its clock is a day ahead of the other logs'."""
     root = tmp_path / "first" / "data"
     root.parent.mkdir()
+    with host(root, "w2") as log:
+        for name in ("one", "two", "three", "four"):
+            begun(log, name, "w2")
     with monkeypatch.context() as ahead, host(root) as log:
         ahead.setattr(host_log, "wall_time_ns", lambda: wall_time_ns() + 86_400 * 10**9)
         goal, attrs = uuid7(), {"title": "Do they go on?", "sentence": "Do winners go on?"}
@@ -129,7 +132,7 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
     """There the method and the list have other ids, so a recipe has another key: the same file
     entered again is still the try that stands. The one brought is known as begun elsewhere, though
     this log's own have no later time."""
-    _, months, (judged, _) = kept
+    origin, months, (judged, _) = kept
     new = tmp_path / "second" / "data"
     folder = left(new.parent / "w1", months)
     key = "SELECT recipe_key FROM trial WHERE trial_id = ?"
@@ -142,7 +145,19 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
         same = tries.enter(log, "w1", replace(ENTRY, file="blake3:judged"), actor=AGENT)
         recipes = [log.read(key, (one,))[0][0] for one in (judged, own)]
         elsewhere = [carried_record.begun_elsewhere(log, one) for one in (judged, own)]
+        result = file_result(log, judged)
+        assert result is not None and result.files_then == 5
+        assert tries.counted(log, own).files == 1 and tries.counted(log).files == 2
 
+    origin_start, restored_start = (
+        next(
+            row
+            for row in events(root).values()
+            if row["subject_id"] == judged and row["phase"] == "started"
+        )
+        for root in (origin, new)
+    )
+    assert origin_start == restored_start and restored_start["files_at_start"] == 5
     was = next(row for _, t in months for row in said(t) if row["type"] == "recipe.defined")
     assert same.trial_id == judged
     assert elsewhere == [True, False]
@@ -260,6 +275,8 @@ def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
     """What the owners answer of it: the experience, the lesson as it stands, the direction, the
     owner's limits, the person's word that stands, what the goal was told and its tries; and the
     finished works still to be sent on, which are none."""
+    verdict = file_result(log, ids["trial"])
+    assert verdict is not None
     return [
         experiences.recorded(log, workspace="w1"),
         lessons.earlier(log, [ids["lesson"]]),
@@ -269,7 +286,7 @@ def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
         owner_limits.opened_again(log, "w1", "pair"),
         work_words.standing(log, "w1"),
         history_work_facts.work_facts(log, "w1", ids["goal"], steps="none", tries=[ids["trial"]]),
-        file_result(log, ids["trial"]),
+        verdict._replace(files_from_backup=None),
         (history.read_forward_record() or {}) | {"known_seq": "a place in one log alone"},
         history_work_facts.unsent(log, "w1") or "none to send",
         log.read("SELECT standing, standing_seq > stated_seq FROM hypothesis"),

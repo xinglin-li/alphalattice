@@ -1731,6 +1731,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/workspace/data-issues/confirm", "DATA_ISSUE_CONFIRM"),
     ("POST", "/api/workspace/data-issues/delegate", "DATA_ISSUE_DELEGATE"),
     ("POST", "/api/workspace/data-issues/revoke", "DATA_ISSUE_REVOKE"),
+    ("POST", "/api/workspace/data-issues/reopen", "DATA_ISSUE_REOPEN"),
     ("POST", "/api/workspace/preparation/plan", "WORKSPACE_PREPARE_PLAN"),
     ("POST", "/api/workspace/preparation/confirm", "WORKSPACE_PREPARE_CONFIRM"),
     ("GET", "/api/workspace/storage/cap", "STORAGE_CAP_SHOW"),

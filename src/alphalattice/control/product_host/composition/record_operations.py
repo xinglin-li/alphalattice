@@ -906,6 +906,7 @@ def _by_itself(
 
 def _came(one: EntryTry, files: int) -> FileCame:
     """What a file's test came to now that `files` were tried, by the word its result has."""
+    files = one.files_from_backup or files
     judged = _try_word(one, files)
     tells = one.error is not None and judged not in {None, Word.TOO_SHORT, Word.DID_NOT_RUN}
     needed = None
@@ -929,7 +930,7 @@ def _tested(host: _Host, task: str) -> FactorCame | None:
     from .research_experiment_projection import factor_came  # lazy: a session's own test
 
     try:
-        return factor_came(host.experiments.readback, task)
+        return factor_came(host.workspace_session.workspace, task, host.experiments.readback)
     except (ValueError, LookupError, OSError) as error:
         public_failure(error, UNREADABLE)
         return None
@@ -1072,7 +1073,7 @@ def _try_word(one: EntryTry, files: int) -> Word | None:
         return None
     return word(
         Lead(one.lead, one.error),
-        files,
+        one.files_from_backup or files,
         one.sessions,
         adds=None if one.adds is None else Lead(*one.adds),
         todays_members=one.todays_members,
@@ -1227,7 +1228,8 @@ def _weighed(
             if (one.lead or 0) <= 0:
                 return entry_word("left.behind", language, **said)
             together = one.together or TOGETHER
-            said["mark"] = f"{bar(page.files_now, one.sessions or 0, together=together):.2f}"
+            files = one.files_from_backup or page.files_now
+            said["mark"] = f"{bar(files, one.sessions or 0, together=together):.2f}"
         return entry_word(f"left.{_LEFT[found]}", language, **said)
 
     why = {one.trial: left(one) for one in entry.tries}

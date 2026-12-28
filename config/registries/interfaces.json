@@ -1580,6 +1580,33 @@
       },
       "stability": "userspace"
     },
+    "operation:DATA_ISSUE_REOPEN": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:issue reopen"
+      ],
+      "description": "Takes back a person's decision to set a company aside for its price.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.data_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.data_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.DataIssueReopenAnswer",
+        "request": {
+          "allowed": [
+            "data_issue_quarantine_hash",
+            "data_issue_symbol",
+            "person_confirmation"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "data_issue_symbol"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:DATA_ISSUE_REVOKE": {
       "conformance_suite": [],
       "consumers": [

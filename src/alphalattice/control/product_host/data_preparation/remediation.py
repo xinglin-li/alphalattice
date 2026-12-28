@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 from uuid import UUID
@@ -94,6 +94,7 @@ from alphalattice.control.data_platform.remediation_case import (
     seal_validated_data_remediation_execution,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, WorkItemLifecycle
+from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.kernel.identity import is_blake3
 
 
@@ -1454,7 +1455,7 @@ class WorkspaceDataIssueApplication:
             "issues": issues,
             **case_index,
             "continuations": continuations,
-            "left_out": self.left_out(),
+            "left_out": self._with_reopen(active_manifest, choices),
             "decided_by_rule": self.rule_decisions(
                 active_manifest, every, choices=choices, days=days
             ),
@@ -1750,6 +1751,87 @@ class WorkspaceDataIssueApplication:
             }
 
         return self.session.mutation_gate.run(issue)
+
+    def _personal_quarantines(
+        self, manifest: UniverseManifest, choices: Iterable[tuple[str, dict[str, object]]]
+    ) -> dict[str, list[ListingQuarantine]]:
+        """The active price exclusions a person put in place, by their original execution."""
+        receipts = set()
+        for _, choice in choices:
+            effect, receipt = choice.get("effect"), choice.get("receipt")
+            if not isinstance(effect, dict) or not isinstance(receipt, dict):
+                continue
+            actor = receipt.get("actor_submission")
+            if isinstance(actor, dict) and actor.get("actor_kind") == ActorKind.HUMAN.value:
+                receipts.add(effect.get("execution_receipt_hash"))
+        if not receipts:
+            return {}
+        symbols = self._symbols(manifest)
+        choices_by_symbol: dict[str, list[ListingQuarantine]] = {}
+        for row in self.panel.active_listing_quarantines(
+            manifest.revision_sha256,
+            include_profile_history=True,
+            qualification_domain="MARKET_DATA",
+        ):
+            symbol = symbols.get(row.listing_id)
+            if symbol is not None and row.execution_receipt_hash in receipts:
+                choices_by_symbol.setdefault(symbol, []).append(row)
+        return choices_by_symbol
+
+    def _with_reopen(
+        self, manifest: UniverseManifest | None, choices: Iterable[tuple[str, dict[str, object]]]
+    ) -> list[dict[str, Any]]:
+        """Offer withdrawal on the current issues list; a sealed day uses its own rows."""
+        rows = self.left_out()
+        if manifest is None or not rows:
+            return rows
+        withdrawable = self._personal_quarantines(manifest, choices)
+        for row in rows:
+            requests = {}
+            for symbol in row["symbols"]:
+                standing = withdrawable.get(symbol, ())
+                if len(standing) == 1:
+                    requests[f"reopen:{symbol}"] = {
+                        "operation": "DATA_ISSUE_REOPEN",
+                        "data_issue_symbol": symbol,
+                        "data_issue_quarantine_hash": standing[0].quarantine_hash,
+                    }
+            if requests:
+                row["next_requests"] = requests
+        return rows
+
+    def reopen(
+        self, *, symbol: str, quarantine_hash: str | None, direct_person: bool
+    ) -> dict[str, object]:
+        """Take back the current price decision under the workspace writer."""
+        if not direct_person:
+            return reread_data_issues("feature_input.human_confirmation_required")
+
+        def withdraw() -> dict[str, object]:
+            manifest = self._active_manifest()
+            if manifest is not None:
+                choices = self._personal_quarantines(manifest, self.panel.feature_input_decisions())
+                rows = choices.get(symbol.upper(), ())
+                if len(rows) == 1 and quarantine_hash in (None, rows[0].quarantine_hash):
+                    now = self.clock()
+                    withdrawal_id = str(uuid7())
+                    ended = self.panel.clear_listing_quarantine(
+                        quarantine_hash=rows[0].quarantine_hash,
+                        qualification_receipt_hash=None,
+                        cleared_at=now,
+                        effective_session=now.date() + timedelta(days=1),
+                        person_withdrawal_id=withdrawal_id,
+                    )
+                    if ended:
+                        return {
+                            "status": "REOPENED",
+                            "symbol": symbol.upper(),
+                            "withdrawal_id": withdrawal_id,
+                            "next_requests": {"issues": {"operation": "DATA_ISSUES"}},
+                        }
+            return reread_data_issues("feature_input.quarantine_not_withdrawable")
+
+        return self.session.mutation_gate.run(withdraw)
 
     def revoke(self, *, grant_hash: str, caller: str) -> dict[str, object]:
         """Revoke one human-issued delegation under the shared mutation gate.

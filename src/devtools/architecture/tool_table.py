@@ -71,7 +71,8 @@ _BY_HAND: Final = frozenset(
     COMMITTEE_READ COMMITTEE_SUBMIT COMPARE CONTROLS CPU_BUDGET_SET CPU_BUDGET_SHOW CRO_REVIEW
     CRO_REVIEW_DOSSIER CRO_REVIEW_FINDING CRO_REVIEW_SUBMIT DATA_ASK DATA_CHANGE_CONFIRM DATA_ISSUES
     DATA_FETCH DATA_TAKE DIRECTION_KEEP DIRECTION_TAKE_BACK
-    DATA_ISSUE_CONFIRM DATA_ISSUE_DELEGATE DATA_ISSUE_PREVIEW DATA_ISSUE_REVOKE DATA_SHOW
+    DATA_ISSUE_CONFIRM DATA_ISSUE_DELEGATE DATA_ISSUE_PREVIEW DATA_ISSUE_REOPEN DATA_ISSUE_REVOKE
+    DATA_SHOW
     DATA_UPDATE_PLAN DATA_UPDATE_READBACK DATA_UPDATE_RUN DECISION_ANSWER EVENT_DECLARE
     EVIDENCE_ANALYSIS_SUBMIT
     EVIDENCE_CONSENT EVIDENCE_CONSENT_SET EVIDENCE_CONTINUE EVIDENCE_CRO EVIDENCE_CRO_EXPORT
@@ -119,9 +120,10 @@ _BY_HAND: Final = frozenset(
 with its operation, and a new operation is a tool. `DATA_ASK` and `DATA_SHOW` alone joined: they
 are `EXPERIENCE_SQL` under the name of what it reads, whose reading process the Host owns, and a
 tool is handed no part of the Host. So did `DIRECTION_KEEP`, `DIRECTION_TAKE_BACK`,
-`RECORD_JUDGE` and `DATA_FETCH`, which write, and `DATA_TAKE`, which writes a file: a tool reads.
-So did `STRATEGY_LIMITS_SET`, which writes, and `STRATEGY_LIMITS`, which reads the running
-books."""
+`RECORD_JUDGE` and `DATA_FETCH`, which write, and `DATA_TAKE`, which writes a file.
+`DATA_ISSUE_REOPEN` records a person's withdrawal under the workspace writer.
+So did `STRATEGY_LIMITS_SET`, which writes, and `STRATEGY_LIMITS`, which reads the running books:
+a tool reads."""
 
 
 class ToolRefused(ValueError):

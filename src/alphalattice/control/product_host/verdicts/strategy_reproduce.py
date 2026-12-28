@@ -186,7 +186,7 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         if scorecard["judge"] != judge.version:
             words = {}
             left_out.append({"field": "word", "why": "it was given by an earlier rule"})
-        elif begun_elsewhere(log, trial):
+        elif standing.files_from_backup is None and begun_elsewhere(log, trial):
             words = {}
             why = "how many files had been tried on the computer it was judged on is not known here"
             left_out.append({"field": "word", "why": why})

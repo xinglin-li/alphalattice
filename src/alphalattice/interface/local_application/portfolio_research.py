@@ -150,6 +150,7 @@ PERSON_ONLY: Final[frozenset[str]] = frozenset(
         "RESEARCH_INPUT_CONFIRM",
         "DATA_ISSUE_DELEGATE",
         "DATA_ISSUE_REVOKE",
+        "DATA_ISSUE_REOPEN",
         "MODEL_ACTIVATE",
         "MODEL_DEACTIVATE",
         "FEATURE_ACTIVATE",
@@ -323,6 +324,8 @@ class PortfolioResearchOperationRequest(ToolInputs):
     data_issue_option_id: str | None = None
     data_issue_option_hash: str | None = None
     data_issue_grant_hash: str | None = None
+    data_issue_symbol: str | None = None
+    data_issue_quarantine_hash: str | None = None
     storage_plan_hash: str | None = None
     source_name: str | None = None
     input_binding_hash: str | None = None
@@ -617,6 +620,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
             self.data_issue_evidence_hash,
             self.data_issue_option_hash,
             self.data_issue_grant_hash,
+            self.data_issue_quarantine_hash,
             self.storage_plan_hash,
             self.input_binding_hash,
             self.research_input_plan_hash,

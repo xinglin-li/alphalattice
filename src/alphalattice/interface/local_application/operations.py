@@ -217,6 +217,12 @@ GRAMMAR: Final[dict[str, Command]] = {
         "data_issue_case_token",
     ),
     "DATA_ISSUE_REVOKE": Command("issue", "revoke", "Revokes a data-issue grant by its hash."),
+    "DATA_ISSUE_REOPEN": Command(
+        "issue",
+        "reopen",
+        "Takes back a person's decision to set a company aside for its price.",
+        "data_issue_symbol",
+    ),
     "DATA_UPDATE_PLAN": Command(
         "data-update",
         "plan",

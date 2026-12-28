@@ -1660,6 +1660,13 @@ Previews one data-issue option's consequences; nothing is applied.
 
 - Required `<case>`, `--evidence-hash`, `--option-hash`, `--option`.
 
+### issue reopen
+
+Takes back a person's decision to set a company aside for its price.
+
+- Required `<data-issue-symbol>`.
+- Optional `--data-issue-quarantine-hash`, `--person-said`.
+
 ### issue revoke
 
 Revokes a data-issue grant by its hash.

@@ -1058,6 +1058,7 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("relay_wrong_code", "person_confirmation.question_mismatch"),
         ("relay_other_session", "person_confirmation.question_not_issued"),
         ("relay_network_id", None),
+        ("relay_under_other_goal", None),
         ("relay_typo_without_code", "person_confirmation.question_not_issued"),
         ("workspace_daily_after_goal", None),
         ("first_daily_answer", None),
@@ -1243,6 +1244,28 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         offered |= relays
     if case.startswith("id_"):
         _assert_question_id_recovery(live, case, refusal, asked, offered)
+        return
+    if case == "relay_under_other_goal":
+        question = asked["network.daily_updates"]
+        trail = live.operations.goals
+        first = trail.first_use()
+        other = live.operations._open_session_goal(
+            "EXPERIENCE_RECALL", RequestProvenance(vendor="claude-code", session=SESSION)
+        )
+        assert first is not None and other is not None and first.goal_id != other.goal_id
+        trail.store.bind(GoalSession(vendor="claude-code", session_id=SESSION), other.goal_id)
+        offer = offered["network.daily_updates"]["relay"][0]
+        offer[0] = [*_own_relay(offer[0]), *_named(question)]
+        words = "Yes, you may read daily sources."
+        exit_code, kept = relay(
+            "network.daily_updates", 0, words, "--goal", str(other.goal_id), goal=False
+        )
+        assert (exit_code, _code(kept)) == (0, None), kept
+        assert json.loads((live.workspace / CONSENT).read_text("utf-8"))["actor"] == "HUMAN"
+        with closing(sqlite3.connect(trail.store.decisions.path)) as ledger:
+            assert ledger.execute(
+                "SELECT answer FROM decision WHERE id = ?", (question["question_id"],)
+            ).fetchone() == (words,)
         return
     if case in {"relay_network_id", "relay_typo_without_code"}:
         question = asked["network.daily_updates"]

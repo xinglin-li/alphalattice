@@ -1677,6 +1677,18 @@
     "预览一下这个选项，什么都别改。"
    ]
   },
+  "issue reopen": {
+   "en": [
+    "Take back my decision to leave this company's prices out.",
+    "Reopen AAPL's price issue and ask me again if it still needs a decision.",
+    "Withdraw my decision to set this company aside for its prices."
+   ],
+   "zh": [
+    "撤回我之前把这家公司的价格排除在外的决定。",
+    "重新打开 AAPL 的价格问题，如果还需要决定，再问我一次。",
+    "取消我之前因为价格而暂时排除这家公司的决定。"
+   ]
+  },
   "issue revoke": {
    "en": [
     "Cancel the data grant I gave earlier.",

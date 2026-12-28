@@ -1974,6 +1974,7 @@ const CODE_WORDS = {
   DATA_ISSUE_DELEGATE: "Grant data decision",
   DATA_ISSUE_PREVIEW: "Preview data decision",
   DATA_ISSUE_REVOKE: "Revoke data grant",
+  DATA_ISSUE_REOPEN: "workbench.page.reopen_go",
   DATA_UPDATE_READBACK: "Read data update",
   EVENT_DECLARE: "Declare event",
   EVIDENCE_CONTINUE: "Continue source reading",

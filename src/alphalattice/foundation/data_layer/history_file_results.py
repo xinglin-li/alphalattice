@@ -20,11 +20,12 @@ from typing import Final, NamedTuple
 
 from alphalattice.foundation.data_layer import return_series
 from alphalattice.foundation.data_layer.history_file_tries import (
+    BACKUP_FILE_COUNT,
     CHANCE_OF,
     METHOD,
     FileFault,
     complete,
-    counted,
+    counted_in,
     fail,
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
@@ -202,7 +203,8 @@ _WRITTEN: Final = (
     " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
 )
 _JUDGED: Final = (
-    "SELECT t.trial_id, h.goal_id, e.recorded_us, a.content_digest FROM artifact a"
+    "SELECT t.trial_id, h.goal_id, e.recorded_us, a.content_digest,"
+    f" {BACKUP_FILE_COUNT.format(trial='t.trial_id')} FROM artifact a"
     " JOIN trial t ON t.trial_id = a.trial_id JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event e ON e.seq = t.ended_seq"
     " LEFT JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id"
@@ -303,6 +305,7 @@ class StandingResult(NamedTuple):
     counted_since_us: int
     """When this store counted its first file."""
     chance: Chance
+    files_from_backup: int | None = None
 
 
 def measures_of(
@@ -610,6 +613,7 @@ class JudgedTry(NamedTuple):
     ended_us: int
     scorecard: str
     """Its document, by its content's digest."""
+    files_from_backup: int | None = None
 
 
 def judged(log: HostLog, workspace: str, kind: str) -> list[JudgedTry]:
@@ -668,11 +672,19 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
         if found is None:
             return None
         _, given, score, came_true, unscored = con.execute(_CHANCE, (trial, METHOD)).fetchone()
-        then, now = counted(log, trial), counted(log)
+        then, origin = counted_in(con, trial)
+        now, _ = counted_in(con)
     assert now.first_us is not None  # this try started
     chance = Chance(given, None if came_true is None else bool(came_true), score, unscored)
     return StandingResult(
-        found.scorecard, found.lead, found.error, then.files, now.files, now.first_us, chance
+        found.scorecard,
+        found.lead,
+        found.error,
+        origin if origin is not None else then.files,
+        now.files,
+        now.first_us,
+        chance,
+        origin,
     )
 
 

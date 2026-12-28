@@ -26,6 +26,7 @@ from alphalattice.control.workspace_runtime.artifacts import (
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     TemporalKnowledgeBoundary,
@@ -638,7 +639,10 @@ def test_human_raw_move_choice_is_consumed_as_a_caveat_not_source_truth(tmp_path
         assert len(panel.feature_input_case_documents(manifest.revision_sha256)) == 1
 
 
-def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_path) -> None:
+@pytest.mark.parametrize(
+    "dated", (pytest.param(False, id="old-undated"), pytest.param(True, id="withdrawal"))
+)
+def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_path, dated) -> None:
     manifest = _manifest(5)
     market = MarketDataRepository(tmp_path / "legacy")
     market.bootstrap(manifest)
@@ -652,7 +656,49 @@ def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_p
         candidate_manifest_revision=manifest.revision_sha256,
         quarantines=(quarantine,),
         observed_at=NOW,
+        effective_session=AS_OF if dated else None,
     )
+    if dated:
+        profile = manifest.profile.market_profile_id
+        scope = {
+            "market_profile_id": profile,
+            "listing_ids": (quarantine.listing_id,),
+            "sessions": (AS_OF,),
+        }
+        sealed = panel.panel_source_exclusions(**scope)
+        assert len(sealed) == 1
+        with market._connect() as connection:
+            connection.execute("ALTER TABLE listing_quarantine DROP COLUMN withdrawal_json")
+        before = AS_OF + timedelta(days=1)
+        withdrawn_at = NOW + timedelta(hours=1)
+        withdrawal_id = str(uuid7())
+        assert panel.clear_listing_quarantine(
+            quarantine_hash=quarantine.quarantine_hash,
+            qualification_receipt_hash=None,
+            cleared_at=withdrawn_at,
+            effective_session=before,
+            person_withdrawal_id=withdrawal_id,
+        )
+        with market._connect(read_only=True) as connection:
+            [(document, qualification)] = connection.execute(
+                "SELECT withdrawal_json, qualification_receipt_hash FROM listing_quarantine"
+            ).fetchall()
+        assert qualification is None
+        assert json.loads(document) == {
+            "withdrawal_id": withdrawal_id,
+            "quarantine_hash": quarantine.quarantine_hash,
+            "reason": "PERSON_WITHDREW",
+            "withdrawn_at": withdrawn_at.isoformat(),
+            "effective_session": before.isoformat(),
+        }
+        assert panel.active_listing_quarantines(manifest.revision_sha256) == ()
+        assert panel.panel_source_exclusions(**scope) == sealed
+        assert panel.panel_source_exclusions(**(scope | {"sessions": (before,)})) == ()
+        (line,) = panel.quarantine_lineage(
+            market_profile_id=profile, listing_id=quarantine.listing_id
+        )
+        assert (line[0], line[1]) == (quarantine, "WITHDRAWN")
+        return
     with market._connect() as connection:
         connection.execute("ALTER TABLE listing_quarantine DROP COLUMN effective_session")
         connection.execute("ALTER TABLE listing_quarantine DROP COLUMN cleared_effective_session")

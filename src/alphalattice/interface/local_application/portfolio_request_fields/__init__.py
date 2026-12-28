@@ -82,6 +82,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "data_issue_option_id": "data",
     "data_issue_option_hash": "data",
     "data_issue_grant_hash": "data",
+    "data_issue_symbol": "data",
+    "data_issue_quarantine_hash": "data",
     "storage_plan_hash": "data",
     "source_name": "data",
     "evidence_index_id": "data",

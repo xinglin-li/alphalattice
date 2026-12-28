@@ -21,6 +21,7 @@ from typing import Any, Final, NamedTuple
 from alphalattice.foundation.data_layer import project
 from alphalattice.foundation.data_layer.history_file_results import TryResult, try_result
 from alphalattice.foundation.data_layer.history_file_tries import (
+    BACKUP_FILE_COUNT,
     METHOD,
     STARTS,
     require_goal,
@@ -48,6 +49,7 @@ _TRIES: Final = (
     " 'ended_us', (SELECT ended.recorded_us FROM event ended WHERE ended.seq = t.ended_seq),"
     " 'search_name', json_extract(e.attrs, '$.search_name'),"
     " 'search_overrun_reason', json_extract(e.attrs, '$.search_overrun_reason'),"
+    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id')},"
     " 'started_seq', (SELECT min(b.seq) FROM event b WHERE b.type = 'trial'"
     " AND b.subject_id = t.trial_id AND b.phase = 'started')))"
     " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq JOIN event_text x ON x.seq = e.seq"
@@ -125,6 +127,7 @@ class ResearchTry(NamedTuple):
     search_overrun_reason: str | None = None
     model_file: bool = False
     """A model's file has no trade costs in its recipe."""
+    files_from_backup: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,12 +250,13 @@ def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) ->
         row[seq] is not None and row[seq] <= until for seq in ("started_seq", "ended_seq")
     )
     said = {name: row[name] for name in ("trial_id", "file", "label", "idea", "parent")}
+    origin = row.get("files_from_backup") if started else None
     return ResearchTry(
         **said,
         joined=bool(row["joined"]),
         asked_us=row["asked_us"],
         state=row["state"] if ended else "running" if started else "registered",
-        files_then=begun(row["started_seq"]) if started else None,
+        files_then=origin if origin is not None else begun(row["started_seq"]) if started else None,
         result=None,
         ended_us=row.get("ended_us") if ended else None,
         asked_seq=row.get("asked_seq", 0),
@@ -260,6 +264,7 @@ def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) ->
         search_name=row.get("search_name"),
         search_overrun_reason=row.get("search_overrun_reason"),
         model_file=bool(row.get("model_file")),
+        files_from_backup=origin,
     )
 
 
