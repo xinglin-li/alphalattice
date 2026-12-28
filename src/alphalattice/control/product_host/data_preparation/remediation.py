@@ -42,7 +42,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.strategy_tasks import latest_by_strategy
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
-from alphalattice.control.product_host.data_preparation.left_out import left_out
+from alphalattice.control.product_host.data_preparation.left_out import exclusions_in, left_out
 from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputAgentCase,
@@ -75,6 +75,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.protocols.actor_execution import (
     ActorKind,
 )
+from alphalattice.protocols.plugin_contract.readers import NotHeld, TableDataCase
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -361,6 +362,51 @@ class WorkspaceDataIssueApplication:
                 limit=limit,
                 after_token=cursor,
             )
+        )
+
+    def for_table(
+        self, subjects: Mapping[str, str], sessions: Sequence[date], *, keyed: bool
+    ) -> tuple[TableDataCase, ...]:
+        """Read current open cases and dated source exclusions for the table's names."""
+        manifest = self._active_manifest()
+        if manifest is None:
+            raise NotHeld("table.coverage_cases_not_held")
+        if keyed:
+            symbols = subjects
+        else:
+            symbols = {
+                listing: symbol
+                for listing, symbol in self._symbols(manifest).items()
+                if symbol in subjects
+            }
+            if set(symbols.values()) != subjects.keys():
+                raise NotHeld("table.coverage_cases_not_held")
+        first, last = sessions[0], sessions[-1]
+        result = []
+        for case in self._cases(manifest_revision=manifest.revision_sha256):
+            for item in case.evidence:
+                symbol = symbols.get(item.listing_id)
+                if symbol is None:
+                    continue
+                bounds = (day for day in item.unexplained_sessions if first <= day <= last)
+                if item.unexplained_sessions:
+                    matching = tuple(bounds)
+                    if not matching:
+                        continue
+                    start, end = min(matching), max(matching)
+                else:
+                    start, end = max(first, item.range_start), min(last, item.range_end)
+                    if start > end:
+                        continue
+                result.append(
+                    TableDataCase(symbol, start, end, case.failure_code, "open", case.case_token)
+                )
+        result.extend(
+            TableDataCase(symbol, start, end, why, "set_aside")
+            for symbol, start, end, why in exclusions_in(self.panel, symbols, sessions)
+        )
+        return tuple(
+            sorted(result, key=lambda item: (item.first, item.symbol, item.kind, item.reason))
         )
 
     def _case_index(

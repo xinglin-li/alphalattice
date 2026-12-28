@@ -794,10 +794,10 @@ def coverage(
     found: Table,
     expected: Table,
     *,
-    sessions: NDArray[np.datetime64],
-    names: Sequence[str],
-    priced: NDArray[np.bool_],
-    through: np.datetime64,
+    sessions: NDArray[np.datetime64] | None = None,
+    names: Sequence[str] = (),
+    priced: NDArray[np.bool_] | None = None,
+    through: np.datetime64 | None = None,
     ahead: int = 0,
     listed: Mapping[str, str] | None = None,
     market_exits: Mapping[str, date] | None = None,
@@ -851,38 +851,49 @@ def coverage(
     extra = both["_merge"] == "right_only"
     matched = both["_merge"] == "both"
     wanted = both.loc[~extra].copy()
-    rows = np.searchsorted(sessions, wanted[DAY].to_numpy(dtype="datetime64[D]"))
     symbols = wanted["asked_name"].to_numpy(dtype=str)
-    columns = np.searchsorted(np.asarray(names), wanted[key].to_numpy(dtype=str))
-    if (rows >= len(sessions)).any() or (sessions[rows] != wanted[DAY].to_numpy()).any():
-        raise NotHeld("table.coverage_prices_not_held")
-    finish = rows + ahead
-    runs_out = finish >= len(sessions)
-    bound = np.minimum(finish, len(sessions) - 1)
-    not_ended = runs_out | (sessions[bound] > through)
-    gone = np.zeros(len(wanted), dtype=bool)
-    if "market_exit" in wanted and ahead:
-        ends = wanted["market_exit"].to_numpy(dtype="datetime64[D]")
-        gone = (
-            ~priced[bound, columns]
-            & (ends > sessions[rows])
-            & (ends <= sessions[bound])
-            & (ends <= through)
-        )
     absent = ~matched[~extra].to_numpy()
-    missing_outcome = np.zeros(len(wanted), dtype=bool)
-    if outcome is not None:
-        missing_outcome = (
-            ~np.isfinite(outcome[rows, columns])
-            if outcome.ndim == 2
-            else ~wanted["has_outcome"].eq(True).to_numpy(dtype=bool)
-        )
     losses = ("NO_ROW", "NO_PRICE", "LEFT_MARKET", "NOT_YET_ENDED", "NO_PRICE_AT_END", "NO_OUTCOME")
-    reasons = np.select(
-        [absent, ~priced[rows, columns], gone, not_ended, ~priced[bound, columns], missing_outcome],
-        losses,
-        default="PRESENT",
-    )
+    if priced is None:
+        reasons = np.where(absent, "NO_ROW", "PRESENT")
+    else:
+        assert sessions is not None and through is not None
+        rows = np.searchsorted(sessions, wanted[DAY].to_numpy(dtype="datetime64[D]"))
+        columns = np.searchsorted(np.asarray(names), wanted[key].to_numpy(dtype=str))
+        if (rows >= len(sessions)).any() or (sessions[rows] != wanted[DAY].to_numpy()).any():
+            raise NotHeld("table.coverage_prices_not_held")
+        finish = rows + ahead
+        runs_out = finish >= len(sessions)
+        bound = np.minimum(finish, len(sessions) - 1)
+        not_ended = runs_out | (sessions[bound] > through)
+        gone = np.zeros(len(wanted), dtype=bool)
+        if "market_exit" in wanted and ahead:
+            ends = wanted["market_exit"].to_numpy(dtype="datetime64[D]")
+            gone = (
+                ~priced[bound, columns]
+                & (ends > sessions[rows])
+                & (ends <= sessions[bound])
+                & (ends <= through)
+            )
+        missing_outcome = np.zeros(len(wanted), dtype=bool)
+        if outcome is not None:
+            missing_outcome = (
+                ~np.isfinite(outcome[rows, columns])
+                if outcome.ndim == 2
+                else ~wanted["has_outcome"].eq(True).to_numpy(dtype=bool)
+            )
+        reasons = np.select(
+            [
+                absent,
+                ~priced[rows, columns],
+                gone,
+                not_ended,
+                ~priced[bound, columns],
+                missing_outcome,
+            ],
+            losses,
+            default="PRESENT",
+        )
     wanted["reason"] = pd.Categorical(reasons)
     totals = wanted.groupby([DAY, "reason"], sort=True, observed=True).size().unstack(fill_value=0)
     day_counts = [

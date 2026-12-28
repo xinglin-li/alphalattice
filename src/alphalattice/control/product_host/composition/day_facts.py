@@ -5,7 +5,7 @@ a day has no positions."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -41,6 +41,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
+    RawMarket,
     market_store,
 )
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
@@ -535,6 +536,15 @@ def _prices(
 ) -> dict[str, ProjectedColumns]:
     """Each listing's prices over the span as research reads them; none for one without bars, or
     in a workspace whose market profile is not there."""
+    return project_held_prices(
+        market, lambda: market.raw_market(listings, first=first, through=through)
+    )
+
+
+def project_held_prices(
+    market: MarketDataRepository, read: Callable[[], RawMarket]
+) -> dict[str, ProjectedColumns]:
+    """Project the requested window from listing bars already held or read on demand."""
     with closing(open_workspace_database(market.path, read_only=True)) as store:
         (basis,) = storage.first(  # as every manifest of the profile reads it
             store.execute(
@@ -544,7 +554,7 @@ def _prices(
         ) or (None,)
     if basis is None:
         return {}
-    held, found = market.raw_market(listings, first=first, through=through), {}
+    held, found = read(), {}
     for listing, bars in held.bars.items():
         if not bars.num_rows:
             continue

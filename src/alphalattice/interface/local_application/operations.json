@@ -945,7 +945,7 @@
   "source_name": "A data source of the workspace's own, by its name: plan the deletion of every row it brought, in place of the clean-up, or confirm that plan.",
   "spec": "The Portfolio book's controls (`strategy-book controls` lists them); those left out keep their defaults.",
   "status_section": "The optional Task status section to compute on an explicit read.",
-  "steps": "Steps in order: transform adds columns, describe reads columns and optional expected keys, sort groups by a signal and test compares outcomes or tests the last sort's spread in a regime.",
+  "steps": "Steps in order: transform adds columns, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal and test compares outcomes or tests the last sort's spread in a regime.",
   "storage_cap_bytes": "`auto`, or a positive whole byte cap for managed writes; changes no result identity.",
   "storage_plan_hash": "The storage clean-up plan to confirm, by the hash its PLAN answered.",
   "strategy_chance": "The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows.",

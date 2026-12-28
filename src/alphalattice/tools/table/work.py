@@ -17,17 +17,19 @@ from alphalattice.protocols.plugin_contract.readers import (
     NotHeld,
     TableBars,
     TableColumn,
+    TableDataCase,
     TableKept,
     TableRows,
 )
 from alphalattice.protocols.plugin_contract.tool import CheckState, Say
 
-from . import blocks
+from . import blocks, check
 from .frame import BY_A_FILE, DAY, NAME, OF_A_FILE, Shape, Table, table
 
 TAKES: Final[Mapping[str, tuple[str, ...]]] = {
     "transform": ("known", "join", "new", "left", "groups", "after", "less"),
     "describe": ("columns", "expected", "outcome"),
+    "check": ("columns", "expected"),
     "sort": ("by", "outcome", "groups", "beyond_our_factors"),
     "test": ("when", "outcome", "moves_first", "regime"),
 }
@@ -90,6 +92,8 @@ class _Host:
     bars: Callable[..., TableBars]
     look: Callable[[int], int]
     factors: Callable[[Sequence[date]], Iterable[FactorDay]]
+    inspection: check.Question
+    share_coverage: bool
     looks: int | None = None
     last_sort: blocks.Sorted | None = None
     prices_through: str | None = None
@@ -120,6 +124,7 @@ class _Done:
     say: Callable[[], dict[str, Any]] | None = None
     """What it says, worked out already: each look at returns ahead is counted, and its bar set.
     None of a transform."""
+    prepare: Callable[[], Callable[[], dict[str, Any]]] | None = None
 
 
 def answer(
@@ -134,6 +139,7 @@ def answer(
     steps: Sequence[Mapping[str, Any]] = (),
     save_as: str | None = None,
     keep_always: bool = False,
+    table_cases: Callable[..., Sequence[TableDataCase]] | None = None,
 ) -> dict[str, object]:
     """What each step says, and the table they leave.
 
@@ -144,14 +150,31 @@ def answer(
             where they are set `beside` it.
         table_look: Counts one look at returns ahead, and says how many there are.
         table_factors: The Host's reader of where each name stood on each factor.
+        table_cases: The Host's read of open cases and dated exclusions in a table's scope.
         keep_table: Keeps a table's rows under a name.
         say: The answer's warning and check words in the request language.
         steps: The blocks, each with what it is asked.
         save_as: The name the table is kept under; None keeps none.
         keep_always: Hold it for good, not for seven days.
     """
-    host = _Host(table_rows, table_bars, table_look, table_factors)
+
+    def cases(*asked: Any, **how: Any) -> Sequence[TableDataCase]:
+        if table_cases is None:
+            raise NotHeld("table.coverage_cases_not_held")
+        return table_cases(*asked, **how)
+
+    host = _Host(
+        table_rows,
+        table_bars,
+        table_look,
+        table_factors,
+        check.Question(table_bars, cases, say),
+        share_coverage=any(step.get("do") == "check" for step in steps),
+    )
     begun = table_rows(rows_from)
+    check_only = bool(steps) and all(step.get("do") == "check" for step in steps)
+    if check_only and begun.columns is None:
+        raise NotHeld("table.check_needs_rows", asked=rows_from)
     host.prices_through = begun.through
     found, remade = _whole(host, begun)
     again = None
@@ -171,10 +194,20 @@ def answer(
             error.said |= {"step": at}
             raise
         found = made.found
-        if made.say is None:
+        if made.say is None and made.prepare is None:
             done.append(made.step)
         else:
-            says.append((step["do"], made.say))
+            says.append((at, made))
+    host.inspection.read_prices()
+    answers = []
+    for at, made in says:
+        try:
+            tell = made.say if made.prepare is None else made.prepare()
+        except NotHeld as error:
+            error.said |= {"step": at}
+            raise
+        assert tell is not None
+        answers.append((made.step["do"], tell))
     kept = None
     if save_as is not None:
         lineage = {"from": begun.steps["from"], "do": done}
@@ -186,9 +219,10 @@ def answer(
             always=keep_always,
             market_from_seq=host.market_from_seq,
         )
-    card, first, deceives = _card(found), _first(found), [*begun.notes, *_deceives(found)]
+    card = _card(found, count_outcomes=not check_only)
+    first, deceives = _first(found), [*begun.notes, *_deceives(found)]
     # all is worked out and nothing refuses the question from here: a look counted is a look told
-    said = [{"do": do, **tell()} for do, tell in says]
+    said = [{"do": do, **tell()} for do, tell in answers]
     warnings = []
     if host.overlapping or any(column.spans > 1 for column in found.columns.values()):
         warnings.append("overlapping_forward_returns")
@@ -254,11 +288,18 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         return _transformed(host, found, step)
     if step["do"] == "describe":
         if "expected" in step:
-            expected, ahead = _coverage(host, found, step)
-            names = _listed(step, "columns") if "columns" in step else []
-            return _Done(found, step, _described(host, found, names, expected, ahead))
+            return _coverage(host, found, step)
         names = [name for name in _listed(step, "columns") if found.column(name)]
         return _Done(found, step, _described(host, found, names))
+    if step["do"] == "check":
+        reply = host.inspection.step(
+            found,
+            step,
+            expected_rows=lambda asked: _expected_rows(host, found, asked, rows_only=True),
+            checked=host.checked,
+            through=host.prices_through,
+        )
+        return _Done(found, step, reply)
     if step["do"] == "test" and "moves_first" in step:
         column = _asked(step, "moves_first")
         if found.shape is not Shape.SEVERAL:
@@ -338,7 +379,9 @@ def _described(
     return say
 
 
-def _expected_rows(host: _Host, found: Table, asked: Any) -> tuple[Table, Mapping[str, str] | None]:
+def _expected_rows(
+    host: _Host, found: Table, asked: Any, *, rows_only: bool = False
+) -> tuple[Table, Mapping[str, str] | None]:
     """Resolve the expected roster to listing keys before reading its prices."""
     observed = [] if "listing_id" in found.columns else found.names.tolist()
     if isinstance(asked, list):
@@ -353,6 +396,8 @@ def _expected_rows(host: _Host, found: Table, asked: Any) -> tuple[Table, Mappin
         expected, _ = _whole(host, roster)
     elif isinstance(asked, str) and asked.strip():
         roster = host.rows(asked, resolve_names=observed)
+        if rows_only and roster.columns is None:
+            raise NotHeld("table.check_needs_rows", asked=asked)
         expected, _ = _whole(host, roster)
         if "listing_id" not in expected.columns:
             names = expected.names.tolist()
@@ -383,7 +428,7 @@ def _expected_rows(host: _Host, found: Table, asked: Any) -> tuple[Table, Mappin
     return expected, listed
 
 
-def _coverage(host: _Host, found: Table, step: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
+def _coverage(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     expected, listed = _expected_rows(host, found, step["expected"])
     outcome = None
     ahead = 0
@@ -401,36 +446,39 @@ def _coverage(host: _Host, found: Table, step: Mapping[str, Any]) -> tuple[dict[
     first = min(found.sessions[0], expected.sessions[0])
     last = max(found.sessions[-1], expected.sessions[-1])
     names = np.unique(expected.column("listing_id").values.astype(str)).tolist()
-    bars = host.bars(
-        names,
-        first.item(),
-        last.item(),
-        ahead=ahead,
-        include_prices=True,
-        listing_ids=names,
-        beside=makes is not None and bool(makes[2]),
-    )
-    if bars.priced is None or bars.sessions is None:
-        raise NotHeld("table.coverage_prices_not_held")
-    if makes is not None:
-        if bars.worth is None:
+    ask = (names, first.item(), last.item(), ahead, makes is not None and bool(makes[2]))
+    columns = _listed(step, "columns") if "columns" in step else []
+
+    def prepare() -> Callable[[], dict[str, Any]]:
+        bars = host.inspection.coverage(*ask)
+        if bars.priced is None or bars.sessions is None:
             raise NotHeld("table.coverage_prices_not_held")
-        outcome = blocks.outcomes(bars.worth, ahead, bars.market if makes[2] else None)
-    through = bars.through or host.prices_through
-    if through is None:
-        raise NotHeld("table.coverage_prices_not_held")
-    return blocks.coverage(
-        found,
-        expected,
-        sessions=bars.sessions,
-        names=names,
-        priced=bars.priced,
-        through=np.datetime64(through),
-        ahead=ahead,
-        listed=listed,
-        market_exits=bars.market_exits,
-        outcome=outcome,
-    ), ahead
+        came = outcome
+        if makes is not None:
+            if bars.worth is None:
+                raise NotHeld("table.coverage_prices_not_held")
+            came = blocks.outcomes(bars.worth, ahead, bars.market if makes[2] else None)
+        through = bars.through or host.prices_through
+        if through is None:
+            raise NotHeld("table.coverage_prices_not_held")
+        coverage = blocks.coverage(
+            found,
+            expected,
+            sessions=bars.sessions,
+            names=names,
+            priced=bars.priced,
+            through=np.datetime64(through),
+            ahead=ahead,
+            listed=listed,
+            market_exits=bars.market_exits,
+            outcome=came,
+        )
+        return _described(host, found, columns, coverage, ahead)
+
+    if host.share_coverage:
+        host.inspection.coverages.append(ask)
+        return _Done(found, step, prepare=prepare)
+    return _Done(found, step, prepare())
 
 
 def _beyond(host: _Host, found: Table, drivers: Sequence[str], outcome: str) -> blocks.Told:
@@ -568,7 +616,7 @@ def _listed(step: Mapping[str, Any], name: str) -> list[str]:
     return listed
 
 
-def _card(found: Table) -> dict[str, Any]:
+def _card(found: Table, *, count_outcomes: bool = True) -> dict[str, Any]:
     return {
         "a_row_is": "a share on a session",
         "shape": found.shape,
@@ -583,7 +631,7 @@ def _card(found: Table) -> dict[str, Any]:
                 **({"hides": list(one.hides)} if one.hides else {}),
                 **(
                     {"none": gone}
-                    if one.spans and (gone := int(np.isnan(one.values).sum()))
+                    if count_outcomes and one.spans and (gone := int(np.isnan(one.values).sum()))
                     else {}
                 ),
             }

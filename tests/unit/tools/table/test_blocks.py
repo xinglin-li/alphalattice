@@ -12,9 +12,15 @@ from alphalattice.foundation.feature_engine.producers.factors.formula_language i
     evaluate,
     parse,
 )
-from alphalattice.protocols.plugin_contract.readers import NotHeld
+from alphalattice.protocols.plugin_contract.readers import (
+    NotHeld,
+    TableColumn,
+    TableDataCase,
+    TableRows,
+)
 from alphalattice.tools.table import blocks
 from alphalattice.tools.table.frame import Column, Shape, Table, table
+from alphalattice.tools.table.work import answer
 
 TEST_SOURCE = "src/alphalattice/tools/table/blocks.py"
 SESSIONS = np.arange(np.datetime64("2020-01-01"), np.datetime64("2026-01-01"))
@@ -502,3 +508,58 @@ def test_a_formula_gives_what_the_factor_language_gives_bit_for_bit():
     whole = evaluate(parse(text, leaves=frozenset(leaves)), leaves)
     mine = blocks.transform(found, {"x": text}, market).panel("x")
     assert mine.tobytes() == whole.tobytes()
+
+
+@pytest.mark.proves("tools.a_tables_coverage_names_each_missing_observation")
+def test_check_follows_the_dated_roster_when_a_company_left():
+    """A former member is expected on its membership day and never added to later days."""
+    span = SESSIONS[:2]
+    statement = "SELECT day, symbol FROM price"
+    columns = {
+        "day": TableColumn(span),
+        "symbol": TableColumn(np.array(["A", "A"])),
+        "listing_id": TableColumn(np.array(["id-a", "id-a"])),
+    }
+    has = TableRows(columns, span, {"from": statement, "do": []}, str(span[-1]))
+    expected = TableRows(
+        {
+            "day": TableColumn(span[[0, 0, 1]]),
+            "symbol": TableColumn(np.array(["A", "LEFT", "A"])),
+            "listing_id": TableColumn(np.array(["id-a", "id-left", "id-a"])),
+        },
+        span,
+        {"from": "dated", "do": []},
+        str(span[-1]),
+    )
+    reads = []
+    issues = (TableDataCase("LEFT", span[0].item(), span[0].item(), "MARKET_DATA", "set_aside"),)
+
+    def cases(names, days, *, keyed):
+        assert (names, days, keyed) == ({"id-a": "A", "id-left": "LEFT"}, span.tolist(), True)
+        return issues
+
+    def prices(*args, **options):
+        reads.append((args, options))
+        raise NotHeld("table.coverage_prices_not_held")
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("the check neither counts a look, reads factors nor keeps rows")
+
+    result = answer(
+        rows_from=statement,
+        table_rows=lambda name, **_: has if name == statement else expected,
+        table_bars=prices,
+        table_look=unexpected,
+        table_factors=unexpected,
+        keep_table=unexpected,
+        table_cases=cases,
+        say=lambda code, **_slots: code,
+        steps=[{"do": "check", "expected": "dated", "columns": ["day"]}],
+    )
+    (question,) = result["found"]
+    parts = {name["name"]: name for name in question["checks"]}
+    assert parts["roster"]["missing_by_day"] == [{"day": str(span[0]), "rows": 1}]
+    assert parts["roster"]["missing_names"] == ["LEFT"]
+    assert parts["data_cases"]["examples"][0]["symbol"] == "LEFT"
+    assert question["summary"] == "check_against"
+    assert len(reads) == 1 and result["looks"] is None

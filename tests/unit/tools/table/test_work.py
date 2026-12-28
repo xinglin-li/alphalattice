@@ -16,6 +16,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     TableBars,
     TableColumn,
     TableKept,
+    TablePriceInspection,
     TableRows,
 )
 from alphalattice.tools.table import blocks
@@ -148,7 +149,7 @@ class Host:
             table_look=self.look,
             table_factors=self.factors,
             keep_table=self.keep,
-            say=lambda code: code,
+            say=lambda code, **_slots: code,
             **more,
         )
 
@@ -666,3 +667,199 @@ def test_a_new_column_may_bear_the_name_of_the_market_it_is_made_of():
     held = host.kept["named"][0]
     own = host.market[FIRST:LAST, None]
     np.testing.assert_array_equal(held["above"].values, (host.returns[FIRST:LAST] - own).ravel())
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize(
+    ("pattern", "flags", "large"),
+    [
+        ("reversal", ("reversal",), 0),
+        ("lasting_jump", (), 1),
+        ("split_like", ("split_like",), 0),
+        ("recorded_split", (), 0),
+        ("flat_trade", ("unchanged_close",), 0),
+        ("halt", (), 0),
+        ("unobserved_volume", (), 0),
+        ("unavailable", (), 0),
+        ("later_roster", (), 0),
+    ],
+    ids=[
+        "reverses",
+        "stays",
+        "split_like",
+        "recorded_split",
+        "flat_trade",
+        "halted",
+        "unobserved_volume",
+        "unavailable",
+        "later_roster",
+    ],
+)
+def test_check_names_only_suspicious_price_patterns(pattern, flags, large):
+    """Known actions, sustained changes and halts are distinct from suspect price patterns."""
+    closes = 100 * np.exp(np.cumsum(np.cos(np.arange(92)) / 100))
+    dates = EVERY[: len(closes)]
+    volume = np.full(len(closes), 100.0)
+    actions = np.zeros(len(closes), dtype=bool)
+    at = 73
+    if pattern == "reversal":
+        closes[at] *= 1.35
+    if pattern == "lasting_jump":
+        closes[at:] *= 1.35
+    if pattern in {"split_like", "recorded_split"}:
+        closes[at:] /= 2
+        actions[at] = pattern == "recorded_split"
+    if pattern in {"flat_trade", "halt"}:
+        closes[at : at + 10] = closes[at]
+        if pattern == "halt":
+            volume[at : at + 10] = 0
+    if pattern == "unobserved_volume":
+        volume[65:] = np.nan
+
+    extends = pattern == "later_roster"
+    if extends:
+        closes[-5:-1] = np.nan
+    close = closes[:, None]
+    inspection = TablePriceInspection(("id",), close, volume[:, None], actions[:, None])
+    calls = []
+    table = TableRows(
+        {
+            "day": TableColumn(dates[65:]),
+            "symbol": TableColumn(np.full(len(dates) - 65, "AAA")),
+            "signal": TableColumn(closes[65:]),
+            "listing_id": TableColumn(np.full(len(dates) - 65, "id")),
+        },
+        dates,
+        {"from": PRICE, "do": []},
+        str(dates[-1]),
+    )
+    description_step = {"do": "describe", "columns": ["signal"], "expected": "daily-roster"}
+    checked_table = (
+        replace(
+            table,
+            columns={
+                name: replace(one, values=one.values[:-1]) for name, one in table.columns.items()
+            },
+            through=str(dates[-6]),
+        )
+        if extends
+        else table
+    )
+
+    def rows(source, **_):
+        assert source in (PRICE, "daily-roster")
+        return checked_table if source == PRICE else table
+
+    def covered(names, first, last, ahead):
+        assert (list(names), first, last, ahead) == (["id"], dates[65].item(), dates[-1].item(), 0)
+        panel = close[65:]
+        return TableBars(
+            panel[:, :0],
+            panel[:, :0],
+            np.empty(0),
+            0,
+            np.isfinite(panel),
+            dates[65:],
+            str(dates[-1]),
+            worth=panel,
+        )
+
+    def bars(names, first, last, **options):
+        calls.append((names, first, last, options))
+        if not options.get("inspect_prices"):
+            return covered(names, first, last, options["ahead"])
+        if pattern == "unavailable":
+            raise NotHeld("table.coverage_prices_not_held")
+        empty = close[:, :0]
+        return TableBars(
+            empty,
+            empty,
+            np.empty(0),
+            65,
+            np.isfinite(close),
+            dates,
+            str(dates[-1]),
+            inspection=inspection,
+            coverage=covered,
+        )
+
+    host = Host(1)
+    options = dict(
+        rows_from=PRICE,
+        table_rows=rows,
+        table_bars=bars,
+        table_look=host.look,
+        table_factors=host.factors,
+        keep_table=host.keep,
+        table_cases=lambda *_a, **_k: (),
+        say=lambda code, **_slots: code,
+    )
+    baseline = answer(**options, steps=[description_step])["found"][0]
+    calls.clear()
+    told = answer(
+        **options,
+        steps=[
+            {"do": "check", "columns": ["signal"]},
+            description_step,
+            {"do": "check", "columns": ["day"]},
+        ],
+    )
+    check, description, second = told["found"]
+    assert description == baseline
+    assert second["checks"][3] == check["checks"][3]
+    assert list(second["checks"][4]["columns"]) == ["day"]
+    prices = next(part for part in check["checks"] if part["name"] == "price_signals")
+    assert tuple(form for row in prices.get("examples", ()) for form in row["forms"]) == flags
+    assert prices.get("large_moves", 0) == large
+    unavailable = pattern in {"unobserved_volume", "unavailable"}
+    assert prices["state"] == ("failed" if flags else "not_run" if unavailable else "passed")
+    if flags:
+        day = dates[at + 9] if pattern == "flat_trade" else dates[at]
+        assert [(row["symbol"], row["day"]) for row in prices["examples"]] == [("AAA", str(day))]
+    assert check["summary"] == (
+        "check_against" if flags else "check_unknown" if unavailable or extends else "check_clear"
+    )
+    if extends:
+        gaps = next(part for part in check["checks"] if part["name"] == "price_gaps")
+        assert (gaps["state"], gaps["rows"], gaps["pending_rows"]) == ("not_run", 0, 4)
+    assert len(calls) == (2 if pattern == "unavailable" else 1)
+    assert calls[:1] == [
+        (
+            ("id",),
+            dates[65].item(),
+            dates[-1].item(),
+            {
+                "before": 253,
+                "listing_ids": ("id",),
+                "inspect_prices": True,
+                "ahead": 0,
+                "beside": False,
+                "share_coverage": True,
+            },
+        )
+    ]
+    assert (told["looks"], host.looked, host.kept) == (None, [], {})
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_check_leaves_price_parts_unrun_when_a_file_has_no_closes():
+    """File metadata cannot substitute for closes or establish when a value was known."""
+    host = Host(1)
+    checked, described = host.ask(
+        "recorded.csv",
+        {"do": "check", "columns": ["mine"]},
+        {"do": "describe", "columns": ["mine"]},
+    )["found"]
+    parts = {part["name"]: part for part in checked["checks"]}
+    assert {name: part["state"] for name, part in parts.items()} == {
+        "roster": "not_applicable",
+        "price_gaps": "not_run",
+        "data_cases": "not_run",
+        "price_signals": "not_run",
+        "known_on": "not_run",
+    }
+    assert parts["price_gaps"]["failure_code"] == "table.file_prices_not_held"
+    assert parts["known_on"]["columns"]["mine"]["known"] is None
+    assert checked["summary"] == "check_unknown"
+    assert set(described["columns"]) == {"mine"}
+    assert host.read == ["recorded.csv"] and host.kept == {} and host.looked == []

@@ -37,14 +37,19 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     strategy_days,
     workspace_manifest,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.publication.projection import ProjectedColumns
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    RawMarket,
+    market_store,
+)
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract import readers
 
 from .data_question import told
-from .day_facts import listing_prices
+from .day_facts import listing_prices, project_held_prices
 
 if TYPE_CHECKING:
     from .portfolio_operations_core import _PortfolioOperationsCore
@@ -330,15 +335,47 @@ def bars_of(
     ahead: int = 0,
     include_prices: bool = False,
     listing_ids: Sequence[str] = (),
+    inspect_prices: bool = False,
+    inspect_listings: Sequence[str | None] = (),
+    share_coverage: bool = False,
+    coverage_only: Sequence[str] = (),
 ) -> readers.TableBars:
     """The prices' own days of these shares over a span, with so many sessions before it and so
     many after."""
+    sessions = _bar_sessions(first, last, before=before, ahead=ahead)
+    if inspect_prices:
+        return _inspection_bars(
+            operations,
+            names,
+            inspect_listings or listing_ids,
+            sessions,
+            before,
+            share_coverage=share_coverage,
+            coverage_only=coverage_only,
+        )
+    return _price_bars(operations, names, sessions, before, include_prices, listing_ids)
+
+
+def _bar_sessions(first: date, last: date, *, before: int, ahead: int) -> NDArray[np.datetime64]:
     around = timedelta(days=10)  # the longest the exchange was closed, and a week of days off
     span = first - around - 2 * before * timedelta(days=1), last + around + 2 * ahead * timedelta(1)
     every = _sessions(span)
     at = int(np.searchsorted(every, np.datetime64(first)))
     end = int(np.searchsorted(every, np.datetime64(last), side="right"))
-    sessions = every[at - before : end + ahead]
+    return every[at - before : end + ahead]
+
+
+def _price_bars(
+    operations: _PortfolioOperationsCore,
+    names: Sequence[str],
+    sessions: NDArray[np.datetime64],
+    before: int,
+    include_prices: bool,
+    listing_ids: Sequence[str],
+    *,
+    worth: NDArray[np.float64] | None = None,
+    exits: Mapping[str, date] | None = None,
+) -> readers.TableBars:
     wanted = [INDEX] if listing_ids else sorted({*names, INDEX})
     listed = ", ".join("'" + one.replace("'", "''") + "'" for one in wanted)
     close = ", close" if include_prices else ""
@@ -361,10 +398,10 @@ def bars_of(
         panels.append(panel)
     market_returns = panels[0][:, wanted.index(INDEX)]
     if listing_ids:
-        workspace = operations.workspace_session.workspace
-        market = MarketDataRepository(workspace)
-        worth = _listed_worth(workspace, listing_ids, sessions)
-        exits = _market_exits(market, listing_ids)
+        if worth is None:
+            workspace = operations.workspace_session.workspace
+            worth = _listed_worth(workspace, listing_ids, sessions)
+            exits = _market_exits(MarketDataRepository(workspace), listing_ids)
         return readers.TableBars(
             panels[0][:, :0],
             panels[1][:, :0],
@@ -399,6 +436,122 @@ def bars_of(
     )
 
 
+def _inspection_bars(
+    operations: _PortfolioOperationsCore,
+    names: Sequence[str],
+    listing_ids: Sequence[str | None],
+    sessions: NDArray[np.datetime64],
+    before: int,
+    *,
+    share_coverage: bool,
+    coverage_only: Sequence[str],
+) -> readers.TableBars:
+    """Read raw closes, volume and corporate actions together from the retained tape."""
+    market = market_store(MarketDataRepository(operations.workspace_session.workspace))
+    if market is None or not len(sessions):
+        raise readers.NotHeld("table.coverage_prices_not_held")
+    given = tuple(listing_ids) if listing_ids else (None,) * len(names)
+    unresolved = {name for name, key in zip(names, given, strict=True) if key is None}
+    matches = _symbol_listings(market, _listing_names(market), unresolved) if unresolved else {}
+    listings = tuple(
+        key if key is not None else next(iter(matches[name])) if len(matches[name]) == 1 else None
+        for name, key in zip(names, given, strict=True)
+    )
+    scope = tuple(dict.fromkeys(one for one in listings if one is not None))
+    if not scope:
+        raise readers.NotHeld("table.coverage_prices_not_held")
+    first, last = sessions[0].item(), sessions[-1].item()
+    price_scope = scope
+    if coverage_only:
+        # An alias requested by check can resolve to a coverage-only key.
+        extra = set(coverage_only) - {
+            listing for key, listing in zip(given, listings, strict=True) if key is None
+        }
+        ranges = market.listing_raw_ranges(sorted(extra), through=last) if extra else {}
+        price_scope = tuple(key for key in scope if key not in extra or key in ranges)
+    try:
+        held = market.raw_market(price_scope, first=first, through=last)
+    except ValueError as error:
+        if str(error) != "listing has no provider mapping":
+            raise
+        raise readers.NotHeld("table.coverage_prices_not_held") from error
+    except KeyError as error:
+        if not error.args or error.args[0] not in price_scope:
+            raise
+        raise readers.NotHeld("table.coverage_prices_not_held") from error
+    close = np.full((len(sessions), len(listings)), np.nan)
+    volume, actions = close.copy(), np.zeros(close.shape, dtype=bool)
+    for column, listing in enumerate(listings):
+        if listing is None or (bars := held.bars.get(listing)) is None or not bars.num_rows:
+            continue
+        days = _values(bars.column("session_date"))
+        _, rows, picked = np.intersect1d(sessions, days, return_indices=True)
+        close[rows, column] = _values(bars.column("close"))[picked]
+        volume[rows, column] = _values(bars.column("volume"))[picked]
+        # Like the market's price reader, apply an action to the first held bar on or after it.
+        dates = np.asarray(
+            [one.effective_date for one in held.actions[listing]], dtype="datetime64[D]"
+        )
+        dates = dates[(dates >= sessions[0]) & (dates <= sessions[-1])]
+        picked_actions = np.searchsorted(sessions[rows], dates)
+        actions[rows[picked_actions[picked_actions < len(rows)]], column] = True
+    priced = np.isfinite(close) & (close > 0)
+    seen = np.flatnonzero(priced.any(axis=1))
+    empty = close[:, :0]
+    exits = _market_exits(market, scope)
+    return readers.TableBars(
+        empty,
+        empty,
+        np.empty(0),
+        before,
+        priced,
+        sessions,
+        str(sessions[seen[-1]]) if len(seen) else None,
+        exits,
+        inspection=readers.TablePriceInspection(listings, close, volume, actions),
+        coverage=partial(_held_coverage, operations, market, held, exits)
+        if share_coverage
+        else None,
+    )
+
+
+def _held_coverage(
+    operations: _PortfolioOperationsCore,
+    market: MarketDataRepository,
+    held: RawMarket,
+    exits: Mapping[str, date],
+    listings: Sequence[str],
+    first: date,
+    last: date,
+    ahead: int,
+) -> readers.TableBars:
+    """Use the describe window and projection on its slice of the shared snapshot."""
+    sessions = _bar_sessions(first, last, before=0, ahead=ahead)
+    bars = {}
+    for listing in listings:
+        source = held.bars.get(listing)
+        if source is None or not source.num_rows:
+            continue
+        days = _values(source.column("session_date"))
+        left = int(np.searchsorted(days, sessions[0]))
+        right = int(np.searchsorted(days, sessions[-1], side="right"))
+        bars[listing] = source.slice(left, right - left)
+    prices = project_held_prices(market, lambda: replace(held, bars=bars))
+    worth = _aligned_worth(listings, sessions, prices)
+    return _price_bars(operations, listings, sessions, 0, True, listings, worth=worth, exits=exits)
+
+
+def cases_of(
+    operations: _PortfolioOperationsCore,
+    subjects: Mapping[str, str],
+    sessions: Sequence[date],
+    *,
+    keyed: bool,
+) -> tuple[readers.TableDataCase, ...]:
+    """The scope's open Data Issues and the companies those sessions set aside."""
+    return operations.data_issues.for_table(subjects, sessions, keyed=keyed)
+
+
 def _last_price(
     sessions: NDArray[np.datetime64], rows: NDArray[np.intp], closes: NDArray[np.float64]
 ) -> str | None:
@@ -410,10 +563,18 @@ def _listed_worth(
     workspace: Path, listing_ids: Sequence[str], sessions: NDArray[np.datetime64]
 ) -> NDArray[np.float64]:
     """Align dividend-adjusted closing levels by identity, preserving absent closes."""
-    worth = np.full((len(sessions), len(listing_ids)), np.nan)
     prices = listing_prices(
         workspace, listing_ids, sessions[0].item(), sessions[-1].item(), asked_for=()
     )
+    return _aligned_worth(listing_ids, sessions, prices)
+
+
+def _aligned_worth(
+    listing_ids: Sequence[str],
+    sessions: NDArray[np.datetime64],
+    prices: Mapping[str, ProjectedColumns],
+) -> NDArray[np.float64]:
+    worth = np.full((len(sessions), len(listing_ids)), np.nan)
     for column, listing in enumerate(listing_ids):
         if (held := prices.get(listing)) is not None:
             _, positions, picked = np.intersect1d(sessions, held.sessions, return_indices=True)

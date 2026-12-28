@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import reduce
@@ -148,6 +148,29 @@ class TableRows:
 
 
 @dataclass(frozen=True, slots=True)
+class TablePriceInspection:
+    """Raw close, traded volume and recorded actions on a single exchange calendar."""
+
+    listings: tuple[str | None, ...]
+    close: NDArray[np.float64]
+    volume: NDArray[np.float64]
+    actions: NDArray[np.bool_] | None
+    """True where an active corporate action applies, None without an action record."""
+
+
+@dataclass(frozen=True, slots=True)
+class TableDataCase:
+    """A current data case or a dated exclusion that applies to the table's scope."""
+
+    symbol: str
+    first: date
+    last: date
+    reason: str
+    kind: Literal["open", "set_aside"]
+    case_token: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TableBars:
     """`table_bars(...)`: each share's days as the prices hold them, a row a session and a column a
     name, NaN where one has no price."""
@@ -169,6 +192,9 @@ class TableBars:
     """Stored delisting dates by listing identity, when those identities were requested."""
     worth: NDArray[np.float64] | None = None
     """Closing levels with dividends by listing identity, NaN where a close is absent."""
+    inspection: TablePriceInspection | None = None
+    coverage: Callable[[Sequence[str], date, date, int], TableBars] | None = None
+    """Read coverage from the same held listing prices, retaining its own calendar bounds."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -167,9 +167,8 @@ def test_the_writer_lets_the_hosts_own_work_go_first(
 
     monkeypatch.setattr(host, "day_word", last)
     notes.start()
-    others = set(threading.enumerate())  # another Host's writer of this process may still be ending
     host.woken()
-    assert "work-notes" not in {one.name for one in set(threading.enumerate()) - others}
+    assert "work-notes" not in {thread.name for thread in threading.enumerate()}
     notes.shown({"status": "RECORD", "entries": []})
     host.woken()
 

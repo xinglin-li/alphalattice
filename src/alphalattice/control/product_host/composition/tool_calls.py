@@ -45,7 +45,7 @@ from alphalattice.kernel.identity import change_xxh3_128_hex
 from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, TableBars
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Told, told_lack
 
-from .agent_tables import bars_of, factors_of, keep_table, look_ahead, rows_of
+from .agent_tables import bars_of, cases_of, factors_of, keep_table, look_ahead, rows_of
 from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, needed
 from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
@@ -77,6 +77,7 @@ READERS: Final[Mapping[str, Callable[..., Any]]] = MappingProxyType(
         "session_after": session_after,
         "study_record": study_record,
         "table_bars": bars_of,
+        "table_cases": cases_of,
         "table_factors": factors_of,
         "table_look": look_ahead,
         "table_rows": rows_of,

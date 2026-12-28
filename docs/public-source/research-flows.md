@@ -345,6 +345,7 @@ a CSV or Parquet file of yours, by its full path.
 |---|---|
 | `transform` | `new`: a name and its formula, in the language factor files use. `left`: what is left of a `column` once the columns `of` are taken out, a day at a time, called `new`; `size`, the money traded over 21 days, and `beta` are worked out where asked for. `groups`: a `column` in `count` groups, called `new`. `join`: `columns` of another `table`, each from the day it was known. `after`: a list of how many sessions ahead, with `"less": "market"` to take SPY out. `known`: for a file's own columns, how many sessions after its day each was public; until it is said of one, nothing of the file is a signal |
 | `describe` | `columns`: how each is spread, and for one share where its last value stands among those before |
+| `check` | `columns` names what the question uses, or all columns if omitted. `expected` takes the same list, symbols or dated roster as `describe`. It checks expected rows, price gaps, open data issues, suspicious prices and the columns' timing. It takes no look at returns ahead. |
 | `sort` | `by` one signal or two crossed, the `outcome`, and how many `groups`. `beyond_our_factors` also says what is left of the signal once the factors held here are taken out; over the whole list that takes half a minute |
 | `test` | `when` a condition holds, such as `rank(past) < 0.1`, and the `outcome`. Of 2 to 29 shares, `moves_first` with `total_return` says whether one's day tells anything of another's next |
 

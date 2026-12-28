@@ -2945,7 +2945,7 @@
   "next_action": "ASK_IT_OF_ONE_SIGNAL_OVER_A_LIST"
  },
  "table.block_unknown": {
-  "detail": "A step's `do` is `describe`, `transform`, `sort` or `test`; `asked` is none of them, and `nearest` is the closest.",
+  "detail": "The step's `do` is not recognized. Read `nearest` for the closest supported step.",
   "next_action": "USE_A_BLOCK_IN_NEAREST"
  },
  "table.by_too_many": {
@@ -3031,6 +3031,18 @@
  "table.coverage_prices_not_held": {
   "detail": "Price coverage is unavailable for the requested sessions. Check the date range and the workspace's market data.",
   "next_action": "PREPARE_MARKET_DATA"
+ },
+ "table.check_needs_rows": {
+  "detail": "The saved rows are gone. Run the table's source again before checking its data.",
+  "next_action": "RERUN_THE_TABLE_SOURCE"
+ },
+ "table.coverage_cases_not_held": {
+  "detail": "Open data issues and dated exclusions are unavailable for these names.",
+  "next_action": "DATA_ISSUES"
+ },
+ "table.file_prices_not_held": {
+  "detail": "The file has no usable closing-price column.",
+  "next_action": "DATA_SHOW"
  },
  "table.expected_unreadable": {
   "detail": "Give the expected symbols, a dated roster, or the workspace list over sessions for which membership is recorded.",

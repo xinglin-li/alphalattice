@@ -188,7 +188,8 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "maxItems": 20,
         "description": (
             "Steps in order: transform adds columns, describe reads columns and "
-            "optional expected keys, sort groups by a signal and test compares "
+            "optional expected keys, check reads data coverage and limitations "
+            "without counting a look, sort groups by a signal and test compares "
             "outcomes or tests the last sort's spread in a regime."
         ),
     },
@@ -520,11 +521,11 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "What each `describe`, `sort` and `test` said, in their order. "
-                "`shape` is what a row was set beside: `ONE`, one share's days beside "
-                "each other; `SEVERAL`, a few shares on the days they share; `LIST`, "
-                "thirty or more beside each other on each day. A `value` has its "
-                "`error` and the `bar` it must pass, in errors, for all the looks "
+                "What each `describe`, `check`, `sort` and `test` said, in their "
+                "order. `shape` is what a row was set beside: `ONE`, one share's days "
+                "beside each other; `SEVERAL`, a few shares on the days they share; "
+                "`LIST`, thirty or more beside each other on each day. A `value` has "
+                "its `error` and the `bar` it must pass, in errors, for all the looks "
                 "taken; `stands` is null where the days are too few to say. "
                 "`would_have_seen` is the difference that would be seen 8 times in "
                 "10. Set describe's expected to an array of symbols, the workspace's "
@@ -776,7 +777,7 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "DIRECTION_LIST": ("directions", ("kept_directions",)),
     "ANALYZE_TABLE": (
         "table",
-        ("keep_table", "table_bars", "table_factors", "table_look", "table_rows"),
+        ("keep_table", "table_bars", "table_cases", "table_factors", "table_look", "table_rows"),
     ),
     "ANALYZE_COMPARE": ("compare", ("courses",)),
     "ANALYZE_FORETELL": ("foretell", ("courses", "said_ranges", "session_after", "keep")),

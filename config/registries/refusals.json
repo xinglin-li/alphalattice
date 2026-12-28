@@ -1160,6 +1160,21 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Price coverage is unavailable for the requested sessions. Check the date range and the workspace's market data."
 },
+"table.check_needs_rows": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The saved rows are gone. Run the table's source again before checking its data."
+},
+"table.coverage_cases_not_held": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "Open data issues and dated exclusions are unavailable for these names."
+},
+"table.file_prices_not_held": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The file has no usable closing-price column."
+},
 "table.expected_unreadable": {
 "owner": "tools.table",
 "category": "INVALID_ARGUMENT",

@@ -17,6 +17,7 @@ from alphalattice.control.product_host.composition import agent_tables
 from alphalattice.foundation.data_layer import history, table_rows, tables
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import create_data_root
+from alphalattice.foundation.market_data_ops.storage.duckdb import RawMarket
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
@@ -243,6 +244,88 @@ def test_the_bars_stand_a_row_a_session_with_the_days_around_them(host, monkeypa
             listing_ids=["listing-two"],
         )
         np.testing.assert_allclose(keyed.worth[:, 0], [1.0, np.nan, 1.2])
+        raw_reads = []
+
+        def raw_market(listings, *, first, through):
+            raw_reads.append((listings, first, through))
+            if "unbound" in listings:
+                raise ValueError("listing has no provider mapping")
+            if "missing-key" in listings:
+                raise KeyError("missing-key")
+            return RawMarket(
+                bars={
+                    "listing-two": pa.table(
+                        {
+                            "session_date": [DAYS[0], DAYS[-1]],
+                            "close": [100.0, 50.0],
+                            "volume": [1000, 1300],
+                        }
+                    )
+                },
+                actions={"listing-two": (SimpleNamespace(effective_date=date(2026, 11, 28)),)},
+                revision="retained",
+            )
+
+        source.raw_market = raw_market
+        monkeypatch.setattr(agent_tables, "market_store", lambda market: market)
+        inspection = agent_tables.bars_of(
+            host,
+            ["listing-two"],
+            DAYS[1],
+            DAYS[-1],
+            before=1,
+            listing_ids=["listing-two"],
+            inspect_prices=True,
+        )
+        assert raw_reads == [(("listing-two",), DAYS[0], DAYS[-1])]
+        assert inspection.inspection.actions[:, 0].tolist() == [False, False, True]
+        assert inspection.priced[:, 0].tolist() == [True, False, True]
+        np.testing.assert_allclose(inspection.inspection.close[:, 0], [100, np.nan, 50])
+
+        def projected(market, read):
+            assert market is source
+            held = read()
+            assert held.bars["listing-two"].column("session_date").to_pylist() == [DAYS[-1]]
+            return {
+                "listing-two": SimpleNamespace(
+                    sessions=np.array([DAYS[-1]], dtype="datetime64[D]"),
+                    total_return=np.array([1.2]),
+                )
+            }
+
+        monkeypatch.setattr(agent_tables, "project_held_prices", projected)
+        raw_reads.clear()
+
+        def ranges(listings, *, through):
+            assert (listings, through) == (["unbound"], DAYS[-1])
+            return {}
+
+        source.listing_raw_ranges = ranges
+        shared = agent_tables.bars_of(
+            host,
+            ["listing-two", "unbound"],
+            DAYS[0],
+            DAYS[-1],
+            listing_ids=["listing-two", "unbound"],
+            inspect_prices=True,
+            share_coverage=True,
+            coverage_only=["unbound"],
+        )
+        covered = shared.coverage(["listing-two", "unbound"], DAYS[1], DAYS[-1], 0)
+        np.testing.assert_allclose(covered.worth[:, 0], keyed.worth[1:, 0])
+        assert np.isnan(covered.worth[:, 1]).all()
+        assert covered.through == keyed.through
+        assert raw_reads == [(("listing-two",), DAYS[0], DAYS[-1])]
+        for unavailable in ("unbound", "missing-key"):
+            with pytest.raises(NotHeld, match=r"table\.coverage_prices_not_held"):
+                agent_tables.bars_of(
+                    host,
+                    [unavailable],
+                    DAYS[0],
+                    DAYS[-1],
+                    listing_ids=[unavailable],
+                    inspect_prices=True,
+                )
 
 
 @pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")

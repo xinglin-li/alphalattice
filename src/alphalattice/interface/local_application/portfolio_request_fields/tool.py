@@ -32,7 +32,8 @@ class RequestFields(RequestFieldModel):
         default=None,
         description=(
             "Steps in order: transform adds columns, describe reads columns and "
-            "optional expected keys, sort groups by a signal and test compares "
+            "optional expected keys, check reads data coverage and limitations "
+            "without counting a look, sort groups by a signal and test compares "
             "outcomes or tests the last sort's spread in a regime."
         ),
         max_length=20,
