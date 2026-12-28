@@ -2,10 +2,13 @@
 
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import taken
+from alphalattice.kernel import files
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/taken.py"
 pytestmark = pytest.mark.proves("data_layer.a_taken_table_is_whole_or_not_there")
@@ -69,3 +72,23 @@ def test_a_take_that_cannot_begin_is_told_why(tmp_path, monkeypatch, fault, code
         with pytest.raises(DataError) as refused, taken.staged(folder, parquet=False):
             pytest.fail("a take without a folder")
     assert refused.value.failure.code == code
+
+
+@pytest.mark.parametrize(("refusals", "stays"), [(2, False), (99, True)], ids=["instant", "long"])
+def test_a_file_another_program_holds_costs_its_reader_no_row(
+    tmp_path, monkeypatch, refusals, stays
+) -> None:
+    file = tmp_path / "table-1.parquet"
+    pq.write_table(pa.table({"n": [1, 2]}), file)
+    held, unlink = iter([True] * refusals), Path.unlink
+
+    def scanned(path: Path, missing_ok: bool = False) -> None:
+        if next(held, False):
+            raise PermissionError(13, "another program holds it", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as scanner:
+        scanner.setattr(Path, "unlink", scanned)
+        scanner.setattr(files, "pause", lambda _seconds: None)
+        assert taken.once(file).column("n").to_pylist() == [1, 2]
+    assert file.exists() is stays

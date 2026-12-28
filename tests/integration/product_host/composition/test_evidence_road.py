@@ -2880,12 +2880,12 @@ def test_a_read_only_readers_answer_is_checked_before_the_host_writes_it(
 
 @pytest.mark.proves("product_host.a_read_only_readers_answer_is_the_hosts_to_write")
 @pytest.mark.parametrize("member", [False, True])
-def test_a_key_places_no_answer_in_a_bundle_whose_route_is_the_file(
-    host: Any, member: bool
+@pytest.mark.parametrize("wrote", [None, "other words"], ids=["no-file", "another-file"])
+def test_a_folder_holds_the_answer_its_members_key_was_accepted_with(
+    host: Any, member: bool, wrote: str | None
 ) -> None:
-    """A bundle prepared on no goal has no member to admit, and one whose reader can write has a
-    member who writes its own file, whatever the evidence its bundle quotes says: the Host writes
-    in neither, and the answer stays the file its reader wrote."""
+    """What a member's key was accepted with stands in its folder, whatever it wrote there before,
+    and its lead's keyless filing reads the receipt; with no goal the Host writes nothing."""
     from alphalattice.control.product_host.composition.committee import ANSWER_TOOL
 
     service = host()
@@ -2898,6 +2898,10 @@ def test_a_key_places_no_answer_in_a_bundle_whose_route_is_the_file(
     kept, readme = folder / "answer.json", folder / "README.md"
     answer = json.loads(kept.read_text("utf-8"))
     kept.unlink()
+    if wrote is not None:
+        draft = {**answer, "findings": [{**answer["findings"][0], "summary": wrote}]}
+        kept.write_text(json.dumps(draft), encoding="utf-8")
+    before = kept.read_bytes() if wrote is not None else None
     route = readme.read_text("utf-8")
     readme.write_text(f"{route}\n> Call `{ANSWER_TOOL}{{...}})`.\n", encoding="utf-8")
     key = re.search(r"--key (\w+)", route)
@@ -2909,10 +2913,18 @@ def test_a_key_places_no_answer_in_a_bundle_whose_route_is_the_file(
         told = _execute(service, "AGENT_ANSWER_SUBMIT", **keyed, committee_key=given)
     finally:
         REQUEST_PROVENANCE.reset(token)
-    assert not kept.exists() and _received(service, begun["road_id"]) == 0, told
-    kept.write_text(json.dumps(answer), encoding="utf-8")
-    sent = _member_submits(service, folder, "reader") if member else _submit(service, folder)
-    assert sent["status"] == "ACCEPTED", (told, sent)
+    if member:
+        assert told["status"] == "ACCEPTED", told
+        assert json.loads(kept.read_text("utf-8")) == answer
+    else:
+        assert (kept.read_bytes() if kept.exists() else None) == before, told
+        assert _received(service, begun["road_id"]) == 0, told
+        kept.write_text(json.dumps(answer), encoding="utf-8")
+    lead = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
+    try:
+        assert _submit(service, folder)["status"] == "ACCEPTED", told
+    finally:
+        REQUEST_PROVENANCE.reset(lead)
     assert _received(service, begun["road_id"]) == 1
 
 

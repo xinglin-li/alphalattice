@@ -22,7 +22,7 @@ import shutil
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from concurrent.futures import Future
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import date, datetime, time, timedelta
@@ -71,6 +71,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     write_sealed_file,
 )
 from alphalattice.kernel.execution import ExecutionStopped, execution_port
+from alphalattice.kernel.files import retry_held
 from alphalattice.kernel.identity import (
     FileDigestTrust,
     Stamp,
@@ -179,7 +180,15 @@ def staging_directory(parent: Path, prefix: str = ".staging-") -> Iterator[Path]
     try:
         yield folder
     finally:
+        with suppress(PermissionError):  # held for an instant on Windows; past it a start clears it
+            retry_held(functools.partial(shutil.rmtree, folder, onexc=_held), folder)
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def _held(_act: object, _path: str, error: BaseException) -> None:
+    """Raise what another program's open handle refused; any other fault leaves the rest to go."""
+    if isinstance(error, PermissionError):
+        raise error
 
 
 def verified_source_value[T](

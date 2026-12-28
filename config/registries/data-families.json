@@ -3812,7 +3812,7 @@
         "local_application.client:publish_whole",
         "local_application.mcp_stdio:_Resources",
         "local_application.tool_lines:line_of",
-        "product_host.composition.host_answer_submission:_keep_answer",
+        "product_host.composition.host_answer_submission:_write_answer",
         "product_host.composition.host_answer_submission:_placed_first"
       ],
       "readers": [

@@ -168,6 +168,10 @@ def test_two_readers_of_one_host_lay_out_a_view_neither_made_yet(
     assert [kept.name for kept in place.iterdir()] == [blake3_filename(binding)]
 
 
+HELD_PAST_THE_BOUND = (*DURABLE_REPLACE_DELAYS, *kernel_files.QUICK_REPLACE_DELAYS)
+"""The waits of the rename, then of its staging folder's removal, which the same reader holds."""
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it a held rename")
 @pytest.mark.proves("data_layer.research_input_view_waits_out_a_held_link")
 @pytest.mark.parametrize(
@@ -175,7 +179,7 @@ def test_two_readers_of_one_host_lay_out_a_view_neither_made_yet(
     [
         pytest.param("body", None, 0, id="own-reader-holds-the-kept-body"),
         pytest.param("link", 1, 1, id="foreign-reader-under-the-bound"),
-        pytest.param("link", None, len(DURABLE_REPLACE_DELAYS), id="foreign-over-the-bound"),
+        pytest.param("link", None, len(HELD_PAST_THE_BOUND), id="foreign-over-the-bound"),
     ],
 )
 def test_a_view_waits_out_a_reader_holding_its_fresh_link(
