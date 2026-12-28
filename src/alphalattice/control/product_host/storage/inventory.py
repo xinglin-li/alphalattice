@@ -15,6 +15,7 @@ from alphalattice.control.workspace_runtime.storage.capacity import (
     StorageCapacity,
     StorageCapStore,
 )
+from alphalattice.foundation.data_layer import history
 
 RECOVERY_HEADROOM_BYTES = 1_610_612_736
 """Physical publication/recovery reserve, a safety limit independent of the managed cap."""
@@ -56,7 +57,7 @@ MANAGED_ROOTS = (
 """One set of owned roots for physical enforcement and its user-facing breakdown; a role may
 name several roots."""
 
-_measured_data: dict[Path, int] = {}
+_measured_data: dict[history.Place, int] = {}
 """Last complete physical sample; observation retention reuses it between managed admissions."""
 
 
@@ -158,12 +159,13 @@ def unique_managed_bytes(files: tuple[tuple[str, int, str], ...]) -> int:
 def workspace_storage_capacity(workspace: Path, *, last_sample: bool = False) -> StorageCapacity:
     """Resolve the operator setting over all deduplicated managed data, with its limits."""
     root = workspace.resolve()
+    here = history.place(root)
     setting = StorageCapStore(root).read()
     if last_sample and setting.cap_bytes != "auto":
-        return StorageCapStore(root).capacity(measured_data_bytes=_measured_data.get(root, 0))
-    if not last_sample or root not in _measured_data:
-        _measured_data[root] = unique_managed_bytes(managed_file_inventory(root))
-    return StorageCapStore(root).capacity(measured_data_bytes=_measured_data[root])
+        return StorageCapStore(root).capacity(measured_data_bytes=_measured_data.get(here, 0))
+    if not last_sample or here not in _measured_data:
+        _measured_data[here] = unique_managed_bytes(managed_file_inventory(root))
+    return StorageCapStore(root).capacity(measured_data_bytes=_measured_data[here])
 
 
 def require_storage_capacity(
@@ -178,7 +180,7 @@ def require_storage_capacity(
     with stage.lock:
         if root not in stage.trees:
             rows = managed_file_inventory(root)
-            _measured_data[root] = unique_managed_bytes(rows)
+            _measured_data[history.place(root)] = unique_managed_bytes(rows)
             roots = {relative for relative, _role in MANAGED_ROOTS}
             stage.files[root] = tuple(root / row[0] for row in rows if row[0] in roots)
             stage.trees[root] = unique_managed_bytes(

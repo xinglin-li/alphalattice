@@ -1264,7 +1264,7 @@
     "script.command_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No command has this name.", "zh-CN": "没有这个命令。"}},
     "script.command_is_typed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This command starts, waits for or writes something, so it is no function of a script.", "zh-CN": "这个命令会启动、等待或写入，不能在脚本里作为函数调用。"}},
     "script.person_decides": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person decides this, so no script does it.", "zh-CN": "这件事由用户决定，脚本不能代做。"}},
-    "script.no_run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "These functions work only in a file run by `alphalattice script run`.", "zh-CN": "这些函数只在用 `alphalattice script run` 运行的文件里可用。"}},
+    "script.no_run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "These functions work only in a file run by `alphalattice script run <file>`.", "zh-CN": "这些函数只在用 `alphalattice script run <file>` 运行的文件里可用。"}},
     "script.calls_spent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This script has made its 1,000 calls.", "zh-CN": "这个脚本已用完 1,000 次调用。"}},
     "script.table_cut": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The answer has more than the 1,000 rows `data_ask` gives.", "zh-CN": "结果超过 `data_ask` 能给出的 1,000 行。"}},
     "script.file_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The script's file cannot be read.", "zh-CN": "无法读取脚本文件。"}},
@@ -5483,8 +5483,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The workspace is busy with another change. Read recent activity and Task status before deciding what to do next.",
-        "zh-CN": "工作区正忙于另一项更改。请先查看最近活动和任务状态，再决定下一步。"
+        "en": "Another operation is using the workspace. Nothing was done for this request. Send it again when the other operation finishes.",
+        "zh-CN": "工作区正忙着处理另一项操作。这次请求还没执行，等那项操作结束后，可以原样再发一次。"
       }
     },
     "workbench.preparation_preview.operation": {

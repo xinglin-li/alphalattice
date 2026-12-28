@@ -20,6 +20,7 @@ from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
 )
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     asked_name_manifest,
@@ -54,10 +55,10 @@ PRICES_UNUSABLE: Final = "asked_names.prices_unusable"
 
 _turns: dict[Path, Lock] = {}
 """One fetch at a time in a workspace: another ask waits, then finds what the first brought."""
-_asked: dict[tuple[Path, str], tuple[date, str | None]] = {}
+_asked: dict[tuple[history.Place, str], tuple[date, str | None]] = {}
 """The session a company was last asked of the source for, and why it brought none: until another
 session closes the source has nothing new to say of it."""
-_late: dict[tuple[Path, str], tuple[float, str]] = {}
+_late: dict[tuple[history.Place, str], tuple[float, str]] = {}
 """When the last ask for a company that its source did not answer ended, and why: one that waited
 for that ask is told the same."""
 
@@ -95,6 +96,7 @@ class AskedNames:
             WorkspaceDatabase(workspace, filename=ASKED_NAMES_DATABASE_FILENAME)
         )
         self.path = self._store.path
+        self._place = history.place(self.path)
         self._manifests: dict[str, UniverseManifest] = {**named}
 
     def held(self, symbols: Iterable[str]) -> dict[str, AskedName]:
@@ -136,7 +138,7 @@ class AskedNames:
             symbol
             for symbol in symbols
             if (symbol not in held or held[symbol].last != through)
-            and _asked.get((self.path, symbol), (None, None))[0] != through
+            and _asked.get((self._place, symbol), (None, None))[0] != through
         ]
 
     def fetch(
@@ -160,7 +162,7 @@ class AskedNames:
             refused = {
                 one: (late[1], True)
                 for one in symbols
-                if (late := _late.get((self.path, one))) is not None and late[0] > came
+                if (late := _late.get((self._place, one))) is not None and late[0] > came
             }
             owed = [one for one in self._owed(symbols, held, through) if one not in refused]
             if owed:
@@ -190,7 +192,7 @@ class AskedNames:
         return {
             one: replace(
                 held.get(one) or AskedName(one, self.listing_id(one)),
-                failure_code=_asked.get((self.path, one), (None, None))[1],
+                failure_code=_asked.get((self._place, one), (None, None))[1],
             )
             for one in symbols
         }
@@ -269,9 +271,9 @@ class AskedNames:
                             refused[symbol] = PRICES_UNUSABLE, False
                         code, again = refused.get(symbol, (None, False))
                         if code is not None and again:
-                            _late[self.path, symbol] = perf_counter(), code
+                            _late[self._place, symbol] = perf_counter(), code
                         else:
-                            _asked[self.path, symbol] = through, code
+                            _asked[self._place, symbol] = through, code
             finally:
                 threads.cancel_batch(waiting)
         return refused

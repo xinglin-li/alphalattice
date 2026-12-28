@@ -785,6 +785,7 @@ def test_every_documented_command_line_parses(
             "cro-folder": "cro",
             "session": "2026-12-03-documentation",
             "road": "documentation-road",
+            "file.py": "study.py",
             "n": "1",
         }
     )

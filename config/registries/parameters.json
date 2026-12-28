@@ -13669,7 +13669,7 @@
 "src/alphalattice/foundation/data_layer/earlier_works.py::ALIKE::0.15": {
 "class": "METHOD",
 "count": 1,
-"description": "The least likeness in meaning, a cosine of the retrieval store's encoder, of an earlier work handed to an opening; it keeps out unlike questions, measured at most 0.13, and can miss a work asked about in another language."
+"description": "The least likeness in meaning, a cosine of the retrieval store's encoder, of what an earlier work's review says, for the work to be handed to an opening; it keeps out unlike questions, measured at most 0.16, and can miss a work asked about in another language."
 },
 "src/alphalattice/foundation/data_layer/earlier_works.py::FEW::8": {
 "class": "LIMIT",

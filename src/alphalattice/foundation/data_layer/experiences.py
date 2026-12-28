@@ -388,6 +388,18 @@ def _place(con: Any, trial: str) -> list[dict[str, Any]]:
     return placed
 
 
+_NAMED: Final = "# Experience of "
+"""What a rendered review begins with: the lines that name it, before its first part."""
+
+
+def without_ids(passage: str) -> str:
+    """A passage of a rendered review without the lines that name it, its ids, its time and its
+    cost; one that is only those lines is left as it is."""
+    if not passage.startswith(_NAMED):
+        return passage
+    return passage.partition("\n## ")[2] or passage
+
+
 def render(
     note: Mapping[str, Any],
     written: Mapping[str, Any],
@@ -400,7 +412,7 @@ def render(
     attrs = json.loads(note["attrs"])
     known = datetime.fromtimestamp(note["occurred_us"] / 1e6, UTC).isoformat()
     lines = [
-        f"# Experience of {note['subject_kind']} {note['subject_id']}",
+        f"{_NAMED}{note['subject_kind']} {note['subject_id']}",
         "",
         f"- Verdict: {attrs['verdict']}",
         f"- Workspace: {note['workspace_id']}",

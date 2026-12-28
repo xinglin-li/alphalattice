@@ -69,8 +69,8 @@ resolved path: what the outermost of each publishes at its end, each dataset's p
 first an update of it named. Every thread starts with a context of its own, so a Host request or
 another task reads world while a stage writes; a stage's worker threads only fetch from its
 provider, and the stage applies and reads on its own thread."""
-_served: set[tuple[str, str]] = set()
-"""The (catalog, resolved database path) pairs world serves (`_serves`): a publish is never
+_served: set[tuple[str, history.Place]] = set()
+"""The (catalog, resolved database's place) pairs world serves (`_serves`): a publish is never
 undone, so a pair once found stays."""
 
 
@@ -126,7 +126,7 @@ def _serves(cursor: Any, database: Path) -> bool:
     (catalog,) = storage.first(
         cursor.execute("SELECT path FROM duckdb_databases() WHERE database_name = 'lake'")
     )
-    key = (catalog, str(database.resolve()))
+    key = (catalog, history.place(database.resolve()))
     if key not in _served:
         owner = workspace(database)
         if owner is None or not world.published(owner):

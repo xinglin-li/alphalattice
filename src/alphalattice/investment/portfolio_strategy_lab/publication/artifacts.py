@@ -97,7 +97,7 @@ class PortfolioPublicationError(ValueError):
 
 MANIFEST: Final = "research-workspace.json"
 """The file that marks a workspace's folder (the Host's RESEARCH_WORKSPACE_MANIFEST_NAME)."""
-_AUTHORITY: dict[Path, bool] = {}
+_AUTHORITY: dict[history.Place, bool] = {}
 """Per process, per workspace: whether its own lane files are still its lanes' authority."""
 
 
@@ -112,9 +112,9 @@ def _files(root: Path) -> Path | None:
     workspace = next((f for f in (root, *root.parents) if (f / MANIFEST).is_file()), None)
     if workspace is None:
         return None
-    if workspace not in _AUTHORITY:
-        _AUTHORITY[workspace] = _unmoved(workspace)
-    return workspace if _AUTHORITY[workspace] else None
+    if (here := history.place(workspace)) not in _AUTHORITY:
+        _AUTHORITY[here] = _unmoved(workspace)
+    return workspace if _AUTHORITY[here] else None
 
 
 def _unmoved(workspace: Path) -> bool:

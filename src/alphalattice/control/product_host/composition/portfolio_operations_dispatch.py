@@ -46,6 +46,9 @@ from alphalattice.control.product_host.composition.portfolio_operations_core imp
     _selector,
     edge_proof,
 )
+from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+    PortfolioOperationsRecovery,
+)
 from alphalattice.control.product_host.composition.research_read_scopes import (
     trial_reads_once,
     verified_study_evidence,
@@ -106,7 +109,6 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     disclosed,
-    refusal_words,
     worded,
     worded_refusal,
 )
@@ -177,7 +179,61 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         caller: OperationCaller = "HUMAN",
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
-        """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        """Run one submitted operation and return any writer refusal against that request."""
+        try:
+            answer = self._serve(request, caller=caller, agent_execution=agent_execution)
+        except GateBusy as error:
+            holder = error.holder or {}
+            answer = {
+                **refused(error.code),
+                "blocking_operation": holder.get("operation"),
+                "blocking_task_id": holder.get("task_id"),
+            }
+        if refusal_code(answer) == GateBusy.code:
+            return self._writer_busy(request, answer)
+        return answer
+
+    def _writer_busy(
+        self, request: PortfolioResearchOperationRequest, answer: dict[str, object]
+    ) -> dict[str, object]:
+        """Offer a bounded Task read, then the client's own operation in its JSON form."""
+        if "blocking_operation" in answer:
+            operation = answer.pop("blocking_operation")
+            task_id = answer.pop("blocking_task_id", None)
+        else:
+            holder = self.workspace_session.mutation_gate.holder() or {}
+            operation, task_id = holder.get("operation"), holder.get("task_id")
+        next_requests: dict[str, object] = {}
+        if isinstance(task_id, str):
+            with suppress(ValueError):
+                task = str(UUID(task_id))
+                next_requests["wait"] = {"operation": "STATUS", "task_id": task, "wait_seconds": 20}
+                answer["blocking_task_id"] = task
+        if isinstance(operation, str):
+            answer["blocking_operation"] = operation
+        again = PortfolioOperationsRecovery._normalized_operation_request(request)
+        if request.recovery_task_id is not None:
+            again["recovery_task_id"] = str(request.recovery_task_id)
+            again["recovery_task_hash"] = request.recovery_task_hash
+        next_requests["again"] = again
+        return {
+            **answer,
+            "detail": worded("workspace_context.writer_busy_detail"),
+            "message_id": "workspace_context.writer_busy_detail",
+            "next_action": "WAIT_FOR_TASK"
+            if "wait" in next_requests
+            else "ASK_THE_SAME_QUESTION_AGAIN",
+            "next_requests": next_requests,
+        }
+
+    def _serve(
+        self,
+        request: PortfolioResearchOperationRequest,
+        *,
+        caller: OperationCaller,
+        agent_execution: AgentExecutionBinding | None,
+    ) -> dict[str, object]:
+        """A keyed answer's one deadline bounds every gate wait it meets."""
         if self.workspace_manifest.purpose == "TRYOUT" and request.operation in {
             "PORTFOLIO_READBACK",
             "REPORT",
@@ -793,23 +849,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                         else self._recovery_admission_answer(source, normalized, body)
                     )
         except BaseException as error:
-            if isinstance(error, GateBusy) and request.operation in {
-                "EVIDENCE_PREPARE",
-                "EVIDENCE_REFRESH",
-                "RESEARCH_UPDATE_PLAN",
-            }:
-                body = {
-                    "status": "REFUSED",
-                    "failure_code": error.code,
-                    **refusal_words(error.code),
-                }
-                if (holder := error.holder) is not None:
-                    name_gate_holder(holder)
-                    writer = ", ".join(
-                        str(holder[key]) for key in ("operation", "task_id") if holder[key]
-                    )
-                    if writer:
-                        body["detail"] = f"{body['detail']} ({writer})"
+            if isinstance(error, GateBusy):
+                name_gate_holder(error.holder)
+                body = refused(error.code)
+                if error.holder is not None:
+                    body["blocking_operation"] = error.holder["operation"]
+                    body["blocking_task_id"] = error.holder["task_id"]
             elif isinstance(error, TaskRecordAuthorityError):
                 body = {
                     **refused("task_control.database_authority_unreadable"),

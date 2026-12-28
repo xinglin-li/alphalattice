@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import threading
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -67,6 +68,28 @@ def history_leak(nodeid: str, root: str, left_recording: bool) -> str:
     return (
         f"tests.history_left_recording: {nodeid} left the Host's history recording on its root "
         f"{root}; release it (history.release_history, or the Host's stop) before the test ends"
+    )
+
+
+def workers_leak(nodeid: str) -> str:
+    """The Host's background workers a test left running with no Host open, by name, or "": such a
+    worker writes beside every later test on this process. Each is ended here either way, and one
+    its owner had asked to stop is said so: that stop gave up on its bound."""
+    signals = sys.modules.get("alphalattice.control.product_host.maintenance.signals")
+    if signals is None:
+        return ""
+    left = []
+    for thread in threading.enumerate():
+        worker = getattr(getattr(thread, "_target", None), "__self__", None)
+        if isinstance(worker, signals.MaintenanceBackgroundHost):
+            asked = " (asked to stop, and still running)" if worker._stop.is_set() else ""
+            ended = "" if worker.close(timeout=5.0) else " (it does not end)"
+            left.append(f"{thread.name}{asked}{ended}")
+    if not left:
+        return ""
+    return (
+        f"tests.host_worker_left_running: {nodeid} left the Host's workers {sorted(left)} running; "
+        "close what started them (the Host's stop, or the worker's own close) before the test ends"
     )
 
 

@@ -20,9 +20,10 @@ from alphalattice.kernel.execution import execution_port
 
 ALIKE: Final = 0.15
 """The least likeness in meaning (a cosine of the retrieval store's encoder) of a work worth
-handing over. Measured over 300 made English reviews: questions on what they studied were 0.41 and
-0.62, the same asked in Chinese 0.18 and 0.12, and questions on nothing in them 0.01 to 0.13. So it
-keeps the unlike out and can miss a work asked about in another language."""
+handing over, by what its review says (`recall.likeness`). Measured over twelve made reviews, short
+and long: the same question in other words was 0.19 or more, asked in Chinese 0.07 to 0.42, and
+questions on nothing in them at most 0.16, one in a hundred above the line. So it keeps the unlike
+out and can miss a work asked about in another language."""
 MOST: Final = 3
 """The most earlier works an opening is handed."""
 _QUESTION: Final = 512
@@ -92,19 +93,23 @@ def nearest(question: str) -> Nearest:
     behind = recall.behind(log, embedded=missing is None)
     if missing is None and behind > FEW:
         missing = "NOT_IN_TIME"
+    asked = question[:_QUESTION]
     hits, _ = recall.recall(
         log,
         Path(root),
-        query=question[:_QUESTION],
+        query=asked,
         workspace=workspace,
         cutoff_us=log.clock(),
         limit=recall.CANDIDATES,
         words_alone=missing is not None,
     )
-    found = [one.hit.hit for one in hits]
     if missing is None:
-        found = [hit for hit in found if hit.likeness is not None and hit.likeness >= ALIKE]
-    named = json.dumps(list(dict.fromkeys(hit.source_id for hit in found)))
+        alike = recall.likeness(log, asked, [one.hit.text for one in hits])
+        if alike is None:
+            missing = "NOT_INSTALLED"  # their folder went since: the words found these
+        else:
+            hits = tuple(one for one, near in zip(hits, alike, strict=True) if near >= ALIKE)
+    named = json.dumps(list(dict.fromkeys(one.hit.hit.source_id for one in hits)))
     works = tuple(str(row[0]) for row in log.read(_WORKS, (named,)))
     unready = missing == "NOT_IN_TIME" or (missing is not None and behind > 0)
     return Nearest(read(works[:MOST]), missing, unreviewed(), unready)

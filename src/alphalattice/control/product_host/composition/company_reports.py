@@ -52,7 +52,7 @@ _turns: dict[Path, Lock] = {}
 """One ask at a time in a workspace: another waits, then finds what the first brought."""
 _registries: dict[Path, SecIssuerRegistrySnapshot] = {}
 """The SEC's file of companies, for a workspace whose reviews hold none."""
-_brought: dict[tuple[Path, str], tuple[date, Brought]] = {}
+_brought: dict[tuple[history.Place, str], tuple[date, Brought]] = {}
 """What each company's files brought, and the session they were last read after: until another
 closes they are not read again."""
 
@@ -108,10 +108,11 @@ def bring_reports(
     read since the last session closed is told and not read again."""
     told: dict[str, dict[str, object]] = {}
     ciks = None if registry is None else numbers(registry)
+    here = history.place(workspace)
     with _turns.setdefault(workspace, Lock()):
         owed = []
         for one in companies:
-            if (held := _brought.get((workspace, one.symbol))) is not None and held[0] == through:
+            if (held := _brought.get((here, one.symbol))) is not None and held[0] == through:
                 told[one.symbol] = _said(held[1], read_now=False)
             elif ciks is not None and one.symbol not in ciks:
                 told[one.symbol] = _why(NOT_A_FILER)
@@ -147,7 +148,7 @@ def bring_reports(
                 except RuntimeError:  # the client's own tries are spent
                     told[one.symbol] = _why(NO_ANSWER)
                 else:
-                    _brought[workspace, one.symbol] = through, brought
+                    _brought[here, one.symbol] = through, brought
                     told[one.symbol] = _said(brought, read_now=True)
     return told
 

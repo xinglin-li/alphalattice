@@ -121,6 +121,22 @@ def _interpreter_leak(item: pytest.Item) -> str:
     return "" if before is None else isolation.interpreter_leak(item.nodeid, before, restored)
 
 
+def _host_leak(item: pytest.Item, nextitem: pytest.Item | None) -> str:
+    """What a finished test left of a Host in its process, every fixture's teardown done; "" when
+    it left nothing. A history still recording is a wider fixture's until its module's last test;
+    with none, no Host is open and none of its workers runs. Either is ended here, so the test
+    that left it fails and never a later one."""
+    history = sys.modules.get("alphalattice.foundation.data_layer.history_runtime")
+    if history is not None and history.recording():
+        if nextitem is not None and nextitem.path == item.path:
+            return ""
+        root = Path(history._open["root"]).name
+        history.close_history()
+        leaks = [isolation.history_leak(f"a wider fixture of {item.path.name}", root, True)]
+        return "; ".join(filter(None, [*leaks, isolation.workers_leak(item.nodeid)]))
+    return isolation.workers_leak(item.nodeid)
+
+
 def _unit_contract(request: pytest.FixtureRequest) -> bool:
     """Old-source counterfactuals keep their adapters until the unit producer exists."""
     from devtools.testing import collection
@@ -182,7 +198,12 @@ def _one_machine_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
     from alphalattice.foundation.data_layer import history_runtime as history
 
     if history.recording():
+        held = {name: history._open.get(name) for name in ("workspace", "provider_series")}
         yield
+        # A Host the test opened beside the wider fixture's bound the history to its own
+        # workspace; the fixture's Host reads its own again.
+        if history.recording():
+            history._open.update(held)
         return
     history.close_history()
     assert environment.DATA_ROOT is not None
@@ -1120,9 +1141,11 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> 
         yield
     except BaseException:
         _interpreter_leak(item)  # put back; a fixture teardown failure keeps its diagnostics
+        _host_leak(item, nextitem)
         raise
     else:
-        if leak := _interpreter_leak(item):  # the test that leaked fails, never a later one
+        # The test that leaked fails, never a later one.
+        if leak := "; ".join(filter(None, [_interpreter_leak(item), _host_leak(item, nextitem)])):
             raise AssertionError(leak)
         factory = item.config._tmp_path_factory  # type: ignore[attr-defined]
         if not passed or factory._retention_policy != "failed":

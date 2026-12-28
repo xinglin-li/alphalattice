@@ -167,9 +167,8 @@ def test_the_writer_lets_the_hosts_own_work_go_first(
 
     monkeypatch.setattr(host, "day_word", last)
     notes.start()
-    others = set(threading.enumerate())  # another Host's writer of this process may still be ending
     host.woken()
-    assert "work-notes" not in {one.name for one in set(threading.enumerate()) - others}
+    assert "work-notes" not in {thread.name for thread in threading.enumerate()}
     notes.shown({"status": "RECORD", "entries": []})
     host.woken()
 
@@ -224,6 +223,7 @@ def test_a_finished_work_is_sent_on_once_and_one_that_did_not_arrive_at_the_next
     assert sent == [(work, "zh") for work in works[1:4]]
     assert events("work.sent_on") == [(work, None) for work in works[1:3]]
     assert tried == works[:4]  # the unread one was asked for once
+    assert notes.close(30)  # an answer that arrived woke this Host's own writer: it ends first
 
     unread.clear()
     after = WorkNotes(host, Timers())

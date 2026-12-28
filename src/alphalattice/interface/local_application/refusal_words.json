@@ -200,7 +200,7 @@
  "script.command_unknown": {"detail": "No command has this name.", "next_action": "LIST_THE_FUNCTIONS_WITH_DIR"},
  "script.command_is_typed": {"detail": "This command starts, waits for or writes something, so it is no function of a script.", "next_action": "TYPE_THE_COMMAND_IN_YOUR_SHELL"},
  "script.person_decides": {"detail": "The person decides this, so no script does it.", "next_action": "ASK_THE_PERSON_IN_THE_TALK"},
- "script.no_run": {"detail": "These functions work only in a file run by `alphalattice script run`.", "next_action": "RUN_THE_FILE_WITH_SCRIPT_RUN"},
+ "script.no_run": {"detail": "These functions work only in a file run by `alphalattice script run <file>`.", "next_action": "RUN_THE_FILE_WITH_SCRIPT_RUN"},
  "script.calls_spent": {"detail": "This script has made its 1,000 calls.", "next_action": "TAKE_THE_TABLE_ONCE_AND_WORK_ON_IT_HERE"},
  "script.table_cut": {"detail": "The answer has more than the 1,000 rows `data_ask` gives.", "next_action": "TAKE_IT_WITH_DATA_TAKE"},
  "script.file_unreadable": {"detail": "The script's file cannot be read.", "next_action": "NAME_A_PYTHON_FILE"},
@@ -2773,7 +2773,8 @@
   "next_action": "ATTACH_EVIDENCE_AND_CITE_IT"
  },
  "workspace_context.writer_busy": {
-  "detail": "The workspace is busy with another change. Read recent activity and Task status before deciding what to do next.",
+  "message_id": "workspace_context.writer_busy_detail",
+  "detail": "Another operation is using the workspace. Nothing was done for this request. Send it again when the other operation finishes.",
   "next_action": "READ_ACTIVITY_AND_TASKS",
   "next_requests": {
    "activity": {"operation": "ACTIVITY_RECENT"},

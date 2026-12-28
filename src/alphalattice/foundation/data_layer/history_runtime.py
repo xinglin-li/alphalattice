@@ -1289,6 +1289,17 @@ def recording() -> bool:
     return "workspace" in _open
 
 
+type Place = tuple[str | None, Path]
+
+
+def place(folder: Path) -> Place:
+    """What a memory of this process keeps an answer about `folder` by: the id its Host opened the
+    workspace under, beside the path. A person may delete a folder and make another of the same
+    name, and the path alone would answer the new one from the old. Nothing is read."""
+    with _lock:
+        return _open.get("workspace"), folder
+
+
 def flush() -> None:
     """Commit the Host's open batch, so a reply never names an event a crash could still lose;
     nothing when this process holds no log."""

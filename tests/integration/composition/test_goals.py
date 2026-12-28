@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -20,7 +23,13 @@ from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_declaration,
 )
-from alphalattice.foundation.data_layer import directions, earlier_works, history, recall
+from alphalattice.foundation.data_layer import (
+    directions,
+    earlier_works,
+    encoders,
+    history,
+    recall,
+)
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer.history_work_facts import unsent
 from alphalattice.interface.local_application import goal_history
@@ -37,6 +46,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from tests._support.history_fixtures import FILE_ENTRY, instructed
 from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.workspace_reporting import report_workspace
+from tests.alternative_evidence_desk.planted_corpus import review_store
 from tests.portfolio_strategy_lab.goal_support import DECLARATION, NOW, _submission
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/goals.py"
@@ -611,6 +621,49 @@ def test_reviews_the_search_has_not_brought_in_are_brought_in_behind_an_opening(
 
     assert first["works"] == []
     assert [one["question"] for one in second["works"]] == ["Do calm names lead?"]
+
+
+class _Words:
+    """An encoder that counts the pieces of a text, a word or a digit, as the store's own averages
+    its tokens: an id is many pieces, and a likeness falls with each that says nothing."""
+
+    places: ClassVar[dict[str, int]] = {}
+
+    def __init__(self, _pack: Path) -> None:
+        self.embed_query = self._vector
+
+    def _vector(self, text: str) -> Any:
+        row = np.zeros(encoders.DIMENSION, dtype=np.float32)
+        for word in re.findall(r"[^\W\d_]+|\d", text.lower()):
+            row[self.places.setdefault(word, len(self.places)) % encoders.DIMENSION] += 1
+        return row / np.linalg.norm(row)
+
+    def embed_passages(self, texts: Sequence[str]) -> Any:
+        return np.stack([self._vector(text) for text in texts])
+
+
+@pytest.mark.proves("composition.a_research_opens_on_the_earlier_works_near_it")
+def test_a_work_its_words_found_stands_once_the_search_by_meaning_opens(
+    goals: GoalApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The models open between two questions of the same words. The work the first found is as near
+    the second: a likeness reads what a review says, never the ids that name it. A question unlike
+    it is handed nothing."""
+    monkeypatch.setattr(earlier_works, "make_ready", lambda: None)  # opened below, in its place
+    question = "Do calm names lead now?\nDoes the signal survive costs?"
+    with review_store(tmp_path):
+        monkeypatch.setattr(encoders, "StaticEncoder", _Words)
+        _ended(goals, "Do calm names lead?", {"nothing_new": "It was known."})
+
+        by_words = earlier_works.nearest(question)
+        earlier_works._make_ready()
+        by_meaning = earlier_works.nearest(question)
+        unlike = earlier_works.nearest("Is the parking garage full?")
+
+    assert (by_words.missing, by_meaning.missing) == ("NOT_IN_TIME", None)
+    assert [one.question for one in by_words.works] == ["Do calm names lead?"]
+    assert by_meaning.works == by_words.works
+    assert (unlike.works, unlike.missing) == ((), None)
 
 
 @pytest.mark.proves("composition.a_research_opens_on_the_earlier_works_near_it")

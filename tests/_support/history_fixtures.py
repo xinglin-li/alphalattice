@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -143,6 +144,8 @@ def workspace_recorded(workspace_id: str, folder: Path) -> Iterator[None]:
         yield
     finally:
         if opened_here:
+            # as a Host's stop: what still reads or writes behind it ends before its log closes
+            execution_port().close_work_pools(deadline=monotonic() + 30)
             history.release_history()
 
 

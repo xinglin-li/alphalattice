@@ -1909,6 +1909,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_folder_made_again_is_answered_for_itself": {
+      "description": "If a memory kept by a folder's path alone answered for a workspace made again in the same place, its person would be told the first one's: no prices, no reports, another's files or size.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Each memory is filled and asked by its own owner over a real folder and the log's own workspace rows, which the unit layer's audit refuses inside a test body."
+    },
     "data_layer.a_forward_record_links_only_days_known_before_their_outcome": {
       "description": "If a day whose book or review the log learned after its outcome could be known were linked into the forward return, or a correction took its day's place, the record would claim results chosen after the fact.",
       "lower_layer": "It reads the real log through the reader's DuckDB with its prediction projection and events, which no in-memory unit holds.",
@@ -2104,6 +2111,12 @@
       "seconds": 4,
       "lower_layer": "What a process may open is decided by DuckDB's own settings in a real process, which no unit holds."
     },
+    "data_layer.a_place_is_a_folder_under_the_workspace_opened_there": {
+      "description": "If a memory's key held a folder's path alone, a workspace made again under the old name would be answered from the one that was deleted.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_place_on_this_machine_stays_here": {
       "description": "If a file or folder a person named in a sentence left with it, a tool elsewhere would learn where their private files stand and what they are called.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2165,6 +2178,12 @@
     },
     "data_layer.a_return_series_is_kept_in_its_form": {
       "description": "If a malformed series were kept, the class read's correlations would join months that are not calendar months or read values that are not returns.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_run_whose_texts_were_let_go_is_still_told": {
+      "description": "If a run whose print was let go could not be told, the record of a research would stop at the first script past its time.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -10838,6 +10857,13 @@
       "layer": "integration",
       "lower_layer": "The guards run in pytest's own setup and teardown hooks and wrap loaded modules, which the unit layer's audit refuses inside a test body.",
       "seconds": 1
+    },
+    "testing.a_test_that_leaves_a_host_running_fails_by_name": {
+      "description": "If a test that left a Host's worker running, or a module that left its history recording, passed, a later test on its worker would read another's threads and workspace and fail in its place.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "It runs the teardown's check around a real worker thread and a real history, which the unit layer's audit refuses inside a test body."
     },
     "testing.a_test_that_leaves_history_recording_fails_at_its_own_teardown": {
       "description": "If a test that left the Host's history recording passed its teardown, every later test on its worker would run on its root, as 36 reds on one worker did in the 12-16 full run.",
