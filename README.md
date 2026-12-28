@@ -270,6 +270,7 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 | **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
 | **Risk analysis** | Which companies and Sectors carry your holdings’ risk, which move together, and what each past fall would have cost |
 | **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step |
+| **Evaluation** | The finished research, factor tests and backtests that wait for you. Adopt one, ask for it again or drop it, with a sentence if you like, and your agent is told in your words |
 | **Team** | Who does the research and by which instructions: each member and skill, what every version changed and the studies done under it |
 | **Plugins** | Everything AlphaLattice is made of: its tools, strategies, factors, models, data sources and knowledge, with what to ask of each and what it may read, write or reach |
 | **Data** | How recent and complete your prices and filings are |

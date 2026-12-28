@@ -1663,6 +1663,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/research-history", "RESEARCH_HISTORY"),
     ("GET", "/api/record", "RECORD_LIST"),
     ("GET", "/api/record/entry", "RECORD_SHOW"),
+    ("POST", "/api/record/word", "RECORD_JUDGE"),
     ("GET", "/api/experience", "EXPERIENCE_READ"),
     ("GET", "/api/experience-brief", "EXPERIENCE_BRIEF"),
     ("GET", "/api/experience-class", "EXPERIENCE_CLASS"),
@@ -1962,6 +1963,7 @@ def build_local_web_application(
     if activity is not None:
         web.wake_delivery = activity.wake_delivery
         web.session_asking, web.session_told = activity.session_asking, activity.session_told
+        web.person_words = activity.person_words
         from ..workbench.shown import serve_shown_pages  # lazy: a served Host alone
 
         serve_shown_pages(web, activity, operations)
@@ -2093,6 +2095,12 @@ def build_local_web_application(
         from .record_operations import read_workbench_record  # lazy: the entries' records, on use
 
         return operations.work_notes.shown(read_workbench_record(operations, query))
+
+    @web.route("GET", "/api/workbench/words")
+    def _workbench_words(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..evaluation.words import read_workbench_words  # lazy: the works' own records, on use
+
+        return read_workbench_words(operations, query)
 
     @web.route("GET", "/api/workbench/team")
     def _workbench_team(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:

@@ -1000,8 +1000,10 @@ have the whole width. While it is read the page has the same two columns.
 Where what a list holds is read one after another, the one that is read stands beside the list on the page itself, and
 nothing slides over it. The first is read until another is chosen, so nothing stands blank; the up and down keys go through
 the list, and the address names the one that is read. A row is two lines: its mark, for how heavy it is or how it stands, with its
-name and how long ago, and under them its kind and one figure, never what the reader says. The reader's head stays while its text
-rolls, and a line of text is 960 px at most. On a page under 900 px the one that is pressed opens under its own row, and a second press closes it.
+name and how long ago, and under them its kind and one figure, never what the reader says; where the names are sentences, a name has
+its line to itself and how long ago stands under it. The reader's head stays while its text rolls, and a line of text is 960 px at
+most. What the person answers to the one that is read stands beside it, over its facts. On a page under 900 px the one that is
+pressed opens under its own row, and a second press closes it.
 
 How heavy a risk is, is one mark on every page: three bars, one of them filled in grey, two in amber or three in red, by the
 Host's own rank (`how_heavy`): one for the risk, one more where the company is a hundredth of the book or more, and one for

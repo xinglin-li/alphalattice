@@ -60,6 +60,8 @@ const PRODUCT_ACTIONS = {
     'panel-step':by=>Panel.step(by),
     'panel-part':key=>Panel.choose(key),
     'record-side':value=>LiveRecord.side(value),
+    'evaluation-side':value=>LiveEvaluation.choose(value),
+    'evaluation-word':value=>LiveEvaluation.give(value),
     'member-kind':value=>LiveMembers.kind(value),
     'member-view':value=>LiveMembers.view(value),
     'member-version':value=>LiveMembers.version(value),
@@ -399,7 +401,7 @@ const NAVIGATION_ACTIONS = new Set([
 const CHANGE_ACTIONS = new Set([
   'networkAccess', 'usageReading', 'researchUpdate', 'research-update-enable', 'storage-cap-set', 'upgrade-acknowledge',
   'goal-new', 'goal-edit', 'goal-save', 'goal-attach', 'goal-attach-save', 'goal-note', 'goal-note-save', 'goal-abandon', 'goal-abandon-commit', 'goal-first-use-stop', 'goal-first-use-stop-commit', 'goal-continue',
-  'activation-confirm', 'activation-commit', 'model-confirm', 'model-commit', 'feature-research-confirm', 'feature-research-commit', 'plugin-run', 'plugin-answer', 'question-answer',
+  'evaluation-word', 'activation-confirm', 'activation-commit', 'model-confirm', 'model-commit', 'feature-research-confirm', 'feature-research-commit', 'plugin-run', 'plugin-answer', 'question-answer',
   'workspace-answer', 'workspace-preview', 'workspace-issue', 'workspace-delegate', 'workspace-revoke-delegation', 'workspace-continue', 'workspace-resume-cleanup', 'workspace-delete-missing', 'workspace-commit',
   'study-curate-preview', 'study-foundation-preview', 'study-foundation-confirm', 'study-commit', 'study-alpha-draft', 'study-foundation-draft', 'study-portfolio-draft', 'study-risk-preview', 'study-risk-window-preview', 'study-promote',
   'review-prepare', 'review-select', 'review-provider', 'review-submit-preview', 'review-commit', 'review-continue', 'review-deliver', 'review-delivery', 'review-delivery-reopen', 'day-report-export',
@@ -448,6 +450,7 @@ const Events = (() => {
     }
   }
   function onInput(e) {
+    if(e.target.id==='evaluationSaid')return LiveEvaluation.type(e.target);
     if(e.target.id==='storageCap')return Settings.editStorageCap(e.target.value);
     if(e.target.dataset.tableLook==='plugins')return LiveShelf.look(e.target.value);
     if(e.target.dataset.tableLook!==undefined)return DataTable.look(e.target.dataset.tableLook,e.target.value);

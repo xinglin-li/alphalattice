@@ -1686,6 +1686,13 @@ Shows the latest preparation Task, or the one named, and the inputs it published
 
 - Optional `--task`.
 
+### record judge
+
+Records the person's word on a finished research, factor test or backtest, that it is adopted, to be redone or dropped; it changes no result, starts nothing and is told to their agent.
+
+- Required `<id>`, `--word`.
+- Optional `--person-said`, `--replaces`, `--said`.
+
 ### record list
 
 Lists everything done in the workspace, the last moved first and a page at a time: each entry's id and title, what was asked, what it came to, what it taught, how it stands and how many files it tried.

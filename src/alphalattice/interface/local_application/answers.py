@@ -778,6 +778,39 @@ class RecordListAnswer(_Answer):
     """The page's entries."""
 
 
+class RecordWord(_Answer):
+    """The person's word on a finished work. It changes no result."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    """The word's own id, which a later word names as the one it replaces."""
+    word: str
+    """`adopted`, `redo` or `dropped`."""
+    said: str | None
+    """What they added, as they wrote it."""
+    said_at: str
+    """When they gave it."""
+    stage: str
+    """`untold` until an app's session was told of it, `told`, or `settled`: a word to redo by the
+    work that takes it up, any other as soon as it is told."""
+    redone_by: str | None
+    """The work opened after it that names this one as its parent."""
+
+
+class RecordJudgeAnswer(_Answer):
+    """The person's word as it is recorded."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`JUDGED`."""
+    id: str
+    """The work's id."""
+    judged: RecordWord
+    """The word that stands on it now."""
+    detail: str
+    """What to tell the person."""
+
+
 class RecordEntryAnswer(RecordRow):
     """One entry whole."""
 
@@ -801,6 +834,8 @@ class RecordEntryAnswer(RecordRow):
     directions: list[dict[str, Any]] = Field(default_factory=list)
     """Each direction of the person's its conclusion answered for: its `id`, their words (`said`),
     whether it was `followed`, and `why` not. No report carries it."""
+    judged: RecordWord | None = None
+    """The person's word on it; null where they gave none. No report carries it."""
     next: list[str]
     """What its submission says comes next."""
     steps: list[dict[str, str | None]]
@@ -1584,6 +1619,7 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "RESEARCH_HISTORY": ResearchHistoryAnswer,
     "RECORD_LIST": RecordListAnswer,
     "RECORD_SHOW": RecordEntryAnswer,
+    "RECORD_JUDGE": RecordJudgeAnswer,
     "EXPERIENCE_READ": ExperienceAnswer,
     "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
     "EXPERIENCE_CLASS": ExperienceClassAnswer,

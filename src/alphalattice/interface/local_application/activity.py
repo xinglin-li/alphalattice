@@ -152,6 +152,7 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "ROAD_CANCEL",
         "DIRECTION_KEEP",
         "DIRECTION_TAKE_BACK",
+        "RECORD_JUDGE",
         "DATA_FETCH",
     }
 )
@@ -199,7 +200,7 @@ OPENS_NO_GOAL: frozenset[str] = (
     | OBSERVED_READ_OPERATIONS
     | WORKSPACE_SETTINGS
     | {"COMMITTEE_SUBMIT"}
-    | {"DIRECTION_KEEP", "DIRECTION_TAKE_BACK", "DATA_FETCH"}
+    | {"DIRECTION_KEEP", "DIRECTION_TAKE_BACK", "RECORD_JUDGE", "DATA_FETCH"}
 )
 """Research that never opens a goal of its own: a record of itself, workspace settings, what the
 person says of later research, the prices a question needs, and a committee message, which counts

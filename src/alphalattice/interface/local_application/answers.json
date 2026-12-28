@@ -151,7 +151,7 @@
     "name": "earlier",
     "kind": "object",
     "required": false,
-    "meaning": "What a research is handed unasked: up to three earlier `works` nearest its question, those that failed first, each its `id`, `question`, how it ended (`came_to`), its `conclusion`, what it `taught` with each lesson's state or why there was `nothing_new`, and the `open_steps` a goal can take up; `lessons`, where an opening asked again has any, are those near this goal by now; `detail` says that they are no evidence, what of the search did not answer and how many ended goals have no review; `left_out` counts the lines that did not fit."
+    "meaning": "What a research is handed unasked: up to three earlier `works` nearest its question, those the person dropped first and then those that failed, each its `id`, `question`, how it ended (`came_to`), where the person dropped it that `word` and what they `said`, its `conclusion`, what it `taught` with each lesson's state or why there was `nothing_new`, and the `open_steps` a goal can take up; `lessons`, where an opening asked again has any, are those near this goal by now; `detail` says that they are no evidence, what of the search did not answer and how many ended goals have no review; `left_out` counts the lines that did not fit."
    },
    {
     "name": "end_asks",

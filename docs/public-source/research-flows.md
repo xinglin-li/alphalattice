@@ -76,6 +76,23 @@ alphalattice direction keep --said "Look at small companies more."
 alphalattice direction list
 ```
 
+## Say what becomes of a finished research
+
+A research, a factor test or a backtest that came to a result waits on the
+Workbench's **Evaluation** page for 30 days. Read its conclusion there and adopt
+it, ask for it again or drop it, with a sentence if you like. You can also tell
+your agent, which passes on your words and never a judgment of its own. A daily
+update does not wait there.
+
+Your agent is told once, in your words, with the next command it runs, in a session
+that is open already too. A research that does the work again names the first as its
+parent, and the page then links the two. A later research
+on something near a work you dropped is shown that work first, with your sentence.
+
+Your word changes no result, count or threshold, and adopting a research puts
+nothing to work. You can change it later: both words stay in the record, and a
+backup has them. A work's report leaves them out.
+
 ## Know which instructions a research ran under
 
 Your agents work from files in your project: the guide, each member's card, the
@@ -102,9 +119,9 @@ for an earlier version, that you paste into the chat with your agent.
 ## Reuse lessons from research
 
 A new research starts with what earlier ones found. As your agent opens it, the
-answer hands over up to three earlier works nearest its question, those that
-failed first: what each asked, what it taught, what it came to and the next
-steps it left open. They are earlier conclusions, never a reason for a strategy
+answer hands over up to three earlier works nearest its question, those you
+dropped first, with your sentence, then those that failed: what each asked, what
+it taught, what it came to and the next steps it left open. They are earlier conclusions, never a reason for a strategy
 to pass. A research also ends with what it taught: one to three lessons, each
 with the tries it rests on, or that there was nothing new and why. Work that
 ended without a review is not found this way, and the answer counts it.

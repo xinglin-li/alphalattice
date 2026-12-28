@@ -121,6 +121,10 @@ requirements = {
         ),
     ),
     "RECORD_SHOW": (frozenset({"record_id"}), frozenset({"record_id", "record_export"})),
+    "RECORD_JUDGE": (
+        frozenset({"record_id", "record_word"}),
+        frozenset({"record_id", "record_word", "record_said", "record_replaces"}),
+    ),
     "EXPERIENCE_READ": (
         frozenset(),
         frozenset(

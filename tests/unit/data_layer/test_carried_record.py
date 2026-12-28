@@ -138,9 +138,9 @@ def test_a_thing_is_counted_once_however_often_it_is_said() -> None:
 def test_a_task_comes_back_among_the_events_of_its_time(
     task: str, admitted_us: int, goal: str | None, before: str | None
 ) -> None:
-    """Whatever moment a clock gave it, it stands after its goal and before what names it. A goal
-    revised later is set again, and was that Task's goal from its first setting."""
-    names = ("goal", "note", "day", "again")
+    """Whatever moment a clock gave it, it stands after its goal, one renamed later too, and before
+    what names it."""
+    names = ("goal", "note", "day", "renamed")
     kinds = ("goal.set", "agent.activity", "day.concluded", "goal.set")
     said = [
         event(name, kind=kind)

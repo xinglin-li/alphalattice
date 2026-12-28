@@ -217,3 +217,20 @@ def test_ids_that_begin_alike_are_told_apart_by_the_field_they_stand_in(tmp_path
     assert study == {"task_id": task}
     with pytest.raises(client.LocalResearchClientError, match="ambiguous"):
         client.whole_references({"goal_id": short}, tmp_path)
+
+
+@pytest.mark.proves("local_application.the_persons_words_stay_beside_the_owners_answer")
+def test_a_command_of_several_requests_takes_one_answers_words() -> None:
+    """Each request asks until an answer brings some, and none after it; a command that shows none
+    asks for none and leaves its answer as it came."""
+    review = {"words": "w", "works": [{"id": "a"}]}
+    body: dict[str, Any] = {"status": "OK", "person_review": review}
+    held = cli_contract.PERSON_WORDS.set({})
+    try:
+        assert not client._taken_beside({"status": "OK"}) and client._asks_for_words()
+        assert client._taken_beside(body) and body == {"status": "OK"}
+        assert cli_contract.PERSON_WORDS.get() == review and not client._asks_for_words()
+    finally:
+        cli_contract.PERSON_WORDS.reset(held)
+    kept = {"person_review": {"works": []}}
+    assert not client._asks_for_words() and not client._taken_beside(kept) and kept

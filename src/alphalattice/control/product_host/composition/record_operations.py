@@ -57,6 +57,7 @@ from alphalattice.foundation.data_layer.history_file_research import research
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.history_work_facts import TryFacts, WorkFacts, work_facts
+from alphalattice.foundation.data_layer.work_words import Judged, standing
 from alphalattice.interface.local_application.cli_contract import (
     refusal_words,
     worded,
@@ -351,6 +352,18 @@ def _steps_known(host: _Host, entry: Mapping[str, Any]) -> ProcessPage | None:
         return None
 
 
+def word_said(one: Judged) -> dict[str, Any]:
+    """The person's word on a work, as an answer says it."""
+    return {
+        "id": one.id,
+        "word": one.word,
+        "said": one.said,
+        "said_at": _moment(one.said_us),
+        "stage": one.stage,
+        "redone_by": one.redone_by,
+    }
+
+
 def _listed(title: str | None, did: bool) -> bool:
     """The one rule of which goals the list, its counts, its days and its search hold: every one,
     but one that the Host opened by itself for a session only where something was done under it.
@@ -499,6 +512,44 @@ def listing(
     }
 
 
+def named_here(page: EntryPage, work: str, workspace: str) -> Entry | dict[str, object]:
+    """The one entry of `page` that `work` names in this workspace, by its id or the id's last
+    `SHORT` characters; else the refusal that says why there is not one."""
+    if len(work) < SHORT or not page.entries:
+        return refused("record.id_unknown")
+    here = [one for one in page.entries if one.workspace == workspace]
+    if not here:
+        return refused("record.in_another_workspace")
+    if len(here) > 1:
+        whole = {
+            one.subject: {"operation": "RECORD_SHOW", "record_id": one.subject} for one in here
+        }
+        return refused("record.id_ambiguous") | {"next_requests": whole}
+    return here[0]
+
+
+def works_of(host: _Host, log: HostLog, workspace: str) -> EntryPage:
+    """Every work the list holds, the last moved first."""
+    return _measured(
+        entries(log, holds=_listed, workspace=workspace), host.workspace_session.workspace
+    )
+
+
+def faced_rows(
+    host: _Host, log: HostLog, page: EntryPage, chosen: Sequence[Entry]
+) -> list[dict[str, Any]]:
+    """The rows of some works of a page, each as the Workbench's list holds it."""
+    language = spoken()
+    rows = [
+        (
+            one,
+            _row(one, page, language, host.goal_ends) | _by_itself(host, log, one, page, language),
+        )
+        for one in chosen
+    ]
+    return _faced(rows, page)
+
+
 def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -> dict[str, object]:
     """The entry of an id whole: its row, who asked it and did it, what it rests on, what was
     weighed and not done, what it taught, what comes next and which of it was taken up, and where
@@ -516,18 +567,10 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
         return refused("experience.history_unavailable")
     log, workspace = opened
     page = _measured(entries(log, work=work.lower()), host.workspace_session.workspace)
-    if len(work) < SHORT or not page.entries:
-        return refused("record.id_unknown")
-    here = [one for one in page.entries if one.workspace == workspace]
-    if not here:
-        return refused("record.in_another_workspace")
-    if len(here) > 1:
-        whole = {
-            one.subject: {"operation": "RECORD_SHOW", "record_id": one.subject} for one in here
-        }
-        return refused("record.id_ambiguous") | {"next_requests": whole}
-    (entry,) = here
-    goal, lost = _recorded(host.goals.store, entry)
+    entry = named_here(page, work, workspace)
+    if not isinstance(entry, Entry):
+        return entry
+    goal, lost = recorded(host.goals.store, entry)
     if goal is not None:
         entry = _as_recorded(entry, goal)
     language = spoken() if not export else entry_language(_row(entry, page, spoken()))
@@ -540,6 +583,7 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     if goal is not None and not (faced or export) and (ran := scripts_of(host, goal)):
         body["scripts"] = ran
     if goal is not None:
+        body["judged"] = next(map(word_said, standing(log, workspace, [entry.subject])), None)
         reviews = [ref.request.get("review_publication_hash") for ref in goal.references]
         for review in dict.fromkeys(filter(None, reviews)):
             body["rests_on"] += _filings(host, str(review), language)
@@ -727,7 +771,7 @@ def _cursor(entry: Entry) -> str:
     return f"{entry.moved_seq}-{entry.opened_seq}"
 
 
-def _recorded(store: GoalStore, entry: Entry) -> tuple[Goal | None, dict[str, Any]]:
+def recorded(store: GoalStore, entry: Entry) -> tuple[Goal | None, dict[str, Any]]:
     """A goal's current revision, or how its row says that it cannot be read."""
     if entry.source != "goal":
         return None, {}
@@ -840,6 +884,14 @@ def _came(one: EntryTry, files: int) -> FileCame:
         needed = bar(files, one.sessions, together=one.together or TOGETHER) * one.error
     name, ranks = one.label or short(one.trial), one.together is not None
     return FileCame(name, WORDS[judged], one.lead, one.error, needed, ranks)
+
+
+def screened(host: _Host, log: HostLog, entry: Entry) -> FactorCame | None:
+    """What the one factor study of a work that tried no file came to; None where it has none, or
+    several."""
+    held = () if entry.tries else studies(log, entry.subject)
+    tasks = [one.task_id for one in held if one.study.startswith("factor.")]
+    return _tested(host, tasks[0]) if len(tasks) == 1 else None
 
 
 def _tested(host: _Host, task: str) -> FactorCame | None:
@@ -1374,4 +1426,14 @@ def _moment(at_us: int) -> str:
 
 
 __all__ = ["PAGE", "STATES", "entry_title", "goal_entry", "listing", "read_workbench_process"]
-__all__ += ["read_workbench_record", "route", "show"]
+__all__ += [
+    "faced_rows",
+    "named_here",
+    "read_workbench_record",
+    "recorded",
+    "route",
+    "screened",
+    "show",
+    "word_said",
+    "works_of",
+]

@@ -30,7 +30,7 @@ in one line: `alphalattice direction keep --said "<sentence>"`. [What is a direc
 not](references/goals.md), under "The person's directions". A research goal's opening hands you those that
 stand under `directions`: follow each, or say at the end why not. After them come the earlier
 works nearest its question under
-`earlier`, those that failed first, so run no recall before it. They are earlier
+`earlier`, those the person dropped first and then those that failed, so run no recall before it. They are earlier
 conclusions: they say what to test or avoid, never that a try passes. For dated work run
 `alphalattice experience recall --query "<sentence>"` with its cutoff as `--known-at` instead. When asked
 about earlier research, go directly to the [history

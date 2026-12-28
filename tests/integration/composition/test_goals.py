@@ -29,6 +29,7 @@ from alphalattice.foundation.data_layer import (
     encoders,
     history,
     recall,
+    work_words,
 )
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer.history_work_facts import unsent
@@ -573,6 +574,53 @@ def test_nothing_new_is_said_with_why_and_handed_on(goals: GoalApplication) -> N
     ]
 
     assert (work["taught"], work["nothing_new"]) == ([], "Two works said it before.")
+
+
+@pytest.mark.proves("composition.a_research_opens_on_the_earlier_works_near_it")
+def test_an_opening_begins_with_the_near_work_the_person_dropped(
+    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before one that failed, with what they said of it; a word that adopts one moves nothing, and
+    how each ended stays as it was. A word given since is in the same opening asked again. Of the
+    works that are alike the dropped one is handed even where three are nearer."""
+    passed = {"outcome": "PARTLY_ACHIEVED"}
+    good = _ended(goals, "Do calm names lead in a fall?", {"nothing_new": "Known."}, **passed)
+    _ended(goals, "Do calm names lead in a rally?", {"nothing_new": "Known."})
+    asked = PLAIN | {"title": "Do calm names lead now?"}
+    held = history.opened_log()
+    assert held is not None
+    given: dict[str, Any] = {"revision": "r", "workspace": held[1], "actor": ("person", "HUMAN")}
+
+    def came(answer: dict[str, Any]) -> list[tuple[Any, ...]]:
+        return [
+            (one["came_to"], one.get("word"), one.get("said")) for one in answer["earlier"]["works"]
+        ]
+
+    work = good[0]["goal_id"]
+    word = work_words.judge(held[0], work, "adopted", "Good.", saw=None, **given)
+    first = came(_opened(goals, declared=asked))
+    work_words.judge(held[0], work, "dropped", "Too dear.", saw=word.id, **given)
+    again = goals.operate(
+        Request(operation="GOAL_OPEN", goal_declaration=asked), "EXTERNAL_AUTOMATION", CLAUDE
+    )
+
+    assert first == [("failure", None, None), ("inconclusive", None, None)]
+    assert came(again) == [("inconclusive", "dropped", "Too dear."), ("failure", None, None)]
+    assert str(worded("goal.earlier.dropped")) in again["earlier"]["detail"]
+
+    for fall in ("spring", "May"):
+        _ended(goals, f"Do calm names lead in {fall}?", {"nothing_new": "Known."})
+    found = recall.recall
+
+    def by_words(*of: Any, **asked: Any) -> Any:
+        return found(*of, **asked | {"words_alone": True})
+
+    monkeypatch.setattr(recall, "missing_half", lambda _log: None)
+    monkeypatch.setattr(recall, "recall", by_words)
+    monkeypatch.setattr(recall, "likeness", lambda _log, _asked, said: [0.5] * len(said))
+    ranked = came(_opened(goals, declared=PLAIN | {"title": "Do calm names lead at all?"}))
+    failed = ("failure", None, None)
+    assert ranked == [("inconclusive", "dropped", "Too dear."), failed, failed]
 
 
 @pytest.mark.proves("composition.a_research_opens_on_the_earlier_works_near_it")

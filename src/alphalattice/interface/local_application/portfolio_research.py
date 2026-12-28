@@ -158,6 +158,7 @@ PERSON_ONLY: Final[frozenset[str]] = frozenset(
         "STRATEGY_ACTIVATE",
         "STRATEGY_ACTIVATE_RUN",
         "STRATEGY_DEACTIVATE",
+        "RECORD_JUDGE",
     }
 )
 """The operations only a person decides.
@@ -276,6 +277,9 @@ class PortfolioResearchOperationRequest(ToolInputs):
     record_kind: str | None = None
     record_state: str | None = None
     record_words: str | None = None
+    record_word: str | None = None
+    record_said: str | None = None
+    record_replaces: str | None = None
     experience_hypothesis: str | None = None
     experience_method: str | None = None
     experience_workspace: str | None = None

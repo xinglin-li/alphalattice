@@ -66,6 +66,7 @@ type PortfolioResearchOperation = Literal[
     "RESEARCH_HISTORY",
     "RECORD_LIST",
     "RECORD_SHOW",
+    "RECORD_JUDGE",
     "EXPERIENCE_READ",
     "EXPERIENCE_BRIEF",
     "EXPERIENCE_CLASS",

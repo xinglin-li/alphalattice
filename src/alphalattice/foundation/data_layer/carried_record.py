@@ -104,6 +104,8 @@ CARRIED: Final[Mapping[str, str]] = {
     "direction.taken_back": _HERE,
     "direction.handed": _HERE,
     "direction.answered": _HERE,
+    "work.judged": _HERE,
+    "work.word_told": _HERE,
     "person.question": _HERE,
     "workbench.opened": _HERE,
     "work.sent_on": _HERE,
@@ -597,8 +599,7 @@ class Merged:
         """Start before the first of either."""
         self.rows, self.at = rows, 0
         self.tasks = {one.task: one for one in sorted(beside, key=lambda one: one.admitted_us)}
-        self.set: dict[str, int] = {}
-        """Where each goal is first set: a revision sets it again."""
+        self.set: dict[str, int] = {}  # where each goal was first set: a rename sets it again
         for k, row in enumerate(rows):
             if row["type"] == "goal.set":
                 self.set.setdefault(row["subject_id"], k)

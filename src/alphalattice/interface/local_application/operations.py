@@ -954,6 +954,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "record_id",
         effect="reads",
     ),
+    "RECORD_JUDGE": Command(
+        "record",
+        "judge",
+        "Records the person's word on a finished research, factor test or backtest, that it is "
+        "adopted, to be redone or dropped; it changes no result, starts nothing and is told to "
+        "their agent.",
+        "record_id",
+    ),
     "EXPERIENCE_READ": Command(
         "experience",
         "list",
@@ -1509,6 +1517,9 @@ FLAGS: Final[dict[str, str]] = {
     "record_state": "state",
     "record_words": "words",
     "record_export": "export",
+    "record_word": "word",
+    "record_said": "said",
+    "record_replaces": "replaces",
     "person_sentence": "sentence",
     "experience_hypothesis": "hypothesis",
     "experience_method": "method",

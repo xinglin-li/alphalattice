@@ -131,6 +131,7 @@ run('workbench_chart',async()=>{
     assert.deepEqual(marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],of(n,'left'),of(n,'top'),beside(n)]),[['a','66.67%','50.00%','a t 2 Read it'],['b','0.00%','0.00%','b t 0 Read it']]);
     assert.deepEqual(called(markup),[['needs 3','before'],['Alpha 2','right']]);assert.deepEqual(called(drawn([...crowd,dot('z',1.4,1.2,'A name with no room at all around it')])),[['needs 3','before']]);
     assert.deepEqual(called(drawn([dot('a',3.4,1.9,'A long name past the line 3.4'),dot('b',0,2)])).map(([name,side])=>[name,side.split(' ')[0]]).filter(([name])=>name==='needs 3'),[['needs 3','before-foot']],'the line\'s own name leaves the head to a dot that passes it');
+    assert.ok(called(drawn([dot('a',2.8,1,'By the line 2.8'),dot('b',0,2),...[0.6,0.8,1,1.2,1.4].map(y=>dot('c'+y,2.5,y))])).every(([name,side])=>name==='needs 3'||/left/.test(side)),'a name short of the line never lies across it');
     const twins=called(drawn([dot('a',2,1,'Alpha 2'),dot('b',2.004,1.01),dot('c',1.85,1),dot('d',2.15,1)]));assert.deepEqual(twins,[['needs 3','before'],['Alpha 2','over']],'a dot on the same spot takes no name its room');
     assert.ok(marked(drawn([dot('a',-2.1,1),dot('b',1,-0.52)]),'plot-spot').every(n=>parseFloat(of(n,'left'))>=0&&parseFloat(of(n,'top'))<=100),'none stands past an end, where the words are');
   });

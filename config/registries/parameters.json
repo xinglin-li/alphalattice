@@ -14106,6 +14106,16 @@
 "count": 1,
 "description": "Hash the exact typed Panel contents in fixed-size Arrow batches so the digest never needs a second full part."
 },
+"src/alphalattice/foundation/data_layer/work_words.py::HELD::60.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Seconds a word on its way to one session is kept from the others before it may be told again."
+},
+"src/alphalattice/foundation/data_layer/work_words.py::MOST::3": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most of the person's words on finished works that one answer tells a session."
+},
 "src/alphalattice/foundation/data_layer/directions.py::_SHORT::8": {
 "class": "LIMIT",
 "count": 1,

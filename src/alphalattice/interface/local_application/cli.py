@@ -64,6 +64,7 @@ from alphalattice.interface.local_application.cli_contract import (
     BOUND_WORKSPACE,
     EXIT_CODES,
     LINE_AGAIN,
+    PERSON_WORDS,
     READ_VIEW,
     REFUSAL_SAID,
     SAID_BY_ITS_WORDS,
@@ -2063,7 +2064,7 @@ def main(
     """Run one command line and print its envelope; the invocation is one span, ended at the
     Host its requests reached with its exit code (`_command_line` runs the line)."""
     scope = call_span.CALL.set(None)
-    workbench = WORKBENCH_OFFER.set({})
+    workbench, words = WORKBENCH_OFFER.set({}), PERSON_WORDS.set({})
     opening = OPENING.set(None)
     said: list[str] = []
     refusal = REFUSAL_SAID.set(said)
@@ -2095,9 +2096,13 @@ def main(
         call_span.CALL.reset(scope)
         REFUSAL_SAID.reset(refusal)
         WORKBENCH_OFFER.reset(workbench)
+        PERSON_WORDS.reset(words)
         OPENING.reset(opening)
 
 
+_HELPERS: Final = frozenset({"bundle submit", "committee submit", "session bind", "session unbind"})
+"""What a helper sends for its lead, whose answer nobody else reads. It names its lead's session, so
+only the command tells the two apart."""
 _NO_CALL: Final = frozenset({"demo", "serve"})
 """The words that call no Host: the Host itself, and the example, which has none."""
 
@@ -2161,6 +2166,8 @@ def _command_line(
             observed.fields.add("unknown")
         args.schema_options = extra
         form = " ".join(filter(None, (args.noun, getattr(args, "verb", ""))))
+        if form in _HELPERS or form.endswith(" wait") or getattr(args, "wait", False):
+            PERSON_WORDS.set(None)
         selected_command(form)
         if (
             getattr(args, "operations", None) in SCHEMA_OPERATIONS

@@ -278,6 +278,11 @@ LEAD_STEP_HEADER: Final = "X-Alphalattice-Lead-Step"
 lead, and the Host takes it only under the open goal whose yes covers it. It takes nothing a
 request without it is refused."""
 
+PERSON_WORDS_HEADER: Final = "X-Alphalattice-Person-Words"
+"""Declares that the command shows its session what the person said of finished work. A read the
+client keeps to itself, a helper's command and a wait its app may cut short declare nothing, so
+that no word is lost in one."""
+
 LANGUAGE_HEADER: Final = "X-Alphalattice-Language"
 """The language a command words its answer in (`--lang`), for what the Host itself writes for the
 person; codes, statuses and stored text stay as they are."""
@@ -346,6 +351,8 @@ class RequestProvenance:
     reads_only: bool = False
     lead_step: bool = False
     analyst_read_limit: AnalystReadLimit | None = None
+    hears_person: bool = False
+    """Whether the command shows its session what the person said (`PERSON_WORDS_HEADER`)."""
     answers: str | None = None
     """The asked question, by its id, whose answer this request carries to its owner."""
 
@@ -390,6 +397,7 @@ def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
         analyst_dispatch=headers.get(ANALYST_DISPATCH_HEADER) == "1",
         reads_only=headers.get(READS_ONLY_HEADER) == "1",
         lead_step=headers.get(LEAD_STEP_HEADER) == "1",
+        hears_person=headers.get(PERSON_WORDS_HEADER) == "1",
     )
 
 
@@ -457,6 +465,9 @@ SCRIPT_WORKSPACE: Final = "ALPHALATTICE_SCRIPT_WORKSPACE"
 WORKBENCH_SHOW_PATH: Final = "/api/client/workbench/show"
 WORKBENCH_OPEN_PATH: Final = "/api/client/workbench/open"
 WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
+PERSON_WORDS: ContextVar[dict[str, Any] | None] = ContextVar("cli_person_words", default=None)
+"""What the Host told this CLI invocation of the person's words on finished work, printed beside its
+answer. None where the command takes none."""
 LINE_AGAIN: ContextVar[Callable[[], str | None]] = ContextVar(
     "cli_line_again", default=lambda: None
 )
@@ -2461,6 +2472,7 @@ def envelope(
         notices=deprecation_notices,
         extra=extra
         | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {})
+        | ({"person_review": told} if (told := PERSON_WORDS.get()) else {})
         | _workspace_opened(),
     )
     if (said := REFUSAL_SAID.get()) is not None:
@@ -2533,6 +2545,7 @@ def display_answer(
         "task_id",
         "operation",
         "outcome",
+        "person_review",
         "workbench",
         "output_file",
     )

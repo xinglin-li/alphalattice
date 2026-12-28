@@ -111,6 +111,7 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.admit import SECRET_NAME
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import ATTRS_CHARACTERS
+from alphalattice.foundation.data_layer.work_words import Untold
 from alphalattice.interface.local_application.activity import (
     ActivityReadQuery,
     ExternalActivityEventDocument,
@@ -270,6 +271,7 @@ class WorkspaceActivity:
     _wake_sender: ThreadWork | None = field(default=None, init=False, repr=False)
     _wake_capability: dict[str, object] | None = field(default=None, init=False, repr=False)
     _operations: PortfolioResearchOperations | None = field(default=None, init=False, repr=False)
+    _untold: Untold = field(default_factory=Untold, init=False, repr=False)
     _sessions: SessionsAtWork | None = field(default=None, init=False, repr=False)
     _held_tasks: set[UUID] = field(default_factory=set, init=False, repr=False)
     """The Tasks a held wake waits on; the wake thread's own."""
@@ -474,6 +476,21 @@ class WorkspaceActivity:
         if told is None or self._registry is None:
             return None
         return functools.partial(self._isolated, lambda: self._settle_told(thread, told))
+
+    def person_words(
+        self, vendor: str, session: str
+    ) -> tuple[dict[str, object], Callable[[], None]] | None:
+        """What an answer tells the session of any app that asked: the person's words on finished
+        work that nobody was told of yet, and the step that records it, run once it is sent."""
+        operations = self._operations
+        if operations is None or not (words := self._untold.due()):
+            return None
+        from ..evaluation.words import told_to  # lazy: only where the person gave a word
+
+        said: tuple[dict[str, object], Callable[[], None]] = told_to(
+            operations, words, vendor, session
+        )
+        return said
 
     def _settle_told(self, thread: str, told: Told) -> None:
         registry, operations = self._registry, self._operations

@@ -10,7 +10,7 @@ const Researches = (() => {
   const say = (key, slots) => t('workbench.page.tries_' + key, slots);
   let round = 0;
   /* The last time a goal was opened, closed or dropped, or the person's directions changed. */
-  const GOALS = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON', 'DIRECTION_KEEP', 'DIRECTION_TAKE_BACK']);
+  const GOALS = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON', 'DIRECTION_KEEP', 'DIRECTION_TAKE_BACK', 'RECORD_JUDGE']);
   const lastOf = (all) => all.reduce((most, x) => Math.max(most, x.ordinal), 0), fed = () => (LiveActivity.retained?.() || []).map((group) => group.items || []);
   const moved = () => lastOf(fed().flat().filter((x) => GOALS.has(x.payload?.operation)));
   /* The last the activity feed holds of a work, by its goal, its update or its Task, with what a Task of it did since. */
@@ -92,6 +92,15 @@ const Researches = (() => {
     return came;
   }
   const again = () => { round++; patchMain(); };
+  /* The finished works that wait for the person's word, and those that have one. One just given moves its work to the others at once,
+   * and what stands is asked for again. */
+  const WORDS = '/api/workbench/words', words = () => ask(WORDS);
+  function judged(id, word) {
+    const {value} = words(), others = (side) => value[side].filter((x) => x.id !== id), x = [...value.waiting, ...value.judged].find((one) => one.id === id);
+    const waiting = others('waiting'), had = value.waiting.length - waiting.length;
+    Object.assign(value, {waiting, judged: [{...x, judged: word}, ...others('judged')], counts: {waiting: value.counts.waiting - had, judged: value.counts.judged + had}});
+    again();
+  }
 
   /* ---- a try in words ---- */
   /* How it ended, by the count of tries of today: what passed the day it was judged may not pass now. */
@@ -138,5 +147,5 @@ const Researches = (() => {
   }
   /* How many were tried and how many of them pass, on every page in the same words. */
   const tally = (n, passed) => say('row', {n: count(n), passed: count(passed)});
-  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
+  return {QUIET, held, tally, all, words, judged, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

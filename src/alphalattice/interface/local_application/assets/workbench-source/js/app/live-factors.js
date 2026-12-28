@@ -64,11 +64,12 @@ const LiveFactors = (() => {
     return own && Board.card('t', {name: say('picture'), ic: 'bars', value, note}, own);
   }
   /* What the page of the work that asked for the study says of it: its measures over the picture, one of that page's parts.
-   * `unread`: its results are kept and cannot be read. */
+   * `unread`: its results are kept and cannot be read. How many passed is that page's own answer, so the picture says how many came
+   * at least half the way to the mark. */
   function led(study, x, unread = null) {
     if (unread) return {body: Panel.section(say('picture'), Board.none(html`<p>${say('results_not_read')}</p>`, true), {ic: 'bars'})};
     const own = x && drawn(x, {shown: KINDS.asked, away: true}), way = study && link(say('all', {n: count(x.tested)}), 'factor', 'text-btn', {test: x.study, card: '', part: ''});
-    return {body: Panel.section(say('picture'), !x ? html`${waiting()}${Board.held()}` : html`${figures(study, x, true)}${own && html`${Board.led(...stood(x))}${own}`}`, {ic: 'bars', tools: way})};
+    return {body: Panel.section(say('picture'), !x ? html`${waiting()}${Board.held()}` : html`${figures(study, x, true)}${own && html`${Board.led(say('near', {n: count(placedOf(x).filter((one) => one.t >= x.needed / 2).length)}), stood(x)[1])}${own}`}`, {ic: 'bars', tools: way})};
   }
 
   /* ---- the table ---- */

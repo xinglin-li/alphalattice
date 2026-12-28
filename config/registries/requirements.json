@@ -2355,6 +2355,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_word_goes_out_to_one_session_and_says_how_far_it_came": {
+      "description": "If two answers took the same word, two agents would act on it; if one whose answer never arrived were held for good, the person's word would be lost.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_work_says_only_what_was_recorded": {
       "description": "If a fact nobody recorded were given a value, or one program's work another's name, a reader could not tell what is known of a work from what is guessed.",
       "owner": "alphalattice.foundation.data_layer",
@@ -3262,6 +3268,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.the_persons_word_stands_on_a_finished_work": {
+      "description": "The person's last word on a finished work stands in its own workspace alone and names the one it replaced, and both stay on the log.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The case writes and reads the Host's log."
     },
     "data_layer.the_same_file_is_one_try": {
       "description": "If the same file made a second try, or a later request could write over what the first one expected, a file could be tried until it looked good.",
@@ -6077,7 +6090,7 @@
       "seconds": 1
     },
     "local_application.goal_revisions_enter_the_history": {
-      "description": "A new goal is recorded once, a conclusion is drawn, and the person's supporting or rejecting response to one is feedback.",
+      "description": "A new goal is recorded once, a conclusion is drawn, a supporting or rejecting response to one is feedback, and each is recorded as said by whoever sent it.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -6453,6 +6466,19 @@
       "layer": "integration",
       "lower_layer": "It reads the shipped pack itself, a file of the package, which no unit test may open.",
       "seconds": 3
+    },
+    "local_application.the_persons_word_reaches_the_next_session": {
+      "description": "A session of an app is told the person's word on a finished work once, beside its next command's answer, never in a wait, a helper's command or a shell with no session.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 6,
+      "lower_layer": "The case runs the command line against a served Host and its log."
+    },
+    "local_application.the_persons_words_stay_beside_the_owners_answer": {
+      "description": "If each request of a command took more of the person's words, one answer would hold more than three; if an output file held them, they would stand in the owner's record.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.the_recording_packs_what_pages_reach_and_one_research": {
       "description": "If the recording kept an answer no page reaches, or took an unfinished or endless research for the model, the wheel would carry what nobody reads and an agent would learn from a poor example.",
@@ -8524,6 +8550,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), whose owner this case calls."
+    },
+    "product_host.a_finished_work_waits_for_the_persons_word": {
+      "description": "Only a research, factor test or backtest with a result waits thirty days for the person's word, which is theirs alone, stands on the closed revision, never replaces one its page did not show, and leaves with no report.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The case reads the Host's log and the goals' own records."
     },
     "product_host.a_first_answer_waits_on_no_start_up_work_it_does_not_need": {
       "description": "If a cold Host loaded packages, or built or started owners, pools or threads, its first answer does not need before that answer, every start would make the agent's first request wait on later consumers' work.",

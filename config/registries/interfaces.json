@@ -4664,6 +4664,36 @@
       },
       "stability": "userspace"
     },
+    "operation:RECORD_JUDGE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:record judge"
+      ],
+      "description": "Records the person's word on a finished research, factor test or backtest, that it is adopted, to be redone or dropped; it changes no result, starts nothing and is told to their agent.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RecordJudgeAnswer",
+        "request": {
+          "allowed": [
+            "person_confirmation",
+            "record_id",
+            "record_replaces",
+            "record_said",
+            "record_word"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "record_id",
+            "record_word"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:RECORD_LIST": {
       "conformance_suite": [],
       "consumers": [

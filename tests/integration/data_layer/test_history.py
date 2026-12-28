@@ -584,10 +584,11 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             with history.step("host.request", {}, operation="STATUS"):
                 history.fact("agent.activity", {"event_kind": "n"}, text="Read it.", at=at)
             history.record("hypothesis.stated", ("hypothesis", "h1"), {"goal_id": "g"}, text="H")
-            issued = history.record_hypothesis("g", "claim", "Claim", "researcher")
-            assert history.record_hypothesis("g", "claim", "Claim", "researcher") == issued
+            by = ("agent", "researcher")
+            issued = history.record_hypothesis("g", "claim", "Claim", by)
+            assert history.record_hypothesis("g", "claim", "Claim", by) == issued
             with pytest.raises(ValueError, match=r"goal\.duplicate_identifier"):
-                history.record_hypothesis("g", "claim", "Different", "researcher")
+                history.record_hypothesis("g", "claim", "Different", by)
             history.record(
                 "workspace.created", ("workspace", "w2"), {"name": "two"}, workspace="w2"
             )

@@ -93,6 +93,7 @@ KEYS: Final[Mapping[str, Kind]] = {
 _COMPANY: Final[Mapping[str, Kind]] = {"card": "company"}
 OPENED: Final[Mapping[str, Mapping[str, Kind]]] = {
     "requests": {"card": "work"},
+    "evaluation": {"card": "work"},
     "portfolio-studies": {"card": "try"},
     "alpha-compare": {"card": "try"},
     "factor": {"card": "factor"},
@@ -142,6 +143,7 @@ PAGES: Final[Mapping[str, tuple[str, str]]] = {
     "handoff": ("workbench.page.handoff", "EVIDENCE_CRO"),
     "risk-analysis": ("workbench.tools.book_risk", "RESEARCH_UPDATE_READBACK"),
     "requests": ("workbench.nav.record", "RECORD_LIST"),
+    "evaluation": ("workbench.nav.evaluation", "RECORD_LIST"),
     "members": ("workbench.nav.team", "ACTIVITY_RECENT"),
     "history": ("workbench.page.history", "RESEARCH_HISTORY"),
     "team": ("workbench.page.team", "ACTIVITY_RECENT"),

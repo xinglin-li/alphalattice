@@ -598,7 +598,7 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
 .banner .refusal-code { color: var(--muted); }
 .refusal-more { margin-top: var(--space-1); }
 /* What a row's own control was refused, under that row and part of it: no line between the two. */
-:is(.form-box, .plain-box) > .form-refused { display: flex; align-items: flex-start; gap: var(--space-2); border-top: 0; padding: 0 var(--box-side, 0) var(--space-3); color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+:is(.form-box, .plain-box, .review-word) > .form-refused { display: flex; align-items: flex-start; gap: var(--space-2); border-top: 0; padding: 0 var(--box-side, 0) var(--space-3); color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
 .form-refused > .icon { flex: none; width: var(--icon-size); height: var(--style-text-leading); color: var(--warning); }
 .form-refused > div { min-width: 0; }
 .refusal-more .refusal-code { display: block; margin: var(--space-2) 0 var(--space-3); user-select: all; }

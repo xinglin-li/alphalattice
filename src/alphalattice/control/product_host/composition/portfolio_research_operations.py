@@ -219,7 +219,12 @@ def route_client(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> d
 
 
 def route_host(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str, object]:
-    """Serve an operation owned by the Host."""
+    """Serve an operation owned by the Host, the person's word on a finished work among them."""
+    if call.request.operation == "RECORD_JUDGE":
+        from ..evaluation.words import judged  # lazy: the works' own records, on use
+
+        held: dict[str, object] = judged(call)
+        return held
     return call.operations._execute_host(call.request, call.caller)
 
 

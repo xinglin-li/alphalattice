@@ -97,6 +97,7 @@ APP_FILES = [
     "js/app/live-history.js",
     "js/app/live-steps.js",
     "js/app/live-record.js",
+    "js/app/live-evaluation.js",
     "js/app/live-members.js",
     "js/app/pictures.js",
     "js/app/live-shelf.js",

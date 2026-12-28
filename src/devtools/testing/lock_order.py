@@ -239,6 +239,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "evidence.alternative_evidence.runtime.service.EvidenceWriter._turn",
         "foundation.data_layer.asking.StatementReader._state",
         "foundation.data_layer.history_runtime._lock",
+        "foundation.data_layer.work_words.Untold._lock",
         "foundation.market_data_ops.runtime.universe_onboarding.CurrentUniverseOnboarding"
         "._stream_hydrations.refill_gate",
         "foundation.market_data_ops.sources.providers.YFinanceMarketDataProvider"

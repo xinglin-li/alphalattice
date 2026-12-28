@@ -2024,6 +2024,18 @@
     "帮我写个问题报告，先别发，我要先看。"
    ]
   },
+  "record judge": {
+   "en": [
+    "Drop that study, I don't want to build on it.",
+    "Keep that result, it is what I was after.",
+    "Do that test again, but leave out the small companies."
+   ],
+   "zh": [
+    "那项研究弃用吧，以后别拿它做依据。",
+    "这个结果我采纳了。",
+    "这个检验重做一次，把小公司去掉。"
+   ]
+  },
   "record list": {
    "en": [
     "What have we done here lately, newest first?",

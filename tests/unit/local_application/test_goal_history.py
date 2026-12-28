@@ -42,7 +42,7 @@ def test_a_goal_its_conclusion_and_the_persons_responses(monkeypatch) -> None:
 
     issued_ids: dict[tuple[str, str], str] = {}
 
-    def record_hypothesis(goal_id: str, name: str, text: str, attribution: str) -> str:
+    def record_hypothesis(goal_id: str, name: str, text: str, actor: tuple[str, str]) -> str:
         key = (goal_id, name)
         if key not in issued_ids:
             issued_ids[key] = str(goal_history.uuid7())
@@ -66,7 +66,10 @@ def test_a_goal_its_conclusion_and_the_persons_responses(monkeypatch) -> None:
         == "named"
     )
     declaration = SimpleNamespace(
-        title="A study", objective="Does it survive costs?", kind="RESEARCH"
+        title="A study",
+        objective="Does it survive costs?",
+        kind="RESEARCH",
+        parent_goal_id=None,
     )
     goal: Any = SimpleNamespace(goal_id="g1", declaration=declaration, statements=())
     goal_history.saved(None, goal, "HUMAN")
@@ -100,7 +103,32 @@ def test_a_goal_its_conclusion_and_the_persons_responses(monkeypatch) -> None:
     ]
     # A completed record can be retried after its reply is lost without minting another id.
     before = len(events)
-    assert goal_history.noted("g1", _statement("HYPOTHESIS", "OPEN")) == hypothesis[1][1]
+    assert goal_history.noted("g1", _statement("HYPOTHESIS", "OPEN"), "HUMAN") == hypothesis[1][1]
     assert len(events) == before
     with pytest.raises(ValueError, match="hypothesis"):
         _statement("HYPOTHESIS", "SUPPORTS")
+
+
+@pytest.mark.proves("local_application.goal_revisions_enter_the_history")
+@pytest.mark.parametrize(
+    ("caller", "speaker"), [("HUMAN", "person"), ("EXTERNAL_AUTOMATION", "agent")]
+)
+@pytest.mark.parametrize("kind", ["HYPOTHESIS", "CONCLUSION", "PM_RESPONSE"])
+def test_a_note_is_recorded_as_said_by_whoever_sent_it(monkeypatch, caller, speaker, kind) -> None:
+    """Neither a note's kind nor the name it gives makes an agent's words the person's."""
+    actors: list[tuple[str, str]] = []
+
+    def record(*_event: Any, actor: tuple[str, str], **_more: Any) -> None:
+        actors.append(actor)
+
+    def record_hypothesis(*stated: Any) -> str:
+        actors.append(stated[-1])
+        return "issued"
+
+    monkeypatch.setattr(goal_history.history, "record", record)
+    monkeypatch.setattr(goal_history.history, "record_hypothesis", record_hypothesis)
+    said = _statement(kind, {"PM_RESPONSE": "SUPPORTS"}.get(kind, "OPEN"))
+    prior: Any = SimpleNamespace(goal_id="g1", statements=())
+    revised: Any = SimpleNamespace(goal_id="g1", statements=(said,))
+    goal_history.saved(prior, revised, caller)
+    assert actors == [(speaker, "Researcher")]

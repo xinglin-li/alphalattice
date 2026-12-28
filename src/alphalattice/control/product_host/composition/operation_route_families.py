@@ -298,6 +298,7 @@ _ROUTES = (
             "PENDING_DECISIONS",
             "DECISION_ANSWER",
             "PORTFOLIO_READBACK",
+            "RECORD_JUDGE",
             "RESEARCH_HISTORY",
             "STRATEGY_ACTIVATE",
             "STRATEGY_ACTIVATE_RUN",

@@ -2156,6 +2156,8 @@ def test_an_operation_only_a_person_completes_is_marked_so(
         "automation_package_ids": '["a-package"]',
         "decision_id": str(uuid4()),
         "decision_answer": "approve",
+        "record_id": str(uuid4()),
+        "record_word": "adopted",
     }
     names = {op: command for command, ops in COMMANDS.items() for op in ops}
     digest = fixture_digest("person-only operation")

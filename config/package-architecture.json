@@ -967,6 +967,7 @@
     "alphalattice.control.product_host.composition.record_operations": "Loaded by the read of the record and by a goal's export; a Host's start and first answer run none of it.",
     "alphalattice.interface.local_application.record_report": "Loaded to name the file of an entry's page; no other command draws one.",
     "alphalattice.control.product_host.composition.workbench_models": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.evaluation.words": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_team": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_plugins": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.interface.local_application.tool_shelf": "Loaded by the read of the plugins; a Host's start and first answer run none of it.",

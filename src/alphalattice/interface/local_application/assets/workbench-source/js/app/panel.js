@@ -75,10 +75,12 @@ const Panel = (() => {
   /* Its steps as a tree, each with its time in grey. `all`: {key, ic, name, time, deep, kind}, `deep` how far in it stands and
    * `kind` its state, which its icon wears as in a table. */
   const tree = (label, all, chosen) => html`<ol class="panel-tree" aria-label="${label}">${all.map((x) => html`<li style="--deep:${x.deep || 0}">${btnAttrs(html`${icon(x.ic || 'list')}<span class="panel-step"><span data-tip="@overflow">${x.name}</span>${x.time ? html`<small class="num">${x.time}</small>` : ''}</span>`, 'panel-part', x.key, `panel-node${x.kind ? ' is-' + x.kind : ''}`, x.key === chosen ? 'aria-current="step"' : '')}</li>`)}</ol>`;
-  /* What it is, in groups parted by a line, each under its title: a grey name at the left, its value beside it. */
-  const facts = (groups) => html`<div class="panel-facts">${groups.filter((x) => x?.rows.length).map(({title, rows}) => html`<section class="panel-group">${title ? html`<h3>${title}</h3>` : ''}${kv(rows)}</section>`)}</div>`;
+  /* What it is, in groups parted by a line, each under its title: a grey name at the left, its value beside it, or a `body` of its
+   * own. */
+  const holds = (x) => Boolean(x?.body || x?.rows?.length);
+  const facts = (groups) => html`<div class="panel-facts">${groups.filter(holds).map(({title, rows, body}) => html`<section class="panel-group">${title ? html`<h3>${title}</h3>` : ''}${body || kv(rows)}</section>`)}</div>`;
   /* What it did beside what it is; where the two have no room side by side, the facts stand under it. */
-  const beside = (main, groups) => html`<div class="panel-beside${groups?.some((x) => x?.rows.length) ? '' : ' is-alone'}"><div class="panel-main">${main}</div>${groups?.some((x) => x?.rows.length) ? html`<aside class="panel-about">${facts(groups)}</aside>` : ''}</div>`;
+  const beside = (main, groups, cls = '') => html`<div class="panel-beside${cls && ' ' + cls}${groups?.some(holds) ? '' : ' is-alone'}"><div class="panel-main">${main}</div>${groups?.some(holds) ? html`<aside class="panel-about">${facts(groups)}</aside>` : ''}</div>`;
   /* A part of what it did: its name, its mark (`ic`), how many it holds, its own action, and what it holds. In the drawer and beside
    * a list it is a card, with the head every card has, and one that holds nothing is its head alone, with a 0. On a page of its own
    * (`own`) it stands under its name, which has no mark: words plain, and a card round a table, a picture or figures, and what is

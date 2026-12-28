@@ -10,12 +10,14 @@ from alphalattice.control.product_host.composition.goal_opening import (
     DIRECTIONS,
     ROOM,
     Beside,
+    cut,
     directing,
     fitted,
     having_room,
 )
 from alphalattice.foundation.data_layer.directions import Direction
 from alphalattice.foundation.data_layer.earlier_works import EarlierWork, Nearest
+from alphalattice.foundation.data_layer.work_words import Judged
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/goal_opening.py"
 VERDICTS = ("failure", "inconclusive", "success")
@@ -37,22 +39,38 @@ def _near(letter: str, size: int) -> Nearest:
 @pytest.mark.parametrize("letter", ["x", '"', "低"], ids=["plain", "escaped", "chinese"])
 def test_every_work_stands_and_all_it_says_is_within_the_room(letter: str, size: int) -> None:
     """Only the further lines give way, those worth most kept first; the count of what is left out
-    is within the room too."""
-    near, said = _near(letter, size), letter * size
+    is within the room too. What the person said as they dropped the first stands before any of
+    them, cut only where no room is left; with none of theirs none is made up."""
+    near, said, sentence = _near(letter, size), letter * size, letter * min(size, 500)
+    word = Judged("w", near.works[0].work, "rev-1", "dropped", sentence, 1, None, None)
+    first = near.works[0]._replace(dropped=word)
+    silent = near.works[1]._replace(dropped=word._replace(said=None))
+    near = near._replace(works=(first, silent, near.works[2]))
     lessons = [(said, "unverified")] * 3
-    beside = [Beside(lessons, None, [{"step": "5c4b0a-a", "text": said}] * 4)] * 3
+    beside = Beside(lessons, None, [{"step": "5c4b0a-a", "text": said}] * 4)
 
-    whole = fitted(near, lessons, beside)
+    _, kept = having_room([], near)
+    assert kept is not None
+    standing = len(kept.works)
+    assert standing == 3 or size > 40, "a later work gives way to the person's words alone"
+    whole = fitted(kept, lessons, [beside] * standing)
     told = whole["earlier"]
 
     assert len(json.dumps(whole, ensure_ascii=False)) <= ROOM
-    assert [one["id"] for one in told["works"]] == [one.work[-8:] for one in near.works]
-    assert [one["came_to"] for one in told["works"]] == list(VERDICTS)
+    assert [one["id"] for one in told["works"]] == [one.work[-8:] for one in near.works[:standing]]
+    assert [one["came_to"] for one in told["works"]] == list(VERDICTS)[:standing]
+    assert [one.get("word") for one in told["works"]] == ["dropped", "dropped", None][:standing]
+    assert not any("said" in one for one in told["works"][1:])
+    kept_of = told["works"][0]["said"]
+    assert kept_of == cut(sentence, len(kept_of)) and len(kept_of) >= min(size, 240)
     assert all(one["question"] for one in told["works"])
-    lines = len(told.get("lessons", ())) + told.get("left_out", 0)
+    lines = len(told.get("lessons", ()))
     for one in told["works"]:
         lines += len(one["taught"]) + len(one["open_steps"]) + ("conclusion" in one)
-    assert lines == 3 + 3 * (3 + 1 + 4), "each line stands or is counted"
+    room = ROOM - len(json.dumps(whole, ensure_ascii=False))
+    assert kept_of == sentence or (lines == 0 and room < 20), "cut only where no room is left"
+    lines += told.get("left_out", 0)
+    assert lines == 3 + standing * (3 + 1 + 4) + kept.left, "each line stands or is counted"
 
 
 @pytest.mark.proves("composition.an_opening_keeps_every_work_within_its_room")

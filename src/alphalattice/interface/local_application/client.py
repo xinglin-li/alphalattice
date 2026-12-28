@@ -50,6 +50,8 @@ from alphalattice.interface.local_application.cli_contract import (
     LEAD_STEP_HEADER,
     LINE_AGAIN,
     MAXIMUM_REQUEST_BODY_BYTES,
+    PERSON_WORDS,
+    PERSON_WORDS_HEADER,
     READ_OPERATIONS,
     READ_VIEW,
     READS_ONLY_HEADER,
@@ -484,6 +486,7 @@ class LocalResearchClient:
             # The agent session this command runs in and the goal it names (OP13).
             **agent_provenance_headers(cli_invocation.environment(), self.goal),
             LANGUAGE_HEADER: ANSWER_LANGUAGE.get(),
+            **_asks_for_words(),
         }
         if self.sender is not None:
             headers[AGENT_VENDOR_HEADER], headers[AGENT_SESSION_HEADER] = self.sender
@@ -592,11 +595,7 @@ class LocalResearchClient:
             task = body.get("task_id")
             if isinstance(task, str):
                 sent.latest = {"task_id": task}
-        offer = body.get("workbench")
-        if WORKBENCH_OFFER.get() is not None and isinstance(offer, dict):
-            WORKBENCH_OFFER.set(offer)
-            # The CLI prints this separately. Durable answer files get only the owner record.
-            del body["workbench"]
+        if _taken_beside(body):
             raw = json.dumps(body, sort_keys=True).encode("utf-8")
         return body, raw
 
@@ -609,6 +608,25 @@ class LocalResearchClient:
             "/api/client/report?" + urlencode({"result_hash": result_hash}), expect_html=True
         )
         return {**body, "result_hash": result_hash}, raw
+
+
+def _asks_for_words() -> dict[str, str]:
+    """The header by which a command asks for what the person said of finished work, until one of
+    its answers brought some: however many requests it makes, it prints one answer's."""
+    return {PERSON_WORDS_HEADER: "1"} if PERSON_WORDS.get() == {} else {}
+
+
+def _taken_beside(body: dict[str, Any]) -> bool:
+    """Take out of an answer what the Host told this command's session with it, which the CLI prints
+    beside it; a durable answer file gets only the owner's record. True where there was any."""
+    offer, review = body.get("workbench"), body.get("person_review")
+    offered = WORKBENCH_OFFER.get() is not None and isinstance(offer, dict)
+    if offered:
+        WORKBENCH_OFFER.set(body.pop("workbench"))
+    if PERSON_WORDS.get() is None or not isinstance(review, dict):
+        return offered
+    PERSON_WORDS.set(body.pop("person_review"))
+    return True
 
 
 _STDIN_BYTES = 4 * 1024 * 1024 + 1
@@ -2452,6 +2470,7 @@ _IMPORTANT: Final = frozenset(
         "session_binding",
         "native_observation",
         "wake_delivery",
+        "person_review",
         "workbench",
         "answer_status",
         "task_lifecycle",

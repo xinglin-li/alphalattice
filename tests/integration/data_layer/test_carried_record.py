@@ -27,6 +27,7 @@ from alphalattice.foundation.data_layer import (
     history_forward_record,
     history_work_facts,
     lessons,
+    work_words,
 )
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer import log as host_log
@@ -215,6 +216,10 @@ def researched(log: HostLog) -> dict[str, str]:
     ended = {"state": "done", "outcome": "NOT_ACHIEVED", "tell": "en"}
     say("goal.closed", ("goal", later), ended)
     history_work_facts.sent_on(log, "w1", later, "ARRIVED")
+    given: dict[str, Any] = {"revision": "r", "workspace": "w1", "actor": person}
+    word = work_words.judge(log, later, "adopted", None, saw=None, **given)
+    work_words.tell(log, [word], workspace="w1", host="codex", session="s-1")
+    work_words.judge(log, later, "dropped", "Too dear.", saw=word.id, **given)
     taught = str(log.read("SELECT event_id FROM event WHERE type = 'lesson.recorded'")[0][0])
     history.record_finding(taught, "holds", ("goal", later), "The same.", "codex")
     kept = directions.keep(log, "Costs first.", workspace="w1", goal=goal, actor=person)
@@ -247,13 +252,15 @@ def researched(log: HostLog) -> dict[str, str]:
 
 
 def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
-    """What the owners answer of it: the experience, the lesson as it stands, the direction, what
-    the goal was told and its tries; and the finished works still to be sent on, which are none."""
+    """What the owners answer of it: the experience, the lesson as it stands, the direction, the
+    person's word that stands, what the goal was told and its tries; and the finished works still
+    to be sent on, which are none."""
     return [
         experiences.recorded(log, workspace="w1"),
         lessons.earlier(log, [ids["lesson"]]),
         directions.standing(log, "w1"),
         directions.answers(log, ids["goal"]),
+        work_words.standing(log, "w1"),
         history_work_facts.work_facts(log, "w1", ids["goal"], steps="none", tries=[ids["trial"]]),
         file_result(log, ids["trial"]),
         (history.read_forward_record() or {}) | {"known_seq": "a place in one log alone"},

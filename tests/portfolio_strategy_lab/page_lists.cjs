@@ -65,6 +65,13 @@ const HOLDS = {
     ['what it came to, after the mark of how it ended', '.is-sheet td.is-said > .table-cell > .state-mark'],
     ['how many steps it took, and when it was done over how long it took', '.is-sheet td.is-date', 2],
   ],
+  evaluation: [
+    ['those that wait and those that have a word, a list each', '[data-action="evaluation-side"]', 2],
+    ['each work by its kind and its name, with how many of its tests passed', '.reader-row .reader-figure'],
+    ['the three words, one press each', '[data-action="evaluation-word"]', 3],
+    ['room for a sentence', '#evaluationSaid'],
+    ['what the work is', '.panel-about .kv', 2],
+  ],
   members: [
     ['the members and the skills, one kind at a press', '[data-action="member-kind"]', 2],
     ['each by its mark and its name', '.shelf-row .shelf-tile', 2],

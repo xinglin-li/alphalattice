@@ -2077,7 +2077,7 @@ const CODE_WORDS = {
   REFLECTION_READ: "observation.reflection_read",
   RESEARCH_HISTORY: "Research history",
   RECORD_LIST: "record.label.list",
-  RECORD_SHOW: "record.label.show",
+  RECORD_SHOW: "record.label.show", RECORD_JUDGE: "record.label.judge",
   EXPERIENCE_READ: "experience.label.trials",
   EXPERIENCE_CLASS: "experience.label.class",
   EXPERIENCE_RECALL: "experience.label.recall",

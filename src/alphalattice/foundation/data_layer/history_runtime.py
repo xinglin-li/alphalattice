@@ -1575,7 +1575,7 @@ def hypothesis_goal(hypothesis: str, *, expected_goal: str | None = None) -> str
         return goal
 
 
-def record_hypothesis(goal_id: str, name: str, text: str, attribution: str) -> str:
+def record_hypothesis(goal_id: str, name: str, text: str, actor: tuple[str, str]) -> str:
     """Return the one recorded Host-issued id for a goal statement, including on retry."""
     with _once:
         log = _open.get("log")
@@ -1590,7 +1590,7 @@ def record_hypothesis(goal_id: str, name: str, text: str, attribution: str) -> s
             (_open["workspace"], goal_id, name),
         )
         if rows:
-            if len(rows) != 1 or rows[0][1] != text or rows[0][2] != attribution:
+            if len(rows) != 1 or rows[0][1] != text or rows[0][2] != actor[1]:
                 raise ValueError("goal.duplicate_identifier")
             return str(rows[0][0])
         hypothesis_id = str(uuid7())
@@ -1599,7 +1599,7 @@ def record_hypothesis(goal_id: str, name: str, text: str, attribution: str) -> s
             ("hypothesis", hypothesis_id),
             {"goal_id": goal_id, "statement_id": name},
             text=text,
-            actor=("agent", attribution),
+            actor=actor,
         )
         log.flush()
         return hypothesis_id

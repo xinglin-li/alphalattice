@@ -275,8 +275,9 @@ const LiveRecord = (() => {
     const took = durationText(Date.parse(x.finished_at) - Date.parse(x.opened_at) - 1000 * paused);
     return paused ? unpaused(took, paused) : took;
   };
-  /* What stands beside its name: how it ended, how long it took, when, and the end of its id, which tells it from any other. */
-  const headed = (x) => html`${ended(x, reported(x) ? Researches.days([x.update]).value?.days[x.update] : undefined)}${tookOf(x) ? html`<span class="thing-fact num">${icon('clock')}${tookOf(x)}</span>` : ''}<span class="thing-fact">${aged(x.finished_at || x.moved_at)}</span><span class="thing-fact run-ref"><span class="mono thing-id" data-tip="${x.id}">${idOf(x)}</span>${btnAttrs(icon('copy'), 'copy-text', x.id, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
+  /* What stands beside its name: how it ended, how long it took, when, and the end of its id, which tells it from any other; and the
+   * person's word on it, which leads to where it was given. */
+  const headed = (x) => html`${ended(x, reported(x) ? Researches.days([x.update]).value?.days[x.update] : undefined)}${tookOf(x) ? html`<span class="thing-fact num">${icon('clock')}${tookOf(x)}</span>` : ''}<span class="thing-fact">${aged(x.finished_at || x.moved_at)}</span><span class="thing-fact run-ref"><span class="mono thing-id" data-tip="${x.id}">${idOf(x)}</span>${btnAttrs(icon('copy'), 'copy-text', x.id, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>${x.judged ? link(html`${icon('gavel')}${t('workbench.page.evaluation_is_' + x.judged.word)}`, 'evaluation', 'text-btn compact', {card: x.id}) : ''}`;
   /* What it is, at the right of its report: when it was begun, how long it took, who did it, how much was tried and how much of it
    * passed, and its id, whole and with the way to copy it; and what it was measured on. */
   function about(x) {
@@ -285,6 +286,12 @@ const LiveRecord = (() => {
     const data = [[say('list'), x.lists?.length && Window.listsNow().name], [Researches.say('span'), x.span && html`${Researches.months(x.span.from, x.span.to)}${Researches.biased({todays_members: today}).map((one) => html`<small>${one}</small>`)}`]];
     return [[say('about'), facts], [t(dockWord('data')), data]].map(([title, rows]) => ({title, rows: rows.filter(([, value]) => value)}));
   }
+  /* The same work where the person says what becomes of it: what it came to, its conclusion and its figures, and the facts that weigh. */
+  const brief = (x) => Panel.own(() => {
+    const told = answer(x), {body = ''} = shown(x), walked = Researches.walked([x])[x.id];
+    const rows = [[say('finished'), exactly(x.finished_at)], [say('took'), tookOf(x)], [steps('label'), walked && count(walked.steps)], [steps('lost'), walked && count(walked.lost)], [say('list'), x.lists?.length && Window.listsNow().name]];
+    return {main: html`${told ? html`<div class="is-answer">${Board.led(told)}</div>` : ''}${Panel.section(word('conclusion'), text(x.conclusion))}${body}`, facts: [{title: say('about'), rows: rows.filter(([, value]) => value)}]};
+  });
   /* The name stands at once where the list has it, and the rest once it is read: until then its page has the same two columns. */
   const coming = () => Panel.beside(html`<div class="is-answer">${Board.led(Board.bar())}</div>${Board.held()}`, [{title: say('about'), rows: ['opened', 'took', 'tried', 'id'].map((name) => [say(name), Board.bar()])}]);
   function work(id) {
@@ -330,5 +337,5 @@ const LiveRecord = (() => {
   const observe = () => { if (shows()) page(); };
   /* The work an update was made for, where the list has it. */
   const ofUpdate = (update) => [...Researches.record().value?.entries || [], ...S.held?.rows || []].find((x) => x.update === update);
-  return {shows, page, under, drawn, ended, unpaused, observe, titleOf, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
+  return {shows, page, under, drawn, ended, unpaused, observe, titleOf, nameOf, brief, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
 })();
