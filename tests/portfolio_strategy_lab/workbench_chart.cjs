@@ -93,8 +93,14 @@ run('workbench_chart',async()=>{
   });
   await check('the falls stand in a lower field under the same days, and the sheet says the day\'s in both',async()=>{
     const markup=Chart.lines('falls',{label:'Trend',names:['Trend','S&P 500'],under:'fall',line:[['2026-01-02',0,0],['2026-01-05',0.1,0.05],['2026-01-06',-0.01,0.04]].map(([date,ours,index])=>({date,ours,index}))});
-    assert.deepEqual(scale(markup).map(marks=>marks.at(-1)),['+10.0%','0%']);assert.equal(marked(markup,'plot-area').length,1);assert.deepEqual(marked(markup,'plot-line').map(line=>hasClass(line,'is-edge')),[false,false,true],'our fall alone, and the area is what is seen of it');assert.deepEqual(ended(markup).map(([name])=>name),['S&P 500 +4.0%','Trend \u22121.0%','Drawdown \u221210.0%']);
+    assert.deepEqual(scale(markup).map(marks=>marks.at(-1)),['+10.0%','0%']);assert.equal(marked(markup,'plot-area').length,1);assert.deepEqual(marked(markup,'plot-line').map(line=>hasClass(line,'is-edge')),[false,false,true],'our fall alone, and the area is what is seen of it');assert.deepEqual(ended(markup).map(([name])=>name),['S&P 500 +4.0%','Trend \u22121.0%','\u221210.0%']);assert.deepEqual(marked(markup,'plot-name').length,1);assert.ok(words(String(markup).split('class="plot-part"')[2].replace(/^[^>]*>/,'')).startsWith('Drawdown '),'the lower field has its own name over its own scale');
     assert.equal(sheet('falls')('ArrowRight'),'2026-01-06 Trend \u22121.0% S&P 500 +4.0% Excess \u22125.0% Drawdown \u221210.0%');
+  });
+  await check('a lower field may hold falls counted elsewhere, with their own line of the deepest and the name over their scale, and what they came to stands at their end though the line over them says nothing there',async()=>{
+    const markup=Chart.lines('since',{label:'Since',days:['12-15','12-16','12-17'],lines:[{kind:'ours',name:'Excess',values:[0,0.01,0.02]}],draws:'level',ended:false,under:{name:'Drawdown',unit:'Drawdown from its peak',values:[0,-0.02,-0.01],mark:{value:-0.25,name:'Deepest -25%'}}}),lower=String(markup).split('class="plot-part"')[2];
+    assert.ok(words(lower.replace(/^[^>]*>/,'')).startsWith('Drawdown from its peak'));assert.deepEqual(ended(markup).map(([name])=>name),['\u22121.0%']);
+    assert.ok(lower.includes('\u221230%')&&lower.includes('Deepest -25%'),'its scale reaches the deepest: '+words(lower));
+    assert.equal(sheet('since')('ArrowRight'),'12-17 Excess +2.0% Drawdown \u22121.0%');
   });
   await check('a try stands where it was made and is joined straight to the one it came from; one without a value has no dot, the way to the one chosen is drawn last, and the last try and the mark are named at the end',async()=>{
     const row=(key,value,kind)=>({key,name:'Try '+key,told:key.toUpperCase(),foot:key,value,kind,said:[['t',String(value)]]});

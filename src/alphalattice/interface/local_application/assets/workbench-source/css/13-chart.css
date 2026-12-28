@@ -13,7 +13,7 @@
 .is-still > .page-plot { cursor: auto; }
 .plot-part { position: relative; height: var(--plot-high); padding: 0 var(--plot-ends) 0 var(--plot-tick); }
 .is-named .plot-part { height: calc(var(--plot-high) - var(--plot-word)); }
-.plot-part + .plot-part { height: var(--plot-under); }
+.plot-part + .plot-part { height: var(--plot-under); margin-top: var(--plot-word); } /* apart as another chart is, its own name between the two */
 .plot-field { position: relative; height: 100%; }
 .plot-field > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .plot-field path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }

@@ -25,7 +25,6 @@ html body[data-page] #main .reader-title > h2 { min-width: 0; margin: 0; font-si
 .reader-body > * { max-width: var(--reading-text); }
 .reader-body > .reader-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: calc(var(--reading-text) + var(--panel-about)); }
 .reader-body .panel-facts { top: 0; }
-.reader-body .panel-facts .facts-properties { grid-template-columns: fit-content(var(--panel-key)) minmax(0, 1fr); }
 /* A state's word stands out from what is said beside it. */
 .reader-word, .reader-state > .state-mark { color: var(--text); }
 .reader-parts .panel-main:has(> .panel-section) { gap: var(--space-4); }

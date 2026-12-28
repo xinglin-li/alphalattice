@@ -74,7 +74,6 @@ const PRODUCT_ACTIONS = {
     'step-timed':()=>LiveSteps.timeline(),
     'record-day':value=>LiveRecord.day(value),
     'reader-open':key=>Reader.open(key),
-    'panel-fold':key=>Panel.fold(key,app.pressed),
     'company-span':key=>LiveCompany.span(key),
     'company-every':()=>LiveCompany.every(),
     'quote-unfold':()=>Board.unfold(app.pressed),

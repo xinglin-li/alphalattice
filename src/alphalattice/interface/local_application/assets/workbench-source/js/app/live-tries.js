@@ -77,7 +77,7 @@ const LiveTries = (() => {
   /* The same among the parts of its work's page, where a road needs two of them. */
   function roads(one) {
     const own = placedOf(one).length > 1 ? drawn(one, {away: 'work'}) : '', {value, note} = own ? stood(one, endOf(one)) : {};
-    return own && Panel.section(say('picture'), html`${Board.led(value, note)}${own}`, {tools: roadSaid(one)});
+    return own && Panel.section(say('picture'), html`${Board.led(value, note)}${own}`, {ic: 'bars', tools: roadSaid(one)});
   }
 
   /* ---- the table ---- */
@@ -126,10 +126,10 @@ const LiveTries = (() => {
     const x = one.tries.find((y) => y.trial === key);
     if (!x || waits(x)) return null;
     const short = kindOf(x) === 'short' ? note(say('too_short')) : UNTOLD.has(kindOf(x)) ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${returns(x, v)}${byYear(v)}`;
-    return {kind: stateOf(x), name: nameOf(x), measures: judged(x) || ranks(x) ? measures(x, v, toned) : [], body: html`${body}${toUse(x, v)}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})))}${others(one)}` : ''}`, aside: about(one, x, v || (ranks(x) ? Researches.tried(x.trial).value : null))};
+    return {kind: stateOf(x), name: nameOf(x), measures: judged(x) || ranks(x) ? measures(x, v, toned) : [], body: html`${body}${toUse(x, v)}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})), {ic: 'play'})}${others(one)}` : ''}`, aside: about(one, x, v || (ranks(x) ? Researches.tried(x.trial).value : null))};
   }
   /* One that passes today and does not run: what to say in the conversation to put it to work. What is copied has its whole id. */
-  const toUse = (x, v) => v && !v.at_work && Researches.kindOf(x) === 'passed' ? Panel.section(say('use'), toAsk(...[x.trial.slice(-8), x.trial].map((id) => say('use_ask', {name: nameOf(x), id})))) : '';
+  const toUse = (x, v) => v && !v.at_work && Researches.kindOf(x) === 'passed' ? Panel.section(say('use'), toAsk(...[x.trial.slice(-8), x.trial].map((id) => say('use_ask', {name: nameOf(x), id}))), {ic: 'play'}) : '';
   /* What the page of its work says of its tries: the best of them by its name, with its measures over its course beside its list. Of an
    * only try it is all that one opens to, with what it is. `leading` holds the same places while they are read. */
   const LED = 4, strip = (all) => Board.strip(all.map(([name, value, tone, note]) => ({name, value, tone, note})), say('best')), leading = () => ({body: Panel.section(say('best'), html`${strip(['excess', 't', 'sharpe', 'fall'].map((name) => [say(name)]))}${Board.held()}`)});
@@ -146,12 +146,12 @@ const LiveTries = (() => {
   function others(one) {
     const rows = placedOf(one).sort((a, b) => scoreOf(b).score - scoreOf(a).score).slice(0, THREE);
     return rows.length ? Panel.section(say('others'), DataTable.render('try-others', {label: say('others'), rows, key: (x) => x.trial, open: true, plain: true, columns: [{key: 'name', word: say('name'), say: nameOf}, {key: 'state', word: say('ended'), width: 'state', say: stateOf},
-      {key: 'excess', word: say('excess'), width: 'figures', say: Researches.excess}, {key: 't', word: say('t'), width: 'number', say: (x) => fmt(scoreOf(x).score, 2)}, {key: 'fall', word: say('fall'), width: 'number', least: 1, say: (x) => share(x.deepest_fall)}]})) : '';
+      {key: 'excess', word: say('excess'), width: 'figures', say: Researches.excess}, {key: 't', word: say('t'), width: 'number', say: (x) => fmt(scoreOf(x).score, 2)}, {key: 'fall', word: say('fall'), width: 'number', least: 1, say: (x) => share(x.deepest_fall)}]}), {ic: 'lab'}) : '';
   }
   const note = (words) => html`<p class="try-note">${icon('warning')}<span>${words}</span></p>`;
   /* Why one did not run, in a sentence by what stopped it; the line its file stopped at is the agent's to read. */
   const STOPS = {strategy_failed: 'failed_line', strategy_answer_invalid: 'failed_answer', strategy_memory: 'failed_room', strategy_no_room: 'failed_room', strategy_too_slow: 'failed_time'};
-  const whyNot = ({failed}) => failed ? say(STOPS[failed.code.split('.').at(-1)] || 'failed_reach') : '', broken = (x) => x.failed ? Panel.section(say('why_not'), html`<p>${whyNot(x)}</p>`) : '';
+  const whyNot = ({failed}) => failed ? say(STOPS[failed.code.split('.').at(-1)] || 'failed_reach') : '', broken = (x) => x.failed ? Panel.section(say('why_not'), html`<p>${whyNot(x)}</p>`, {ic: 'info'}) : '';
 
   /* A book's figures, each with how it is said. */
   const times = (value) => say('times', {n: fmt(value, 1)}), two = (value) => fmt(value, 2);
@@ -168,9 +168,9 @@ const LiveTries = (() => {
   /* Its course and its list's over the days it was judged on, with how far each stood below its own peak under them. */
   function returns(x, v) {
     const name = t('workbench.page.strategies_returns');
-    if (!v) return Panel.section(name, Board.held());
+    if (!v) return Panel.section(name, Board.held(), {ic: 'rise'});
     const draws = Board.choose(say('picture_of'), 'tries-draws', S.draws, ['net', 'excess'].map((one) => [one, t('workbench.page.strategies_' + one)]));
-    return Panel.section(name, html`${aheadBy(v)}${lined(x, v, S.draws, 'fall')}`, {tools: draws});
+    return Panel.section(name, html`${aheadBy(v)}${lined(x, v, S.draws, 'fall')}`, {ic: 'rise', tools: draws});
   }
   /* How far ahead of its list it was in each of `rows`: in how many, and the farthest either way. */
   const aheadOf = (rows, nameOf) => rows.map((row) => ({...row, name: nameOf(row), ahead: Chart.ahead(row.strategy, row.list)}));
@@ -180,11 +180,11 @@ const LiveTries = (() => {
     return Board.led(say(key, {n: count(rows.filter((row) => row.ahead > 0).length), all: count(rows.length)}), rows.length > 1 ? say('most_least', {most: share(most.ahead), best: most.name, least: share(least.ahead), worst: least.name}) : '');
   }
   function byYear(v) {
-    if (!v) return Panel.section(say('by_year'), Board.held());
+    if (!v) return Panel.section(say('by_year'), Board.held(), {ic: 'calendar'});
     const rows = aheadOf(v.years, (row) => String(row.year)), bar = Chart.cells(rows.map((row) => row.ahead)), most = rows.filter((row) => 2 * row.sessions >= Researches.WHOLE_YEAR);
     const book = (key, word, width = 'number') => ({key, word, width, say: (row) => share(row[key])});
     return Panel.section(say('by_year'), html`${ledBy(most, 'years_ahead')}${DataTable.render('try-years', {label: say('by_year'), rows, key: (row) => row.name, plain: true,
-      columns: [{key: 'name', word: say('year'), width: 'date', say: Researches.yearOf}, {key: 'ahead', word: say('ahead'), width: 'bar', say: (row) => bar(row.ahead, html`<span class="${Board.toneOf(share(row.ahead))}">${share(row.ahead)}</span>`, row.ahead < 0 ? 'loss' : 'gain')}, book('strategy', say('it')), book('list', say('its_list'), 'figures')]})}`, {n: rows.length});
+      columns: [{key: 'name', word: say('year'), width: 'date', say: Researches.yearOf}, {key: 'ahead', word: say('ahead'), width: 'bar', say: (row) => bar(row.ahead, html`<span class="${Board.toneOf(share(row.ahead))}">${share(row.ahead)}</span>`, row.ahead < 0 ? 'loss' : 'gain')}, book('strategy', say('it')), book('list', say('its_list'), 'figures')]})}`, {ic: 'calendar', n: rows.length});
   }
   /* The idea in its own words and the try it was changed from, then every figure before the change and after it, with the list's. */
   function changed(one, x, v) {
@@ -194,13 +194,13 @@ const LiveTries = (() => {
     const rows = [...own2, ...Object.keys(FIGURES).filter((name) => name !== 'cash' || showsCash(v)).map((name) => ({name: say(name), was: figure(old?.strategy, name), now: figure(v?.strategy, name), list: figure(v?.list, name)}))].filter((row) => !isBlank(row.was) || !isBlank(row.now));
     const column = (key, word, sum = '') => ({key, word, sum, width: 'figures', say: (row) => row[key]});
     return Panel.section(say(from ? 'what_changed' : 'idea'), html`${x.idea ? html`<p>${x.idea}</p>` : ''}${from ? html`<p class="page-note">${say('changed')} ${waits(from) ? nameOf(from) : btnAttrs(nameOf(from), 'card', from.trial, 'text-btn')}</p>` : ''}
-      ${rows.length ? DataTable.render('try-changed', {label: say('what_changed'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: say('measure'), say: (row) => row.name}, from && column('was', say('before')), (judged(x) || ranks(x)) && column('now', say('it')), column('list', say('its_list'))].filter(Boolean)}) : ''}`);
+      ${rows.length ? DataTable.render('try-changed', {label: say('what_changed'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: say('measure'), say: (row) => row.name}, from && column('was', say('before')), (judged(x) || ranks(x)) && column('now', say('it')), column('list', say('its_list'))].filter(Boolean)}) : ''}`, {ic: 'branch'});
   }
   /* How its months fall by how far ahead of its list each was; a few months say nothing of it. */
   const MONTHS = 12;
   function byMonth(x, v) {
     const rows = aheadOf(v.months, (row) => row.month);
-    return rows.length < MONTHS ? '' : Panel.section(say('by_month'), html`${ledBy(rows, 'months_ahead')}${Chart.falls('try-months:' + x.trial, {values: rows.map((row) => row.ahead), label: say('by_month'), counted: say('months')})}`);
+    return rows.length < MONTHS ? '' : Panel.section(say('by_month'), html`${ledBy(rows, 'months_ahead')}${Chart.falls('try-months:' + x.trial, {values: rows.map((row) => row.ahead), label: say('by_month'), counted: say('months')})}`, {ic: 'bars'});
   }
   /* What it held once its last day was filled, the largest first: ten, and every one of them on request. */
   const TEN = 10;
@@ -209,7 +209,7 @@ const LiveTries = (() => {
     const whole = S.whole === x.trial, bar = Chart.cells(names.map((row) => row.weight)), ten = names.slice(0, TEN).reduce((all, row) => all + row.weight, 0);
     return Panel.section(say('last_book'), html`${Board.led(say('ten_hold', {n: count(Math.min(TEN, names.length)), part: plain(ten)}), [dayOf(session), say('in_cash', {part: plain(cash)})].join(' \u00b7 '))}${DataTable.render('try-held', {label: say('last_book'), rows: whole ? names : names.slice(0, TEN), key: (row) => row.listing_id, plain: true,
       columns: [{key: 'name', word: LiveToday.say('company'), say: LiveToday.company}, {key: 'sector', word: LiveToday.say('sector'), say: (row) => LiveToday.sectorWord(row.sector)}, {key: 'weight', word: LiveToday.say('weight'), width: 'bar', say: (row) => bar(row.weight, plain(row.weight))}]})}`,
-      {n: names.length, tools: names.length > TEN ? btn(say(whole ? 'the_largest' : 'every_one', {n: count(whole ? TEN : names.length)}), 'try-whole', whole ? '' : x.trial, 'text-btn') : ''});
+      {ic: 'pie', n: names.length, tools: names.length > TEN ? btn(say(whole ? 'the_largest' : 'every_one', {n: count(whole ? TEN : names.length)}), 'try-whole', whole ? '' : x.trial, 'text-btn') : ''});
   }
   /* What it adds to the files tested before it, and the ones that had shown most of its excess: a try of this research opens. */
   function beside(one, v) {

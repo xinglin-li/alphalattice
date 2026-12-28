@@ -34,15 +34,15 @@ const LiveRanking = (() => {
     'prior_slope_3', 'fast_slope_2', 'dmi_3', 'rca_5', 'tcd_vol', 'clv', 'price_efficiency_3', 'relative_volume_5', 'iie_3']);
   const factorOf = (factor) => OWN.has(factor) ? say('feature_' + factor) : LiveFactors.nameOf({factor});
 
-  /* ---- what stands behind its figures, each part under its answer, which its head says while it is folded ---- */
-  const part = (title, {n = null, value = '', note = '', shut = false}, body) => Panel.section(title, html`${value ? Board.led(value, note) : ''}${body}`, {n, shut, said: value ? html`<b class="num">${value}</b> ${note}` : ''});
+  /* ---- what stands behind its figures, each part under its answer ---- */
+  const part = (title, ic, {n = null, value = '', note = ''}, body) => Panel.section(title, html`${value ? Board.led(value, note) : ''}${body}`, {ic, n});
   const pictured = (m, name) => `model:${keyOf(m)}:${name}`, marked = (value) => ({value, name: say('mean')});
   /* How many went the right way, and how many the wrong one. */
   const split = (rows, of, word) => { const right = rows.filter((x) => of(x) > 0).length; return {value: count(right), note: say(word, {n: count(rows.length - right)})}; };
   /* Whether its ranking still holds: how each month came out, and over them the mean of the six up to it. */
   function byMonth(m) {
     const {months} = m.record, trend = {name: say('trend'), kind: 'ours', tell: ic, values: months.map((x) => x.trend)}, over = trend.values.filter(Number.isFinite).length > 1 ? [trend] : [];
-    return part(say('by_month'), split(months, (x) => x.ic, 'months_right'),
+    return part(say('by_month'), 'bars', split(months, (x) => x.ic, 'months_right'),
       Chart.bars(pictured(m, 'ic'), {label: say('by_month'), over, rows: months.map((x) => ({name: x.month, value: x.ic, said: [[say('ic'), ic(x.ic)], [say('days'), count(x.days)]]}))}));
   }
   /* What each tenth of its ranking earned above all it ranks: ten bars, since they are no sequence, and the one its first line tells of
@@ -50,7 +50,7 @@ const LiveRanking = (() => {
   function tenths(m) {
     const values = m.record.tenths.map((x) => x.excess), last = values.length - 1, rises = values.every((value, i) => !i || value > values[i - 1]), ends = {0: 'tenth_low', [last]: 'tenth_high'};
     if (!values.length || values.includes(null)) return '';
-    return part(say('tenths'), {value: earned(values[last]), note: `${say('tenth_said', {every: every(m.record.horizon)})}${say(rises ? 'tenth_rises' : 'tenth_mixed')}`},
+    return part(say('tenths'), 'bars', {value: earned(values[last]), note: `${say('tenth_said', {every: every(m.record.horizon)})}${say(rises ? 'tenth_rises' : 'tenth_mixed')}`},
       Chart.bars(pictured(m, 'tenths'), {label: say('tenths'), parts: true, unit: say('tenth_unit'), rows: values.map((value, i) => ({name: say('tenth', {n: count(i + 1)}), foot: ends[i] ? say(ends[i], {n: count(i + 1)}) : '', value, kind: i === last ? '' : 'rest', said: [[say('tenth_excess'), earned(value)], ['t', fmt(m.record.tenths[i].t, 2)]]}))}));
   }
   /* A long part shows its first few until all are asked for. */
@@ -62,7 +62,7 @@ const LiveRanking = (() => {
   function leans(m) {
     if (!m.leans.length) return '';
     const tested = new Set((Researches.factors().value?.test?.factors || []).map((x) => x.factor)), share = (value) => Researches.plain(value), {rows, more} = few(m, 'leans', m.leans, 10, 'every_factor');
-    return part(say('leans'), {n: m.leans.length, value: share(m.leans[0].share), note: say('lean_said', {factor: factorOf(m.leans[0].factor)})},
+    return part(say('leans'), 'sliders', {n: m.leans.length, value: share(m.leans[0].share), note: say('lean_said', {factor: factorOf(m.leans[0].factor)})},
       html`${Chart.pairs({label: say('leans'), whole: true, rows: rows.map((x) => ({name: factorOf(x.factor), now: 100 * x.share, said: share(x.share), go: tested.has(x.factor) ? {page: 'factor', extra: {card: x.factor, part: ''}} : null}))})}${more}`);
   }
   /* The companies it rates highest on its newest day, the first of them first, and where each stood the day before. Each opens over
@@ -74,7 +74,7 @@ const LiveRanking = (() => {
       {key: 'name', word: say('company'), say: (x) => html`<span class="model-rank num">${count(x.rank)}</span>${LiveToday.company(x)}`},
       {key: 'before', word: say('rank_before'), width: 'number', say: (x) => x.before === null ? html`<small>${say('unranked')}</small>` : count(x.before)},
       ...(book ? [{key: 'held', word: say('held'), width: 'count', say: (x) => held.has(x.ticker) ? html`<span class="state-mark is-passed" role="img" aria-label="${say('held')}">${icon('checkcircle')}</span>` : ''}] : [])];
-    return part(say('first'), {n: m.first.rows.length, ...(book ? {value: count(own), note: say('first_held', day)} : {value: m.first.day, note: say('first_said')})},
+    return part(say('first'), 'list', {n: m.first.rows.length, ...(book ? {value: count(own), note: say('first_held', day)} : {value: m.first.day, note: say('first_said')})},
       DataTable.render('model-first', {label: say('first'), rows: m.first.rows, key: (x) => x.ticker, plain: true, columns, open: book ? () => ({act: 'panel-part'}) : null}));
   }
   function company(v, ticker) {
@@ -90,13 +90,13 @@ const LiveRanking = (() => {
       {key: 'rows', word: say('rows'), width: 'number', least: 1, say: (x) => count(x.rows)},
       {key: 'state', word: say('came'), width: 'state', say: (x) => x.ic === null ? '' : x.ic > 0 ? Board.state('passed', say('right')) : Board.state('failed', say('wrong'))},
       {key: 'ic', word: say('after'), sum: say('until_next'), width: 'figures', say: (x) => x.ic === null ? '' : ic(x.ic)}];
-    return part(say('trainings'), {n: m.trainings.length, ...(told.length ? split(told, (x) => x.ic, 'trainings_right') : {})},
+    return part(say('trainings'), 'history', {n: m.trainings.length, ...(told.length ? split(told, (x) => x.ic, 'trainings_right') : {})},
       html`${DataTable.render('model-trainings', {label: say('trainings'), rows, key: (x) => x.month, plain: true, columns, under: (x) => html`<span class="num">${Researches.months(x.start, x.end)}</span>`})}${more}`);
   }
   function excess(v, m) {
     if (m.record.excess === null) return '';
     const {months} = m.record, word = say('excess', {n: count(v.names)});
-    return part(say('excess_months', {n: count(v.names)}), {shut: true, ...split(months, (x) => x.excess, 'months_ahead')},
+    return part(say('excess_months', {n: count(v.names)}), 'bars', split(months, (x) => x.excess, 'months_ahead'),
       Chart.bars(pictured(m, 'excess'), {label: word, parts: true, mark: marked(m.record.excess), rows: months.map((x) => ({name: x.month, value: x.excess, kind: x.excess < 0 ? 'loss' : 'gain', said: [[word, earned(x.excess)]]}))}));
   }
 
@@ -140,9 +140,9 @@ const LiveRanking = (() => {
     const refused = LiveModels.told();
     const rows = (id, word, all, columns, none) => DataTable.render(id, {label: word, rows: all, key: (x) => x.key, plain: true, short: all ? 0 : 2, empty: html`<p class="page-none">${none}</p>`, columns});
     return {name: say('kinds'), body: html`${refused}${Panel.section(say('kinds_methods'), rows('model-kinds', say('kinds_methods'), methods && methods.map((m) => ({...m, key: m.model_id})), [
-      {key: 'name', word: say('kind'), say: (m) => methodWords(m.model_id) === m.model_id ? plain(m.model_id) : methodWords(m.model_id)}, {key: 'state', word: say('stands'), width: 'state', say: stand}, ...(methods?.some((m) => m.state !== 'INSTALLED') ? [{key: 'act', word: '', say: (m) => LiveModels.act(m, 'text-btn compact')}] : [])], ''))}
+      {key: 'name', word: say('kind'), say: (m) => methodWords(m.model_id) === m.model_id ? plain(m.model_id) : methodWords(m.model_id)}, {key: 'state', word: say('stands'), width: 'state', say: stand}, ...(methods?.some((m) => m.state !== 'INSTALLED') ? [{key: 'act', word: '', say: (m) => LiveModels.act(m, 'text-btn compact')}] : [])], ''), {ic: 'nodes'})}
       ${Panel.section(say('kinds_plugins'), rows('model-plugins', say('kinds_plugins'), plugins && plugins.map((p) => ({...p, key: p.capability})), [
-        {key: 'name', word: say('plugin'), say: (p) => plain(p.capability)}, {key: 'state', word: say('stands'), width: 'state', say: (p) => Board.state(p.state === 'ACTIVE' ? 'passed' : 'none', say(p.state === 'ACTIVE' ? 'on' : p.workspace ? 'off' : 'installed'))}], say('no_plugin')))}`};
+        {key: 'name', word: say('plugin'), say: (p) => plain(p.capability)}, {key: 'state', word: say('stands'), width: 'state', say: (p) => Board.state(p.state === 'ACTIVE' ? 'passed' : 'none', say(p.state === 'ACTIVE' ? 'on' : p.workspace ? 'off' : 'installed'))}], say('no_plugin')), {ic: 'blocks'})}`};
   }
 
   /* ---- the page ---- */

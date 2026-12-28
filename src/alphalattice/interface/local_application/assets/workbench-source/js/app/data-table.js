@@ -156,16 +156,20 @@ const DataTable = (() => {
     if (spec.rows) { const held = new Set(spec.rows.map(spec.key)); for (const set of [s.ticked, s.hidden]) for (const key of [...set]) if (!held.has(key)) set.delete(key); }
     return html`<section class="table" data-table="${id}" aria-label="${spec.label}">${controls(id, s)}<div class="table-body">${body(id, s)}</div></section>`;
   }
-  /* A figure is never cut: a column whose figures its width does not hold takes the widest one's, and the name beside it gives that room. */
+  /* A figure is never cut, and neither is the word over it: a column that is too narrow for either takes the widest one's width. The
+   * others are measured again then, since the room between the columns has changed, and where all of them are more than the table has, the
+   * name gives it. */
   function fit() {
     for (const table of $$('.is-sheet')) {
-      const cols = [...table.querySelectorAll('col')], held = new Map();
-      for (const cell of table.querySelectorAll('td:is(.is-number, .is-count, .is-figures) > .table-cell')) {
-        const td = cell.parentElement, wide = cell.scrollWidth + td.offsetWidth - cell.clientWidth;
-        if (cell.scrollWidth > cell.clientWidth + 1) held.set(td.cellIndex, Math.max(held.get(td.cellIndex) || 0, wide));
+      const cols = [...table.querySelectorAll('col')], figures = [...table.querySelectorAll('td:is(.is-number, .is-count, .is-figures) > .table-cell')], words = [...table.querySelectorAll('th:is(.is-number, .is-count, .is-figures) > .table-order > span')];
+      for (let turn = 0; turn < cols.length; turn++) {
+        const held = new Map(), needs = (cell, more) => { if (more > 0) held.set(cell.cellIndex, Math.max(held.get(cell.cellIndex) || 0, cell.offsetWidth + more + 1)); };
+        for (const cell of figures) needs(cell.parentElement, cell.scrollWidth - cell.clientWidth - 1);
+        for (const word of words) needs(word.closest('th'), word.offsetWidth - word.parentElement.clientWidth);
+        if (!held.size) break;
+        for (const [i, wide] of held) cols[i].style.width = `${wide}px`;
+        if (table.offsetWidth > table.parentElement.clientWidth) cols[0].style.width = 'auto';
       }
-      for (const [i, wide] of held) cols[i].style.width = `${wide}px`;
-      if (held.size) cols[0].style.width = 'auto';
     }
     hold();
   }

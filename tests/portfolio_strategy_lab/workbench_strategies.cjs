@@ -1,4 +1,4 @@
-// Strategies: those at work in one table, each beside its own history, and then the one that runs with its figures, its picture and what each year, month and day of it came to, and every other
+// Strategies: the one that runs with its figures, how it has gone beside its history, those at work in one table once there are two, its picture and what each year, month and day of it came to, and every other
 // in one table. Beside any return stand how it was judged and the days it is of. The page's own scripts run over three
 // small strategies; layout, motion and touch are the browser walk's.
 const {run,assert,vm,makeContext,check,q,settle,markupNodes,hasClass} = require('./workbench_route_context.cjs');
@@ -79,9 +79,10 @@ run('workbench_strategies',async()=>{
     assert.deepEqual(pressed(markup,'strategy-span'),[['1Y','false'],['All','true'],['ran','false']]);
     assert.equal(markupNodes(partOf(markup,'line')).filter(n=>hasClass(n,'plot-part')).length,2,'how far each stood below its own peak stands under the lines');
     const said=markup=>{const part=markup.split('data-part="line"')[1].split('</section>')[0];return [words(part.split('class="card-led"')[1].split('</p>')[0].replace(/^[^>]*>/,'')),...[...part.matchAll(/<small class="plot-ended[^>]*>([^<]*)</g)].map(([,name])=>words(name)),words(part.split('<figcaption>')[1]?.split('</figcaption>')[0]||'')];};
-    assert.deepEqual(said(markup),['+30.0% '+r.word('strategies_ahead'),'Trend Rebound +70.0%','S&P 500 +40.0%','Drawdown 0.0%',''],'over it how far it is ahead, at each line\'s end its name and what its days came to; how it was judged over them stands beside its name');
-    assert.deepEqual(said(await r.press('strategy-span','1Y')),['+14.4% '+r.word('strategies_ahead'),'Trend Rebound +41.7%','S&P 500 +27.3%','Drawdown 0.0%','Not assessed 2025-06-02 to 2026-12-22 Backtest \u00b7 after costs'],'a shorter span is judged over its own days');
-    assert.deepEqual(said(await r.press('strategy-span','ran')),['+1.0% '+r.word('strategies_ahead'),'Trend Rebound +1.2%','S&P 500 +0.2%','Drawdown 0.0%','Not assessed 2026-12-20 to 2026-12-22'],'the days it ran are no backtest');
+    assert.deepEqual(said(markup),['+30.0% '+r.word('strategies_ahead'),'Trend Rebound +70.0%','S&P 500 +40.0%','0.0%',''],'over it how far it is ahead, at each line\'s end its name and what its days came to; how it was judged over them stands beside its name');
+    assert.deepEqual(markupNodes(partOf(markup,'line')).filter(n=>hasClass(n,'plot-name')).length,1);assert.ok(words(partOf(markup,'line').split('class="plot-part"')[2].replace(/^[^>]*>/,'')).startsWith('Drawdown 0%'),'the falls have their own name over their own scale');
+    assert.deepEqual(said(await r.press('strategy-span','1Y')),['+14.4% '+r.word('strategies_ahead'),'Trend Rebound +41.7%','S&P 500 +27.3%','0.0%','Not assessed 2025-06-02 to 2026-12-22 Backtest \u00b7 after costs'],'a shorter span is judged over its own days');
+    assert.deepEqual(said(await r.press('strategy-span','ran')),['+1.0% '+r.word('strategies_ahead'),'Trend Rebound +1.2%','S&P 500 +0.2%','0.0%','Not assessed 2026-12-20 to 2026-12-22'],'the days it ran are no backtest');
   });
   await check('a course is marked with its highest day and the month it went ahead of the index for good; one never behind, behind today or highest today has no such mark',async()=>{
     const marksOf=markup=>{const part=markup.split('data-part="line"')[1].split('</section>')[0];
@@ -103,7 +104,8 @@ run('workbench_strategies',async()=>{
     assert.ok(card('months').startsWith('Excess by month +0.3% a month on average \u00b7 worst \u22122% in 2026-11'),card('months'));assert.ok(card('months').endsWith('2026-10 2026-11 2026-12'),'the oldest first');
     assert.deepEqual(markupNodes(markup).filter(n=>hasClass(n,'plot-bar')).map(n=>/is-(gain|loss)/.exec(n.attrs.class)[1]),['gain','loss','gain']);
     assert.ok(card('rolling').startsWith('Rolling one-year excess 76% of days ahead \u00b7 worst \u22124.5%'),card('rolling'));
-    assert.deepEqual(markupNodes(markup).filter(n=>hasClass(n,'page-card')).map(n=>n.attrs['data-part']),['at_work','since','since_fall','line','holds','recent','months','rolling'],'those at work, how it has gone since, its course and what it holds, what it did last, and then how steadily it was ahead');
+    assert.deepEqual(markupNodes(markup).filter(n=>hasClass(n,'page-card')).map(n=>n.attrs['data-part']),['since','line','holds','recent','months','rolling','periods'],'how it has gone since, its course, what it holds beside what it did last, how steadily it was ahead, and what each year came to');
+    assert.deepEqual([...markup.matchAll(/<div class="page-cards is-(?:led|halves)">|data-part="(since|holds|recent|months|rolling|line)"|class="panel-about"/g)].map(([whole,part])=>part||(whole.includes('about')?'facts':'row')),['row','since','line','facts','row','holds','recent','row','months','rolling'],'what it is stands beside its course and how it has gone since, and what follows takes the whole width, two in a row');
     const young=await reader().open();for(const none of ['months','rolling'])assert.ok(!young.includes(`data-part="${none}"`),none);
   });
   await check('the day read on the picture says its date and where each line stands beside it; a span drawn over it says what its days came to, and lets go',async()=>{
@@ -161,48 +163,51 @@ run('workbench_strategies',async()=>{
   });
   await check('while they are read the page stands in its own form: its pictures named, and grey where a name or a figure will stand',()=>{
     const markup=reader().page(),nodes=markupNodes(markup),grey=nodes.filter(n=>hasClass(n,'ph')).length;
-    assert.deepEqual(nodes.filter(n=>n.attrs['data-part']).map(n=>n.attrs['data-part']),['line','holds','recent','months','rolling']);assert.equal(nodes.filter(n=>hasClass(n,'page-stat')).length,5);assert.equal(grey,2+5*3+5*5,'its name, its sentence, each figure\'s three lines and each picture\'s five');
+    assert.deepEqual(nodes.filter(n=>n.attrs['data-part']).map(n=>n.attrs['data-part']),['line','holds','recent','months','rolling']);assert.equal(nodes.filter(n=>hasClass(n,'page-stat')).length,5);assert.equal(grey,2+5*3+5*5+8*2,'its name, its sentence, each figure\'s three lines, each picture\'s five and each fact\'s two');
   });
   /* ---- those at work, each beside its own history ---- */
   const LOW=strategy('task-8','Low volatility 50',{state:'in_use',standing:'in use',forward:true,runs_as:'low'}),FILE_RUNS=strategy('try-9','Calm names',{state:'in_use',standing:'in use',forward:true,file:true,against:'Equal-weight benchmark',runs_as:'file.calm'});
   const as=(one,id)=>({...one,strategy_package_id:id}),cardOf=(markup,name)=>words(partOf(markup,name).replace(/^[^>]*>/,'').replace(/<figure[^]*?<\/figure>/g,' '));
+  const lineOf=markup=>words((markup.split('<div class="page-said" data-part="since">')[1]||'').split('</div>')[0]),cards=markup=>markupNodes(markup).filter(n=>hasClass(n,'page-card')).map(n=>n.attrs['data-part']);
   const zh=r=>{vm.runInContext("I18N.set('zh-CN');",r.c);return r;},amber=markup=>markupNodes(markup).filter(n=>hasClass(n,'state-mark')&&hasClass(n,'is-watch')).length;
-  await check('those at work stand first, the one below its history before the rest with the one amber mark, each with its days, its last month in its range, its fall and its state',async()=>{
+  await check('two or more at work stand in one list under the course of the one in view, the one below its history before the rest with the one amber mark, each with its days, its last month in its range, its fall and its state',async()=>{
     const four=[as(IN_LINE,'low'),BELOW,as(FEW,'file.calm'),as(UNREAD,'gone')],held={strategies:[RUNS,LOW,FILE_RUNS,PASSED],work:four},markup=await reader(held).open(),table=partOf(markup,'at_work');
-    assert.ok(markup.indexOf('data-part="at_work"')<markup.indexOf('class="page-title"'),'over the strategy in view');
+    assert.ok(markup.indexOf('data-part="line"')<markup.indexOf('data-part="at_work"')&&markup.indexOf('data-part="at_work"')<markup.indexOf('data-part="holds"'),'so that its course stands as high with five as with one');
     assert.deepEqual(rowsOf(markup,'at_work'),[['Trend Rebound','24','+1.3%','\u22123.0% to +5.0%','\u22121.8%','\u221225.2%','Below its history since 12-17'],['Low volatility 50','24','+1.3%','\u22123.0% to +5.0%','\u22121.8%','\u221225.2%','In line with its history'],['Calm names','4','+1.3%','\u2013','\u22121.8%','\u221225.2%','Under 20 days'],['gone','\u2013','\u2013','\u2013','\u2013','\u2013','The history this strategy was put to work on is no longer in the workspace.']]);
     assert.deepEqual([amber(table),/is-(?:loss|failed|bad)|class="loss"/.test(table)],[1,false],'one mark, and no red for a state');
     assert.deepEqual(ways(table).map(to=>to.get('strategy')),[RUNS.key,'task-8','try-9','gone'],'a press opens it, one without a backtest by the name it runs as');
     assert.deepEqual(rowsOf(await zh(reader(held)).open(),'at_work').map(cells=>cells.at(-1)),['\u81ea 12-17 \u8d77\u4f4e\u4e8e\u5386\u53f2\u8868\u73b0','\u4e0e\u5386\u53f2\u8868\u73b0\u4e00\u81f4','\u4e0d\u8db3 20 \u5929','\u5de5\u4f5c\u533a\u91cc\u5df2\u7ecf\u6ca1\u6709\u8fd9\u4e2a\u7b56\u7565\u4e0a\u7ebf\u524d\u7684\u5386\u53f2\u3002']);
     assert.equal(rowsOf(markup,'strategies').length,4,'the table of every strategy stays under it');
+    const young=await reader({strategies:[RUNS,LOW],work:[NO_DAY,as(NO_DAY,'low')]}).open();assert.deepEqual(rowsOf(young,'at_work'),[['Trend Rebound','0','\u221225.2%','Under 20 days'],['Low volatility 50','0','\u221225.2%','Under 20 days']],'and no column that none of them fills');
   });
   await check('opened, its excess runs in its usual range with the day it fell short marked, and its fall beside the deepest of its history, before the backtest',async()=>{
-    const r=reader({work:[BELOW]}),markup=await r.open(),since=partOf(markup,'since'),fall=partOf(markup,'since_fall');
+    const r=reader({work:[BELOW]}),markup=await r.open(),since=partOf(markup,'since');
     assert.deepEqual(r.reads.filter(url=>url.startsWith('/api/strategy/watch')),['/api/strategy/watch','/api/strategy/watch?strategy_package_id='+RUNS_AS],'one answer, with the days of the one opened');
     assert.ok(markup.indexOf('data-part="since"')<markup.indexOf('data-part="line"'));
     assert.equal(cardOf(markup,'since'),'Performance in use \u22123.1% Below its history since 12-17');
     const range=markupNodes(since).find(n=>hasClass(n,'plot-usual'));assert.equal(range.attrs.d.split('L').length,8,'the range of each day, there and back');assert.ok(range.attrs.d.match(/ -?[\d.]+/g).map(Number).every(y=>y>=0&&y<=300),'and none of it past the picture: '+range.attrs.d);
     assert.ok(words(since).includes('Since 12-17'));assert.match(since,/class="plot-since" style="left:33\.33%"/);
-    const key=markupNodes(since).find(n=>hasClass(n,'hint'));assert.ok(words(since).endsWith('Usual range vs. S&P 500 with dividends'),words(since));assert.equal(key.attrs['data-tip'],"Usual range: of the whole excess since it went into use, where eight in ten stand. Status: whether each day's excess has lately kept below the average of its history.",'the two are told apart where the ground is named');
-    assert.equal(cardOf(markup,'since_fall'),'Drawdown \u22121.8% From its highest day in use');assert.ok(words(fall).includes(r.word('watch_deepest_is',{value:'\u221225.2%'}))&&fall.includes('class="plot-mark"'));assert.ok(!fall.includes('plot-usual'));
+    const key=markupNodes(since).find(n=>hasClass(n,'hint'));assert.ok(words(since).endsWith('Usual range vs. S&P 500 with dividends'),words(since));
+    assert.ok(words(markup.split('class="panel-about"')[1].split('</aside>')[0]).includes([r.word('watch_since'),r.word('watch_days'),'24',r.word('watch_month'),'+1.3%',r.word('watch_range_word'),r.word('watch_range',{low:'\u22123.0%',high:'+5.0%'})].join(' ')),'what a list would say of it stands among its facts');assert.equal(key.attrs['data-tip'],"Usual range: of the whole excess since it went into use, where eight in ten stand. Status: whether each day's excess has lately kept below the average of its history.",'the two are told apart where the ground is named');
+    const fall=since.split('class="plot-part"')[2];assert.ok(words(fall.replace(/^[^>]*>/,'')).startsWith(r.word('watch_fall_since')+' \u00b7 '+r.word('watch_fall_note')),'its fall in a lower field: '+words(fall));assert.ok(words(fall).includes(r.word('watch_deepest_is',{value:'\u221225.2%'}))&&fall.includes('class="plot-mark"')&&/plot-ended[^>]*>\u22121\.8%</.test(fall));assert.ok(!fall.includes('plot-usual'));
     const tip={innerHTML:''},plot={dataset:{plot:markupNodes(since).find(n=>n.attrs['data-plot']).attrs['data-plot']},style:{setProperty(){}},querySelector:()=>tip,closest:()=>plot};r.p.Chart.keys({key:'ArrowLeft',target:plot});
-    assert.equal(words(tip.innerHTML),'2026-12-18 Excess \u22122.0% Usual range \u22121.7% to +2.0%');
+    assert.equal(words(tip.innerHTML),'2026-12-18 Excess \u22122.0% Usual range \u22121.7% to +2.0% Drawdown \u22122.0%');
     assert.match(partOf(await reader({work:[{...BELOW,below_since:'2026-12-16'}]}).open(),'since'),/class="plot-since" style="left:0\.00%"/,'one that fell short from its first day is marked there');
     const usual=await reader().open();assert.equal(cardOf(usual,'since'),'Performance in use \u22123.1% 24 days in use, in line with its history');assert.ok(usual.includes('plot-usual')&&!partOf(usual,'since').includes('plot-since'),'its line may stand under the range and its state be in line: no day is marked');
     assert.equal(cardOf(await zh(reader({work:[BELOW]})).open(),'since'),'\u4e0a\u7ebf\u540e\u8868\u73b0 \u22123.1% \u81ea 12-17 \u8d77\u4f4e\u4e8e\u5386\u53f2\u8868\u73b0');
   });
-  await check('under twenty days its course stands alone with one sentence; with none that counts the sentence, and why the others do not',async()=>{
-    const few=await reader({work:[FEW]}).open();assert.equal(cardOf(few,'since'),'Performance in use \u22123.1% 4 days in use; compared with its history from day 20');
-    assert.deepEqual([partOf(few,'since').includes('class="plot-line'),few.includes('plot-usual'),few.includes('data-part="since_fall"')],[true,false,false]);
-    const first=partOf(await reader({work:[FIRST]}).open(),'since');assert.ok(first.includes('style="left:50.00%;top:')&&words(first).endsWith('vs. S&P 500 with dividends 12-16')&&first.split('class="plot-mark"').length===2,'its first day is one point over its date, beside the line of the index: '+words(first));assert.ok(words(first).includes('1 day in use;'),words(first));
-    const none=await reader({work:[NO_DAY]}).open();assert.equal(cardOf(none,'since'),'Performance in use No day counted yet; compared with its history from day 20 Not counted: 2 filled in afterwards \u00b7 1 without a benchmark price \u00b7 3 without a review \u00b7 1 not settled');
-    assert.deepEqual([partOf(none,'since').includes('<figure'),none.includes('data-part="since_fall"')],[false,false],'no empty picture');
-    assert.ok(cardOf(await zh(reader({work:[FEW]})).open(),'since').endsWith('\u4e0a\u7ebf 4 \u5929\uff0c\u6ee1 20 \u5929\u540e\u4e0e\u5386\u53f2\u8868\u73b0\u5bf9\u7167'));
+  await check('under twenty days it has one line under its name and no card: what its days came to, against what, and from which day its history counts; with none that counts, why the others do not',async()=>{
+    const few=await reader({work:[FEW]}).open();assert.equal(lineOf(few),'Performance in use \u00b7 Excess \u22123.1% vs. S&P 500 with dividends \u00b7 Drawdown now \u22121.8% \u00b7 4 days in use; compared with its history from day 20 \u00b7 Deepest historical drawdown \u221225.2%');
+    assert.deepEqual([few.includes('data-part="at_work"'),cards(few)[0]],[false,'line'],'its course is the first card, and one alone has no list');
+    assert.ok(few.indexOf('class="page-said"')<few.indexOf('data-part="since"')&&few.indexOf('data-part="since"')<few.indexOf('class="page-strip'),'after what it does, and before its figures');
+    const r=reader({work:[FIRST]}),first=lineOf(await r.open()).split(' \u00b7 ');assert.deepEqual(first.slice(1),[r.word('watch_excess')+' +0.4% '+r.word('watch_against_sp500_with_dividends'),r.word('watch_fall')+' 0.0%',r.word('watch_few_days_one',{n:1,needed:20}),r.word('watch_deepest_fall',{value:'\u221225.2%'})]);
+    const none=await reader({work:[NO_DAY]}).open();assert.equal(lineOf(none),'Performance in use \u00b7 No day counted yet; compared with its history from day 20 \u00b7 Deepest historical drawdown \u221225.2% \u00b7 Not counted: 2 filled in afterwards \u00b7 1 without a benchmark price \u00b7 3 without a review \u00b7 1 not settled');
+    assert.ok(lineOf(await zh(reader({work:[FEW]})).open()).endsWith('\u4e0a\u7ebf 4 \u5929\uff0c\u6ee1 20 \u5929\u540e\u4e0e\u5386\u53f2\u8868\u73b0\u5bf9\u7167 \u00b7 \u5386\u53f2\u6700\u5927\u56de\u64a4 \u221225.2%'));
   });
   await check('one that cannot be read gives its reason in words, and a file stands against its own list',async()=>{
-    const markup=await reader({work:[UNREAD]}).open();assert.ok(cardOf(markup,'since').startsWith("Performance in use This strategy's results in use cannot be read The history this strategy was put to work on is no longer in the workspace."),cardOf(markup,'since'));
-    assert.ok(!partOf(markup,'since').includes('<figure')&&!markup.includes('data-part="since_fall"')&&markup.includes('data-part="line"'),'and its backtest stands');
-    const r=reader({strategies:[FILE_RUNS],work:[{...as(IN_LINE,'file.calm'),benchmark:'ITS_LIST_HELD'}]});assert.ok(words(partOf(await r.open(),'since')).endsWith('Usual range vs. its own list, equal weight'));
+    const markup=await reader({work:[UNREAD]}).open(),under=words(viewed(markup).split('class="page-strip')[0]);assert.ok(under.includes("This strategy's results in use cannot be read The history this strategy was put to work on is no longer in the workspace."),under);
+    assert.equal(cards(markup)[0],'line','and its backtest stands');
+    const r=reader({strategies:[FILE_RUNS],work:[{...as(IN_LINE,'file.calm'),benchmark:'ITS_LIST_HELD'}]});assert.ok(words(partOf(await r.open(),'since')).includes(r.word('watch_range_word')+' '+r.word('watch_against_its_list_held')));
     assert.ok(r.reads.includes('/api/strategy/watch?strategy_package_id=file.calm'),'asked for by the name it runs as');
   });
   await check('one at work stands by its own answer where no backtest is there or none was read, by its name and with its reason, and the page does not say there are none',async()=>{
@@ -223,39 +228,53 @@ run('workbench_strategies',async()=>{
     for(const [strategies,others] of [[[RUNS,PASSED],2],[[PASSED],1],[[],0]]) { const r=reader({...answers,strategies,hash:'#page=strategies&strategy=file.gone'}),markup=viewed(await r.open()),text=words(markup);
       assert.ok(text.startsWith('file.gone ')&&text.includes(r.word('strategies_not_at_work')),'one that runs no more is still the one asked for: '+text.slice(0,160));assert.ok(!markup.includes('data-part="line"'));assert.equal(pressed(markup,'strategy-choose').length,others,'the others are there to choose'); }
   });
+  await check('the only one at work is what the page opens on though another alone has a backtest to read; with that one asked for it stands in a list there, and an answer not read is said on either',async()=>{
+    const lone='file.calm',held={strategies:[PASSED,BRIEF]},opened=async(work,more={})=>{const r=reader({...held,work,...more});await r.open();return [r,await r.open()];};
+    for(const [row,part] of [[as(BELOW,lone),'plot-usual'],[as(FEW,lone),'page-said'],[as(UNREAD,lone),"cannot be read"]]) { const [r,markup]=await opened([row]);
+      assert.ok(words(viewed(markup)).startsWith(lone+' ')&&markup.includes(part),part+': '+words(viewed(markup)).slice(0,160));assert.ok(!markup.includes('data-part="line"')&&!markup.includes('data-part="at_work"'),'nothing of another strategy, and no list of one');
+      assert.equal(new URLSearchParams(vm.runInContext('shownAddress()',r.c)).get('strategy'),lone);assert.equal(pressed(markup,'strategy-choose').length,2,'the others are there to choose'); }
+    const [old,mature]=await opened([as(IN_LINE,lone)]);assert.ok(words(mature.split('class="panel-about"')[1]).includes(old.word('watch_month')+' +1.3%'),'and what a list would say of it');
+    const [,asked]=await opened([as(BELOW,lone)],{hash:'#page=strategies&strategy=task-2'});assert.ok(words(viewed(asked)).startsWith('Low volatility'));assert.deepEqual(rowsOf(asked,'at_work').map(row=>[row[0],row.at(-1)]),[[lone,'Below its history since 12-17']]);
+    const [,known]=await opened([IN_LINE],{strategies:[RUNS,PASSED],hash:'#page=strategies&strategy=task-2'});assert.ok(!known.includes('data-part="at_work"'),'one the page can choose needs no list');
+    const lost={work:Error('fixture.unreadable: Not read.')},[r,unread]=await opened(null,lost);assert.ok(cardOf(unread,'at_work').includes(r.word('watch_not_read')));
+    const early=reader({...held,work:new Promise(()=>{})}),first=await early.open();assert.ok(first.includes('aria-busy="true"')&&!words(first).includes('Low volatility'),'nor another for a moment, while that is asked');
+  });
   await check('one that is stopped leaves the page it stands open on, though no Task says so; while nothing is stopped nothing is asked again',async()=>{
     let runs=[RUNS],work=[BELOW];const forward=()=>({status:'DISABLED',runs_forward:runs.map(one=>({strategy_package_id:one.runs_as,status:'ACTIVE'}))});
     for(const hash of ['#page=strategies','#page=overview']) { runs=[RUNS];work=[BELOW];const saved=()=>runs.length?runs:[{...RUNS,forward:false,runs_as:null,state:'saved',standing:'saved'}],r=reader({hash,strategies:saved,work:()=>work,forward}),asked=()=>r.reads.filter(url=>/strategy\/watch|workbench\/strategies/.test(url)).length,tick=async()=>{await r.p.Settings.observeUpdate();await settle();};
       await r.open();await tick();await r.open();const before=asked();assert.equal([...r.p.LiveStrategies.below()].length,1);await tick();await r.open();assert.equal(asked(),before,hash);
-      runs=[];work=[];await tick();const after=await r.open();assert.ok(asked()>before,hash);assert.equal([...r.p.LiveStrategies.below()].length,0,'it is not said to be at work: '+hash);if(hash.endsWith('strategies'))assert.ok(!after.includes('data-part="at_work"')&&words(viewed(after)).startsWith('Trend Rebound saved'),words(viewed(after)).slice(0,120));
+      runs=[];work=[];await tick();const after=await r.open();assert.ok(asked()>before,hash);assert.equal([...r.p.LiveStrategies.below()].length,0,'it is not said to be at work: '+hash);if(hash.endsWith('strategies'))assert.ok(!after.includes('data-part="since"')&&words(viewed(after)).startsWith('Trend Rebound saved'),words(viewed(after)).slice(0,120));
       // stopped, or put to work, after the lists were read and before the schedule first answered: each is read once more, and no more than once
       for(const starts of [false,true]) { runs=starts?[]:[RUNS];work=starts?[]:[BELOW];const early=reader({hash,strategies:saved,work:()=>work,forward}),reads=()=>early.reads.filter(url=>/strategy\/watch|workbench\/strategies/.test(url)).length,pass=async()=>{await early.p.Settings.observeUpdate();await settle();return early.open();};
-        await early.open();runs=starts?[RUNS]:[];work=starts?[BELOW]:[];const seen=await pass();assert.equal([...early.p.LiveStrategies.below()].length,starts?1:0,hash+(starts?' started':' stopped'));if(hash.endsWith('strategies'))assert.equal(seen.includes('data-part="at_work"'),starts);
+        await early.open();runs=starts?[RUNS]:[];work=starts?[BELOW]:[];const seen=await pass();assert.equal([...early.p.LiveStrategies.below()].length,starts?1:0,hash+(starts?' started':' stopped'));if(hash.endsWith('strategies'))assert.equal(seen.includes('data-part="since"'),starts);
         const settled=reads();await pass();await pass();assert.equal(reads(),settled,'and then left alone'); } }
   });
   await check('a narrow page has the month\'s usual range under its excess and the deepest of its history under its fall; one without either has no line for it',async()=>{
-    const r=reader({work:[BELOW]}),under=markup=>partOf(markup,'at_work').split('<tbody')[1].split(/<td[^>]*>/).slice(1).map((cell,at)=>[at,/<span class="table-under is-narrow is-early">([^]*?)<\/span>/.exec(cell)?.[1]]).filter(([,one])=>one).map(([at,one])=>[at,words(one)]);
-    assert.deepEqual(under(await r.open()),[[2,r.word('watch_range_word')+' '+r.word('watch_range',{low:'\u22123.0%',high:'+5.0%'})],[4,r.word('watch_deepest_is',{value:'\u221225.2%'})]]);
-    assert.deepEqual([under(await reader({work:[FEW]}).open()).length,under(await reader({work:[UNREAD]}).open()).length],[1,0]);
+    const two=(...work)=>reader({strategies:[RUNS,LOW],work}),none=as(UNREAD,'low'),under=markup=>partOf(markup,'at_work').split('<tbody')[1].split(/<td[^>]*>/).slice(1).map((cell,at)=>[at,/<span class="table-under is-narrow is-early">([^]*?)<\/span>/.exec(cell)?.[1]]).filter(([,one])=>one).map(([at,one])=>[at,words(one)]);
+    const r=two(BELOW,none);assert.deepEqual(under(await r.open()),[[2,r.word('watch_range_word')+' '+r.word('watch_range',{low:'\u22123.0%',high:'+5.0%'})],[4,r.word('watch_deepest_is',{value:'\u221225.2%'})]]);
+    assert.deepEqual([under(await two(FEW,none).open()).length,under(await two(UNREAD,none).open()).length],[1,0]);
   });
   await check('one whose day the schedule could not run says why under its name, in the refusal\'s own words in either language',async()=>{
     const day=(failure_code,detail)=>({observed_at:'2026-12-26T22:30:00+00:00',outcome:{status:'REFUSED',failure_code,detail}}),moved='research_update.binding_changed';
-    const said=markup=>words(/<span class="table-under" data-tip="@overflow">([^]*?)<\/span>/.exec(partOf(markup,'at_work'))?.[1]||''),with_=(row)=>reader({work:[{...IN_LINE,refused_day:row}]});
+    const said=markup=>lineOf(markup),with_=(row)=>reader({work:[{...IN_LINE,refused_day:row}]});
     const r=with_(day(moved+':score_inputs','')),line=said(await r.open());assert.ok(line.startsWith('Daily update not run: The update was planned on bindings that have changed since'),line);
     const own=said(await zh(with_(day(moved,''))).open());assert.ok(own.startsWith('\u6bcf\u65e5\u66f4\u65b0\u672a\u6267\u884c\uff1a\u8fd9\u6b21\u66f4\u65b0'),own);
     assert.equal(said(await with_(day('a.code_of_its_own','It waits for the earlier day.')).open()),'Daily update not run: It waits for the earlier day.');
     const list=day('research_update.list_not_published:2026-08-10','');list.outcome.cause=moved;const told=said(await with_(list).open());
     assert.ok(told.startsWith('The positions of 2026-08-10 are made.')&&told.includes('bindings that have changed'),told); // its day ran: the list alone waits, and what refused it follows
     assert.equal(said(await reader().open()),'','and nothing where its days run');
+    const refused=day('a.code_of_its_own','It waits for the earlier day.');assert.ok(said(await reader({work:[{...FEW,refused_day:refused}]}).open()).endsWith('\u00b7 Deepest historical drawdown \u221225.2% \u00b7 Daily update not run: It waits for the earlier day.'));
+    const two=await reader({strategies:[RUNS,LOW],work:[IN_LINE,{...as(IN_LINE,'low'),refused_day:refused}]}).open();assert.equal(words(/<span class="table-under" data-tip="@overflow">([^]*?)<\/span>/.exec(partOf(two,'at_work'))[1]),'Daily update not run: It waits for the earlier day.','and in the list under the one it is of');
   });
   await check('with none at work neither stands, and one that does not run has no such cards',async()=>{
-    const none=reader({strategies:[PASSED,BRIEF],work:[]}),markup=await none.open();for(const part of ['at_work','since','since_fall'])assert.ok(!markup.includes(`data-part="${part}"`),part);
+    const none=reader({strategies:[PASSED,BRIEF],work:[]}),markup=await none.open();for(const part of ['at_work','since'])assert.ok(!markup.includes(`data-part="${part}"`),part);
     assert.ok(!none.reads.some(url=>url.includes('strategy_package_id')));
-    const other=await reader({hash:'#page=strategies&strategy=task-2',strategies:[RUNS,PASSED]}).open();assert.ok(other.includes('data-part="at_work"')&&!other.includes('data-part="since"'));
+    const other=await reader({hash:'#page=strategies&strategy=task-2',strategies:[RUNS,PASSED]}).open();assert.ok(!other.includes('data-part="at_work"')&&!other.includes('data-part="since"'));
   });
-  await check('while it is read those at work stand by name over grey, and one not read says so and is asked for again',async()=>{
-    const slow=await reader({work:new Promise(()=>{})}).open();assert.ok(rowsOf(slow,'at_work')[0][0]==='Trend Rebound'&&partOf(slow,'at_work').includes('class="ph"')&&partOf(slow,'since').includes('card-held'));
-    const r=reader({work:Error('fixture.unreadable: Not read.')}),failed=await r.open();for(const part of ['at_work','since'])assert.ok(cardOf(failed,part).includes(r.word('watch_not_read'))&&pressed(partOf(failed,part),'watch-again').length===1,cardOf(failed,part));assert.ok(failed.includes('data-part="line"'));
+  await check('while it is read its line is grey and those at work stand by name over grey, and one not read says so and is asked for again',async()=>{
+    const slow=await reader({strategies:[RUNS,LOW],work:new Promise(()=>{})}).open();assert.ok(rowsOf(slow,'at_work')[0][0]==='Trend Rebound'&&partOf(slow,'at_work').includes('class="ph"')&&/^[^<]*><span class="ph"/.test(partOf(slow,'since')));
+    const r=reader({work:Error('fixture.unreadable: Not read.')}),failed=await r.open();assert.ok(lineOf(failed).startsWith(r.word('watch_not_read'))&&pressed(failed,'watch-again').length===1,lineOf(failed));assert.ok(failed.includes('data-part="line"')&&!failed.includes('data-part="at_work"'));
+    const both=await reader({strategies:[RUNS,LOW],work:Error('fixture.unreadable: Not read.')}).open();assert.ok(cardOf(both,'at_work').includes(r.word('watch_not_read')));
     const before=r.reads.length;await r.press('watch-again');assert.equal(r.reads.slice(before).filter(url=>url.startsWith('/api/strategy/watch')).length,2);
   });
   await check('one being read and one not read say so, and what was read is not lost',async()=>{

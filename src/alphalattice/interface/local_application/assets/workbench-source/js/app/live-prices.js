@@ -71,7 +71,7 @@ const LivePrices = (() => {
         young && {key: 'years', word: say('years_held'), width: 'number', say: (x) => fmt(x.years, 1), by: (x) => x.years},
         fresh && {key: 'sessions', word: say('sessions_held'), width: 'number', say: (x) => count(x.sessions), by: (x) => x.sessions},
         fresh && {key: 'ranked', word: say('ranked_from'), say: (x) => x.ranked_from, by: (x) => x.ranked_from}].filter(Boolean);
-      return held.length ? Panel.section(html`${word} \u00b7 ${t('workbench.page.review_companies', {n: count(held.length)})}`, DataTable.render('prices-' + why, {label: word, rows: held, key: (x) => x.ticker, columns, order: [young ? 'years' : 'name'], plain: true})) : '';
+      return held.length ? Panel.section(html`${word} \u00b7 ${countText(held.length, 'workbench.page.review_companies_one', 'workbench.page.review_companies')}`, DataTable.render('prices-' + why, {label: word, rows: held, key: (x) => x.ticker, columns, order: [young ? 'years' : 'name'], plain: true}), {ic: 'list'}) : '';
     };
     return {name: many(out(v).length, 'out'), body: html`${WHYS.map(group)}`};
   }

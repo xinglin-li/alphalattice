@@ -1,6 +1,7 @@
 /* 13-board — the pieces the pages share (`Board`): a figure's card, a strip of figures, a section under its hairline, a company's row with the line between its two weights, a picture of two lines, bars, and what opens in place. */
 .page-column { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--page-gap); width: 100%; }
 .page-column + .page-column { margin-top: var(--page-gap); }
+.page-column > .banner { margin: 0; padding-block: 0; }
 .page-column.is-reading { min-height: var(--page-held); }
 :is(.page-column, .inspector[data-mode="thing"], .object-peek) .gain { color: var(--rise); }
 :is(.page-column, .inspector[data-mode="thing"], .object-peek) .loss { color: var(--fall); }
@@ -18,7 +19,10 @@ html body[data-page] #main .page-asked { flex: 1 1 0; min-width: 0; max-width: n
 :is(.page-title, .page-stat, .page-note) .ph { width: var(--lane-names); max-width: 100%; vertical-align: middle; }
 .day-switch .ph { width: var(--space-16); vertical-align: middle; }
 :is(.page-title, .page-stat > .num) .ph { height: var(--space-4); }
-#main .page-title + .page-said { margin-top: calc(-1 * var(--space-4)); color: var(--muted); }
+#main .page-said { color: var(--muted); }
+#main .page-title + .page-said { margin-top: calc(-1 * var(--space-4)); }
+#main .page-said + .page-said { margin-top: calc(var(--space-1) - var(--page-gap)); }
+.page-said > b { color: var(--text); font-weight: var(--weight-body); }
 .page-standing { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .page-running, .page-verdict { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .page-running::before, .page-verdict > i { content: ""; width: var(--dot); height: var(--dot); flex: none; border-radius: 50%; background: var(--accent); }
@@ -64,28 +68,25 @@ body[data-page] .page-daily { margin-right: var(--space-3); display: inline-flex
 /* The cards under a page's answer: as many side by side as there are, of one height, or one under another. */
 .page-cards.is-row { grid-template-columns: minmax(0, 1fr); }
 @container reading-lane (width >= 900px) { .page-cards.is-row { grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; } .is-row > :last-child:nth-child(odd) { grid-column: auto; } }
+/* A strategy's: two in a row from a window of 1180 px, and how it has gone in use at the left of its course, two parts of the width to three. */
+@container reading-lane (width >= 800px) { .page-cards.is-halves { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container reading-lane (width >= 1080px) { .page-cards.is-led { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
 .page-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--control-md); }
-html body[data-page] :is(#main, #inspector) .card-head > h2 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin: 0; font-size: var(--style-part-size); line-height: var(--style-part-leading); }
-.card-head > h2 > .icon { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--muted); }
+html body[data-page] :is(#main, #inspector) .card-head > :is(h2, h3) { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin: 0; font-size: var(--style-part-size); line-height: var(--style-part-leading); }
+.card-head > :is(h2, h3) > .icon { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--muted); }
 /* A page's one answer: no frame, its name in the quiet ink, and its figure the largest type there is. */
 .page-card.is-answer { padding: 0; border: 0; border-radius: 0; }
 html body[data-page] #main .is-answer > .card-head > h2 { color: var(--muted); font-weight: var(--weight-body); }
 html body[data-page] #main .is-answer > .card-led { max-width: none; row-gap: var(--stack-text); }
 .is-answer > .card-led > .num { font-size: var(--style-page-size); line-height: var(--style-page-leading); }
-/* One that is folded stands on one line, and any place of it unfolds it. */
-.page-card.is-folded { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block: var(--space-2); }
-:is(.is-folded, .is-lined) > .card-head { display: contents; }
-.is-folded > .card-led { flex: 1 1 0; order: 1; margin: 0; }
-:is(.is-folded, .is-lined) > .card-head > .page-tools { order: 2; }
 /* One on a single line over a picture of rows. */
 .page-card.is-lined { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 var(--space-2); }
+.is-lined > .card-head { display: contents; }
+.is-lined > .card-head > .page-tools { order: 2; }
 html body[data-page] #main .is-lined > .card-head > h2 { min-height: var(--control-md); }
 .page-card.is-lined > .card-led { flex: 1 1 auto; order: 1; margin: 0; }
 .is-lined > :not(.card-head, .card-led) { flex: 0 0 100%; order: 3; min-width: 0; }
-.is-folded .card-fold::after { content: ""; position: absolute; inset: 0; }
-.is-folded:hover { background: var(--over); }
-.card-fold[aria-expanded="true"] > .icon { transform: rotate(180deg); }
 /* A word to press at the head's end stands on the card's own edge, its room outside it. */
 :is(.card-head, .page-title, .is-own > .part-head) [data-control="quiet"]:last-child { margin-right: calc(-1 * var(--space-2) - 1px); }
 /* The agent's work: its parts under one another, each a line on what it is of and its rows. */
@@ -137,6 +138,7 @@ html body[data-page] #main .is-thing .part-holds > p { max-width: none; }
 .card-led:not(:last-child) { margin-bottom: var(--space-4); }
 .card-led + .page-rows { margin-top: calc(-1 * var(--space-2)); }
 .card-head + :not(.card-led) { margin-top: var(--space-4); }
+.card-head + .part-holds:has(> .card-led:first-child) { margin-top: 0; }
 .card-led > .num { color: var(--text); font-size: var(--style-figure-size); line-height: var(--style-figure-leading); font-weight: var(--weight-strong); }
 /* While it is read, its figure's bar and four rows, in a card's own height; with nothing to show, one sentence in the middle. */
 .card-held { display: grid; grid-template-rows: var(--style-figure-leading) repeat(4, var(--space-3)); align-content: space-between; min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); }
@@ -167,7 +169,7 @@ html body[data-page] #main .is-thing .part-holds > p { max-width: none; }
 /* A card of rows: its head stands on its own line across the card, its rows reach both edges, and one grey line may stand under them. */
 .page-card.is-sheet { padding: 0; overflow: hidden; }
 .is-sheet > .card-head { min-height: var(--space-12); padding: var(--space-1) var(--space-4); border-bottom: 1px solid var(--line); }
-.is-sheet > .card-head > h2 + .page-count { margin-left: calc(-1 * var(--space-2)); }
+.card-head > :is(h2, h3) + .page-count { margin-left: calc(-1 * var(--space-2)); }
 #main .is-sheet > .card-head + .plain-box { margin-top: 0; }
 .sheet-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }
 .sheet-body { margin: 0; padding: var(--space-4); }
@@ -210,6 +212,7 @@ body[data-page][data-reading] .page-head [data-control="segment"][aria-pressed=t
 /* What kind a thing is: its mark and its word on a pale ground that is no state's colour. */
 .kind { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding-inline: var(--space-1); border-radius: var(--radius-control); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); vertical-align: bottom; white-space: nowrap; }
 .kind > .icon { flex: none; }
+.kind > span { overflow: hidden; text-overflow: ellipsis; }
 .kind.is-tile { justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; }
 .kind.is-blue { background: var(--chip-blue-ground); color: var(--chip-blue-ink); }
 .kind.is-teal { background: var(--chip-teal-ground); color: var(--chip-teal-ink); }
@@ -220,7 +223,7 @@ body[data-page][data-reading] .page-head [data-control="segment"][aria-pressed=t
 
 /* ---- a company opened ---- */
 body[data-page] .company-said { margin: 0 0 var(--space-4); }
-.part-way { margin: 0; padding: var(--space-2) var(--space-2); }
+.part-way { margin: 0 0 0 calc(-1 * var(--space-2) - 1px); padding-top: var(--space-2); }
 /* ---- rows ---- */
 .page-rows { margin: 0; padding: 0; list-style: none; }
 .page-item { border-bottom: 1px solid var(--line); }
@@ -264,11 +267,6 @@ body[data-page] #main .page-name > small { color: var(--text); font-size: var(--
 .page-asks .icon:first-child { color: var(--warning); }
 @container reading-lane (width >= 900px) {
   .page-strip.is-even { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  /* A page whose strip has five: what it did stands under the first three, what it is under the last two, its values under the last. */
-  .is-on-fifths > .panel-beside:not(.is-alone) { grid-template-columns: minmax(0, calc(60% - var(--space-4) / 5 - 1px / 5)) minmax(0, 1fr); }
-  .is-on-fifths > .panel-beside > .panel-main { padding-right: var(--space-4); }
-  .is-on-fifths > .panel-beside > .panel-about { padding-left: var(--space-4); }
-  .is-on-fifths > .panel-beside .facts-properties { grid-template-columns: calc(50% - var(--space-2)) minmax(0, 1fr); }
 }
 @container reading-lane (width < 900px) {
 .page-cards { grid-template-columns: minmax(0, 1fr); }

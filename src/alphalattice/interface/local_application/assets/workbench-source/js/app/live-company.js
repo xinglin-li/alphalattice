@@ -91,17 +91,18 @@ const LiveCompany = (() => {
   /* ---- a company, as the panel opens it ---- */
   /* A figure of its strip, with what it means under the pointer; and the places of the four there are while they are read. */
   const figure = (one) => [one.tip ? html`<span class="hint" data-tip="${one.tip}" tabindex="0">${one.name}</span>` : one.name, one.value, one.tone, one.note], WAITS = Array.from({length: 4}, () => [Board.bar(), Board.bar()]);
+  const MARKS = {price: 'rise', why: 'info', why_not: 'info', why_left: 'info', rounds: 'swap', peers: 'office', filings: 'file', review: 'approve'};
   /* `v` is the day, `id` the company as the day names it, `row` its holding, `state` how it stands in the review and `risk` what is to
    * be watched of it; `dates` are when it was picked and held from, as the page's own day has them, and `rank` its place by weight. */
   function opened(v, id, {name, ticker, row = null, risk = null, share = '', state = '', dates = [], rank = ''}) {
     const {value, error} = read(v, id), x = value?.status === 'COMPANY' ? value : null, refused = value && !x, said = reviewOf(v)?.value, h = said?.status === 'REVIEW' ? said.holdings.find((one) => one.ticker === ticker) : null;
     const weight = row ? row.move === 'exited' ? '0%' : row.now : share, moved = row && v.compared && Board.toneFor(row.move) ? toned(Board.points(row), Board.toneFor(row.move)) : '';
     const about = x ? x.facts.map((one) => [one.name, html`${one.value}${one.note ? html` <small>${one.note}</small>` : ''}`]) : [[say('ticker'), ticker], [ofDay('sector'), row?.sector && LiveToday.sectorWord(row.sector)], ...dates].filter(([, one]) => one), placed = rank ? [[ofDay('rank'), rank]] : [];
-    const part = (key, body, rest) => isBlank(body) ? '' : Panel.section(say(key), body, rest), waits = (key, long) => Panel.section(say(key), Board.held(long));
+    const part = (key, body, rest) => isBlank(body) ? '' : Panel.section(say(key), body, {ic: MARKS[key], ...rest}), waits = (key, long) => Panel.section(say(key), Board.held(long), {ic: MARKS[key]});
     const files = h ? said.filings[h.entity]?.length : 0, views = h ? stancesOf(said, h) : [], left = row?.move === 'exited';
     return {name, state, kind: row?.sector ? LiveToday.sectorKind(row.sector) : '', measures: [[ofDay('weight'), weight, '', moved], ...(x ? x.figures.map(figure) : value || error ? [] : WAITS)].filter(([, one]) => one), aside: [{title: say('about'), rows: [...about, ...placed]}],
       body: html`${row?.unpriced ? html`<p>${row.unpriced}</p>` : ''}${error ? Board.unread(say('not_read'), 'researches-again') : refused ? html`<p>${value.said}</p>` : !x ? html`${waits('price', true)}${waits('why')}`
-        : html`${x.close ? part('price', price(x), {tools: spans(x)}) : ''}${part(left ? 'why_left' : x.unheld ? 'why_not' : 'why', why(x), {tools: x.places?.rows.some(chosen) ? Chart.sides([say('then'), say('now')]) : ''})}${x.rounds ? part('rounds', rounds(x), {n: x.rounds.rows.length}) : ''}`}${isBlank(told(risk)) ? '' : Panel.section(review('risk'), told(risk))}${x ? part('peers', peers(x)) : ''}${h ? part('filings', filings(v, said, h), {n: files}) : ''}${part('review', stances(views), {n: views.length})}`};
+        : html`${x.close ? part('price', price(x), {tools: spans(x)}) : ''}${part(left ? 'why_left' : x.unheld ? 'why_not' : 'why', why(x), {tools: x.places?.rows.some(chosen) ? Chart.sides([say('then'), say('now')]) : ''})}${x.rounds ? part('rounds', rounds(x), {n: x.rounds.rows.length}) : ''}`}${isBlank(told(risk)) ? '' : Panel.section(review('risk'), told(risk), {ic: 'warning'})}${x ? part('peers', peers(x)) : ''}${h ? part('filings', filings(v, said, h), {n: files}) : ''}${part('review', stances(views), {n: views.length})}`};
   }
   return {read, opened, small, lately, rowCard, book: every, cards, span: (key) => { S.span = key; patchMain(); }, every: () => { S.every = true; patchMain(); }};
 })();

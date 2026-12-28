@@ -46,7 +46,7 @@ function reader(hash,answers={}) {
 }
 /* What a card says over its picture. */
 const led=(markup,part)=>words(markup.split(`data-part="${part}"`)[1].split('class="card-led">')[1].split('</p>')[0]);
-const parts=markup=>[...String(markup).matchAll(/<section class="panel-section" aria-label="([^"]*)"/g)].map(([,name])=>name),part=(markup,name)=>words(String(markup).split(`class="panel-section" aria-label="${name}"`)[1].split('class="part-holds">')[1].split('</section>')[0]);
+const parts=markup=>[...String(markup).matchAll(/<section class="panel-section page-card" aria-label="([^"]*)"/g)].map(([,name])=>name),part=(markup,name)=>words(String(markup).split(`class="panel-section page-card" aria-label="${name}"`)[1].split('class="part-holds">')[1].split('</section>')[0]);
 const facts=aside=>Object.fromEntries(aside.map(({title,rows})=>[title,Object.fromEntries(rows.map(([name,value])=>[name,words(value)]))]));
 const dots=markup=>markupNodes(markup).filter(n=>hasClass(n,'plot-spot'));
 const ways=markup=>markupNodes(markup).filter(n=>n.tag==='a'&&n.attrs.href?.startsWith('#')).map(n=>new URLSearchParams(n.attrs.href.slice(1)));

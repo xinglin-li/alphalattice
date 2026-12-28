@@ -66,9 +66,9 @@ const LiveFactors = (() => {
   /* What the page of the work that asked for the study says of it: its measures over the picture, one of that page's parts.
    * `unread`: its results are kept and cannot be read. */
   function led(study, x, unread = null) {
-    if (unread) return {body: Panel.section(say('picture'), Board.none(html`<p>${say('results_not_read')}</p>`, true))};
+    if (unread) return {body: Panel.section(say('picture'), Board.none(html`<p>${say('results_not_read')}</p>`, true), {ic: 'bars'})};
     const own = x && drawn(x, {shown: KINDS.asked, away: true}), way = study && link(say('all', {n: count(x.tested)}), 'factor', 'text-btn', {test: x.study, card: '', part: ''});
-    return {body: Panel.section(say('picture'), !x ? html`${waiting()}${Board.held()}` : html`${figures(study, x, true)}${own && html`${Board.led(...stood(x))}${own}`}`, {tools: way})};
+    return {body: Panel.section(say('picture'), !x ? html`${waiting()}${Board.held()}` : html`${figures(study, x, true)}${own && html`${Board.led(...stood(x))}${own}`}`, {ic: 'bars', tools: way})};
   }
 
   /* ---- the table ---- */
@@ -110,7 +110,7 @@ const LiveFactors = (() => {
    * afterwards. */
   function limits(one) {
     const {known, paper: own} = from(one), said = known ? [...S.sources.known[known], own && S.sources.published].filter(Boolean) : [];
-    return said.length ? Panel.section(say('known'), said.map((x) => html`<p class="factor-known">${I18N.zh ? x.zh : x.en}${x.by.map((by) => html` ${paper(by)}`)}</p>`)) : '';
+    return said.length ? Panel.section(say('known'), said.map((x) => html`<p class="factor-known">${I18N.zh ? x.zh : x.en}${x.by.map((by) => html` ${paper(by)}`)}</p>`), {ic: 'info'}) : '';
   }
   /* Its study's days, one span after another: how well it ranked the companies in each, and what the highest tenth came to over the
    * lowest. */
@@ -119,7 +119,7 @@ const LiveFactors = (() => {
     if (!rows.length) return '';
     const kind = (value) => value < 0 ? 'loss' : 'gain', most = rows.reduce((a, b) => b.spread > a.spread ? b : a), least = rows.reduce((a, b) => b.spread < a.spread ? b : a);
     return Panel.section(tried('by_year'), html`${Board.led(say('course_up', {n: count(rows.filter((row) => row.spread > 0).length), all: count(rows.length)}), rows.length > 1 ? tried('most_least', {most: share(most.spread), best: Researches.month(most.from), least: share(least.spread), worst: Researches.month(least.from)}) : '')}${DataTable.render('factor-spans', {label: tried('by_year'), rows, key: (row) => row.from, plain: true, columns: [
-      {key: 'name', word: tried('span'), width: 'wide', say: (row) => row.name}, {key: 'ic', word: say('ic'), width: 'bar', say: (row) => ic(row.ic, number(row.ic, 3), kind(row.ic))}, {key: 'spread', word: say('spread'), sum: each(x), width: 'bar', say: (row) => spread(row.spread, rise(row.spread), kind(row.spread))}]})}`, {n: rows.length});
+      {key: 'name', word: tried('span'), width: 'wide', say: (row) => row.name}, {key: 'ic', word: say('ic'), width: 'bar', say: (row) => ic(row.ic, number(row.ic, 3))}, {key: 'spread', word: say('spread'), sum: each(x), width: 'bar', say: (row) => spread(row.spread, rise(row.spread), kind(row.spread))}]})}`, {ic: 'calendar', n: rows.length});
   }
   /* The companies it puts first and last on the newest day it holds, first the end that did better, with a mark on those the book
    * holds. Where its values are all very small, the head says what they are counted in. */
@@ -130,24 +130,24 @@ const LiveFactors = (() => {
   }
   function ends(one) {
     const {value: v, error} = Researches.factor(one.factor), title = say('ends');
-    if (error && !v) return Panel.section(title, notRead(say('ends_not_read'), error, '', btn(t('Try again'), 'researches-again')));
-    if (!v) return Panel.section(title, Board.held());
+    if (error && !v) return Panel.section(title, notRead(say('ends_not_read'), error, '', btn(t('Try again'), 'researches-again')), {ic: 'list'});
+    if (!v) return Panel.section(title, Board.held(), {ic: 'list'});
     if (!v.session) return '';
     const mine = new Set((Data.today().value?.holdings || []).filter((row) => row.move !== 'exited').map((row) => row.ticker)), [first, last] = one.better === 'low' ? [v.lowest, v.highest] : [v.highest, v.lowest], n = (rows) => count(rows.filter((row) => mine.has(row.ticker)).length), how = written([...first, ...last].map((row) => row.value));
     const side = (id, word, rows) => DataTable.render(id, {label: word, rows, key: (row) => row.ticker, plain: true, columns: [{key: 'name', word, width: 'rest', say: (row) => html`<span class="factor-stands"><span>${LiveToday.company(row)}</span>${mine.has(row.ticker) ? html`<span class="kind is-blue"><span>${say('is_held')}</span></span>` : ''}</span>`}, {key: 'value', word: say('value'), sum: how.unit, width: 'number', say: (row) => how.say(row.value)}]});
-    return Panel.section(title, html`${Board.led(mine.size ? say('ends_held', {first: n(first), last: n(last), n: count(first.length)}) : say('ends_first', {name: first[0].name}), say('ends_of', {day: v.session, n: count(v.companies)}))}<div class="factor-ends">${side('factor-first', say('ends_top'), first)}${side('factor-last', say('ends_bottom'), last)}</div>`);
+    return Panel.section(title, html`${Board.led(mine.size ? say('ends_held', {first: n(first), last: n(last), n: count(first.length)}) : say('ends_first', {name: first[0].name}), say('ends_of', {day: v.session, n: count(v.companies)}))}<div class="factor-ends">${side('factor-first', say('ends_top'), first)}${side('factor-last', say('ends_bottom'), last)}</div>`, {ic: 'list'});
   }
   /* The factors that rank the companies much as it does, each opened by its name. */
   function alike(one, x) {
     const rows = x.factors.filter((other) => one.alike.includes(other.factor));
-    return rows.length ? Panel.section(say('alike'), DataTable.render('factor-alike', {label: say('alike'), rows, key: (other) => other.factor, open: true, plain: true, columns: [{key: 'name', word: say('factor'), say: nameOf}, {key: 't', word: tried('t'), width: 'number', say: (other) => number(other.t, 2)}, {key: 'ic', word: say('ic'), width: 'number', say: (other) => number(other.ic, 3)}, {key: 'spread', word: say('spread'), width: 'figures', say: (other) => rise(other.spread)}]}), {n: rows.length}) : '';
+    return rows.length ? Panel.section(say('alike'), DataTable.render('factor-alike', {label: say('alike'), rows, key: (other) => other.factor, open: true, plain: true, columns: [{key: 'name', word: say('factor'), say: nameOf}, {key: 't', word: tried('t'), width: 'number', say: (other) => number(other.t, 2)}, {key: 'ic', word: say('ic'), width: 'number', say: (other) => number(other.ic, 3)}, {key: 'spread', word: say('spread'), width: 'figures', say: (other) => rise(other.spread)}]}), {ic: 'nodes', n: rows.length}) : '';
   }
   /* The models that take it, with its place among what each learned from and how much of the gain it brought. */
   function used(one) {
     const rows = (Researches.models().value?.models || []).map((model) => { const all = model.leans || [], at = all.findIndex((x) => x.factor === one.factor); return at >= 0 && {...model, at: at + 1, of: all.length, share: all[at].share}; }).filter(Boolean);
     if (!rows.length) return '';
     const bar = Chart.cells(rows.map((row) => row.share)), first = rows.reduce((a, b) => b.share > a.share ? b : a);
-    return Panel.section(say('used'), html`${Board.led(say('used_most', {part: Researches.plain(first.share)}), first.name)}${DataTable.render('factor-used', {label: say('used'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: t(dockWord('models')), say: (row) => row.name}, {key: 'at', word: say('place'), width: 'number', say: (row) => `${count(row.at)} / ${count(row.of)}`}, {key: 'share', word: say('gain'), width: 'bar', say: (row) => bar(row.share, Researches.plain(row.share))}]})}`, {n: rows.length});
+    return Panel.section(say('used'), html`${Board.led(say('used_most', {part: Researches.plain(first.share)}), first.name)}${DataTable.render('factor-used', {label: say('used'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: t(dockWord('models')), say: (row) => row.name}, {key: 'at', word: say('place'), width: 'number', say: (row) => `${count(row.at)} / ${count(row.of)}`}, {key: 'share', word: say('gain'), width: 'bar', say: (row) => bar(row.share, Researches.plain(row.share))}]})}`, {ic: 'layers', n: rows.length});
   }
   function opened(x, key, study) {
     const one = x.factors.find((y) => y.factor === key);

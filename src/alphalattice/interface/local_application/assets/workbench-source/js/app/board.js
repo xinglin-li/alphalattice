@@ -23,12 +23,13 @@ const Board = (() => {
   const led = (value, note = '') => html`<p class="card-led"><b class="num">${value}</b>${note ? html`<span>${note}</span>` : ''}</p>`;
   /* The icon before its name (`ic`), by its part of the page where the page names none. */
   const ICONS = {strategy: 'layers', strategies: 'layers', line: 'rise', books: 'rise', rolling: 'rise', trend: 'rise', months: 'bars', ic: 'bars', by_month: 'bars', excess: 'bars', tenths: 'bars', agent: 'agent', changes: 'swap', review: 'approve', sectors: 'grid', risk: 'activity', topics: 'warning', tries: 'lab', t: 'nodes', kinds: 'data', sources: 'data', gaps: 'info', loaded: 'download'};
-  /* The one `answer` of a page has no frame, and its figure is the page's largest. One that can `fold`, {open, action}, stands on one line until it is pressed; one that is `lined` says its name and its figure on
+  /* The one `answer` of a page has no frame, and its figure is the page's largest. One that is `lined` says its name and its figure on
    * one line, over a picture of as many rows as there are industries. */
-  function card(key, {name, ic = ICONS[key], value = '', note = '', tools = '', fold = null, lined = false, answer = false}, body = '') {
-    const shut = fold && !fold.open, more = fold ? btnAttrs(icon('chevron'), fold.action, '', 'icon-btn compact card-fold', html`aria-expanded="${fold.open}" aria-label="${t('workbench.page.review_' + (shut ? 'unfold' : 'fold'))}"`) : '';
-    return html`<section class="page-card${shut ? ' is-folded' : ''}${lined ? ' is-lined' : ''}${answer ? ' is-answer' : ''}" data-part="${key}" aria-label="${name}"><header class="card-head"><h2>${ic ? icon(ic) : ''}${name}</h2>${tools || more ? html`<span class="page-tools">${tools}${more}</span>` : ''}</header>${value ? led(value, note) : ''}${shut ? '' : body}</section>`;
+  function card(key, {name, ic = ICONS[key], n = null, value = '', note = '', tools = '', lined = false, answer = false}, body = '') {
+    return html`<section class="page-card${lined ? ' is-lined' : ''}${answer ? ' is-answer' : ''}" data-part="${key}" aria-label="${name}"><header class="card-head"><h2>${ic ? icon(ic) : ''}${name}</h2>${beside(n, tools)}</header>${value ? led(value, note) : ''}${body}</section>`;
   }
+  /* What stands beside a card's name, on a page as in the drawer: how many it holds, and at the line's end what can be done with it. */
+  const beside = (n, tools = '') => html`${n === null ? '' : html`<span class="page-count num">${count(n)}</span>`}${tools ? html`<span class="page-tools">${tools}</span>` : ''}`;
   /* What stands in a card while it is read: its figure's bar and four rows, in the height of a picture or, with `long`, of one
    * of many days. And the one sentence of a card with nothing to show, which says what to do next, or of one that was not read
    * (`failed`); `unread` asks again. */
@@ -133,5 +134,5 @@ const Board = (() => {
   // only a passage its place cuts, or one whose unmarked paragraphs wait (`is-apart`), is unfolded
   function markCut() { for (const text of $$('.verdict-quote > blockquote')) text.parentElement.toggleAttribute('data-cut', text.scrollHeight > text.clientHeight + 1 || Boolean(text.querySelector('.is-apart'))); }
   function unfold(button) { button.setAttribute('aria-expanded', String(button.parentElement.classList.toggle('is-whole'))); }
-  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, shelf, card, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
+  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, shelf, card, beside, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
 })();

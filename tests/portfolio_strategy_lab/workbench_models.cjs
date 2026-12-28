@@ -30,7 +30,7 @@ function reader({hash='#page=alpha',models=[USED,WEAK,BARE],lost=[],fail=null,da
 /* The list, a row a model: its key, whether it is the one read, and what its row says but for how long ago it was trained. */
 const list=markup=>[...markup.matchAll(/<button([^>]*reader-row[^>]*)>([\s\S]*?)<\/button>/g)].map(([,own,body])=>[/data-value="([^"]*)"/.exec(own)[1],own.includes('aria-current'),decode(words(body.replace(/<time[\s\S]*?<\/time>/,'')))]);
 /* The parts of the one that is read, each by its name: how many it holds, its first line, and what it draws. */
-const part=(markup,name)=>markup.split(`<section class="panel-section" aria-label="${name}">`)[1]?.split('<section class="panel-section"')[0].split('<aside')[0]||'',names=markup=>[...markup.matchAll(/<section class="panel-section" aria-label="([^"]*)"/g)].map(([,name])=>name);
+const part=(markup,name)=>markup.split(`<section class="panel-section page-card" aria-label="${name}">`)[1]?.split('<section class="panel-section')[0].split('<aside')[0]||'',names=markup=>[...markup.matchAll(/<section class="panel-section page-card" aria-label="([^"]*)"/g)].map(([,name])=>name);
 const said=(markup,name)=>{const own=part(markup,name);return [words(/class="page-count num">([^<]*)/.exec(own)?.[1]||''),decode(words(own.split('<p class="card-led">')[1]?.split('</p>')[0]||''))];};
 const linesIn=markup=>[...markup.matchAll(/class="plot-line is-(\w+)/g)].map(([,kind])=>kind),barsIn=markup=>[...markup.matchAll(/class="plot-bar ?([^"]*)"/g)].map(([,kind])=>kind);
 const asked=r=>r.reads.filter(url=>url.startsWith('/api/workbench/models')).length;
@@ -74,10 +74,10 @@ run('workbench_models',async()=>{
     assert.equal(rows.length,6);assert.deepEqual(rows[1],['2026-07 2021-07 \u2013 2026-07','126,000','Negative IC','\u22120.010']);
     const all=rowsOf(await r.press('ranking-whole','usedtrainings'),'model-trainings');assert.equal(all.length,7);assert.deepEqual(all[6].slice(2),['\u2013','\u2013'],'one before its record began says nothing');assert.equal(rowsOf(await r.press('ranking-whole','usedtrainings'),'model-trainings').length,6);
   });
-  await check('whether its ranking still holds is in sight: the mean of six months over the months themselves; what is folded says its answer in its head',async()=>{
+  await check('whether its ranking still holds is in sight: the mean of six months over the months themselves, a measure of one colour either way; what those months earned is green and red',async()=>{
     const markup=await reader().open(),own=part(markup,'IC by month');assert.deepEqual(linesIn(own),['ours']);assert.deepEqual([...own.matchAll(/class="plot-ended is-(\w+)"[^>]*>([^<]*)/g)].map(([,kind,name])=>[kind,name]),[['ours','6-month mean']]);
     assert.deepEqual(linesIn(part(await reader({models:[{...USED,record:{...RECORD,months:RECORD.months.map(x=>({...x,trend:null}))}}]}).open(),'IC by month')),[],'and none before it has six months');
-    const shut=part(markup,'Monthly excess of the top 20');assert.ok(!shut.includes('plot-field'));assert.equal(words(shut),'Monthly excess of the top 20 2 months ahead of the mean, 1 behind');
+    const kinds=drawn=>[...drawn.matchAll(/class="plot-bar([^"]*)"/g)].map(([,more])=>/ is-(gain|loss)/.exec(more)?.[1]||''),earned=part(markup,'Monthly excess of the top 20');assert.deepEqual([kinds(own),kinds(earned)],[['','',''],['gain','loss','gain']]);assert.ok(words(earned).startsWith('Monthly excess of the top 20 2 months ahead of the mean, 1 behind'),words(earned));
   });
   await check('one whose ranking holds on today\'s members is undetermined, and says why',async()=>{
     const r=reader({models:[{...USED,standing:'untold'},WEAK]}),markup=await r.open(),say=key=>require('node:vm').runInContext('t',r.c)(key);

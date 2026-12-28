@@ -172,7 +172,7 @@ run('workbench_today',async()=>{
   const opened=(answers={},{hash='#page=overview&card=watch:ADI',day=RAN}={})=>{
     const asked=[],r=reader({hash,day,inspectorDom:true,first:{'/api/workbench/company':COMPANY,'/api/workbench/review':REVIEW,...answers}}),read=r.p.Data.read;r.p.Data.read=async url=>{asked.push(url);return read(url);};
     r.p.Window.redrawInspector=(head,body)=>{r.c.inspector.innerHTML=[head.title,head.lead,head.facts,head.tools,head.under,body].map(String).join('');};
-    const at=()=>String(r.c.inspector.innerHTML),heads=()=>[...at().matchAll(/<header class="part-head">([^]*?)<\/header>/g)].map(([,head])=>words(head)),part=name=>words(at().split(`class="panel-section" aria-label="${name}"`)[1]?.split('</header>')[1]?.split('</section>')[0]||'');
+    const at=()=>String(r.c.inspector.innerHTML),heads=()=>[...at().matchAll(/<header class="card-head">([^]*?)<\/header>/g)].map(([,head])=>words(head)),part=name=>words(at().split(`class="panel-section page-card" aria-label="${name}"`)[1]?.split('</header>')[1]?.split('</section>')[0]||'');
     return {...r,asked,at,heads,part,strip:()=>words(at().split('class="panel-measures">')[1]?.split('</dl>')[0]||''),about:()=>words(at().split('class="panel-about">')[1]?.split('</aside>')[0]||''),show:async()=>{for(let i=0;i<4;i++){r.page();await settle();}return at();}};
   };
   await check('a company opens on what it weighs and came to, its price beside the index, why it is held, each time it was held, its industry, its filings and its review; what it is stands beside them',async()=>{

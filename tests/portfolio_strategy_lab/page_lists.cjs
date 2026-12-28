@@ -100,8 +100,7 @@ const HOLDS = {
     ['each factor with its IC, its spread and its t value', '.is-sheet th:not(.is-least-1):not(.is-least-2)', 4],
   ],
   strategies: [
-    ['each strategy at work with its state', '[data-table="at_work"] .state-mark'],
-    ['how it has gone since it went to work', '[data-part="since"] :is(.card-led, .banner, p)'],
+    ['how it has gone since it went to work', '[data-part="since"]'],
     ['how it was judged and over which days', '.page-standing .page-judged'],
     ['what it does, in words', '.page-said'],
     ['its figures', '.page-strip .page-stat', 4],

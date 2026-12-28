@@ -75,14 +75,17 @@ hairline second and containment last.
 *Adapted:* `Board.card` draws every card of a page, and `Panel.section` a part of a thing opened: a line of 1 px, corner 8, 16 px at its sides, 12 over and under what it holds and 24 between two, no shadow; `Chart` draws every picture in one.\
 *Why:* A figure alone on a page has no place to say its name, its span and the way on (the person, 2026-12-24).
 
-A card's head is its name at 13/600; at its right stand its choices and the way to its page, a blue word. Under it stands
+A card's head is one on every page and in the drawer: the mark of what it holds, its name in 13/600 and in grey how many it
+holds, with no line under it; at its right stand its choices and the way to its page, a blue word. Nothing folds where a page or
+a thing opened has eight parts or fewer. A table that is a part of a page stands in such a card, as a picture does; the list a
+page is of stands bare. Under the head stands
 the one figure that is the answer, at 18/600 in ink, with one grey sentence beside it, and then the picture or the rows. A
 number stands once on a page. A page that gives one answer
 has it first and without a frame: the name of what it is of in the quiet ink, the answer at 22/28 with what it stands on beside
 it, and its picture over the whole width; the cards under it share one row and one height, or stand one under another.
 Elsewhere two cards share a row and its edges, an odd last one takes the whole row, and the page's one
 large picture leads alone. A card with a picture is no higher than 300 px, its name, its figure and its days among them, so
-that the first screen holds the list as well; only the picture a page is of stands higher, 360 at most. A strip of figures is
+that the first screen holds the list as well; only the picture a page is of stands higher, 360 at most, and 400 with a lower field under it. A strip of figures is
 two lines high: a name, and under it the figure with what it is held against beside it, or under it where the two have no room on one
 line; no word of it is cut. A card being read keeps its
 place: its name, a bar where its figure will stand and four grey rows. One with nothing, and one not read, says so in one
@@ -94,7 +97,7 @@ colour and its name beside it; the rest is light grey and says itself under the 
 end, with what they came to, and three or more in one legend, where a name pointed at leaves the others faint. A line joins its
 points straight, for nothing was measured between two of them, and what is no sequence is bars, never a line. A dashed line
 has its name inside, at its right end or where the fewest marks cross it, and one that rises has it where it ends, as a line
-has. The scale at the left has the room its widest word takes, the same in two pictures over one another, and days of several
+has. A lower field under the same days stands as far off as another picture would, with its own name at its left over its own scale, and a dashed line of its own where it has one. The scale at the left has the room its widest word takes, the same in two pictures over one another, and days of several
 years are said by the year; the words of one axis stand 8 px apart or more, so a narrow picture shows fewer. Nothing is drawn behind lines and bars; only where two scales are read together do the faintest lines stand at each step.
 A line is 2 px wide, one drawn over bars has the card's colour at its edges, a dot for one thing is 8 px with that colour round it, and no name
 covers a dot, another name or the edge: one without room is left to the pointer. What the pointer says stands on the sheet's own
@@ -183,7 +186,7 @@ Headings attach to their content; no spacing classes exist. The shared stack and
 measure visible neighbours through wrappers and grid columns; templates, scripts, styles and
 hidden children add no step. A part that opens with a heading takes the heading's step, as the
 heading alone would. The page's own heading keeps the heading's step below a line that stands
-under the top row, such as the strip in which the example says what it is; without one it stands close
+under the top row, such as the strip, 24 px high, in which the example says what it is; without one it stands close
 under the way back. A heading of the side is one of its rows and has a row's height for its room. No
 words stand over others.
 
@@ -272,7 +275,8 @@ Paint beneath the textarea, retaining it as the editor.
 *Adapted:* role.meaning/TONE: failure, attention and a decision amber, done and active blue, stopped a grey dot, rest uncoloured. Money made and a weight that rose are green, money lost and a weight that fell red.\
 *Why:* A valid stop needing attention differs from failed execution.
 
-Callers name meanings, not colours. Failure is failed work, read, render or check; blocked/refused
+Of figures and bars green and red are for money alone: what was earned or lost, and a weight, which is money placed. A measure,
+such as a rank IC or a t value, is blue on both sides of nothing, and a fall from a peak is ink. Callers name meanings, not colours. Failure is failed work, read, render or check; blocked/refused
 work, refused steps, blocking findings, incompatible comparisons, exceeded budgets and HIGH
 severity are attention. Its mark and its word tell the two apart, not its colour.
 
@@ -605,8 +609,8 @@ substance. The row action stays in its fixed rightmost column.
 
 Headers align with columns and reveal their sort glyph on hover or when sorted. Cells hold
 words and figures, the chip of a kind, and beside a figure its bar, from one line that stands for nothing.
-A row that can be ticked shows its box in the place of its dot, and in its colour once it is. A figure is never cut: its column
-takes the figure's width, and the name beside it gives way first. Names and answers that go on under themselves are held to two
+A row that can be ticked shows its box in the place of its dot, and in its colour once it is. A figure is never cut, nor is the word over it: its column
+takes the wider one's width, and the name beside it gives way first. Names and answers that go on under themselves are held to two
 lines by their measure: what finds no room leaves from the end, a part of the record's own figures whole, somebody's own words
 after a whole sentence, else after a whole word; the opened thing has the rest. What is said under the rows starts where the first column's words do.
 
@@ -825,7 +829,7 @@ standing; its Report owns the sealed deliverable.
 | Page | Its question | What leads |
 |---|---|---|
 | Overview | how is today, and what needs me | the strategy beside the index |
-| Strategies | does each at work do as its history did, and how does it earn | those at work, each with its state, the one below its history first; then of the one in view its excess in the range its history gives and its fall beside the deepest of that history; then its course beside the index, its highest day and the month it went ahead named, with its falls; then its last rebalances and what it holds |
+| Strategies | how does the one at work do against holding the index, and does it do as its history did | its figures and its course beside the index, its highest day and the month it went ahead named, with its falls; from its twentieth day in use, before the course, its excess in the range its history gives and its fall beside the deepest of that history; those at work once there are two; then what it holds beside its last rebalances |
 | Holdings | where is the money, and the risk | how far each industry stands from the list, and the part of the risk each holding brings beside its weight |
 | Rebalance | what moved, and why | what each industry held before and holds now |
 | Risks | which holdings need care | how many companies stand at each level and what their risks are about, a press away each, then the companies to look at, the heaviest first, with the one that is read beside them |
@@ -848,6 +852,12 @@ by how long ago, with the minute on its hover. What a list came to stands on the
 code, logs and file names stand on none but what an agent's own script printed, in its step of a work; an id in the details of a work alone. Nothing is bought or sold on a page: a weight is new, added to, cut or
 exited. One thing is coloured and the rest is grey. A page with nothing yet says in one line what will stand there and
 gives the sentence to say to the agent.
+The strategy in view stands first, however many are at work. How many days it has, what they came to, from which day its history counts and
+how deep that history fell stand in one line under its name until the twentieth; from then on a card at the left of its course
+says it, its fall in a lower field as the course has its own, the two pictures at one height. One alone at work has no list; from
+two on one stands under the course, the one below its history first, without a column that none of them fills. The only one at
+work is what the page opens on, whether or not a backtest of it can be read. Beside its course stands what it is, in a column of `--page-about` that ends with its facts; what follows takes the whole width, two
+cards a row.
 Overview follows the strategy's answer with one row of three: the rebalance, the review, and the agent's own work, what
 needs a yes first in it and then what is worth a look; each has the way to its page. What is held stands on Holdings. A day's whole report opens in the
 Workbench as the page its export gives, in a frame that runs no script and fills the sheet: from the top row of the day's
@@ -960,11 +970,11 @@ or close (`Window.trailAfter`).
 A thing opened from a table stands in one drawer on every page, at `--panel-width`, which leaves a strip of that page in
 sight. Its head holds ↑ and ↓, the chip of its kind, its name and its state, and at the right what can be done with it and X;
 under the head stand two to five measures, each its word over its figure. What it did is at the left, in parts one under
-another: each is a card whose head, `--part-head` high, names it, says how many it holds and folds it, a folded one says
-its answer there, and a part that holds nothing is its head and a 0. What it is stands in one column at the right (`--panel-about`, its names at `--panel-key`), and
+another, each a card with the head every card has; a part that holds nothing is its head and a 0. What it is stands in one column at the right (`--panel-about`), and
 under the parts where these would have less than 480 px beside it; an ID stands whole, with its way to be copied. ↑ and ↓ on
 the keyboard go through the list, Esc closes, and the address holds what is open. A page with the same two columns draws them
-with `Panel.beside`. A company is one and the same drawer from every page: over a risk or a model that is being read it opens
+with `Panel.beside`. One width lies between a fact's name and its value on every page and in the drawer (`--panel-key` and 8 px), and
+a longer name goes on under itself. A company is one and the same drawer from every page: over a risk or a model that is being read it opens
 above that page (`part`), and closing it leaves the page as it was. The drawer reads from top to bottom and has no tabs; a thing whose parts each fill a screen opens as a
 page and takes PG7's. One that came to nothing opens nowhere.
 

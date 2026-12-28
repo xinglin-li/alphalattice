@@ -130,14 +130,24 @@ run('workbench_table',async()=>{
     r.p.Panel.step('1');r.draw();await settle();assert.ok(!r.at().includes('panel-about')&&words(r.at()).includes('What it did'));
     const page=String(r.p.Panel.beside('On a page',facts));assert.ok(page.indexOf('On a page')<page.indexOf('panel-about')&&page.includes('Industry'),'and a page has the same two columns');
   });
-  await check('a part is a card that folds by its head and stays folded on the next thing; one that holds nothing is its head and a 0',async()=>{
-    const c=makeContext(),p=c.probe;let redrawn=0;c.patchMain=()=>{redrawn++;};
-    const at=(of='one')=>[['Came to','Figures of '+of,{n:3,tools:'All'}],['Notes','Rarely read',{shut:true}],['Filings','']].map(part=>String(p.Panel.section(...part))).join('');
-    const heads=()=>markupNodes(at()).filter(n=>n.attrs['data-action']==='panel-fold').map(n=>[n.attrs['data-value'],n.attrs['aria-expanded']]);
-    const fold=key=>{const said=heads().find(([one])=>one===key)[1];p.app.pressed={getAttribute:()=>said};p.PRODUCT_ACTIONS['panel-fold'](key);};
-    assert.deepEqual(heads(),[['Came to','true'],['Notes','false']],'one that holds nothing has nothing to fold');
-    assert.equal(words(at()),'Came to 3 All Figures of one Notes Filings 0');
-    fold('Came to');fold('Notes');assert.equal(redrawn,2);assert.deepEqual(heads(),[['Came to','false'],['Notes','true']]);
-    assert.equal(words(at('two')),'Came to 3 All Notes Rarely read Filings 0','the next thing keeps what was folded');
+  await check('a column too narrow for its figures or for the word over them takes the wider one\'s room, the others are measured again then, and the name gives what the table lacks',()=>{
+    const c=makeContext(),{DataTable}=c.probe,ROOM=16;
+    // a table of a fixed width: a column has its own width or its sheet's, those without either share the rest, and what is left over is shared by all
+    const fitted=(wide,all)=>{ const cols=all.map(()=>({style:{width:''}})),own=i=>cols[i].style.width==='auto'?null:parseFloat(cols[i].style.width)||all[i].base,sum=()=>all.reduce((n,_,i)=>n+(own(i)||0),0),free=()=>all.filter((_,i)=>own(i)===null).length;
+      const width=i=>own(i)===null?Math.max(0,wide-sum())/free():free()||sum()>wide?own(i):own(i)*wide/sum(),cell=i=>({cellIndex:i,get offsetWidth(){return width(i);}});
+      const figures=all.flatMap((x,i)=>x.figure?[{parentElement:cell(i),get clientWidth(){return width(i)-ROOM;},get scrollWidth(){return Math.max(x.figure,width(i)-ROOM);}}]:[]),words=all.flatMap((x,i)=>x.word?[{offsetWidth:x.word,closest:()=>cell(i),parentElement:{get clientWidth(){return width(i)-ROOM;}}}]:[]);
+      const table={parentElement:{clientWidth:wide},get offsetWidth(){return free()?wide:Math.max(wide,sum());},querySelectorAll:what=>what==='col'?cols:what.startsWith('td')?figures:words};
+      c.document.querySelectorAll=what=>what==='.is-sheet'?[table]:[];DataTable.fit();return all.map((_,i)=>Math.round(width(i))); };
+    const date=112,count=52;
+    assert.deepEqual(fitted(300,[{base:date},{base:count,word:26},{base:count,word:26}]),[156,72,72],'what fits is left as the sheet has it');
+    const [name,few,more]=fitted(300,[{base:date},{base:count,figure:50,word:28},{base:count,figure:20,word:90}]);assert.ok(more>=90+ROOM-1&&few>=50+ROOM-1&&name>=date-1,'one that fitted while there was room to share is given its own once there is less: '+[name,few,more].join());
+    const tight=fitted(260,[{base:date},{base:count,figure:60,word:28},{base:count,figure:20,word:90}]);assert.ok(tight[1]>=60+ROOM-1&&tight[2]>=90+ROOM&&tight[0]<date,'and the table stays in its card: '+tight.join());assert.equal(Math.round(tight.reduce((a,b)=>a+b)),260);
+  });
+  await check('a card has one head on a page and in the drawer: its mark, its name and how many it holds, and nothing in it folds; one that holds nothing is its head and a 0',async()=>{
+    const p=makeContext().probe,face=(markup,tag)=>String(markup).split(`<header class="card-head"><${tag}>`)[1].split('</header>')[0].replace(`</${tag}>`,'');
+    const part=p.Panel.section('Came to','Figures',{ic:'rise',n:3,tools:'All'}),card=p.Board.card('came',{name:'Came to',ic:'rise',n:3,tools:'All'},'Figures');
+    assert.equal(face(part,'h3'),face(card,'h2'),'the same but for the depth of its heading');assert.ok(face(card,'h2').startsWith('<svg'));
+    const all=[part,p.Panel.section('Filings','')].join('');assert.equal(words(all),'Came to 3 All Figures Filings 0');assert.ok(!all.includes('aria-expanded'));
+    assert.ok(!String(p.Panel.own(()=>p.Panel.section('Came to','Figures',{ic:'rise'}))).includes('<svg'),'a part of a page of its own has no mark');
   });
 });

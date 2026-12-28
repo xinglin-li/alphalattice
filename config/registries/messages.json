@@ -3223,6 +3223,7 @@
     "workbench.page.watch_range_what": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Usual range: of the whole excess since it went into use, where eight in ten stand. Status: whether each day's excess has lately kept below the average of its history.", "zh-CN": "常见范围：上线以来总超额的常见范围，十次中有八次落在其中。状态：近来每日超额是否持续低于历史平均。"}},
     "workbench.page.watch_fall": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Drawdown now", "zh-CN": "当前回撤"}},
     "workbench.page.watch_deepest": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Historical max", "zh-CN": "历史最深"}},
+    "workbench.page.watch_deepest_fall": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["value"], "words": {"en": "Deepest historical drawdown {value}", "zh-CN": "历史最大回撤 {value}"}},
     "workbench.page.watch_deepest_is": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["value"], "words": {"en": "Historical max {value}", "zh-CN": "历史最深 {value}"}},
     "workbench.page.watch_state": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Status", "zh-CN": "状态"}},
     "workbench.page.watch_usual": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "In line with its history", "zh-CN": "与历史表现一致"}},

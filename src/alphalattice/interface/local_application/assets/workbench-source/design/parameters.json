@@ -887,7 +887,7 @@
      "base": "88px"
     },
     "table-number-narrow": {
-     "base": "72px"
+     "base": "68px"
     },
     "table-figures": {
      "base": "128px"
@@ -899,7 +899,7 @@
      "base": "112px"
     },
     "table-state": {
-     "base": "140px"
+     "base": "144px"
     },
     "table-look": {
      "base": "120px",
@@ -1354,16 +1354,12 @@
      "about": "its steps, at the left"
     },
     "panel-about": {
-     "base": "clamp(300px, 32cqi, 464px)",
-     "about": "the column at the right that says what a thing is, in the drawer and on a page"
+     "base": "clamp(calc(var(--page-about) + var(--space-6) + 1px), 32cqi, 464px)",
+     "about": "the column at the right that says what a thing is, in the drawer and beside a list: a page's own and the room before it at least"
     },
     "panel-key": {
-     "base": "150px",
-     "about": "a fact's name beside its value"
-    },
-    "part-head": {
-     "base": "44px",
-     "about": "the head of one of its parts"
+     "base": "104px",
+     "about": "a fact's name beside its value, on every page and in the drawer"
     }
    }
   },
@@ -1614,6 +1610,10 @@
     "page-gap": {
      "base": "24px",
      "about": "between two sections, one above the other"
+    },
+    "page-about": {
+     "base": "280px",
+     "about": "the column beside what a page is of, which says what it is and ends with it"
     },
     "page-row": {
      "base": "48px",
