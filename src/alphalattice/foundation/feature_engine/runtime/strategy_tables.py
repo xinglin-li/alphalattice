@@ -11,31 +11,24 @@ symbol is no company's, and no name finds it.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
-from typing import Any, Final, NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.task_control.strategy_day import DayRows
-from alphalattice.foundation.data_layer.tables import Read
+from alphalattice.foundation.data_layer.tables import Listed, Read, lists_at
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     StrategyDay,
 )
 from alphalattice.foundation.market_data_ops.storage.world import LATEST, universe_name
 
-_LISTS: Final = (
-    "SELECT d.spec FROM definition d JOIN event e ON e.seq = d.registered_seq"
-    " WHERE d.family = 'universe' AND d.name = ? AND e.recorded_us <= ?"
-    " AND json_extract(d.spec, '$.listings') IS NOT NULL ORDER BY d.version"
-)
-"""Every version of a workspace's list registered by a moment, the first one first."""
 type Days = Callable[[Sequence[date]], Iterator[StrategyDay]]
 type Bearers = Mapping[str, Sequence[tuple[date, str | None]]]
 """Each symbol of a table with who bore it from which day on: a listing, or None from the day one
@@ -61,6 +54,8 @@ class KeptRows(NamedTuple):
     read."""
     named_us: int = LATEST
     """The moment the market's names were read at when the rows were made."""
+    lists: Sequence[Listed] | None = None
+    """The workspace's lists as they were known then, where the table brought them."""
 
     knowledge_ends: date | None = None
 
@@ -317,20 +312,21 @@ def bearers(
     then: dict[str, str] = {}
     borne: dict[str, dict[str, list[tuple[date, date]]]] = {}
     own: dict[str, set[str]] = {}
-    for (spec,) in read(_LISTS, (universe_name(workspace, LIST), rows.named_us)):
-        told = json.loads(spec)
-        since = date.fromisoformat(told["profile"]["manifest_as_of"])
-        for one in told["listings"]:
-            listing, symbols = one["listing_id"], {one["symbol"], one["provider_symbol"]}
-            now, before = {*map(spelled, symbols)}, own.get(listing, set())
-            for symbol in now - before:
-                borne.setdefault(symbol, {}).setdefault(listing, []).append((since, date.max))
-            for symbol in before - now:
-                spans = borne[symbol][listing]
+    lists = rows.lists
+    if lists is None:
+        lists = lists_at(read, universe_name(workspace, LIST), rows.named_us)
+    for told in lists:
+        since = date.fromisoformat(told["since"])
+        for listing, symbol, provider_symbol in told["listings"]:
+            now, before = {spelled(symbol), spelled(provider_symbol)}, own.get(listing, set())
+            for new in now - before:
+                borne.setdefault(new, {}).setdefault(listing, []).append((since, date.max))
+            for given_up in before - now:
+                spans = borne[given_up][listing]
                 spans[-1] = (spans[-1][0], since)
             own[listing] = now
             then.pop(listing, None)  # so the last to be named by a list stands last
-            then[listing] = spelled(one["symbol"])
+            then[listing] = spelled(symbol)
     alike = {symbol: [(date.min, listing)] for listing, symbol in then.items()}
 
     def turns(symbol: str) -> Sequence[tuple[date, str | None]]:

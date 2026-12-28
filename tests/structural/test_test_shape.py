@@ -1,8 +1,12 @@
 """The fast guard holds tests/README.md's writing rules on what a change adds."""
 
+import base64
+import hashlib
+import io
 import json
 import subprocess
 import sys
+import tarfile
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -916,6 +920,29 @@ def test_performance_lints_resolve_aliases_and_spare_queries_batches_and_migrati
         assert not problems(path, None, f"connection.execute({sql!r})\n")
 
 
+def _packed_tools(modules: Path, package: Path, cache: Path) -> bytes:
+    """Pack the installed scanner's packages into `cache` and lock `package` to those archives, so
+    that the guard reads no npm cache of the person's; the lock's bytes."""
+    package.mkdir(parents=True)
+    source = shape.ROOT / "scripts/test-shape-tools"
+    (package / "package.json").write_bytes((source / "package.json").read_bytes())
+    lock = json.loads((source / "package-lock.json").read_bytes())
+    for tool in modules.glob("jscpd*"):
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz", compresslevel=1) as archive:
+            archive.add(tool, arcname="package")
+        digest = hashlib.sha512(packed.getvalue())
+        key = digest.hexdigest()
+        kept = cache / "_cacache/content-v2/sha512" / key[:2] / key[2:4] / key[4:]
+        kept.parent.mkdir(parents=True)
+        kept.write_bytes(packed.getvalue())
+        integrity = "sha512-" + base64.b64encode(digest.digest()).decode()
+        lock["packages"][f"node_modules/{tool.name}"]["integrity"] = integrity
+    locked = json.dumps(lock).encode()
+    (package / "package-lock.json").write_bytes(locked)
+    return locked
+
+
 def test_exact_copy_guard_names_original_and_counts_only_added_executable_runs(
     monkeypatch, tmp_path
 ) -> None:
@@ -928,6 +955,13 @@ def test_exact_copy_guard_names_original_and_counts_only_added_executable_runs(
     (stale / "node_modules/jscpd/run-jscpd.js").write_text("stale tool")
     with pytest.raises(ValueError, match=r"jscpd\."):
         shape.jscpd_runner(tmp_path / "stale", tmp_path / "owner/.venv/Scripts/python.exe")
+    executable = Path(sys.executable)
+    modules = executable.parents[2] / "scripts/test-shape-tools/node_modules"
+    staged = tmp_path / "staged"
+    package = staged / "scripts/test-shape-tools"
+    lock = _packed_tools(modules, package, tmp_path / "cache")
+    monkeypatch.setenv("npm_config_cache", str(tmp_path / "cache"))
+    monkeypatch.setattr(shape, "ROOT", staged)
     body = "".join(f"    value{index} = {index}\n" for index in range(8))
     original, copy = "src/original.py", "src/copy.py"
     source, duplicate = "def original():\n" + body, "def copy():\n" + body
@@ -966,13 +1000,7 @@ def test_exact_copy_guard_names_original_and_counts_only_added_executable_runs(
     assert [held(text) for text in asked] == [True, True, False, False, False]
     runner = getattr(shape, "jscpd_runner", None)
     assert callable(runner), "a fresh gate checkout must bind the matching locked tool"
-    staged = tmp_path / "staged"
-    package = staged / "scripts/test-shape-tools"
-    package.mkdir(parents=True)
-    for name in ("package.json", "package-lock.json"):
-        (package / name).write_bytes((source_package / name).read_bytes())
-    executable = Path(sys.executable)
-    installed = source_package / "node_modules/jscpd/run-jscpd.js"
+    installed = modules / "jscpd/run-jscpd.js"
     assert runner(staged, executable) == installed
     with monkeypatch.context() as environment:
         environment.setenv("NODE_OPTIONS", "--require=missing-inherited-module")
@@ -986,12 +1014,12 @@ def test_exact_copy_guard_names_original_and_counts_only_added_executable_runs(
     (package / "package-lock.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match=r"jscpd\.lock_unreadable"):
         runner(staged, executable)
-    (package / "package-lock.json").write_bytes((source_package / "package-lock.json").read_bytes())
+    (package / "package-lock.json").write_bytes(lock)
     with pytest.raises(ValueError, match=r"jscpd\.unavailable"):
         runner(staged, tmp_path / "other-python")
     import shutil
 
-    shutil.copytree(source_package / "node_modules", package / "node_modules")
+    shutil.copytree(modules, package / "node_modules")
     assert runner(staged, executable) == package / "node_modules/jscpd/run-jscpd.js"
     with monkeypatch.context() as inaccessible:
 

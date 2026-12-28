@@ -328,7 +328,8 @@ def _rows(made: Made, name: str, columns: Sequence[str]) -> KeptRows:
     if made.body is None:
         raise _gone(name)
     held = tables.read_rows(made.body, made.card)
-    return _read(name, str(made.content), held, columns, made.steps, made.named_us)
+    rows = _read(name, str(made.content), held, columns, made.steps, made.named_us)
+    return rows._replace(lists=made.lists)
 
 
 def _read(

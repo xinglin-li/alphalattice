@@ -94,6 +94,11 @@ _LOOKS: Final = (
     "SELECT count(*) FROM event WHERE type = 'outcome.looked' AND workspace_id = ?"
     " AND json_extract(attrs, '$.by') = ? AND (? IS NULL OR recorded_us < ?)"
 )
+_LISTS: Final = (
+    "SELECT d.spec FROM definition d JOIN event e ON e.seq = d.registered_seq"
+    " WHERE d.family = 'universe' AND d.name = ? AND e.recorded_us <= ?"
+    " AND json_extract(d.spec, '$.listings') IS NOT NULL ORDER BY d.version"
+)
 _PAIR_LOOKS: Final = (
     "SELECT count(DISTINCT json_array(json_extract(attrs, '$.first'),"
     " json_extract(attrs, '$.second'))), coalesce(max(json_extract(attrs, '$.first') = ?"
@@ -102,6 +107,9 @@ _PAIR_LOOKS: Final = (
     " AND json_extract(attrs, '$.by') = ?"
 )
 type Read = Callable[..., Iterable[Any]]
+type Listed = Mapping[str, Any]
+"""A version of a workspace's list: the day it is of (`since`), and each of its `listings` with its
+id, its symbol and its provider's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +138,9 @@ class Made:
     """The version of the blocks that made it; None of one kept before it was written down."""
     named_us: int = 0
     """The moment the market it was made from was read at: an update's own, or when it was kept."""
+    lists: Sequence[Listed] | None = None
+    """The workspace's lists as they were known then, of a table a backup brought: this log has
+    them from its own first day on. None of one kept here, whose log knows them (`lists_at`)."""
 
 
 def held(log: HostLog, root: Path, workspace: str, name: str) -> Made | None:
@@ -171,7 +182,22 @@ def found(
         None if market_from_seq is None else int(market_from_seq),
         told.get("blocks"),
         int(named_us),
+        told.get("lists"),
     )
+
+
+def lists_at(read: Read, universe: str, at_us: int) -> list[Listed]:
+    """Every version of a workspace's list registered by a moment, the first one first; one that
+    names the same listings as the one before it says nothing more."""
+    found: list[Listed] = []
+    for (spec,) in read(_LISTS, (universe, at_us)):
+        told = json.loads(spec)
+        named = [
+            [one["listing_id"], one["symbol"], one["provider_symbol"]] for one in told["listings"]
+        ]
+        if not found or found[-1]["listings"] != named:
+            found.append({"since": told["profile"]["manifest_as_of"], "listings": named})
+    return found
 
 
 def keep(
@@ -199,32 +225,60 @@ def keep(
     digest = verified_file_digest(source)
     inputs.keep_file(root, log, TABLE, source, digest)
     source.unlink()  # the kept body may be this very file under another name
-    with log.unit() as con:
+    with log.unit():
         require_name(log, root, workspace, name, steps)
-        define_in(log, con, "event_type", MADE, *_DEFINITIONS[MADE], workspace=workspace)
-        artifact = inputs.kept_file(log.read, TABLE, digest)
-        log.record(
-            MADE,
-            ("table", _key(name)),
-            {
-                "name": name,
-                "artifact": artifact,
-                "content": content,
-                "through": through,
-                "rows": rows,
-                **({} if market_from_seq is None else {"market_from_seq": market_from_seq}),
-                **({} if sealed is None else {"day": sealed[0], "known_us": sealed[1]}),
-            },
-            text=json.dumps(
-                {"steps": steps, "card": card, **({} if blocks is None else {"blocks": blocks})},
-                sort_keys=True,
-            ),
-            workspace=workspace,
-        )
+        attrs = {
+            "name": name,
+            "artifact": inputs.kept_file(log.read, TABLE, digest),
+            "content": content,
+            "through": through,
+            "rows": rows,
+            **({} if market_from_seq is None else {"market_from_seq": market_from_seq}),
+            **({} if sealed is None else {"day": sealed[0], "known_us": sealed[1]}),
+        }
+        told = {"steps": steps, "card": card, **({} if blocks is None else {"blocks": blocks})}
+        _name(log, workspace, attrs, told)
     log.flush()
     found = held(log, root, workspace, name)
     assert found is not None
     return found
+
+
+def _name(log: HostLog, workspace: str, attrs: Mapping[str, Any], told: Mapping[str, Any]) -> None:
+    with log.unit() as con:
+        define_in(log, con, "event_type", MADE, *_DEFINITIONS[MADE], workspace=workspace)
+        text = json.dumps(told, sort_keys=True)
+        subject = ("table", _key(attrs["name"]))
+        log.record(MADE, subject, attrs, text=text, workspace=workspace)
+
+
+def bring(
+    log: HostLog, root: Path, workspace: str, carried: Mapping[str, Any], source: Path
+) -> None:
+    """Name a table another log held, as a backup carries it (`carried_tables`): read at the moment
+    it was there, and held by the tries that held it. Rows that are not at `source`, or are not
+    what they hash to, leave the table let go, and its steps make them again."""
+    digest = carried["digest"]
+    try:
+        inputs.keep_file(root, log, TABLE, source, digest)
+    except (FileNotFoundError, DataError) as error:
+        if isinstance(error, DataError) and error.failure.code != "data_layer.input_invalid":
+            raise
+        artifact, stands = inputs.let_go_file(log, TABLE, digest, carried["bytes"]), False
+    else:
+        artifact, stands = inputs.kept_file(log.read, TABLE, digest), True
+    attrs = {one: carried[one] for one in ("name", "content", "through", "rows", "known_us")}
+    # its place in the log it comes from is none here: newer prices came before it, or none did
+    attrs |= {"artifact": artifact} | ({"market_from_seq": 0} if carried["market_advanced"] else {})
+    with log.unit():
+        told = {one: carried[one] for one in ("steps", "card", "blocks", "lists")}
+        _name(log, workspace, attrs, told)
+        for trial in carried["tries"] if stands else ():
+            if log.read("SELECT 1 FROM trial WHERE trial_id = ?", (trial,)):
+                pin(log, workspace, artifact, trial=trial)
+        if stands and carried["for_good"]:
+            pin(log, workspace, artifact)
+    log.flush()
 
 
 def read_rows(
@@ -348,10 +402,13 @@ def _whole(steps: Mapping[str, Any]) -> str:
 
 
 __all__ = [
+    "Listed",
     "Made",
+    "bring",
     "found",
     "held",
     "keep",
+    "lists_at",
     "look",
     "looks",
     "names",

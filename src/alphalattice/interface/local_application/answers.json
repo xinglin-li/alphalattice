@@ -11859,7 +11859,7 @@
     "name": "generations",
     "kind": "array",
     "required": true,
-    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), and how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record)."
+    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record), and of the kept tables strategies read, how many it has the rows of and which it left out, by name and why (`strategy_tables`; none where no strategy reads one)."
    },
    {
     "name": "machine_backups",
@@ -11917,7 +11917,7 @@
     "name": "generations",
     "kind": "array",
     "required": true,
-    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), and how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record)."
+    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record), and of the kept tables strategies read, how many it has the rows of and which it left out, by name and why (`strategy_tables`; none where no strategy reads one)."
    },
    {
     "name": "machine_backups",

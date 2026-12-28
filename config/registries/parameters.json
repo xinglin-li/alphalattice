@@ -120,6 +120,11 @@
 "count": 1,
 "description": "The hour in New York from which the SEC shows a day's filings: EDGAR runs from 06:00 to 22:00."
 },
+"src/alphalattice/foundation/data_layer/carried_tables.py::MOST_BYTES::512000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The bytes the rows of the kept tables strategies stand on may take together in one backup; a table past it is left out by name."
+},
 "src/alphalattice/foundation/data_layer/governance.py::TABLES_CAP_BYTES::2000000000": {
 "class": "LIMIT",
 "count": 1,

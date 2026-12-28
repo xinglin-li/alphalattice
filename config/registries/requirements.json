@@ -9470,6 +9470,13 @@
       "seconds": 4,
       "lower_layer": "The rows go to a real Parquet body and a real log and are read back from them."
     },
+    "product_host.a_table_strategy_goes_on_after_a_restore": {
+      "description": "If a backup left out the rows a strategy was judged on, a restored strategy could be neither worked out again nor asked for its next day, and nobody would know before that day came.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The rows cross a real log, a backup's objects, a restored folder and a second data root."
+    },
     "product_host.a_taken_work_says_where_it_stands": {
       "description": "Whoever takes a goal is told where it stands within an opening's room, what has no room counted, and gains no permission by taking it; a request that names no goal binds nothing.",
       "owner": "alphalattice.control.product_host",

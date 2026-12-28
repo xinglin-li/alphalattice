@@ -81,7 +81,7 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
     process_priority,
 )
 from alphalattice.evidence.alternative_evidence.storage import world as evidence_world
-from alphalattice.foundation.data_layer import carried_record, history
+from alphalattice.foundation.data_layer import carried_record, carried_tables, history
 from alphalattice.foundation.data_layer.backup import verify_data_root
 from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
@@ -776,6 +776,8 @@ class WorkspaceApplicationSession:
                 ):
                     world.publish_pending(root / store, workspace_id)
                 world.admit_sectors(root / "market-data.duckdb", workspace_id)
+                # after the prices, or each table would read as older than its own market
+                carried_tables.admit(root, workspace_id)
                 evidence_world.admit(
                     runtime / "artifacts", runtime / "evidence-knowledge", workspace_id
                 )
