@@ -65,3 +65,31 @@ def test_a_replace_held_past_every_retry_refuses_by_name_and_leaves_the_target(
     assert raised.value.__cause__ is refusal and isinstance(raised.value, PermissionError)
     assert len(attempts) == len(files.QUICK_REPLACE_DELAYS) + 1
     assert target.read_text(encoding="utf-8") == "old"
+
+
+@pytest.mark.proves("files.a_held_reader_delays_a_replace_never_refuses_it")
+@pytest.mark.parametrize("lasts", [1, 99], ids=["an-instant", "for-good"])
+def test_a_read_that_meets_a_replace_waits_it_out_and_one_refused_for_good_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lasts: int
+) -> None:
+    """Windows refuses to open a file at the instant another replaces it. The read is made again
+    after the owner's short waits; a file that stays closed to it is refused as the system said."""
+    target = tmp_path / "progress.json"
+    target.write_text("whole", encoding="utf-8")
+    refusal, read, refused = PermissionError("being replaced"), Path.read_text, [0]
+    waits: list[float] = []
+
+    def closed(path: Path, encoding: str) -> str:
+        refused[0] += 1
+        if refused[0] <= lasts:
+            raise refusal
+        return read(path, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", closed)
+    monkeypatch.setattr(files, "pause", waits.append)
+    if lasts == 1:
+        assert files.read_replaced(target) == "whole" and len(waits) == 1
+        return
+    with pytest.raises(PermissionError) as raised:
+        files.read_replaced(target)
+    assert raised.value is refusal and waits == list(files.QUICK_REPLACE_DELAYS)

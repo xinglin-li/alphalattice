@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1d1e11cde5fd89a007d511eb6c4ea199a0bfa3cc8a5ff22fadc90e8e3a3cb6ac",
+   "successor": "blake3:c0c66af6e79518d786f6d979180f33d0d6a2279d77e263cb86ef2e22392b536f",
+   "change": "A first use's progress is read while it is being saved",
+   "reason": "Reading alone: the preparation's loader waits out the instant in which its file is replaced. What it reads is checked as before, and the plan, its stages and every number they compute are unchanged; the development replay reads ALL EQUAL over the records of the proof, so a plan or stage sealed under the predecessor is validated by the same rules."
+  }
+ ]
+}

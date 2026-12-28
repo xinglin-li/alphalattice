@@ -148,6 +148,7 @@ from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.goals import NASDAQ_100
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import EVENTS, ExecutionStopped
+from alphalattice.kernel.files import read_replaced
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 TASK_KIND = "workspace_preparation"
@@ -1759,7 +1760,7 @@ class WorkspacePreparationApplication:
         path = self._path(task_id, name)
         if not path.exists() and optional:
             return None
-        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        data: dict[str, Any] = json.loads(read_replaced(path))
         if not isinstance(data, dict):
             raise ValueError("workspace_preparation.stage_tampered")
         content_hash = data["content_hash"]
