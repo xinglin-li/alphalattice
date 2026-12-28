@@ -620,7 +620,7 @@ def refusal_words(
         "next_action": found["next_action"],
     }
     if found.get("message_id"):
-        words["detail"] = worded(found["message_id"])
+        words["detail"] = str(worded(found["message_id"])).replace("{subject}", subject)
         if "{version}" in str(words["detail"]):  # the installed release, from its one owner
             ((_, version),) = package_versions(("alphalattice",))
             words["detail"] = str(words["detail"]).replace("{version}", version)

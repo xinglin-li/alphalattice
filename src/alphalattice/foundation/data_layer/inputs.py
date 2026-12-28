@@ -358,6 +358,8 @@ def _sealed_selection(binding_hash: str, files: list[tuple[str, Path]]) -> dict[
     try:
         with closing(storage.connect(str(index), read_only=True)) as connection:
             anchors = connection.execute(f"SELECT snapshot_id, cutoff_us FROM {_ANCHOR}").fetchall()
+    except duckdb.ConnectionException:
+        raise  # another connection of this process holds the file: it says nothing of its content
     except duckdb.Error as error:
         raise refuse(unheld) from error
     if len(anchors) != 1 or anchors[0][0] != bundle.get("market_catalog_snapshot"):
@@ -442,7 +444,6 @@ def import_carried(
                 )
             files.append((_confined(str(relative)), body))
         kept.append((binding_hash, files))
-    selections = []
     legacy_bodies: dict[str, Path] = {}
     for binding_hash, files in kept:
         for _, proof in _legacy_panel_proofs(binding_hash, files):
@@ -460,9 +461,10 @@ def import_carried(
                     code="data_layer.input_invalid",
                 ) from error
             legacy_bodies[digest] = body
-        window = _sealed_selection(binding_hash, files)
-        if window is None:
-            continue
+    # Every selection is read before the first check: bindings share an index's body, and a check
+    # leaves the index open where a Host of this process keeps what it opens.
+    named = [(*one, window) for one in kept if (window := _sealed_selection(*one)) is not None]
+    for binding_hash, files, _window in named:
         if check is None:
             raise DataError(
                 f"the research input {binding_hash} names a market selection nothing verifies",
@@ -477,12 +479,11 @@ def import_carried(
                 if relative.startswith(folder_of)
             },
         )
-        selections.append(window)
     for digest, path in legacy_bodies.items():
         _keep(root, log, INPUT, path.stat().st_size, digest, path, None)
     for binding_hash, files in kept:
         keep_binding(root, log, binding_hash, files, workspace=workspace, durable=False)
-    for window in selections:
+    for _hash, _files, window in named:
         _adopt_selection(log, workspace, window)
     log.flush()
     shutil.rmtree(carried, ignore_errors=True)

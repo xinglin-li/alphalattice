@@ -346,7 +346,10 @@ _CUTOFF = 1_700_000_000_000_000
 
 
 def _anchored_index(path: Path, snapshot: int, cutoff: int) -> Path:
-    """A sealed index holding only its anchor: the snapshot and cutoff of its selection."""
+    """A sealed index holding only its anchor: the snapshot and cutoff of its selection. One that
+    already stands at `path`, shared with another binding, stays as it is."""
+    if path.is_file():
+        return path
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(path)) as index:
         index.execute(
@@ -404,14 +407,14 @@ def _sealed_binding(
 def test_a_carried_binding_brings_the_market_selection_it_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A version 3 binding's copy records its selection only once its owner verifies each member's
-    seal and its index's content, from its freeze's fact or its bytes in an owned scratch, and
-    refuses an unsealed member or another snapshot's index."""
+    """A copy keeps a version 3 binding and its selection once its owner verified each member and
+    the index's content; an unsealed, foreign or held index is refused by what is wrong with it."""
     from alphalattice.control.product_host.research_authoring import factor_inputs
     from alphalattice.control.product_host.research_authoring.factor_inputs import (
         carried_binding_check,
     )
     from alphalattice.control.workspace_runtime import verified_facts
+    from alphalattice.control.workspace_runtime.database import keep_workspace_databases
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
     from alphalattice.foundation.market_data_ops.storage import market_snapshots
     from alphalattice.protocols.research_authoring.contracts import AuthoringError
@@ -442,6 +445,14 @@ def test_a_carried_binding_brings_the_market_selection_it_names(
         f"{blake3_filename(held)}.json",
         *bodies,
     }  # nothing beside the binding's own files
+    shared, pair = tmp_path / "b/source" / index.name, tmp_path / "pair"
+    shared.parent.mkdir(parents=True)
+    shutil.copyfile(index, shared)
+    twin = _sealed_binding(tmp_path / "b", selection, snapshot=7, anchored=7)
+    both = history.workspace_on_log(tmp_path / "both", "both")
+    for one in ((held, files), twin):
+        inputs.keep_binding(root, log, *one, workspace=both)
+    assert inputs.carry(log.read, root, both, pair) == 2
     refused_copies = {}
     for name, named, anchored, sealed_cutoff in (
         ("forged", forged, 7, _CUTOFF + 1),  # another index under the same snapshot
@@ -519,6 +530,24 @@ def test_a_carried_binding_brings_the_market_selection_it_names(
             assert not (started / "staging").exists()  # refused before any spill
             factor_inputs.carried_binding_checker(started)(held, members)
             assert not any((started / "staging" / "task-scratch").iterdir())
+        admit = partial(
+            inputs.import_carried,
+            other,
+            copied,
+            pair,
+            workspace=target,
+            check=carried_binding_check,
+        )
+        with (
+            duckdb.connect(str(pair / inputs.CARRIED / body.name), read_only=True),
+            pytest.raises(duckdb.ConnectionException, match="different configuration"),
+        ):
+            admit()
+        end = keep_workspace_databases()
+        try:
+            assert admit() == 2
+        finally:
+            end()
         verified_facts.record_file_fact(body, market_snapshots.CONTENT_FACT, content, written=True)
 
         def hashed_again(*_args: object, **_kwargs: object) -> str:

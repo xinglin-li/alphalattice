@@ -346,9 +346,13 @@ step here approves one."""
 _LIST_STEP: ContextVar[bool] = ContextVar("schedule_list_step", default=False)
 INDEX_CHANGE_FIRST: Final = "research_update.index_change_first"
 """A day refused until the data update that takes the index's own change has run."""
+LIST_NOT_PUBLISHED: Final = "research_update.list_not_published"
+"""The list a day read, its companies unchanged, that could not be published that evening."""
 _PAUSES: Final = 6
 """How often in one session a refused day is asked again on a pause alone, an hour in all; a
 worker that comes to rest asks again however often."""
+_LIST: Final = ""
+"""The list's own count of pauses (`_PAUSES`), beside the packages', which all have a name."""
 _MEMBERSHIP_CHANGED = "workspace_data_update.membership_changed_review_required"
 """An update stopped since the stocks it was planned for changed under it: a new plan's to do."""
 OVERTAKEN: Final = frozenset(
@@ -478,6 +482,12 @@ class ResearchUpdateAutomation:
         """Each package whose update stopped at a stock its rule set aside, by that Task."""
         self._lists: set[object] = set()
         """What was run to settle the index's list this session: each once."""
+        self._unpublished = False
+        """Whether a list whose companies stayed still waits to be published, its day ended."""
+        self._list_answer: Mapping[str, object] = {}
+        """What the last step that settled nothing of the index's list was answered."""
+        self._list_held: dict[str, object] | None = None
+        """The publication refused at each of its pauses, told until it is made."""
         self._earlier: dict[str, dict[str, object]] = {}
         """The strategies an earlier day still open holds back, each by its refused attempt."""
         self._refusals: dict[str, dict[str, object]] = {}
@@ -610,9 +620,12 @@ class ResearchUpdateAutomation:
         Returns:
             When it was asked and the refusal it met, by strategy; empty while the schedule is off.
             A service started since has not asked yet, and learns it as it asks the day again.
+            Where the day ran and the list it read could not be published, that refusal.
         """
         with self._lock:
-            return dict(self._refusals)
+            held, value = self._list_held, self.settings()
+            packages = () if held is None or value is None else value.package_ids
+            return {**{one: dict(held or {}) for one in packages}, **self._refusals}
 
     def readback(self) -> dict[str, object]:
         """Read scheduling status, admission, last attempt and maintenance failure.
@@ -881,6 +894,7 @@ class ResearchUpdateAutomation:
         self._set_aside.clear()
         self._earlier.clear()
         self._refusals.clear()
+        self._unpublished, self._list_held = False, None
 
     def _arm(self, value: datetime | None) -> None:
         self._next_due = value
@@ -1061,7 +1075,7 @@ class ResearchUpdateAutomation:
             # refused packages would alternate forever.
             self._pending += [p for p in self._after if p not in self._pending]
             self._after.clear()
-            if (self._pending or self._watched) and not self._closing:
+            if (self._pending or self._watched or self._unpublished) and not self._closing:
                 self._arm(self.clock())
             if self._again is not None and not self._closing:
                 self.follow_soon()  # what its first use started may have ended
@@ -1119,6 +1133,7 @@ class ResearchUpdateAutomation:
                 self._round = latest
                 self._set_aside.clear()  # its own plan, never the stopped day's again
                 self._lists.clear()
+                self._unpublished, self._list_held = False, None
                 self._pauses.clear()
                 self._refusals.clear()
                 # What a replaced one still owes settles after them, on the data they brought.
@@ -1139,8 +1154,8 @@ class ResearchUpdateAutomation:
             self._retry.pop(package, None)
         if not package:
             # The days have just ended well: a list whose companies stayed is published now.
-            if ended and self._index_owes() == "PUBLICATION":
-                self._settles_the_list(latest, schedule_version)
+            if (ended or self._unpublished) and self._index_owes() == "PUBLICATION":
+                self._publishes_the_list(latest, schedule_version)
             return
         with self._kept(package, idles, schedule_version):
             if self._index_owes() and self._settles_the_list(latest, schedule_version):
@@ -1231,6 +1246,7 @@ class ResearchUpdateAutomation:
             with self._lock:
                 if self._closing or self._schedule_version != version:
                     return False
+            self._list_answer = planned
             if planned.get("plan_hash") is None:
                 return False
             sent = self.execute(
@@ -1240,10 +1256,35 @@ class ResearchUpdateAutomation:
             )
         finally:
             _LIST_STEP.reset(step)
+        self._list_answer = sent
         if sent.get("task_id") is None:
             return False
         self._lists.add(once)
         return True
+
+    def _publishes_the_list(self, latest: date | None, version: int) -> None:
+        """Publish a list whose companies stayed. Where other work holds it, it is owed until that
+        ends: asked again at the next idle, and after a pause as a refused day is (`_owe`)."""
+        with self._lock:
+            self._unpublished = True  # before it is asked: an idle meanwhile wakes the next cycle
+        if self._settles_the_list(latest, version) or latest in self._lists:
+            with self._lock:
+                self._unpublished, self._list_held = False, None
+            return
+        with self._lock:
+            if self._schedule_version != version or self._closing:
+                return
+            now = self.clock()
+            if self._pauses[_LIST] < _PAUSES:
+                self._pauses[_LIST] += 1
+                at = now + _LOOK_AGAIN
+                if self._next_due is None or at < self._next_due:
+                    self._arm(at)
+                return
+            cause = self._list_answer.get("failure_code") or self._list_answer.get("status")
+            code = f"{LIST_NOT_PUBLISHED}:{latest}"
+            outcome = {**refusal_words(code), **refused(code), "cause": cause}
+            self._list_held = {"observed_at": now.isoformat(), "outcome": outcome}
 
     def _next_on_its_list(self, package: str, idles: int) -> None:
         """The day is planned next, on the list its data update leaves: once that ends, or now

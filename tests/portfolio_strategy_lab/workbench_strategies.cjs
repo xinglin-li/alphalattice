@@ -244,6 +244,8 @@ run('workbench_strategies',async()=>{
     const r=with_(day(moved+':score_inputs','')),line=said(await r.open());assert.ok(line.startsWith('Daily update not run: The update was planned on bindings that have changed since'),line);
     const own=said(await zh(with_(day(moved,''))).open());assert.ok(own.startsWith('\u6bcf\u65e5\u66f4\u65b0\u672a\u6267\u884c\uff1a\u8fd9\u6b21\u66f4\u65b0'),own);
     assert.equal(said(await with_(day('a.code_of_its_own','It waits for the earlier day.')).open()),'Daily update not run: It waits for the earlier day.');
+    const list=day('research_update.list_not_published:2026-08-10','');list.outcome.cause=moved;const told=said(await with_(list).open());
+    assert.ok(told.startsWith('The positions of 2026-08-10 are made.')&&told.includes('bindings that have changed'),told); // its day ran: the list alone waits, and what refused it follows
     assert.equal(said(await reader().open()),'','and nothing where its days run');
   });
   await check('with none at work neither stands, and one that does not run has no such cards',async()=>{

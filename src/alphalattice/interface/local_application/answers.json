@@ -10693,7 +10693,7 @@
     "name": "refused_days",
     "kind": "object",
     "required": true,
-    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again."
+    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again. `research_update.list_not_published` says the day ran and the index's list it read could not be published, with what refused it (`cause`)."
    },
    {
     "name": "source_or_fit_authority_granted",
@@ -10763,7 +10763,7 @@
     "name": "refused_days",
     "kind": "object",
     "required": true,
-    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again."
+    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again. `research_update.list_not_published` says the day ran and the index's list it read could not be published, with what refused it (`cause`)."
    },
    {
     "name": "source_or_fit_authority_granted",

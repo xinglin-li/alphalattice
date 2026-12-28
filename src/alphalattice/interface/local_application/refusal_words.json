@@ -2788,6 +2788,11 @@
   "detail": "research_update.index_change_first",
   "next_action": "RUN_THE_DATA_UPDATE_THEN_PLAN_THE_DATE"
  },
+ "research_update.list_not_published": {
+  "message_id": "research_update.list_not_published",
+  "detail": "research_update.list_not_published",
+  "next_action": "READ_THE_SCHEDULE_AFTER_OTHER_WORK_ENDS"
+ },
  "research_update.later_index_changes_not_offered": {
   "message_id": "research_update.later_index_changes_not_offered",
   "detail": "research_update.later_index_changes_not_offered",

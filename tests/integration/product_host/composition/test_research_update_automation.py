@@ -1420,33 +1420,72 @@ def test_a_day_is_planned_on_the_list_its_data_update_leaves(
 
 @INDEX
 @pytest.mark.parametrize(
-    ("ends", "published"),
+    ("ends", "refused", "asked"),
     [
-        pytest.param("PUBLISHED", True, id="the-day-ended"),
-        pytest.param("BLOCKED", False, id="the-day-stopped"),
+        pytest.param("PUBLISHED", 0, 1, id="the-day-ended"),
+        pytest.param("BLOCKED", 0, 0, id="the-day-stopped"),
+        pytest.param("PUBLISHED", 1, 2, id="other-work-held-it-once"),
     ],
 )
 def test_a_list_whose_companies_stayed_is_published_once_the_day_has_ended(
-    tmp_path: Path, ends: str, published: bool
+    tmp_path: Path, ends: str, refused: int, asked: int
 ) -> None:
-    """The day itself read it, and no company joined or left: the same evening publishes it, but
-    never under a day that stopped and is still to be continued on what it was planned for."""
-    hosts = _Hosts(tmp_path)
+    """The day itself read it, and no company joined or left: the same evening publishes it, again
+    at the next idle where other work held it, but never under a day that stopped and is still to
+    be continued on what it was planned for."""
+    hosts, holds = _Hosts(tmp_path), ["REFUSED_INVALID_COMMAND"] * refused
     automation = hosts.host(ONE)
 
     def answer(operation: str) -> dict[str, object]:
         if operation == RUN:
             hosts.owes = "PUBLICATION"
+        if operation == DATA_RUN and holds:
+            return {"status": holds.pop()}
         if operation == DATA_RUN:
             hosts.owes = ""
         return READ_ONCE.get(operation, {"status": ends})
 
     hosts.answer = answer
     automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
-    for _ in range(4):
+    for _ in range(2):  # its day, then what that day leaves
         automation._cycle()
-    asked = [operation for operation, _ in hosts.asked if operation.endswith(("PLAN", "RUN"))]
-    assert asked == [PLAN, RUN, *([DATA_PLAN, DATA_RUN] if published else [])]
+    automation.command_completed()
+    due = automation.readback()["next_due_at"]
+    assert (due == hosts.now.isoformat()) is bool(refused)  # its idle wakes the schedule again
+    automation._cycle()
+    sent = [operation for operation, _ in hosts.asked if operation.endswith(("PLAN", "RUN"))]
+    assert sent == [PLAN, RUN, *[DATA_PLAN, DATA_RUN] * asked]
+
+
+@INDEX
+def test_a_list_refused_at_every_pause_is_told_with_its_day_until_it_is_published(
+    tmp_path: Path,
+) -> None:
+    """Nobody takes the list in use for the one the day read: the schedule's answer names the day
+    and what refused it, and stops once an idle has let the list through."""
+    hosts, held = _Hosts(tmp_path), {"status": "REFUSED", "failure_code": "other.work_unfinished"}
+    automation, holds = hosts.host(ONE), [held]
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == RUN:
+            hosts.owes = "PUBLICATION"
+        if operation == DATA_RUN and holds:
+            return held
+        return READ_ONCE.get(operation, {"status": "PUBLISHED"})
+
+    hosts.answer = answer
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    for asked in range(8):  # its day, its first try and six pauses
+        assert automation.refused_days() == {}, asked
+        automation._cycle()
+        hosts.now += timedelta(minutes=10)
+    outcome: Any = automation.readback()["refused_days"][BOOK]["outcome"]
+    assert outcome["failure_code"] == f"{daily.LIST_NOT_PUBLISHED}:2026-09-09"
+    assert outcome["cause"] == "other.work_unfinished" and "2026-09-09" in outcome["detail"]
+    holds.clear()
+    automation.command_completed()
+    automation._cycle()
+    assert automation.refused_days() == {}
 
 
 @INDEX

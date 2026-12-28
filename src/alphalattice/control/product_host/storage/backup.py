@@ -58,6 +58,7 @@ from alphalattice.capabilities.domain_contracts.domain.errors import (
     WorkspaceConflictError,
     WorkspaceSecurityError,
 )
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_durably
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -2281,6 +2282,9 @@ def settle_automatic_backup(
 
     Returns:
         The failure code the backup still ends with; None when it succeeded or none was due.
+
+    Raises:
+        HostStopping: The Host stops; the backup is left at its next file and still waits.
     """
     status = (last_automatic_attempt(workspace) or {}).get("status")
     if status not in {"PENDING", "FAILED"}:
@@ -2289,7 +2293,7 @@ def settle_automatic_backup(
     before, moved, tries = 0, True, 2 if status == "PENDING" else 1
 
     def gives_way() -> bool:
-        return gate.has_waiters() and (moved or len(stored) > before)
+        return stop_requested() or (gate.has_waiters() and (moved or len(stored) > before))
 
     failure = None
     while tries:
@@ -2308,6 +2312,7 @@ def settle_automatic_backup(
         if failure is not _YIELDED:
             tries -= 1
             continue
+        checkpoint()
         moved = len(stored) > before
         gate.let_in(1.0)  # who waited takes the free gate before this asks for it again
     return failure

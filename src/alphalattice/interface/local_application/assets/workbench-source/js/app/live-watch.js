@@ -34,10 +34,12 @@ const LiveWatch = (() => {
 
   const way = (x, id) => ({page: 'strategies', extra: {strategy: x?.key || id}}); // and opens by that name
 
-  /* Why the schedule could not run its day, in the refusal's own words, until its day runs or the next session begins. */
+  /* Why the schedule could not run its day, in the refusal's own words, until its day runs or the next session begins. A list that
+   * was not published says its own sentence and what refused it: the day itself ran. */
   const refusedDay = ({refused_day: day}) => {
     if (!day) return '';
-    const {failure_code: code = '', detail = ''} = day.outcome, [name, subject] = code.split(':');
+    const {failure_code: code = '', detail = '', cause = ''} = day.outcome, [name, subject] = code.split(':');
+    if (name === 'research_update.list_not_published') return [t(name, {subject}), explainCode(cause)].filter(Boolean).join(' ');
     return say('refused_day', {why: catalogWord(name) ? t(name, {subject}) : detail ? t(detail) : code});
   };
   const nameOf = (x, id) => x?.name || (labelOf(id) ? labelWords(labelOf(id)) : id); // one whose backtest was not read has its label, or the name it runs by
