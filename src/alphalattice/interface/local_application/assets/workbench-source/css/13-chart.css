@@ -41,7 +41,7 @@
 :is(.at-over-right, .at-under-right) { left: calc(50% - var(--plot-spot) / 2 - var(--space-05)); }
 /* A name keeps its ground where something is drawn behind it. */
 .plot-called { text-shadow: 1px 0 var(--sheet), -1px 0 var(--sheet), 0 1px var(--sheet), 0 -1px var(--sheet); }
-:is(.plot-called, .page-axis > span).is-full, .page-axis > :is(.is-some, .is-half) { display: none; }
+:is(.plot-called, .plot-key, .page-axis > span).is-full, .page-axis > :is(.is-some, .is-half) { display: none; }
 @container picture (width >= 420px) { .page-axis > .is-half { display: block; } }
 /* ---- the lines behind: one can hardly see them, and they stand where two scales are read together ---- */
 .plot-rules { position: absolute; inset: 0; pointer-events: none; }
@@ -96,7 +96,8 @@ body[data-page] .plot-bar { position: absolute; inset-block: 0; min-height: 0; p
 .plot-piece:last-child { border-radius: var(--radius-control) var(--radius-control) 0 0; }
 .plot-bar.is-below::before { border-radius: 0 0 var(--radius-control) var(--radius-control); }
 .plot-bar.is-on::before { background: var(--line-ink); }
-:is(.plot-bar, .plot-spot, .plot-ended).is-faded { opacity: var(--opacity-subtle); }
+/* What steps back is faint, a dot no more than the grey of the rest. */
+:is(.plot-bar, .plot-ended).is-faded { opacity: var(--opacity-subtle); }
 :is(.plot-bar, .cell-bar, .is-key).is-gain { --dot-ink: var(--gain-ink); }
 :is(.plot-bar, .cell-bar, .is-key).is-loss { --dot-ink: var(--loss-ink); }
 /* A bar in a table's cell, from the line of nothing, with its figure at the cell's right. */
@@ -107,15 +108,17 @@ body[data-page] .plot-bar { position: absolute; inset-block: 0; min-height: 0; p
 .cell-bar::after { content: ""; position: absolute; inset-block: calc(-1 * var(--space-1)); left: var(--bar-zero); border-left: 1px solid var(--line-strong); }
 :is(.plot-bar, .plot-key, .is-key).is-rest { --dot-ink: var(--rest-bar); }
 /* ---- a dot stands for one thing, with the card's colour round it; the rest is light, and a colour is for what to look at ---- */
-.plot-way { stroke: var(--rest-bar); }
-.plot-way.is-on { stroke: var(--line-ink); stroke-width: var(--plot-line); }
+.plot-way { stroke: var(--line-ink); stroke-width: var(--plot-line); }
 .plot-level { stroke: var(--muted); stroke-dasharray: var(--plot-dash) var(--plot-dash); }
 body[data-page] .plot-spot { position: absolute; display: grid; place-items: center; width: var(--plot-press); height: var(--plot-press); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; overflow: visible; transform: translate(-50%, -50%); }
-.plot-spot::before { content: ""; width: var(--plot-spot); height: var(--plot-spot); border-radius: 50%; outline: var(--space-05) solid var(--sheet); background: var(--dot-ink, var(--rest-bar)); }
+.plot-spot::before { content: ""; width: var(--plot-spot); height: var(--plot-spot); border-radius: 50%; outline: var(--space-05) solid var(--sheet); background: var(--dot-ink, var(--rest-ink)); }
+.plot-spot.is-short::before { box-sizing: border-box; border: var(--plot-line) solid var(--dot-ink, var(--rest-ink)); background: var(--sheet); }
 .plot-spot:is(.is-lead, .is-ours, .is-line) { --dot-ink: var(--line-ink); }
-.plot-spot.is-inked > .plot-called { color: var(--text); }
+.plot-spot.is-shown { --dot-ink: var(--muted); }
+.plot-spot.is-faded { --dot-ink: var(--rest-ink); }
+.plot-spot.is-inked > .plot-called { color: var(--text); font-weight: var(--weight-strong); }
 .plot-spot.is-watch { --dot-ink: var(--watch-ink); }
-.plot-spot:is(.is-lead, .is-watch) { z-index: var(--layer-raised); }
+.plot-spot:is(.is-lead, .is-watch, .is-shown) { z-index: var(--layer-raised); }
 .plot-spot:is(.is-on, :hover, :focus-visible) { z-index: var(--layer-sticky); }
 .plot-spot:is(.is-on, :hover, :focus-visible)::before { width: var(--plot-spot-on); height: var(--plot-spot-on); }
 .is-still .plot-spot { width: var(--lane-step); height: var(--lane-step); }
@@ -176,6 +179,9 @@ a.bar-row { text-decoration: none; }
 .plot-key::before { content: ""; display: inline-block; width: var(--space-4); margin-right: var(--space-1); border-top: var(--plot-line) solid var(--dot-ink, var(--line-ink)); vertical-align: middle; }
 .plot-key.is-dashed::before { border-top-style: dashed; }
 .plot-key.is-piece::before { width: var(--plot-spot); height: var(--plot-spot); border: 0; background: var(--dot-ink); }
+.plot-key.is-dot { justify-self: start; margin-top: var(--space-2); }
+.plot-key.is-dot::before { box-sizing: border-box; width: var(--plot-spot); height: var(--plot-spot); border: 0; border-radius: 50%; background: var(--dot-ink); }
+.plot-key.is-dot.is-short::before { border: var(--plot-line) solid var(--dot-ink); background: none; }
 .plot-key.is-usual::before { width: var(--space-4); height: var(--space-3); border: 0; background: color-mix(in srgb, var(--muted) var(--plot-shade), transparent); }
 .plot-beside { display: inline-flex; flex-wrap: wrap; align-items: center; justify-self: start; gap: 0 var(--space-3); color: var(--muted); }
 /* ---- under the pointer: a bar's place washed, or a line at the day and a dot on each line; and the sheet that says it ---- */
@@ -205,6 +211,6 @@ body[data-page] .plot-tip > .plot-go { justify-self: start; min-height: 0; heigh
 /* The picture a page is of has more height where it has the width, and a wide one has the names and the words set for it. */
 @container picture (width >= 640px) { .page-axis > .is-some { display: block; } .is-tall .plot-part:first-child { height: var(--plot-tall); } .is-answer .plot-part { height: calc(var(--plot-tall) + var(--space-6)); } }
 @container picture (width >= 800px) {
-  :is(.plot-called, .page-axis > span).is-full { display: block; }
-  .plot-called.is-least { display: none; }
+  :is(.plot-called, .plot-key, .page-axis > span).is-full { display: block; }
+  :is(.plot-called, .plot-key).is-least { display: none; }
 }

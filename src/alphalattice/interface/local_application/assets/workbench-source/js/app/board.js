@@ -22,7 +22,7 @@ const Board = (() => {
    * that is its answer (`value`), with a grey sentence beside it (`note`); and under them its picture. */
   const led = (value, note = '') => html`<p class="card-led"><b class="num">${value}</b>${note ? html`<span>${note}</span>` : ''}</p>`;
   /* The icon before its name (`ic`), by its part of the page where the page names none. */
-  const ICONS = {strategy: 'layers', strategies: 'layers', line: 'rise', books: 'rise', rolling: 'rise', trend: 'rise', months: 'bars', ic: 'bars', by_month: 'bars', excess: 'bars', tenths: 'bars', agent: 'agent', changes: 'swap', review: 'approve', sectors: 'grid', risk: 'activity', topics: 'warning', tries: 'lab', t: 'nodes', kinds: 'data', sources: 'data', gaps: 'info', loaded: 'download'};
+  const ICONS = {strategy: 'layers', strategies: 'layers', line: 'rise', books: 'rise', rolling: 'rise', trend: 'rise', months: 'bars', ic: 'bars', by_month: 'bars', excess: 'bars', tenths: 'bars', agent: 'agent', changes: 'swap', review: 'approve', sectors: 'grid', risk: 'activity', topics: 'warning', tries: 'lab', t: 'rise', kinds: 'data', sources: 'data', gaps: 'info', loaded: 'download'};
   /* The one `answer` of a page has no frame, and its figure is the page's largest. One that is `lined` says its name and its figure on
    * one line, over a picture of as many rows as there are industries. */
   function card(key, {name, ic = ICONS[key], n = null, value = '', note = '', tools = '', lined = false, answer = false}, body = '') {

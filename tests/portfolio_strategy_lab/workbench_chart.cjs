@@ -1,6 +1,6 @@
 // The pictures every page draws with: lines, bars, a path of tries, dots on two axes, and pairs. What stands where
 // is read from the markup, and what the pointer reads from the sheet it opens; how they look is the browser walk's.
-const {run,assert,makeContext,check,markupNodes,hasClass} = require('./workbench_route_context.cjs');
+const {run,assert,fs,path,appDir,makeContext,check,markupNodes,hasClass} = require('./workbench_route_context.cjs');
 const {words} = require('./workbench_day.cjs');
 
 const {Chart}=makeContext().probe;
@@ -102,16 +102,28 @@ run('workbench_chart',async()=>{
     assert.ok(lower.includes('\u221230%')&&lower.includes('Deepest -25%'),'its scale reaches the deepest: '+words(lower));
     assert.equal(sheet('since')('ArrowRight'),'12-17 Excess +2.0% Drawdown \u22121.0%');
   });
-  await check('a try stands where it was made and is joined straight to the one it came from; one without a value has no dot, the way to the one chosen is drawn last, and the last try and the mark are named at the end',async()=>{
-    const row=(key,value,kind)=>({key,name:'Try '+key,told:key.toUpperCase(),foot:key,value,kind,said:[['t',String(value)]]});
-    const markup=Chart.path('path',{label:'t',order:'Order',line:{name:'needs 2.9',values:[2,2.5,2.6],now:2.9},ways:[[0,2,true],[0,1]],rows:[row('a',1,'lead'),row('b',undefined,''),row('c',3,'lead')]});
+  await check('a try stands where it was made; one without a value has no dot, a way joins the ones it is given straight, and what each has to pass is one line, level where it is the same for all, with its name at the end',async()=>{
+    const row=(key,value,kind,more)=>({key,name:'Try '+key,told:key.toUpperCase(),foot:key,value,kind,said:[['t',String(value)]],...more});
+    const drawn=(rows,more)=>Chart.path('path',{label:'t',order:'Order',line:{name:'needs 2.9',values:rows.map(()=>2.9)},rows,...more}),rows=[row('a',1,'short'),row('b',undefined,''),row('c',3,'lead')],markup=drawn(rows,{way:[0,2]});
     const dots=Object.fromEntries(marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],[n.attrs.class,of(n,'top')]]));
-    assert.deepEqual(dots,{a:['plot-spot is-lead','66.67%'],c:['plot-spot is-lead','0.00%']});
-    assert.deepEqual(marked(markup,'plot-way').map(n=>n.attrs.class),['plot-way','plot-way is-on']);
-    const roads=(rows,ways)=>marked(Chart.path('ways',{label:'t',ways,rows}),'plot-way').map(n=>n.attrs.d.slice(1).split('L').map(one=>one.split(' ').map(Number))),[first]=roads([row('a',1),row('b',3),row('c',2)],[[0,2]]),[other]=roads([row('a',1),row('b',1),row('c',2)],[[0,2]]);
-    assert.ok(first[0][1]===first[1][1]&&first[1][0]===first[2][0],'a way goes level to the place of the one that came of it, and there to its value');assert.ok(other[0][0]===other[1][0]&&other[1][1]===other[2][1],'where a try stands on that level the way goes to the value first, so that it passes over none');assert.deepEqual(new Set(called(markup).map(([name])=>name)),new Set(['A']));
-    const [last,mark]=ended(markup);assert.deepEqual([last,mark[0]],[['C',0],'needs 2.9']);assert.ok(mark[1]>last[1]+5,'the mark goes on to what one has to pass now, and neither name covers the other');
-    assert.equal(words(String(markup).split('class="page-axis')[1].replace(/^[^>]*>/,'')),'a b c Order');const read=sheet('path');assert.equal(read('ArrowRight'),'Try c t 3 Open','its last line opens the try, as a press on the dot does');const none=read('ArrowLeft');assert.ok(none.startsWith('Try b')&&!none.endsWith('Open'),'its place says why it has none, and leads nowhere: '+none);
+    assert.deepEqual(dots,{a:['plot-spot is-short','66.67%'],c:['plot-spot is-lead','0.00%']});
+    const drawnAs=(cls,markup)=>marked(markup,cls).map(n=>n.attrs.d);assert.deepEqual([drawnAs('plot-way',markup),drawnAs('plot-way',drawn(rows))],[['M166.7 200.0L833.3 0.0'],[]]);const told=markup=>[...new Set(called(markup).map(([name])=>name))];assert.deepEqual([told(markup),ended(markup).map(([name])=>name)],[['A','C'],['needs 2.9']]);
+    assert.deepEqual(told(drawn([rows[0],row('c',3,'lead',{told:''})])),['A'],'one that is not told is left to the pointer');
+    const passes=values=>drawnAs('plot-level',drawn(rows,{line:{name:'needs',values}}))[0].slice(1).split('L').map(at=>at.split(' ').map(Number));
+    assert.equal(new Set(passes([2.9,undefined,2.9]).map(([,top])=>top)).size,1);assert.deepEqual(passes([2,undefined,3]).map(([left])=>left),[0,166.7,833.3,1000]);const own=passes([2,undefined,3]).map(([,top])=>top);assert.ok(own[0]===own[1]&&own[2]===own[3]&&own[1]>own[2],'each is held to its own: '+own);
+    assert.equal(words(String(markup).split('class="page-axis')[1].replace(/^[^>]*>/,'')),'a b c Order');drawn(rows);const read=sheet('path');assert.equal(read('ArrowRight'),'Try c t 3 Open','its last line opens the try, as a press on the dot does');const none=read('ArrowLeft');assert.ok(none.startsWith('Try b')&&!none.endsWith('Open'),'its place says why it has none, and leads nowhere: '+none);
+  });
+  await check('a name held to its mark stands over its dot or under it, on the dot\'s side of the mark and nearer that dot than any other; without room there it stands under the picture beside its dot\'s mark, in that width alone',async()=>{
+    const drawn=(values,mark,at=2)=>Chart.path('own',{label:'t',line:{name:'needs',values:values.map(()=>mark)},rows:values.map((value,i)=>({key:'k'+i,name:'n'+i,told:i===at?'Without a buffer 2.53':'',held:true,foot:String(i+1),value,kind:'short',ink:'blue',said:[]}))}),apart=[2,0,2.53,0,-1,0,1,0],close=[2.08,0.19,2.53,2.14,-0.4,2.33,1.18,0.15];
+    const keys=markup=>marked(markup,'plot-key').map(n=>[n.attrs.class,n.attrs.style]),sides=markup=>[...new Set(called(markup).map(([,at])=>/^(over|under)/.exec(at)?.[0]))];
+    for(const [mark,side,why] of [[2.54,'under','just short of it'],[2.5,'over','just past it'],[4,'over','far short of it, where both sides are its own']]) {const markup=drawn(apart,mark);assert.deepEqual([sides(markup),keys(markup)],[[side],[]],why);}
+    const markup=drawn(close,2.54);assert.deepEqual(called(markup).map(([name,at])=>[name,/^under.* is-full$/.test(at)]),[['Without a buffer 2.53',true]]);assert.deepEqual(keys(markup),[['plot-key is-dot is-short is-least','--dot-ink:blue']]);assert.ok(words(String(markup).split('<figcaption>')[1]).startsWith('Without a buffer 2.53'));
+  });
+  await check('every dot can be seen on both grounds: the grey of the rest, and of those that step back, stands 3 to 1 against the sheet, and those in view a step further',async()=>{
+    const own=(...at)=>fs.readFileSync(path.join(appDir,'../..',...at),'utf8'),{groups}=JSON.parse(own('design','parameters.json')),css=own('css','13-chart.css');
+    const light=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[0.2126,0.7152,0.0722][i],0),apart=(one,other)=>{const [a,b]=[light(one),light(other)].sort((x,y)=>y-x);return (a+0.05)/(b+0.05);};
+    for(const ground of ['light','dark']) {const against=token=>apart(token[ground],groups['role.ground'].tokens.sheet[ground]),[rest,shown]=[groups['component.picture'].tokens['rest-ink'],groups['role.ink'].tokens.muted].map(against);assert.ok(rest>=3&&shown>=1.2*rest,`${ground}: ${rest} ${shown}`);}
+    const rule=name=>new RegExp(`^\\.plot-spot${name} \\{([^}]*)\\}`,'m').exec(css)[1];assert.ok(rule('::before').includes('var(--dot-ink, var(--rest-ink))'));assert.equal(rule('\\.is-faded').trim(),'--dot-ink: var(--rest-ink);');assert.equal(rule('\\.is-shown').trim(),'--dot-ink: var(--muted);');
   });
   await check('dots on two axes stand by both amounts, the line to pass has its name at its head, and a name that has no room is left to the pointer',async()=>{
     const dot=(key,x,y,told='')=>({key,name:key,x,y,told,said:[['t',String(x)]]}),crowd=Array.from({length:60},(_,i)=>dot('n'+i,1+i%12/12,1+Math.floor(i/12)/10));

@@ -49,11 +49,11 @@ const LiveFactors = (() => {
   const NAMED = 5, placedOf = (x) => x.factors.filter((one) => one.t != null && one.spread != null).sort((a, b) => b.t - a.t);
   const nearest = (x, shown) => new Set(placedOf(x).filter(shown).slice(0, NAMED).filter((one, i) => !i || one.t >= x.needed / 2));
   /* Each factor by how sure its effect is and how much it separates, and the line it has to pass; those that are not shown are
-   * faint. `away`: another page's picture, whose dots lead to the factor on this one. */
+   * a lighter grey. `away`: another page's picture, whose dots lead to the factor on this one. */
   function drawn(x, {shown = KINDS.asked, away = false} = {}) {
     const placed = placedOf(x), near = nearest(x, shown);
     if (!placed.length) return '';
-    const dot = (one) => ({key: away ? `${x.study}:${one.factor}` : one.factor, name: nameOf(one), x: one.t, y: one.spread, kind: near.has(one) ? 'lead' : '', told: near.has(one) ? `${nameOf(one)} ${number(one.t, 2)}`.replace('\uff09 ', '\uff09') : '', faded: !shown(one), said: [[tried('ended'), wordOf(one)], [tried('t'), number(one.t, 2)], [say('spread'), share(one.spread)]]});
+    const dot = (one) => ({key: away ? `${x.study}:${one.factor}` : one.factor, name: nameOf(one), x: one.t, y: one.spread, kind: near.has(one) ? 'lead' : shown(one) ? 'shown' : '', told: near.has(one) ? `${nameOf(one)} ${number(one.t, 2)}`.replace('\uff09 ', '\uff09') : '', faded: !shown(one), said: [[tried('ended'), wordOf(one)], [tried('t'), number(one.t, 2)], [say('spread'), share(one.spread)]]});
     return Chart.points({label: say('picture'), rows: placed.map(dot), x: {name: tried('t')}, y: {name: say('spread_over', {each: each(x)}), words: Chart.parts}, mark: {value: x.needed, name: tried('mark_now', {mark: number(x.needed, 2)})}, act: away ? 'factors-open' : 'card'});
   }
   /* Its card opens with how many passed, or on a list that cannot tell how many would have, and how the highest stands to the mark. */
@@ -61,7 +61,7 @@ const LiveFactors = (() => {
   const stood = (x) => [untold(x) ? t('workbench.page.judged_untold_n', {n: count(untold(x))}) : say('passed', {n: count(x.passed)}), say('stands', {mark: number(x.needed, 2), most: number(placedOf(x)[0].t, 2)})];
   function picture(x, shown) {
     const own = drawn(x, {shown}), [value, note] = own ? stood(x) : [];
-    return own && Board.card('t', {name: say('picture'), value, note}, own);
+    return own && Board.card('t', {name: say('picture'), ic: 'bars', value, note}, own);
   }
   /* What the page of the work that asked for the study says of it: its measures over the picture, one of that page's parts.
    * `unread`: its results are kept and cannot be read. */
@@ -89,7 +89,7 @@ const LiveFactors = (() => {
       {key: 'better', word: say('better'), least: 2, off: true, width: 'date', say: (one) => say('better_' + one.better)},
     ];
     const near = x ? nearest(x, KINDS[kind]) : new Set(), looks = {word: say('look'), of: (one) => `${nameOf(one)} ${familyOf(one)}`};
-    return DataTable.render('factors', {label: say('factor'), rows: rows && rows.filter(KINDS[kind]), key: (one) => one.factor, columns, order: ['t'], unit: say('unit'), lead: html`${study ? chooser(studies, study) : ''}${kinds}`, find: looks, open: true, ink: (one) => near.has(one) ? 'var(--line-ink)' : 'var(--rest-bar)', empty: html`<p class="page-none">${say('no_such')}</p>`});
+    return DataTable.render('factors', {label: say('factor'), rows: rows && rows.filter(KINDS[kind]), key: (one) => one.factor, columns, order: ['t'], unit: say('unit'), lead: html`${study ? chooser(studies, study) : ''}${kinds}`, find: looks, open: true, ink: (one) => near.has(one) ? 'var(--line-ink)' : 'var(--muted)', empty: html`<p class="page-none">${say('no_such')}</p>`});
   }
 
   /* ---- one factor, opened ---- */
@@ -161,7 +161,7 @@ const LiveFactors = (() => {
   function page() {
     const head = objectHead(t(dockWord('factor')), '', '', '', [], {plain: true, views: ''}), {value, error} = Researches.factors(hashParams().get('test')), again = btn(t('Try again'), 'researches-again');
     if (error) return html`${head}${notRead(say('not_read'), error, '', again)}`;
-    if (!value) return html`${head}<div class="page-column">${Board.title()}${waiting()}${Board.card('t', {name: say('picture')}, Board.held())}${table()}</div>`;
+    if (!value) return html`${head}<div class="page-column">${Board.title()}${waiting()}${Board.card('t', {name: say('picture'), ic: 'bars'}, Board.held())}${table()}</div>`;
     const {studies, test: x, running, unread = null, lost = []} = value, study = studies.find((one) => one.study === (x?.study || unread?.task_id)), apart = Board.lost(lost.filter((one) => one.task_id !== unread?.task_id)), choice = unread ? chooser(studies, study) : '';
     S.sources = value.sources;
     if (unread) return html`${head}<div class="page-column">${study ? Researches.heading(titleOf(study), {question: study.question, at: study.ended_at, goal: study.goal_id}) : ''}${notRead(say('results_not_read'), {body: unread}, '', again)}${choice ? html`<div class="table-controls">${choice}</div>` : ''}${apart}</div>`;

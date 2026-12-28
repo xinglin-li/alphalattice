@@ -104,6 +104,7 @@ body[data-page] .table-open:hover { text-decoration: underline; }
 .table-under { display: block; overflow: hidden; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); text-overflow: ellipsis; white-space: nowrap; }
 .table-under.is-narrow { display: none; }
 .table-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--dot-ink); }
+.table-dot.is-short { box-sizing: border-box; border: var(--plot-line) solid var(--dot-ink); background: none; }
 .is-sheet tbody tr.is-ticked td { background: var(--over); }
 .is-sheet .is-acts { text-align: right; white-space: nowrap; }
 .is-sheet :is(.table-mark > input, .table-act) { opacity: 0; }

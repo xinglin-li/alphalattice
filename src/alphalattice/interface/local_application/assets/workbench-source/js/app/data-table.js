@@ -20,7 +20,7 @@
  *     before: (row) => markup,    the mark a row's name stands behind, where it has no dot,
  *     total,                      how many rows there are where the page holds the first of them: a page turned to is drawn anew,
  *     peek: (row) => markup,      a row's small card, while the pointer rests on it: nothing in it is pressed,
- *     ink: (row) => colour, eye: true, acts: (row) => [{ic, word, action, value}], empty: markup,
+ *     ink: (row) => colour, ring: (row) => whether its dot is one, eye: true, acts: (row) => [{ic, word, action, value}], empty: markup,
  *     here: the key of the row the page itself is of, plain: true for a table of a few rows, which has no controls but its
  *     `lead` and no count: its page sets its comparison (`comparison`) at the head of its card})
  *
@@ -69,7 +69,7 @@ const DataTable = (() => {
   /* What marks a row before its name: the dot it has in the picture (`ink`), and in the same place, under the pointer and on every
    * row once one is ticked, the box that ticks it, in the dot's colour. */
   const marked = ({compare, ink, before}) => Boolean(compare || ink || before);
-  const mark = (id, {compare, among, ink, before}, row, key, on) => html`<span class="table-mark"${ink ? html` style="--dot-ink:${ink(row)}"` : ''}>${ink ? html`<i class="table-dot" aria-hidden="true"></i>` : before?.(row) || ''}${compare && (among?.(row) ?? true) ? html`<input type="checkbox" data-table-tick="${id}" value="${key}" aria-label="${say('choose')}"${on ? ' checked' : ''}>` : ''}</span>`;
+  const mark = (id, {compare, among, ink, ring, before}, row, key, on) => html`<span class="table-mark"${ink ? html` style="--dot-ink:${ink(row)}"` : ''}>${ink ? html`<i class="table-dot${ring?.(row) ? ' is-short' : ''}" aria-hidden="true"></i>` : before?.(row) || ''}${compare && (among?.(row) ?? true) ? html`<input type="checkbox" data-table-tick="${id}" value="${key}" aria-label="${say('choose')}"${on ? ' checked' : ''}>` : ''}</span>`;
   const beneath = (said) => isBlank(said) ? '' : html`<span class="table-under is-narrow is-early">${said}</span>`;
   function named(id, {spec, hidden, ticked}, row, columns) {
     const narrow = columns.filter((x) => x.least === 'under').map((x) => x.say(row)).filter((said) => !isBlank(said));

@@ -93,10 +93,13 @@ sentence in its middle, with what to do next. Elsewhere a section stands apart b
 itself.
 
 A picture is chosen by its question, and no block of plain colour stands for an amount. What the owner should look at has a
-colour and its name beside it; the rest is light grey and says itself under the pointer. One line or two are named where they
+colour and its name beside it; the rest is grey and says itself under the pointer, and a dot of it stands 3 to 1 against the
+ground, never see-through. Where something is to be passed, a dot past it is full, blue where it
+passed, and one short of it a ring; the best one's name stands over its dot or under it, on the dot's side of the mark and
+nearer to it than to any other, and without room there under the picture beside its dot's mark. One line or two are named where they
 end, with what they came to, and three or more in one legend, where a name pointed at leaves the others faint. A line joins its
 points straight, for nothing was measured between two of them, and what is no sequence is bars, never a line. A dashed line
-has its name inside, at its right end or where the fewest marks cross it, and one that rises has it where it ends, as a line
+has its name inside, at its right end or where the fewest marks cross it, and one that rises, or that each dot is read against, has it where it ends, as a line
 has. A lower field under the same days stands as far off as another picture would, with its own name at its left over its own scale, and a dashed line of its own where it has one. The scale at the left has the room its widest word takes, the same in two pictures over one another, and days of several
 years are said by the year; the words of one axis stand 8 px apart or more, so a narrow picture shows fewer. Nothing is drawn behind lines and bars; only where two scales are read together do the faintest lines stand at each step.
 A line is 2 px wide, one drawn over bars has the card's colour at its edges, a dot for one thing is 8 px with that colour round it, and no name
@@ -838,7 +841,7 @@ standing; its Report owns the sealed deliverable.
 | Settings | what runs by itself | the switches |
 | Research log | what was asked, and what came of it | the person's directions, then a row a work: its question and its answer, wide and whole; how the works stand and how much was tested in one quiet line beside the filters |
 | Team | who does the research, and by which instructions | the members and the skills, a row each with what it does and how many works it took part in; one opened, its versions, what each changed and the works done under it |
-| Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them, joined to the one it came from; on the Overview the dots and the mark alone |
+| Backtests | did any version pass, and what led there | one dot a try by its t value, in the order they were made, each against its own mark, one level line where they share it, and the best alone named, one that passed before any other; a line leads to it only through three tries or more, and none on the Overview |
 | Compare | which of these, on the same days | their courses over the days they share |
 | Factor tests | which factors still tell what follows | every factor by its t value and how much it separates |
 
