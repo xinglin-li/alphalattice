@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/reference/methods/sector-factor-risk.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/reference/methods/sector-factor-risk/">
 <link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="1">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="文档分类">
 <a href="../../..">使用指南</a>
 
-<a href="../../commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../" class="on" aria-current="true">研究方法</a>
+
+<a href="../../commands/">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,48 +34,57 @@
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../..">使用指南</a>
 
-<a href="../../commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../" class="on" aria-current="true">研究方法</a>
-</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">我们怎么研究，怎么检验</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="../false-discovery-rate/">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="./" class="now" aria-current="page">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
+
+<a href="../../commands/">参考</a>
+</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">我们怎么研究，怎么检验</a><a href="../../../methods/notation/">符号约定</a><a href="../../../methods/glossary/">词汇表</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="../false-discovery-rate/">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../fama-macbeth-regression/">逐日截面回归（Fama–MacBeth）</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="./" class="now" aria-current="page">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a><a href="../engle-granger/">Engle–Granger 价差检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>回撤与组合风险</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../sector-factor-risk.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../sector-factor-risk.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="行业因子风险模型">行业因子风险模型<a class="headerlink" href="#行业因子风险模型" title="Permanent link">#</a></h1>
 <p class="lede">预计组合波动率有多高？哪些持仓贡献的风险最大？</p>
+<p>组合的风险不等于各只股票风险的平均值。它取决于每只股票的权重、波动幅度，以及哪些股票会一起变动。这个模型用行业来描述股票之间的共同变动，并据此估计组合的波动率和风险来源。</p>
+<p>假设某组合由两只股票各占一半，波动率分别为 20% 和 30%，相关系数为 0.5，因此协方差为 0.5 × 20 × 30 = 300。</p>
+<p>记权重为 <span class="keep"><span class="tex">w&#95;i</span>，</span>协方差矩阵为 <span class="keep"><span class="tex">&#92;Sigma</span>，</span>组合波动率为 <span class="keep"><span class="tex">&#92;sigma&#95;p</span>。</span>来自第 <span class="tex">i</span> 只股票的风险占比为：</p>
+<div class="math"><div><div class="tex">\frac{w_i\, (\Sigma w)_i}{\sigma_p^2}</div><div class="tex">(\Sigma w)_2 = 0.5 \times 30^2 + 0.5 \times 300 = 600</div><div class="tex">\frac{0.5 \times 600}{475} = 63\%</div></div></div>
+
+<p>组合波动率为 21.8%。第二只股票只占一半资金，却承担了 63% 的风险。</p>
+<h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
+<p>把每项风险占比与其权重对照。风险占比明显高于权重的公司或行业，主导着组合的波动。模型只识别行业，因此业务相互依赖、但分属不同行业的公司，看起来会比实际更独立。</p>
+<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>示例工作区中，风险最集中的行业占组合权重的 28.6%，承担了 44.7% 的风险。组合方差中有 94% 来自股票之间的共同变动。</p>
+<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>先把每只股票的日对数收益率除以自身随时间变化的波动率，截去极端值并减去均值。每个行业的平均值作为一个因子，个股偏离行业的部分作为自身风险。两者均用 504 个交易日估计，再按当前波动率还原。</p>
+<p><strong>持仓的协方差矩阵</strong></p>
+<p><span class="tex">&#92;Sigma</span> 为持仓收益率的协方差矩阵。<span class="tex">B</span> 记录每只股票所属的行业，<span class="tex">&#92;Omega</span> 为行业因子的协方差矩阵，<span class="tex">&#92;Delta</span> 为个股特有方差构成的对角矩阵。<span class="tex">G</span> 为对角矩阵，使股票 <span class="tex">i</span> 的波动率等于其当前波动率 <span class="keep"><span class="tex">&#92;sigma&#95;i</span>。</span><span class="tex">w</span> 为持仓权重，<span class="tex">&#92;sigma&#95;p</span> 为组合波动率。</p>
+<div class="math"><div><div class="tex">\Sigma = G \left( B\, \Omega\, B^{\top} + \Delta \right) G</div><div class="tex">G_{ii} = \frac{\sigma_i}{\sqrt{(B\, \Omega\, B^{\top} + \Delta)_{ii}}}</div><div class="tex">\sigma_p^2 = w^{\top} \Sigma\, w</div></div><span class="number">(1)</span></div>
+
+<p><strong>风险占比</strong></p>
+<p><span class="tex">&#92;rho&#95;i</span> 为第 <span class="tex">i</span> 只股票在组合方差中的占比，<span class="keep"><span class="tex">w&#95;i</span>、</span><span class="tex">&#92;Sigma</span> 和 <span class="tex">&#92;sigma&#95;p</span> 含义同 (1)。全部持仓的占比之和为一，行业的占比为其所含公司之和。</p>
+<div class="math"><div><div class="tex">\rho_i = \frac{w_i\, (\Sigma w)_i}{\sigma_p^2}</div><div class="tex">\sum_i \rho_i = 1</div></div><span class="number">(2)</span></div>
+
+<h3 id="see-also">用到的方法<a class="headerlink" href="#see-also" title="Permanent link">#</a></h3>
+<ul>
+<li><a href="../ewma-volatility/">指数加权波动率（EWMA）</a>：当前的日波动率是多少？</li>
+</ul>
+<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>同行业股票受共同因子影响，其余风险相互独立。</p>
+<p>用 63 个交易日初始化波动率，再用 504 个交易日估计因子风险。数据不足的持仓单独列出，不纳入计算。</p>
+<p>不同行业的股票可能同步波动，例如芯片企业与供电企业。同一组同步波动的持仓来自多个行业。结合持仓相关性分组和历史下跌情景判断。</p>
+<p>采用行业因子是通行做法，具体估计方法由 AlphaLattice 设定。</p>
 <h2 id="in-alphalattice">在 AlphaLattice 中使用<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
 <ul>
 <li><a href="../../commands/portfolio-risk/">portfolio risk</a> — <code>volatility_annualized</code>, <code>volatility_per_session</code>, <code>shared_share</code>, <code>sectors</code>, <code>holdings</code></li>
 </ul>
-<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
-<p>用各股的指数加权波动率将对数收益率标准化，限制极端值后减去各自的均值。取各行业的等权均值作为因子，用 504 个交易日估计因子的样本协方差。用残差估计个股特有风险，再按当前波动率还原，计算组合方差与各项风险贡献。</p>
-<pre class="highlight"><code class="language-python">RiskSurfaceProducer(recipe: 'RiskDecompositionRecipe' = RiskDecompositionRecipe(kind='RiskDecompositionRecipe', recipe_id='SECTOR_FACTOR_IDIOSYNCRATIC_EWMA_RESCALED', return_unit='ONE_SESSION_OPEN_TO_OPEN_LOG_RETURN', conditional_volatility_decay=0.94, conditional_volatility_initialization_sessions=63, factor_fit_sessions=504, factor_fit_weighting='EQUAL_WEIGHT', residual_standardization='EWMA_CONDITIONAL_VOLATILITY', exposure_construction='ONE_HOT_FOUNDATION_SECTOR_KEY', factor_return_estimator='EQUAL_WEIGHT_SECTOR_MEAN', factor_covariance_estimator='SAMPLE_COVARIANCE_DDOF_1', missing_data_policy='ZERO_RESIDUAL_EWMA_STATE_HOLD', residual_clip_bound=10.0, idiosyncratic_estimator='SUM_SQUARES_OVER_ROWS_MINUS_SECTORS', variance_floor=1e-16, implementation_source_commit='d6fd71854e01a15d057fb5162891afa87bb4355e', implementation_source_blob='df83971dfc3df3d836b4c604bb83a96335e90bad', dense_materialization='NOT_REQUIRED', classification_authority='FOUNDATION_SECTOR_REVISION_MAP', recipe_hash='blake3:2037ef6ab8a8d9f8a2a911561828c079ad21806f8df29880fad753d360411820')) -&gt; 'None'
-book_risk(model: 'FactorIdiosyncraticRiskSurface', weights: 'NDArray[np.float64]') -&gt; 'BookRisk'</code></pre>
-<h2 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h2>
+<h3 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
 <p>组合的预期波动率和各只持仓的风险贡献。</p>
-<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
-<p>同行业股票受共同因子影响，其余风险相互独立。</p>
-<p>用 63 个交易日初始化波动率，再用 504 个交易日估计因子风险。数据不足的持仓单独列出，不纳入计算。</p>
-<p><strong>持仓收益率的协方差矩阵</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x003A3;</mi><mo>&#x0003D;</mo><mi>G</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>B</mi><mi>F</mi><msup><mi>B</mi><mrow><mo>&#x022A4;</mo></mrow></msup><mo>&#x0002B;</mo><mi>E</mi><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mi>G</mi></mrow></math></div>
-
-<p>G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差矩阵，E 为个股特有方差。</p>
-<p><strong>下一交易日的方差</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>&#x003C3;</mi><mrow><mi>t</mi><mo>&#x0002B;</mo><mn>1</mn></mrow><mn>2</mn></msubsup><mo>&#x0003D;</mo><mi>&#x003BB;</mi><msubsup><mi>&#x003C3;</mi><mi>t</mi><mn>2</mn></msubsup><mo>&#x0002B;</mo><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003BB;</mi><mo stretchy="false">&#x00029;</mo><msubsup><mi>r</mi><mi>t</mi><mn>2</mn></msubsup></mrow></math></div>
-
-<p>λ = 0.94 为衰减系数，rₜ 为第 t 日的对数收益率。</p>
-<p>不同行业的股票可能同步波动，例如芯片企业与供电企业。</p>
-<p>同一组同步波动的持仓来自多个行业。</p>
-<p>结合持仓相关性分组和历史下跌情景判断。</p>
-<p>采用行业因子是通行做法，具体估计方法由 AlphaLattice 设定。</p>
-<h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
-<p><a href="../ewma-volatility/">指数加权波动率（EWMA）</a></p>
+<h2 id="python">用 Python 计算<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
+<pre class="highlight"><code class="language-python">RiskSurfaceProducer(recipe: RiskDecompositionRecipe = RiskDecompositionRecipe(kind='RiskDecompositionRecipe', recipe_id='SECTOR_FACTOR_IDIOSYNCRATIC_EWMA_RESCALED', return_unit='ONE_SESSION_OPEN_TO_OPEN_LOG_RETURN', conditional_volatility_decay=0.94, conditional_volatility_initialization_sessions=63, factor_fit_sessions=504, factor_fit_weighting='EQUAL_WEIGHT', residual_standardization='EWMA_CONDITIONAL_VOLATILITY', exposure_construction='ONE_HOT_FOUNDATION_SECTOR_KEY', factor_return_estimator='EQUAL_WEIGHT_SECTOR_MEAN', factor_covariance_estimator='SAMPLE_COVARIANCE_DDOF_1', missing_data_policy='ZERO_RESIDUAL_EWMA_STATE_HOLD', residual_clip_bound=10.0, idiosyncratic_estimator='SUM_SQUARES_OVER_ROWS_MINUS_SECTORS', variance_floor=1e-16, implementation_source_commit='d6fd71854e01a15d057fb5162891afa87bb4355e', implementation_source_blob='df83971dfc3df3d836b4c604bb83a96335e90bad', dense_materialization='NOT_REQUIRED', classification_authority='FOUNDATION_SECTOR_REVISION_MAP', recipe_hash='blake3:2037ef6ab8a8d9f8a2a911561828c079ad21806f8df29880fad753d360411820')) -&gt; None
+book_risk(model: FactorIdiosyncraticRiskSurface, weights: NDArray[np.float64]) -&gt; BookRisk</code></pre>
 <div class="nextcards"><a href="../worst-days-and-months/"><small>上一页</small>单日大跌与最差月份</a><a class="after" href="../past-falls/"><small>下一页</small>历史下跌情景</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#calculation">计算方法</a><a href="#returns">返回值</a><a href="#notes">说明与限制</a><a href="#see-also">另见</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

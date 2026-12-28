@@ -2,22 +2,37 @@
 
 How often did returns fall within the forecast range?
 
-## In AlphaLattice
+A range that claims to hold eight times in ten can be checked: go back, work it out with what was known then, and count how often it held.
 
-- [analyze foretell](../commands/analyze-foretell.md) — `held_before`, `held_since` (Once earlier ranges have ended.)
+Take a stock with 50 past weeks. The range was meant to hold in 80% of them, and the price ended inside it in 41.
+
+Let $K$ be the number of periods. The share that held is:
+
+$$
+\hat p = \frac{\text{held}}{K} \qquad \hat p = \frac{41}{50} = 82\%
+$$
+
+About 40 were due, so the method did well for this stock.
+
+## How to read the result
+
+A share far below the aim means that the ranges were too narrow. Far above it, they were too wide to be of use. With few periods, such as months, a single one moves the share by several points.
+
+## In the English example
+
+In the [example workspace](../../ask/range.md), Apple's weekly ranges held in 345 of 439 past weeks, or 79%.
 
 ## The calculation
 
-The backtest uses up to 2,520 trading sessions. At the start of each nonoverlapping period, estimate the range from earlier data and compare it with the realized return. Separately, check each previously issued range as it matures.
+The range is worked out as it would have been at the start of each past period, over at most 2,520 trading days, and compared with what came. Ranges you were really given are checked separately as they fall due.
 
-```python
-_looked_back(one: 'Course', sessions: 'int', known: 'NDArray[np.bool_]') -> 'tuple[int, list[bool]]'
-_marked(said: 'Forecast', one: 'Course', rows: 'NDArray[np.intp]', days: 'NDArray[np.datetime64]', session_after: 'Callable[[date, int], date]') -> 'dict[str, Any]'
-```
+**Share of ranges that held**
 
-## Returns
+The past is cut into $K$ spans that do not overlap. $B_k^{-}$ and $B_k^{+}$ are the ends of the range worked out before span $k$ began, from earlier days alone, and $R_k$ is the return that came. $\hat p$ is the share of spans whose return lay inside.
 
-The proportion of ranges that contained the realized return.
+$$
+\hat p = \frac{1}{K} \sum_{k=1}^{K} \mathbf{1}\{ B_k^{-} \le R_k \le B_k^{+} \}
+$$
 
 ## Notes and limits
 
@@ -25,10 +40,14 @@ The backtest years are representative of future conditions.
 
 The backtest requires at least 10 eligible periods.
 
-With few monthly observations, one outcome can move coverage by several percentage points.
-
-Check the sample size and standard error.
-
-Compare coverage for one-day ranges.
+With few monthly observations, one outcome can move coverage by several percentage points. Check the sample size and standard error. Compare coverage for one-day ranges.
 
 This is an observed frequency. It carries no statistical verdict.
+
+## In AlphaLattice
+
+- [analyze foretell](../commands/analyze-foretell.md) — `held_before`, `held_since` (Once earlier ranges have ended.)
+
+### Returns
+
+The proportion of ranges that contained the realized return.

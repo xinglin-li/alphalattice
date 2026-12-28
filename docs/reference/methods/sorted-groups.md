@@ -2,22 +2,54 @@
 
 How did high-scoring stocks perform relative to low-scoring stocks?
 
-## In AlphaLattice
+Sort the stocks by a score, split them into groups, and see what each group earned afterwards. If the score says something about returns, the highest group should differ from the lowest.
 
-- [analyze table](../commands/analyze-table.md) — `found` (In a sort.)
+Take a score tested over five years. The highest group earned 1.1% in the month that followed and the lowest 0.6%, with a standard error of 0.2 points for the difference.
+
+Let $\bar d$ be the mean spread and $\widehat{\mathrm{se}}(\bar d)$ its standard error. The t value is:
+
+$$
+T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)} \qquad T = \frac{1.1 - 0.6}{0.2} = 2.5
+$$
+
+As the only test, it would have to pass 2.00 and does. Every further test raises the threshold.
+
+## How to read the result
+
+A steady rise from the lowest group to the highest is more convincing than a gap between the two ends. Check which industries fill the highest group, since the spread may come from them and not from the score. Trading costs are not included.
 
 ## The calculation
 
-Divide stocks into equal-sized groups by score each day. Subtract the lowest group’s mean forward return from the highest group’s. Test the difference using a block standard error and a cutoff adjusted for all tests. For one stock, group each day by its score relative to its own history up to that day.
+Each day the stocks are split by score into groups of equal size, and the return that follows is compared between the highest and the lowest group. For a single stock, each day is grouped by where its score stood among its own past values.
 
-```python
-sort(found: 'Table', by: 'Sequence[str]', outcome: 'str', *, groups: 'int') -> 'Sorted'
-judged(figure: 'NDArray[np.float64]', spans: 'int', *, days: 'int | None' = None) -> 'Mean'
-```
+**Spread between the groups**
 
-## Returns
+On day $t$ the stocks are split by score into $G$ groups of equal size. $\bar y_{g,t}$ is the mean return that followed in group $g$, where group $1$ has the lowest scores. $d_t$ is the spread and $\bar d$ its mean over $n$ days.
 
-The difference in mean forward returns between the highest and lowest score groups.
+$$
+d_t = \bar y_{G,t} - \bar y_{1,t}, \qquad \bar d = \frac{1}{n} \sum_{t=1}^{n} d_t \tag{1}
+$$
+
+**Hypotheses**
+
+The null hypothesis $H_0$ says that the expected spread is zero. The alternative $H_1$ allows either group to lead.
+
+$$
+H_0:\ \mathbb{E}[d_t] = 0, \qquad H_1:\ \mathbb{E}[d_t] \ne 0 \tag{2}
+$$
+
+**Rule of rejection**
+
+$T$ is the test statistic and $\widehat{\mathrm{se}}(\bar d)$ the block standard error. Reject $H_0$ when $|T|$ exceeds the threshold $c_{2m}$ for $m$ tests, each read in both directions.
+
+$$
+T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)}, \qquad |T| > c_{2m} \tag{3}
+$$
+
+### Methods it uses
+
+- [Block standard error of the mean](block-error.md): How much sampling uncertainty is there in the daily mean?
+- [Threshold for multiple tests (Šidák)](bar-for-tries.md): After several tries, is the best result still statistically significant?
 
 ## Notes and limits
 
@@ -25,30 +57,21 @@ The groups are comparable apart from their scores.
 
 For a list, each group needs at least 5 stocks per session. A verdict requires at least 630 sessions.
 
-**Standard error of the mean**
+The highest group may concentrate in one industry. The result identifies the industry with the largest share. Remove industry effects before sorting.
 
-$$
-\mathrm{se} = \sqrt{\frac{b}{n} \cdot \frac{1}{n} \sum_{i=1}^{n} \left(\bar{x}_{i,b} - \bar{x}\right)^2}
-$$
+Sorting by score is standard practice. AlphaLattice adjusts the threshold for the number of tests.
 
-x̄ is the mean over n sessions. The block mean x̄ᵢ,ᵦ covers b sessions starting on day i, wrapping from the last day back to the first.
+## In AlphaLattice
 
-**Critical t value**
+- [analyze table](../commands/analyze-table.md) — `found` (In a sort.)
 
-$$
-c_m = F_{t_\nu}^{-1}\!\left((1 - \alpha)^{1/m}\right), \qquad \nu = \frac{n}{b} - 1
-$$
+### Returns
 
-m is the number of tries and n is the number of trading sessions. Each block spans b = 21 sessions by default. Models with longer forecast horizons may use longer blocks. The target error rate is α = 5%. F is the cumulative distribution function of Student’s t distribution with ν degrees of freedom.
+The difference in mean forward returns between the highest and lowest score groups.
 
-The highest group may concentrate in one industry.
+## In Python
 
-The result identifies the industry with the largest share.
-
-Remove industry effects before sorting.
-
-Sorting by score is standard practice. AlphaLattice adjusts the cutoff for the number of tests.
-
-## See also
-
-[Block standard error of the mean](block-error.md) · [Šidák cutoff for multiple tries](bar-for-tries.md)
+```python
+sort(found: Table, by: Sequence[str], outcome: str, *, groups: int) -> Sorted
+judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None) -> Mean
+```

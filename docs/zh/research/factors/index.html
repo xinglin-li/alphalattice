@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>检验因子，训练模型 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/research/factors/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/research/factors.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/research/factors/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/research/factors/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">AlphaLattice 是什么</a><a href="../../guide/what-it-does/">功能总览</a><a href="../../guide/handbook/install/">安装并启动</a><a href="../../guide/handbook/getting-started/">开始使用</a><a href="../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../ask/which/">可以问什么</a><a href="../../ask/performance/">表现如何</a><a href="../../ask/compare/">哪个更好，差异是否真实</a><a href="../../ask/moves-with/">和哪些资产一起涨跌</a><a href="../../ask/range/">接下来可能波动多大</a><a href="../../ask/price-gap/">价差会不会收敛</a><a href="../../ask/company-figures/">公司赚了多少</a><a href="../../ask/filings/">公告里怎么说</a><a href="../../ask/sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../which/">选择研究方式</a><a href="../signal/">检验一个信号</a><a href="../strategy/">检验一个策略</a><a href="../versions/">一次比较多个版本</a><a href="../lists/">选择股票池</a><a href="../../guide/strategy-lead/">读懂检验结论</a><a href="../../guide/spanning/">扣除旧策略后还剩多少超额收益</a><a href="./" class="now" aria-current="page">检验因子，训练模型</a><a href="../scripts/">写脚本研究</a><a href="../mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">第一份持仓</a><a href="../../positions/daily-update/">每个交易日自动更新</a><a href="../../positions/review/">公告审查与投委会</a><a href="../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">风险分析</a><a href="../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">研究记录</a><a href="../../record/evaluation/">采纳、重做或弃用</a><a href="../../record/lessons/">带到下次研究的经验和要求</a><a href="../../record/go-on/">换一个应用继续</a><a href="../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/formula-factors/">编写公式因子</a><a href="../../guide/handbook/plugins/">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/data-and-care/">管理数据与工作区</a><a href="../../guide/handbook/data-sources/">数据来源</a><a href="../../guide/handbook/privacy/">隐私、网络与用量</a><a href="../../guide/handbook/upgrading/">升级工作区</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>检验想法</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../factors.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../factors.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="检验因子训练模型">检验因子，训练模型<a class="headerlink" href="#检验因子训练模型" title="Permanent link">#</a></h1>
+<p class="lede">检验哪些指标能预测收益，再把多个指标合成一个评分模型。</p>
+<p>因子是每天为每只股票算出的一个数，例如过去一年的涨幅。检验因子，就是看数值高的股票之后是否涨得更多。AlphaLattice 自带 53 个因子，由价格和成交量算出，并注明出处。</p>
+<pre class="highlight say"><code class="language-text">过去的涨跌能预测下个月的收益吗？</code></pre>
+<figure class="shotbox"><picture><source media="(max-width: 600px)" srcset="../../assets/research-factors-phone-dark.webp"><img class="dk" alt="因子检验页：横轴为 t 值，纵轴为多空收益差，虚线为临界值。" src="../../assets/research-factors-dark.webp" loading="lazy"></picture><picture><source media="(max-width: 600px)" srcset="../../assets/research-factors-phone-light.webp"><img class="lt" alt="因子检验页：横轴为 t 值，纵轴为多空收益差，虚线为临界值。" src="../../assets/research-factors-light.webp" loading="lazy"></picture><figcaption>因子检验页：横轴为 t 值，纵轴为多空收益差，虚线为临界值。</figcaption></figure>
+<p>示例中，53 个因子对下个月收益的预测都没有通过检验。t 值最高为 2.71，低于临界值 3.71。</p>
+<h2 id="read">结果说明<a class="headerlink" href="#read" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IC</td>
+<td>因子排名与之后收益排名的相关程度，在 -1 到 1 之间，0 表示没有关系。有用的因子通常也只有百分之几</td>
+</tr>
+<tr>
+<td>多空收益差</td>
+<td>因子值最高一组与最低一组之后的平均收益之差</td>
+</tr>
+<tr>
+<td>t 值</td>
+<td>预测能力除以标准误。离 0 越远，证据越强</td>
+</tr>
+<tr>
+<td>临界值</td>
+<td>t 值需要超过的数。同时检验的因子越多，临界值越高</td>
+</tr>
+</tbody>
+</table>
+<h2 id="model">训练模型<a class="headerlink" href="#model" title="Permanent link">#</a></h2>
+<p>单个因子的预测能力通常很弱。模型把多个因子合成一个评分：</p>
+<pre class="highlight say"><code class="language-text">用这些因子训练一个评分模型，看它的预测是否兑现。</code></pre>
+<p>训练只使用当时已有的数据，再用之后的日期检验。<strong>模型</strong>页按月列出预测与实际收益是否一致。</p>
+<h2 id="ways">可以这样问<a class="headerlink" href="#ways" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>想知道</th>
+<th>示例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>一类因子是否有效</td>
+<td>动量因子还有用吗？</td>
+</tr>
+<tr>
+<td>能预测多久</td>
+<td>这些因子能预测下一周的收益吗？</td>
+</tr>
+<tr>
+<td>自己的公式</td>
+<td>帮我写一个因子：近一月成交额除以近一年成交额，再检验它。</td>
+</tr>
+<tr>
+<td>自己的模型</td>
+<td>写一个岭回归模型，每季度重新训练，检验它的评分。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="limits">适用范围<a class="headerlink" href="#limits" title="Permanent link">#</a></h2>
+<ul>
+<li>因子检验和随附的模型需要包含标普 500 的工作区。只有纳斯达克 100 时，可以把想法写成策略检验。</li>
+<li>自己写的模型文件可以在它指定的股票池上检验。</li>
+<li>没有扣除交易成本。因子通过检验，不等于按它买卖能获利。</li>
+<li>用今天的成分股检验历史时，即使 t 值超过临界值，结论也是<strong>无法判断</strong>。</li>
+</ul>
+<h2 id="methods">计算方法<a class="headerlink" href="#methods" title="Permanent link">#</a></h2>
+<p><a href="../../reference/methods/rank-correlation/">秩相关系数</a> · <a href="../../reference/methods/decile-spread/">最高与最低十分位组的收益差</a> · <a href="../../reference/methods/mean-over-overlapping-days/">重叠收益的均值检验</a> · <a href="../../reference/methods/false-discovery-rate/">错误发现率控制</a> · <a href="../../reference/methods/walk-forward/">滚动样本外检验</a></p>
+<p>0.1.0 起提供。</p>
+<div class="nextcards"><a href="../../guide/spanning/"><small>上一页</small>扣除旧策略后还剩多少超额收益</a><a class="after" href="../scripts/"><small>下一页</small>写脚本研究</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#read">结果说明</a><a href="#model">训练模型</a><a href="#ways">可以这样问</a><a href="#limits">适用范围</a><a href="#methods">计算方法</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

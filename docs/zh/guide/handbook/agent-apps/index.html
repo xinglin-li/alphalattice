@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/agent-apps.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/agent-apps/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="1">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="文档分类">
-<a href="../../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
+<a href="../../..">使用指南</a>
 
 <a href="../../../reference/methods/">研究方法</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,30 +32,291 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
+<a href="../../..">使用指南</a>
 
 <a href="../../../reference/methods/">研究方法</a>
-</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a></details><details open><summary>策略研究<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">检验策略是否领先</a><a href="../../spanning/">检验策略相对早期文件的增量</a></details><details open><summary>安装与使用<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">文档索引</a><a href="../agents/">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../getting-started/">开始使用</a><a href="../install/">安装并启动</a><a href="../upgrading/">升级工作区</a><a href="../release-notes/">发布记录</a></details><details open><summary>数据与工作区<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../privacy/">隐私、网络与用量</a><a href="../telemetry/">遥测字段与事件</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../data-sources/">数据来源</a><a href="../third-party-and-data/">外部软件与数据来源</a></details><details open><summary>扩展 AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">接入自己的智能体应用</a><a href="../extending/">扩展研究能力</a><a href="../formula-factors/">编写公式因子</a><a href="../plugins/">安装与开发插件</a><a href="../where-a-change-goes/">改动应该放在哪里</a></details><details open><summary>研究实践<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">架构与职责</a><a href="../design-principles/">设计取舍</a><a href="../research-flows/">从研究问题到可复核的结果</a></details></nav>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">参考</a>
+</div><details open><summary>命令索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">命令索引</a><a href="../commands/">命令清单</a></details><details open><summary>智能体与工程<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="./" class="now" aria-current="page">接入自己的智能体应用</a><a href="../research-flows/">从研究问题到可复核的结果</a><a href="../extending/">扩展研究能力</a><a href="../where-a-change-goes/">改动应该放在哪里</a><a href="../architecture/">架构与职责</a><a href="../design-principles/">设计原则</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../telemetry/">遥测字段与事件</a></details><details open><summary>版本与历史案例<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">发布记录</a><a href="../third-party-and-data/">外部软件与数据来源</a><a href="../../../examples/0.2.13/">0.2.13 的两次首次使用</a><a href="../../../examples/0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a><a href="../">文档索引</a></details><details open><summary>查询与导出数据<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>个股分析与比较<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>策略检验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>研究记录<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>扩展 AlphaLattice</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>智能体与工程</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../agent-apps.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../agent-apps.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="接入自己的智能体应用">接入自己的智能体应用<a class="headerlink" href="#接入自己的智能体应用" title="Permanent link">#</a></h1>
-<h2 id="what-the-app-must-do">何时需要原生接入<a class="headerlink" href="#what-the-app-must-do" title="Permanent link">#</a></h2>
-<p class="lede">如果智能体能读取项目的 <code>AGENTS.md</code>、在项目目录运行命令、读取结果、等待任务完成，可以先用<a href="../cli/">命令行</a>。原生接入还需要区分会话，按应用允许的方式启动本地 Host。应用拒绝的操作，不能通过接入声明获得授权。</p>
-<h2 id="the-least-a-file-says">声明应用能力<a class="headerlink" href="#the-least-a-file-says" title="Permanent link">#</a></h2>
-<p>在应用声明的 <code>session_variable</code> 字段中填写环境变量名。该变量保存当前会话的标识，Host 据此区分不同会话的研究。</p>
-<p>参照仓库中的应用声明，填写显示名称、启动方式和已验证的能力，列出测试依据。能打开终端只说明启动成功。读取对话、使用子智能体、完成研究都需要单独验证。尚未观察到的能力保留为未验证。</p>
-<h2 id="check-it-then-try-it">在新会话中验证接入<a class="headerlink" href="#check-it-then-try-it" title="Permanent link">#</a></h2>
-<p>在测试工作区开启新会话，检查工作区绑定、任务等待、中断恢复和用户授权。保存应用实际显示的回答，注明哪些行为可以复现、哪些尚未验证。应用用量的读取范围见<a href="../privacy/">隐私和用量</a>。</p>
-<p>OpenCode 2.6.7 已在 Windows 上完成首次使用验证。投委会成员各自在独立会话中工作，应用重启后可继续原会话。验证时由测试程序代替模型。VS Code 的原生接入使用 Copilot 智能体。Cursor 已核对终端调用方式，首次使用流程仍待验证。具体的启动与等待方式见<a href="https://alphalattice.dev/docs/guide/handbook/agent-apps/#what-we-saw-in-each-app">应用接入说明</a>。</p>
-<div class="nextcards"><a href="../third-party-and-data/"><small>上一页</small>外部软件与数据来源</a><a class="after" href="../extending/"><small>下一页</small>扩展研究能力</a></div>
+<p class="lede">AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应一个文件，说明该应用如何工作。接入一个新应用，就是编写它的文件：无需 Python，也无需扩展任何名称列表。本页供要接入应用的人阅读，也供代其接入的智能体阅读。</p>
+<p>如果某个智能体能读取 <code>AGENTS.md</code> 并运行 shell 命令，它不需要专门的文件也能工作：用 <code>--host agent</code> 设置文件夹即可。此后，从该文件夹发出的所有请求都属于 <code>ALPHALATTICE_AGENT_SESSION</code> 指明的那一个会话；文件中没有 <code>start_member</code> 时，这一个智能体会自己完成每位专员的工作。为应用编写专门的文件之后，该应用才拥有自己的会话、等待方式和辅助智能体。</p>
+<p>这些文件位于文件夹 <code>src/alphalattice/control/product_host/plugins/agent_apps/</code>。最简单的文件只有七行。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json">Claude Code 的文件</a>有 83 行，<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json">Codex 的文件</a>有 157 行，因为安装时还要写入它们的设置，并读取它们的 token 用量。</p>
+<p>在<a href="../getting-started/#first-run-from-a-source-checkout">源码检出</a>中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 <code>AGENTS.md</code> 并运行 shell 命令的智能体，都可以使用通用的 <code>--host agent</code>。</p>
+<h2 id="what-the-app-must-do">应用必须具备的能力<a class="headerlink" href="#what-the-app-must-do" title="Permanent link">#</a></h2>
+<p>要让你的智能体添加你的应用，请打开源码检出，然后对它说：“请按 <code>docs/public-source/agent-apps.md</code> 把这个应用加入 AlphaLattice。”本页就是它所需的全部内容。</p>
+<p>应用必须做到以下三点：</p>
+<ul>
+<li>在你打开的文件夹中运行 shell 命令。</li>
+<li>读取项目的 <code>AGENTS.md</code>，或被告知去读取。</li>
+<li>在它运行的每条命令的一个环境变量中，写明该命令所属的会话。服务据此把一个会话的研究与另一个会话的研究区分开。</li>
+</ul>
+<p>请在应用自己的文档或源码中查找这些内容，并保留链接。不要猜测名称。</p>
+<h2 id="the-least-a-file-says">文件的最简内容<a class="headerlink" href="#the-least-a-file-says" title="Permanent link">#</a></h2>
+<p>把下面的内容保存为 <code>my-agent.json</code>，文件名即应用的 id：</p>
+<pre class="highlight"><code class="language-json">{
+  "host_id": "my-agent",
+  "title": "My Agent",
+  "session_variable": "MY_AGENT_SESSION_ID",
+  "configuration": ".my-agent/settings.json",
+  "follow": "on My Agent, run this command in the foreground with --max-wait 90 and act on its printed answer; at its cap, run the continuation it prints"
+}</code></pre>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>host_id</code></td>
+<td>应用的 id：以小写字母开头，之后为小写字母、数字和连字符。文件名与之相同。</td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td>应用的名称，即人所看到的名称。</td>
+</tr>
+<tr>
+<td><code>session_variable</code></td>
+<td>保存会话 id 的环境变量名。</td>
+</tr>
+<tr>
+<td><code>configuration</code></td>
+<td>项目内应用的设置文件。安装在该文件所在的文件夹中留下标记。对声明了 <code>setup</code>、<code>toml</code> 或 <code>server</code> 的应用，安装还会把它自己的条目写入该文件，并保留其他所有设置。</td>
+</tr>
+<tr>
+<td><code>follow</code></td>
+<td>应用如何等待长时间的工作，用一句话写明。智能体每次等待时都会读取它。写明命令在该应用中最长可运行的时间，并把 <code>--max-wait</code> 设为低于它的值。等待结束后，工作仍会继续。</td>
+</tr>
+</tbody>
+</table>
+<p>文件中没有 <code>start_member</code> 时，这一个智能体会自己完成每位专员的工作。下文第 4 步是能看出整个过程的首次使用：从提问到经过复核的报告。</p>
+<h2 id="what-more-a-file-can-say">文件还能声明什么<a class="headerlink" href="#what-more-a-file-can-say" title="Permanent link">#</a></h2>
+<p>应用不做的事，文件里就不写。每个字段只增加一项能力：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>何时添加</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>start_member</code></td>
+<td>应用会启动辅助智能体。写入它自己的调用方式，用 <code>{role}</code> 代表辅助智能体的名称。这样，每位专员的工作就各有一个辅助智能体。</td>
+</tr>
+<tr>
+<td><code>serve</code></td>
+<td>它的 shell 会保留所运行的命令，因此以 <code>--detach</code> 启动的服务在那里会被拒绝，应用则可以保持自己的一条命令运行。用一句话说明方法：拒绝信息中的 <code>terminal_command</code> 就是该命令，去掉 <code>--detach</code> 即可。</td>
+</tr>
+<tr>
+<td><code>roles</code>, <code>role_suffix</code>, <code>role_model</code>, <code>role_effort</code></td>
+<td>应用从 <code>.claude/agents</code> 之外的文件夹读取辅助智能体的卡片，或读取的形式不同。</td>
+</tr>
+<tr>
+<td><code>role_tools</code></td>
+<td>应用对辅助智能体的工具有自己的名称，或从 <code>.claude/agents</code> 之外的文件夹读取 Markdown 卡片。为 <code>Read</code>、<code>Write</code>、<code>Edit</code>、<code>Grep</code>、<code>Glob</code> 和 <code>Bash</code> 各给出应用中的名称，每个一个名称；若没有差别，就沿用同一个名称。名称只能由字母、数字、<code>_</code>、<code>.</code>、<code>/</code> 和 <code>-</code> 组成。之后安装会把辅助智能体的卡片以这些名称写入 <code>roles</code>，形式为 Markdown。安装从不覆盖你自己的卡片。</td>
+</tr>
+<tr>
+<td><code>role_form</code> 为 <code>permissions</code></td>
+<td>应用把辅助智能体的工具读作权限行（<code>action</code>、<code>resource</code>、<code>effect</code>），以最后一条适用的行为准，并用 <code>mode: subagent</code> 识别辅助智能体。<code>role_tools</code> 中的名称即为这些行的 action。我们的权限行会拒绝卡片未列出的工具，包括每个 MCP 服务器的工具。若卡片指明了命令，则拒绝其他一切命令，并允许卡片指明的命令，即使你自己的规则拒绝它们也是如此。其余规则，例如智能体不得打开的文件夹或文件，仍由你自己的规则决定，对辅助智能体的判断与对任何其他智能体相同。</td>
+</tr>
+<tr>
+<td><code>role_withheld</code></td>
+<td>与上一项同用：列出应用给予智能体、但我们的卡片都未列出的其他工具，以它们的 action 表示，<code>*</code> 代表任意字母。应全部列出，使辅助智能体只拥有其卡片列出的工具，不多也不少。</td>
+</tr>
+<tr>
+<td><code>role_model</code>, <code>role_effort</code> 设为 <code>null</code></td>
+<td>应用不读取卡片中的这一行。其辅助智能体使用你所选的模型。</td>
+</tr>
+<tr>
+<td><code>server</code></td>
+<td>应用把 MCP 服务器保存在 <code>configuration</code> 指向的 JSON 文件中。<code>place</code> 写明通往其中服务器的名称路径，<code>entry</code> 写明条目中与 <code>command</code> 并列的内容。安装会添加我们的条目，程序及其参数放在同一列表中，并保留你的全部其他设置。若 <code>alphalattice</code> 之下已有其他条目，安装会指出它，并保持该设置文件不变。</td>
+</tr>
+<tr>
+<td><code>skill</code>, <code>guide</code></td>
+<td>应用从 <code>.agents/skills</code> 和 <code>AGENTS.md</code> 之外的位置读取其 Skill 或指南。</td>
+</tr>
+<tr>
+<td><code>shell</code></td>
+<td>它的命令在 PowerShell 中运行。默认为 <code>posix</code>。</td>
+</tr>
+<tr>
+<td><code>continuation</code></td>
+<td>辅助智能体的卡片只在会话启动时读取。这里写的是在该文件夹中开启新会话的命令。</td>
+</tr>
+<tr>
+<td><code>home_variable</code>, <code>default_home</code>, <code>session_directory</code></td>
+<td>应用把设置和会话记录保存在一个主目录中。这三项分别是：移动该目录的变量、它的常用名称，以及其中记录所在的文件夹。</td>
+</tr>
+<tr>
+<td><code>local_settings</code></td>
+<td>项目中另有一个仅属于本机的设置文件。</td>
+</tr>
+<tr>
+<td><code>setup</code>, <code>toml</code></td>
+<td>安装需要写入应用的设置文件。参照 Claude Code 的文件（JSON）或 Codex 的文件（TOML）。</td>
+</tr>
+<tr>
+<td><code>provider</code>, <code>telemetry</code>, <code>usage_channel</code>, <code>producer_id</code>, <code>exporter_fields</code></td>
+<td>应用通过 OpenTelemetry 导出其 token 用量，而你可能希望把它显示出来。</td>
+</tr>
+<tr>
+<td><code>supports_wake</code>, <code>wake_transport</code>, <code>queue_reach</code>, <code>rollout</code></td>
+<td>其他程序可以把一行内容放进正在运行的会话，因此服务可以在工作结束时唤醒该会话。</td>
+</tr>
+</tbody>
+</table>
+<p>每个字段及其类型见 <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/protocols/plugin_contract/agent_host.py"><code>HostProfile</code></a>。</p>
+<h2 id="what-we-saw-in-each-app">各应用的情况<a class="headerlink" href="#what-we-saw-in-each-app" title="Permanent link">#</a></h2>
+<p>先看各应用验证到哪一步。下表依据产品的发行说明和各应用的说明，“完整首次使用”指从一句话走到经过复核的报告：</p>
+<table>
+<thead>
+<tr>
+<th>应用</th>
+<th>验证到的程度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Codex</td>
+<td>发行说明的耗时表中有 Codex 配合 GPT-6 Luna 的完整首次使用。</td>
+</tr>
+<tr>
+<td>Claude Code</td>
+<td>发行说明的耗时表中有 Claude Code 配合 Haiku 的完整首次使用。</td>
+</tr>
+<tr>
+<td>Orca</td>
+<td>2026-12-26，在 Windows 上使用 Orca 1.4.323，Claude Code 配合 Haiku 完成了一次真实的首次使用。Codex 在那里尚未运行。</td>
+</tr>
+<tr>
+<td>DeepSeek Harness</td>
+<td>用脚本代替模型，走查过完整流程。尚无真实模型的首次使用记录。</td>
+</tr>
+<tr>
+<td>OpenCode</td>
+<td>2026-12-27，在 Windows 上使用 OpenCode 2.6.7，用脚本代替模型完成了一次完整首次使用。尚无真实模型的首次使用，也未在 macOS 或 Linux 上运行。</td>
+</tr>
+<tr>
+<td>VS Code</td>
+<td>已完成设置：文件、文件夹和专员卡片都已写好。尚未在真实模型下完成首次使用，也没有用脚本走查的记录。</td>
+</tr>
+<tr>
+<td>Cursor</td>
+<td>已用一条命令完成设置。命令的行为是在 3.29.15 版本中核对的，并未实际运行。尚未在真实模型下完成首次使用。</td>
+</tr>
+</tbody>
+</table>
+<p>以下是各应用需要知道的事。</p>
+<table>
+<thead>
+<tr>
+<th>应用</th>
+<th>需要知道的事</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Codex</td>
+<td>它的卡片无法把辅助智能体的 shell 限制为一条命令。卡片的文字指明应运行哪条命令，而套件的密钥只接受该套件的回答。</td>
+</tr>
+<tr>
+<td>VS Code</td>
+<td>它的卡片也是如此。请选择 Copilot 智能体：较旧的 Local 智能体不指定会话，而 VS Code 将于 2027 年 2 月移除它。后台命令在等待结束后继续运行，命令结束时会启动智能体的下一轮。智能体在集成浏览器中打开的页面，不与你自己的标签页共享登录状态，因此智能体会在那里打开完整的启动链接，且从不把它打印在对话中。VS Code 的 shell 会停止它启动的进程，除非调用时把 <code>mode</code> 设为 <code>async</code>、把 <code>detach</code> 设为 <code>true</code>。AlphaLattice 自己的服务器只能用这种方式在那里启动。</td>
+</tr>
+<tr>
+<td>DeepSeek Harness</td>
+<td>在 Windows 上，它的沙箱无法启动服务。请批准它显示的命令，或在你自己的终端中运行该命令。它会在你所打开的文件夹上留下低完整性标签。此后，该文件夹内的 Python（例如源码检出自带的 <code>.venv</code>）就无法写入你的研究记录，在应用之外同样如此。请把 AlphaLattice 安装在你所打开的文件夹之外，或从那里启动它。</td>
+</tr>
+<tr>
+<td>Cursor</td>
+<td>它的应用声明告诉智能体：对长命令使用 <code>block_until_ms</code>，并说明命令转入后台时如何恢复。Cursor 3.29.15 会在 30 秒后把命令转入后台，除非智能体请求更长的时间。该命令的行为是在该版本中核对的。首次使用的运行仍未验证。</td>
+</tr>
+<tr>
+<td>OpenCode</td>
+<td>三位专员只能运行 <a href="#what-opencodes-cards-allow">AlphaLattice 自己的命令</a>。你对文件夹和文件设定的权限规则，对专员用自己的工具读写的内容仍然有效。但 OpenCode 不约束 shell 命令写入这些位置的内容。OpenCode 的 shell 会结束已完成命令留下的进程，因此 AlphaLattice 自己的服务器作为 OpenCode 保持运行的一条命令在那里运行：OpenCode 结束时它随之结束，下一次会话再把它启动。在后台继续运行的命令会自行返回，并启动智能体的下一轮。安装会把 AlphaLattice 的工具写入 <code>.opencode/opencode.json</code>，与 OpenCode 自己的工具并列。2026-12-27，在 Windows 上使用 OpenCode 2.6.7，由脚本代替模型，在那里以 Nasdaq-100 完成了一次首次使用，从一句话到经过复核的报告，每位专员都在各自的会话中。之后 OpenCode 被关闭，重新打开后，同一段对话得以继续。尚未运行的：用真实模型完成首次使用，以及在 macOS 或 Linux 上运行 OpenCode。</td>
+</tr>
+<tr>
+<td>Orca</td>
+<td>它不需要文件：它在自己的终端中运行 Claude Code 和 Codex，各自按其本身的设置接入。2026-12-26，在 Windows 上使用 Orca 1.4.323，Claude Code 在其终端中以 Nasdaq-100 完成了一次首次使用，从一句话到经过复核的报告，Workbench 通过启动链接在 Orca 的浏览器中打开。关闭该标签页和 Orca 本身之后，服务仍在继续运行。同一天，我们在那里不借助模型走查了两者：各自保留了其 shell、会话名称和辅助智能体。Orca 的钩子写入了用户设置，项目设置则保持安装时写入的样子。首次使用是在没有这些钩子的情况下运行的。普通文件夹上的任务在同一文件夹中工作。Git 项目上的任务会获得它自己的 worktree，删除该任务会删除其中保留的内容。安装和开场问题都会说明这一点，并指出一个持久的文件夹。请关闭 Orca 面向所有会话的那一个服务器：AlphaLattice 依据启动所在的文件夹找到工作区，在那里会按名称拒绝。尚未运行的：在那里用 Codex 完成首次使用，在 macOS 或 Linux 上运行 Orca，以及 Orca 自己的窗口，因为我们是通过其命令行驱动的。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="what-opencodes-cards-allow">OpenCode 的卡片允许什么<a class="headerlink" href="#what-opencodes-cards-allow" title="Permanent link">#</a></h3>
+<p>三位专员负责审查其他智能体所写的内容。在 OpenCode 中，它们的卡片会拒绝除以下命令之外的所有命令：</p>
+<table>
+<thead>
+<tr>
+<th>专员</th>
+<th><code>alphalattice</code> 的命令</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Evidence 分析师、CRO</td>
+<td><code>bundle submit</code>、<code>session bind</code>、<code>session unbind</code></td>
+</tr>
+<tr>
+<td>投委会 CRO</td>
+<td><code>committee submit</code>、<code>committee wait</code></td>
+</tr>
+</tbody>
+</table>
+<p>一行中若加入第二条命令，整行都会被拒绝。PowerShell 中命令前的调用符 <code>&amp;</code>，以及程序路径两侧的引号，都不改变这一结果。命令可以把自己的输出写入文件，而 OpenCode 不要求该文件遵守你的文件夹规则。</p>
+<p>即使你的权限规则拒绝了 shell，这些命令仍会运行，因为 OpenCode 在你的规则之后读取卡片的规则。要连它们也一并拒绝，请在你自己的 OpenCode 设置（适用于你所有项目的 <code>opencode.json</code>）中添加一条策略。卡片无法取消这条策略：</p>
+<pre class="highlight"><code class="language-json">{"policies": [{"action": "tool.use", "resource": "shell:*", "effect": "deny"}]}</code></pre>
+<p>加上这条策略后，任何专员都无法运行任何命令。若把 <code>shell:*</code> 换成 <code>shell:*alphalattice*submit*</code>，则只拒绝提交答案的命令。无法提交答案的专员，也就无法完成复核。这一做法于 2026-12-27 在 Windows 上使用 OpenCode 2.6.7 试过。</p>
+<h2 id="check-it-then-try-it">检查后再试用<a class="headerlink" href="#check-it-then-try-it" title="Permanent link">#</a></h2>
+<p>请在源码检出中工作，并使用它的<a href="../getting-started/#first-run-from-a-source-checkout">锁定环境</a>。</p>
+<ol>
+<li>在你编写文件的任何位置检查该文件。检查不会安装任何东西。</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup check-app my-agent.json</code></pre>
+<p><code>REFUSED</code> 在 <code>fields</code> 下列出每个有问题的字段，说明错在哪里；若附近有正确的名称或取值，也会一并给出。<code>APP_FILE_VALID</code> 在 <code>left_out</code> 下列出文件未声明的内容。</p>
+<ol>
+<li>把文件保存到上文所述的 <code>agent_apps</code> 文件夹中，与其他文件放在一起，然后为该应用设置源码检出：</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup configure --host my-agent</code></pre>
+<p>缺少的要求会附带补齐它的命令。当 <code>status</code> 为 <code>LOCAL_DECLARATIONS_VALIDATED</code> 时，<code>continue_here</code> 给出你的智能体接下来要读取的文件。</p>
+<ol>
+<li>在没有模型的情况下走查该应用：</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m devtools.testing.app_walk my-agent.json</code></pre>
+<p>它会打印一个本机地址。在该应用中为它配置一个模型，然后在该应用中打开源码检出，选择该模型，并说 <code>go</code>。该脚本支持 Chat Completions、OpenAI 的 Responses 和 Anthropic 的 Messages。Claude Code 把不含 <code>/v1</code> 的地址作为 <code>ANTHROPIC_BASE_URL</code>；Codex 则把它作为 <code>config.toml</code> 中某个模型提供方的 <code>base_url</code>。</p>
+<p>脚本代替模型作答：让应用运行一条命令、启动一个辅助智能体，并运行一条 150 秒的命令，这比大多数应用等待的时间都长。它不需要登录，也不需要密钥，不产生任何费用。</p>
+<p><code>differs</code> 列出应用的做法与你的文件不一致的字段，<code>fields</code> 记录它实际的做法。<code>where_the_file_is_silent</code> 列出应用的工具、它对长命令的说法，以及该命令结束时是否启动了智能体的下一轮。对于辅助智能体的工具，它只比较 shell，而且辅助智能体不提交任何内容。请据此写出 <code>follow</code>。不接受自有模型地址的应用不会发送任何请求：请在该应用中手动完成同样的步骤。</p>
+<ol>
+<li>
+<p>在该应用中打开源码检出，并请求一次首次使用。看到其经过复核的报告之后，才能称该应用受支持。</p>
+</li>
+<li>
+<p>运行应用自己的测试：</p>
+</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m pytest tests/contract/plugin_contract/test_agent_host.py</code></pre>
+<h2 id="what-a-file-cannot-say">文件无法表达的内容<a class="headerlink" href="#what-a-file-cannot-say" title="Permanent link">#</a></h2>
+<p>文件只陈述事实，本身不运行任何东西。以下情况需要改动 AlphaLattice 本身。请<a href="https://github.com/xinglin-li/alphalattice/issues">提交 issue</a>，并说明该应用如何实现：</p>
+<ul>
+<li>应用的命令环境中不标明会话。在它这样做之前，请使用 <code>--host agent</code>。</li>
+<li>应用没有 shell，或者既不读取 <code>AGENTS.md</code>，也不读取能指向它的文件。</li>
+<li>应用唤醒会话的方式，<code>wake_transport</code> 无法描述。</li>
+<li>应用的设置既不是 JSON，也不是 TOML，而安装必须写入其中。</li>
+<li>应用把 token 用量保存在自己的文件中，服务不读取这些文件。</li>
+</ul>
+<p>当某个事实不在应用的文档中，或某个字段不清楚时，也请在那里提问。</p>
+<h2 id="what-stays-the-persons">由你负责的部分<a class="headerlink" href="#what-stays-the-persons" title="Permanent link">#</a></h2>
+<p>安装只在项目文件夹内写入。若应用把设置保存在主目录中，安装会读取该目录，但不在那里写入任何内容。它添加自己的文件和登记项，并保留所有已有的设置。登录、密钥和信任提示由你自己处理。AlphaLattice 自己不调用任何模型：思考由应用的智能体完成，使用的是你自己的套餐。</p>
+<h2 id="send-it">提交接入<a class="headerlink" href="#send-it" title="Permanent link">#</a></h2>
+<p>提交一个拉取请求（pull request），内容包括：该文件、你核对每项事实时所读的链接、应用的版本，以及首次使用的结果，即它在哪里停下、等待持续了多久，以及它的报告。同时写明你没能核实的内容。</p>
+<div class="nextcards"><a href="../cli/"><small>上一页</small>使用命令行</a><a class="after" href="../research-flows/"><small>下一页</small>从研究问题到可复核的结果</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#what-the-app-must-do">何时需要原生接入</a><a href="#the-least-a-file-says">声明应用能力</a><a href="#check-it-then-try-it">在新会话中验证接入</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#what-the-app-must-do">应用必须具备的能力</a><a href="#the-least-a-file-says">文件的最简内容</a><a href="#what-more-a-file-can-say">文件还能声明什么</a><a href="#what-we-saw-in-each-app">各应用的情况</a><a href="#check-it-then-try-it">检查后再试用</a><a href="#what-a-file-cannot-say">文件无法表达的内容</a><a href="#what-stays-the-persons">由你负责的部分</a><a href="#send-it">提交接入</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

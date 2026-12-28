@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What it does · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/what-it-does/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/what-it-does.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/what-it-does/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/methods/">Methods</a>
+
+<a href="../../reference/commands/">Reference</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/what-it-does/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/methods/">Methods</a>
+
+<a href="../../reference/commands/">Reference</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">What is AlphaLattice?</a><a href="./" class="now" aria-current="page">What it does</a><a href="../handbook/install/">Install and start</a><a href="../handbook/getting-started/">Getting started</a><a href="../../examples/momentum-trials/">Your first study</a></details><details open><summary>Ask a question<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../ask/which/">What you can ask</a><a href="../../ask/performance/">How has it done?</a><a href="../../ask/compare/">Which did better, and is it real?</a><a href="../../ask/moves-with/">What does it move with?</a><a href="../../ask/range/">How far may it move next?</a><a href="../../ask/price-gap/">Does a gap between two prices close?</a><a href="../../ask/company-figures/">What did the company earn?</a><a href="../../ask/filings/">What do the filings say?</a><a href="../../ask/sql/">Ask the data in SQL</a></details><details open><summary>Test an idea<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../research/which/">Which kind of study to use</a><a href="../../research/signal/">Test a signal</a><a href="../../research/strategy/">Test a strategy</a><a href="../../research/versions/">Compare many versions at once</a><a href="../../research/lists/">Choose the list of companies</a><a href="../strategy-lead/">Read the verdict</a><a href="../spanning/">What is left after earlier strategies</a><a href="../../research/factors/">Test factors and train models</a><a href="../../research/scripts/">Research with a script</a><a href="../../research/mistakes/">Common mistakes</a></details><details open><summary>Positions each day<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">The first portfolio</a><a href="../../positions/daily-update/">An update every trading day</a><a href="../../positions/review/">Filing review and committee</a><a href="../../positions/own-strategy/">Run your own strategy</a></details><details open><summary>Risk and limits<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">Risk analysis</a><a href="../../risk/limits/">Limits you set</a></details><details open><summary>Records and lessons<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">Research log</a><a href="../../record/evaluation/">Adopt, redo or drop</a><a href="../../record/lessons/">Lessons and directions</a><a href="../../record/go-on/">Go on in another app</a><a href="../../record/team/">Who does the research</a></details><details open><summary>Add your own<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/formula-factors/">Author a formula factor</a><a href="../handbook/plugins/">Write and verify a plugin</a></details><details open><summary>Data, privacy and upgrades<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/data-and-care/">Maintain data and the workspace</a><a href="../handbook/data-sources/">Data sources</a><a href="../handbook/privacy/">Privacy and native usage reading</a><a href="../handbook/upgrading/">Upgrading AlphaLattice</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Start here</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../what-it-does.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../what-it-does.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="what-it-does">What it does<a class="headerlink" href="#what-it-does" title="Permanent link">#</a></h1>
+<p class="lede">Everything AlphaLattice can do, and how far each part goes.</p>
+<p>You ask in Claude Code, Codex or another agent app. Your agent does the research, and the result opens in the Workbench beside the conversation. Each name below leads to a page on how to ask and how to read the result.</p>
+<p>For a first look, tell your agent: "Show me a five-minute trial."</p>
+<figure class="shotbox"><picture><img class="dk" alt="The Workbench: a strategy beside the S&amp;P 500, and the day's work." src="../../assets/overview-dark.webp" loading="lazy"></picture><picture><img class="lt" alt="The Workbench: a strategy beside the S&amp;P 500, and the day's work." src="../../assets/overview-light.webp" loading="lazy"></picture><figcaption>The Workbench: a strategy beside the S&amp;P 500, and the day's work.</figcaption></figure>
+<h2 id="ask">Ask a question<a class="headerlink" href="#ask" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>What it does</th>
+<th>Since</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../ask/performance/" id="ask-performance">Performance</a></td>
+<td>Return, volatility, drawdown</td>
+<td>0.3.1</td>
+</tr>
+<tr>
+<td><a href="../../ask/compare/" id="ask-compare">Comparison</a></td>
+<td>Tests a lead for chance</td>
+<td>0.3.1</td>
+</tr>
+<tr>
+<td><a href="../../ask/moves-with/" id="ask-relate">Moves with</a></td>
+<td>The market or its sector</td>
+<td>0.3.1</td>
+</tr>
+<tr>
+<td><a href="../../ask/range/" id="ask-range">Likely range</a></td>
+<td>Prices up to a month ahead</td>
+<td>0.3.1</td>
+</tr>
+<tr>
+<td><a href="../../ask/price-gap/" id="ask-gap">Price gap</a></td>
+<td>Whether two prices converge</td>
+<td>0.3.3</td>
+</tr>
+<tr>
+<td><a href="../../ask/company-figures/" id="ask-figures">Figures</a></td>
+<td>Reported numbers, as known then</td>
+<td>0.3.2</td>
+</tr>
+<tr>
+<td><a href="../../ask/filings/" id="ask-filings">Filings</a></td>
+<td>Quotes from SEC filings</td>
+<td>0.3.0</td>
+</tr>
+<tr>
+<td><a href="../../ask/sql/" id="ask-sql">SQL</a></td>
+<td>Queries and exports</td>
+<td>0.3.1</td>
+</tr>
+</tbody>
+</table>
+<h2 id="research">Test an idea<a class="headerlink" href="#research" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>What it does</th>
+<th>Since</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../research/signal/" id="research-table">Signals</a></td>
+<td>What follows an event</td>
+<td>0.3.2</td>
+</tr>
+<tr>
+<td><a href="../../research/strategy/" id="research-strategy">Strategies</a></td>
+<td>Backtests of <a href="../../research/versions/">versions</a> on <a href="../../research/lists/">any list</a></td>
+<td>0.3.0</td>
+</tr>
+<tr>
+<td><a href="../../research/factors/" id="research-factors">Factors</a></td>
+<td>Measures that predict returns</td>
+<td>0.1.0</td>
+</tr>
+<tr>
+<td><a href="../../research/scripts/" id="research-script">Scripts</a></td>
+<td>Python for the rest</td>
+<td>0.3.2</td>
+</tr>
+</tbody>
+</table>
+<h2 id="daily">Positions each day<a class="headerlink" href="#daily" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>What it does</th>
+<th>Since</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../positions/first/" id="daily-first">First portfolio</a></td>
+<td>From data to a reviewed report</td>
+<td>0.1.0</td>
+</tr>
+<tr>
+<td><a href="../../positions/daily-update/" id="daily-update">Daily update</a></td>
+<td>Prices, positions and changes</td>
+<td>0.2.0</td>
+</tr>
+<tr>
+<td><a href="../../positions/review/" id="daily-review">Filing review</a></td>
+<td>Risks found in what you hold</td>
+<td>0.2.0</td>
+</tr>
+<tr>
+<td><a href="../../positions/own-strategy/" id="daily-own">Your strategy</a></td>
+<td>Runs a tested strategy each day</td>
+<td>0.3.1</td>
+</tr>
+</tbody>
+</table>
+<h2 id="risk">Risk and limits<a class="headerlink" href="#risk" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>What it does</th>
+<th>Since</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../risk/analysis/" id="risk-analysis">Risk analysis</a></td>
+<td>Its sources, and past falls</td>
+<td>0.3.1</td>
+</tr>
+<tr>
+<td><a href="../../risk/limits/" id="risk-limits">Limits</a></td>
+<td>Caps on weight, turnover, loss</td>
+<td>0.3.3</td>
+</tr>
+</tbody>
+</table>
+<h2 id="record">Records and lessons<a class="headerlink" href="#record" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>What it does</th>
+<th>Since</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../record/log/" id="record-log">Research log</a></td>
+<td>Conclusion, evidence, steps</td>
+<td>0.3.0</td>
+</tr>
+<tr>
+<td><a href="../../record/evaluation/" id="record-evaluation">Evaluation</a></td>
+<td>Your word on finished work</td>
+<td>0.3.3</td>
+</tr>
+<tr>
+<td><a href="../../record/lessons/" id="record-lessons">Lessons</a></td>
+<td>What the next study reads first</td>
+<td>0.3.1</td>
+</tr>
+<tr>
+<td><a href="../../record/go-on/" id="record-handover">Go on</a></td>
+<td>In another app or conversation</td>
+<td>0.3.2</td>
+</tr>
+<tr>
+<td><a href="../../record/team/" id="record-team">Team</a></td>
+<td>Who worked, on what instructions</td>
+<td>0.3.2</td>
+</tr>
+</tbody>
+</table>
+<h2 id="extend">Add your own<a class="headerlink" href="#extend" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../handbook/extending/">Strategy</a></td>
+<td>One Python file, run each day</td>
+</tr>
+<tr>
+<td><a href="../handbook/formula-factors/">Factor</a></td>
+<td>Your formula, sample and test</td>
+</tr>
+<tr>
+<td><a href="../handbook/extending/">Model</a></td>
+<td>A file that scores every stock</td>
+</tr>
+<tr>
+<td><a href="../handbook/data-sources/">Data</a></td>
+<td>Prices or figures from elsewhere</td>
+</tr>
+</tbody>
+</table>
+<h2 id="not-yet">What it does not do<a class="headerlink" href="#not-yet" title="Permanent link">#</a></h2>
+<ul>
+<li>It connects to no broker and places no order. Nothing here is investment advice.</li>
+<li>It has daily data of the US market only, and holds long positions only.</li>
+<li>Factors, models and strategies do not read a data source of your own yet.</li>
+<li>Factor and model studies do not run on the Nasdaq-100 yet.</li>
+<li>A filing larger than 20 MB is not read, and the report names the company.</li>
+</ul>
+<h2 id="apps">Apps and systems<a class="headerlink" href="#apps" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>App</th>
+<th>Tested</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Code, Codex</td>
+<td>With a real model, before each release</td>
+</tr>
+<tr>
+<td>Orca</td>
+<td>Once with a real model</td>
+</tr>
+<tr>
+<td>DeepSeek Harness, OpenCode</td>
+<td>With a script in the model's place</td>
+</tr>
+<tr>
+<td>VS Code, Cursor</td>
+<td>Can be set up; not tested whole</td>
+</tr>
+</tbody>
+</table>
+<p>Windows is supported. On macOS and Linux, installation and an offline first run are tested. AlphaLattice is free. Your agent app charges for its model under your own account.</p>
+<h2 id="measured">Time and cost<a class="headerlink" href="#measured" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Measured once on 0.3.3</th>
+<th style="text-align: right;">Time</th>
+<th style="text-align: right;">Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First use, Claude Code with Haiku</td>
+<td style="text-align: right;">9.6 min</td>
+<td style="text-align: right;">$0.48</td>
+</tr>
+<tr>
+<td>First use, Codex with GPT-6 Luna</td>
+<td style="text-align: right;">17.0 min</td>
+<td style="text-align: right;">$0.15</td>
+</tr>
+<tr>
+<td>Next day, Claude Code with Haiku</td>
+<td style="text-align: right;">2.7 min</td>
+<td style="text-align: right;">$0.26</td>
+</tr>
+<tr>
+<td>Next day, Codex with GPT-6 Luna</td>
+<td style="text-align: right;">5.9 min</td>
+<td style="text-align: right;">$0.07</td>
+</tr>
+</tbody>
+</table>
+<p>The list was the Nasdaq-100.</p>
+<h2 id="data">Where your data stays<a class="headerlink" href="#data" title="Permanent link">#</a></h2>
+<p>The workspace, prices, research and backups are on your computer. Your questions, and what your agent reads, go to that app's model. See <a href="../handbook/data-and-care/">Data and care</a> and <a href="../handbook/privacy/">Privacy</a>.</p>
+<div class="nextcards"><a href="../.."><small>Previous</small>What is AlphaLattice?</a><a class="after" href="../handbook/install/"><small>Next</small>Install and start</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#ask">Ask a question</a><a href="#research">Test an idea</a><a href="#daily">Positions each day</a><a href="#risk">Risk and limits</a><a href="#record">Records and lessons</a><a href="#extend">Add your own</a><a href="#not-yet">What it does not do</a><a href="#apps">Apps and systems</a><a href="#measured">Time and cost</a><a href="#data">Where your data stays</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

@@ -21,6 +21,7 @@
 | 高分组和低分组的后续收益率相差多少？ | [按得分分组检验收益差](sorted-groups.md) |  | [analyze table](../commands/analyze-table.md) |
 | 排名最高和最低的两个十分位组，收益率相差多少？ | [最高与最低十分位组的收益差](decile-spread.md) |  | `study summary` · `study verify` |
 | 扣除已有因子能解释的部分后，得分还包含新信息吗？ | [剔除已知因子后的增量](beyond-known-factors.md) |  | [analyze table](../commands/analyze-table.md) |
+| 控制规模、贝塔或行业后，信号能否解释未来收益？ | [逐日截面回归（Fama–MacBeth）](fama-macbeth-regression.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [analyze table](../commands/analyze-table.md) |
 | 剔除行业影响后，得分还剩多少？ | [截面中性化](cross-section-residual.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [analyze table](../commands/analyze-table.md) |
 | 信号的效果是否随市场状态变化？ | [市场状态差异检验](regime-difference.md) | [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) | [analyze table](../commands/analyze-table.md) |
 
@@ -60,6 +61,7 @@
 | 哪些持仓经常同步涨跌？ | [持仓相关性分组（平均连接法）](correlation-groups.md) | [scipy.cluster.hierarchy.linkage](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html) | [portfolio risk](../commands/portfolio-risk.md) |
 | 大盘跌幅最大时，研究对象表现如何？ | [大盘表现最差时的日均收益率](when-the-market-falls.md) |  | [analyze relate](../commands/analyze-relate.md) |
 | 一只股票的走势是否领先另一只？ | [领先与滞后检验](lead-and-lag.md) |  | [analyze table](../commands/analyze-table.md) |
+| 两个标的之间的价差会收敛吗？ | [Engle–Granger 价差检验](engle-granger.md) | [statsmodels.tsa.stattools.coint](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.coint.html) · [statsmodels.tsa.stattools.adfuller](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.adfuller.html) · [statsmodels.tsa.stattools.kpss](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.kpss.html) · [statsmodels.regression.linear_model.OLS](https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html) | `analyze gap` |
 
 ## 预测与历史区间
 

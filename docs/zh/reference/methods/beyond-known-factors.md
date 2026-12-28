@@ -2,21 +2,47 @@
 
 扣除已有因子能解释的部分后，得分还包含新信息吗？
 
-## 在 AlphaLattice 中使用
+新的信号可能只是换一种说法重复已知的内容，例如过去的涨幅或公司规模。这里先扣除已知因子能解释的部分，再看信号与之后收益的关系还剩多少。
 
-- [analyze table](../commands/analyze-table.md) — `found`（分组检验并要求剔除已有因子时）
+假设某信号与之后收益率的秩相关系数为 0.05，其中已知因子能够解释的部分为 0.04。
+
+记信号的相关系数为 $\rho$，已知因子能解释的部分为 $\rho_{\mathrm{known}}$。余下的部分为：
+
+$$
+\rho^{\perp} = \rho - \rho_{\mathrm{known}} \qquad \rho^{\perp} = 0.05 - 0.04 = 0.01
+$$
+
+这个信号所含的信息中，五分之四是已知的。
+
+## 结果怎样判读
+
+如果余下的很少，无论信号单独看有多好，都没有在已有因子之外增加内容。如果余下较多，可以进一步作为策略检验。这里只扣除因子的线性组合，因此把已知因子稍作变形的信号，仍可能显得是新的。
 
 ## 计算方法
 
-每月选一个交易日，用已有因子排名拟合得分排名。将未解释的部分与后续收益排名相乘求和，按原得分排名和收益排名的尺度归一化。各排名先减去截面均值。
+每月取一个交易日，从得分的排名中扣除已知因子能解释的部分，再把余下的部分与之后收益率的排名比较。
 
-```python
-beyond(signal: 'Panel', came: 'Panel', found: 'Table', factors: 'Iterable[FactorDay]', spans: 'int') -> 'Told'
-```
+**已知因子能解释的部分**
 
-## 返回值
+在第 $t$ 日，$\tilde u_t$ 为 $N_t$ 只股票按得分的排名，$\tilde Z_t$ 为各已知因子的排名，均已减去均值。$\hat u_t$ 为各因子的线性组合能够解释的部分。$I$ 为单位矩阵。$\lambda$ 取百万分之一，使因子高度相似时拟合仍然稳定。
 
-判断得分包含新信息，还是重复了已有因子的信息。
+$$
+\hat u_t = \tilde Z_t \left( \tilde Z_t^{\top} \tilde Z_t + \lambda N_t I \right)^{-1} \tilde Z_t^{\top} \tilde u_t \tag{1}
+$$
+
+**余下的秩相关系数**
+
+$\tilde v_t$ 为按之后收益率的排名，已减去均值。$\rho_t^{\perp}$ 为扣除 (1) 之后余下的秩相关系数。对其各月均值用区块标准误作检验。
+
+$$
+\rho_t^{\perp} = \frac{(\tilde u_t - \hat u_t)^{\top} \tilde v_t}{\lVert \tilde u_t \rVert\, \lVert \tilde v_t \rVert} \tag{2}
+$$
+
+### 用到的方法
+
+- [秩相关系数（Rank IC）](rank-correlation.md)：得分越高，后续收益率通常越高吗？
+- [区块标准误](block-error.md)：日均值的抽样误差有多大？
+- [多重检验的临界值（Šidák 校正）](bar-for-tries.md)：检验多个版本后，最好的结果仍然显著吗？
 
 ## 说明与限制
 
@@ -24,30 +50,20 @@ beyond(signal: 'Panel', came: 'Panel', found: 'Table', factors: 'Iterable[Factor
 
 检验至少需要 30 个月的数据。每个纳入检验的交易日，股票数至少为因子数的两倍。
 
-**均值的标准误**
-
-$$
-\mathrm{se} = \sqrt{\frac{b}{n} \cdot \frac{1}{n} \sum_{i=1}^{n} \left(\bar{x}_{i,b} - \bar{x}\right)^2}
-$$
-
-x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交易日的均值，超过样本末尾时接回首日。
-
-**t 分布临界值**
-
-$$
-c_m = F_{t_\nu}^{-1}\!\left((1 - \alpha)^{1/m}\right), \qquad \nu = \frac{n}{b} - 1
-$$
-
-m 为检验次数，n 为交易日数。区块长度 b 默认为 21 个交易日，模型预测期较长时会增加。α = 5% 表示目标误报率。F 为 t 分布函数，自由度为 ν。
-
-已有因子几乎能解释得分排名的全部差异。
-
-结果会列出已有因子能解释的比例，不作判定。
-
-核对得分与哪个已有因子重复。
+已有因子几乎能解释得分排名的全部差异。结果会列出已有因子能解释的比例，不作判定。核对得分与哪个已有因子重复。
 
 结果衡量得分与后续收益的秩相关中，有多少无法由已有因子解释。加入很小的岭项，可在因子高度相似时保持拟合稳定。
 
-## 另见
+## 在 AlphaLattice 中使用
 
-[秩相关系数（Rank IC）](rank-correlation.md) · [区块标准误](block-error.md) · [多重检验的临界值（Šidák 校正）](bar-for-tries.md)
+- [analyze table](../commands/analyze-table.md) — `found`（分组检验并要求剔除已有因子时）
+
+### 返回值
+
+判断得分包含新信息，还是重复了已有因子的信息。
+
+## 用 Python 计算
+
+```python
+beyond(signal: Panel, came: Panel, found: Table, factors: Iterable[FactorDay], spans: int) -> Told
+```

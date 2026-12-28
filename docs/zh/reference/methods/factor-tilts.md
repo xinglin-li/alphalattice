@@ -2,21 +2,31 @@
 
 与股票池相比，组合更偏向哪类公司？
 
-## 在 AlphaLattice 中使用
+按某项指标选股，往往会连带选中另一种特征。这里显示：与原股票池相比，你的持仓是否偏向过去涨幅大、近期下跌、波动较高或成交活跃的股票。
 
-- [portfolio risk](../commands/portfolio-risk.md) — `tilts`（已有当日因子数据时）
+假设某组合有 70% 投资于行业内动量位置为 0.9 的股票，30% 投资于位置为 0.6 的股票。股票池的均值为 0.5。
+
+记权重为 $w_i$，位置为 $g_i$，取值在 0 到 1 之间，股票池均值为 $\bar g$。偏离为：
+
+$$
+\delta = \sum_i w_i\, g_i - \bar g \qquad \delta = 0.7 \times 0.9 + 0.3 \times 0.6 - 0.5 = 0.31
+$$
+
+## 结果怎样判读
+
+接近零，说明持仓与股票池相似。如果偏离是有意为之，并不是问题。如果不是，那么部分收益可能来自这种偏离，而不是你的想法。
 
 ## 计算方法
 
-对每项指标，先在行业内给股票排名。按持仓权重计算有数据股票的平均排名，再与整个股票池的简单平均排名比较。
+按每项指标确定股票在所属行业中的位置，再把持仓的加权平均位置与股票池的简单平均比较。
 
-```python
-tilts(day: 'DayRanks', listings: 'Sequence[str]', weights: 'Array') -> 'list[dict[str, Any]]'
-```
+**单项指标的偏离**
 
-## 返回值
+$g_{i,f}$ 为股票 $i$ 按指标 $f$ 在所属行业中的位置，最低为 $0$，最高为 $1$。$w_i$ 为其在组合中的权重。$\delta_f$ 为持仓的平均位置减去股票池全部 $N$ 只股票的平均位置。
 
-组合与整个股票池在各因子排名上的差异。
+$$
+\delta_f = \frac{\sum_{i} w_i\, g_{i,f}}{\sum_{i} w_i} - \frac{1}{N} \sum_{i=1}^{N} g_{i,f}
+$$
 
 ## 说明与限制
 
@@ -24,10 +34,20 @@ tilts(day: 'DayRanks', listings: 'Sequence[str]', weights: 'Array') -> 'list[dic
 
 需要持仓在当日的因子数据。
 
-少数排名极端的持仓可能主导组合偏离。
-
-查看各只持仓的排名差异。
-
-逐一核对持仓和排名。
+少数排名极端的持仓可能主导组合偏离。查看各只持仓的排名差异。逐一核对持仓和排名。
 
 采用排名均值，未引用特定论文。
+
+## 在 AlphaLattice 中使用
+
+- [portfolio risk](../commands/portfolio-risk.md) — `tilts`（已有当日因子数据时）
+
+### 返回值
+
+组合与整个股票池在各因子排名上的差异。
+
+## 用 Python 计算
+
+```python
+tilts(day: DayRanks, listings: Sequence[str], weights: Array) -> list[dict[str, Any]]
+```

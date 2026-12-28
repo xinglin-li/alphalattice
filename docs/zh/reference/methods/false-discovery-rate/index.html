@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/reference/methods/false-discovery-rate.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/reference/methods/false-discovery-rate/">
 <link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="1">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="文档分类">
 <a href="../../..">使用指南</a>
 
-<a href="../../commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../" class="on" aria-current="true">研究方法</a>
+
+<a href="../../commands/">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,18 +34,40 @@
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../..">使用指南</a>
 
-<a href="../../commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../" class="on" aria-current="true">研究方法</a>
-</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">我们怎么研究，怎么检验</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="./" class="now" aria-current="page">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="../sector-factor-risk/">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
+
+<a href="../../commands/">参考</a>
+</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">我们怎么研究，怎么检验</a><a href="../../../methods/notation/">符号约定</a><a href="../../../methods/glossary/">词汇表</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="./" class="now" aria-current="page">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../fama-macbeth-regression/">逐日截面回归（Fama–MacBeth）</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="../sector-factor-risk/">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a><a href="../engle-granger/">Engle–Granger 价差检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>统计检验与验证</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../false-discovery-rate.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../false-discovery-rate.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="错误发现率控制benjaminiyekutieli">错误发现率控制（Benjamini–Yekutieli）<a class="headerlink" href="#错误发现率控制benjaminiyekutieli" title="Permanent link">#</a></h1>
 <p class="lede">同时检验多个因子，哪些在校正后仍然显著？</p>
+<p>检验五十个毫无预测能力的因子，也会有两三个碰巧看起来有效。这一规则收紧每个 p 值的界限，使通过的因子中，误报的预期占比保持在较低水平。</p>
+<p>假设四个因子的 p 值依次为 0.001、0.020、0.030 和 0.500。如果单独检验，前三个都能在 5% 的水平上通过。</p>
+<p>记因子数为 <span class="keep"><span class="tex">m</span>，</span><span class="tex">h&#95;m</span> 为 <span class="tex">1/i</span> 从 1 到 <span class="tex">m</span> 的和，<span class="tex">&#92;alpha</span> = 5%。排名第 <span class="tex">k</span> 的因子对应的界限为：</p>
+<div class="math"><div><div class="tex">\frac{k\, \alpha}{m\, h_m}</div><div class="tex">\frac{1 \times 0.05}{4 \times 2.08} = 0.006</div><div class="tex">\frac{2 \times 0.05}{4 \times 2.08} = 0.012</div></div></div>
+
+<p>第一个 p 值 0.001 在界限以内，因此通过。第二个 0.020 超过界限，其余两个也未通过。</p>
+<h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
+<p>判断时，把因子校正后的 p 值与 5% 比较。这一规则较为严格，未通过的因子仍可能有微弱的作用。只有把检验过的因子全部计入，结论才成立。</p>
+<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>示例工作区中，用未来一个月的收益检验了 53 个因子，通过的有 0 个。最强的因子校正后的 p 值为 1.00。</p>
+<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>把全部受检因子的 p 值由小到大排列，每个 p 值与其排名对应的界限比较。无论检验之间如何相关，这一规则都成立。组间收益差不参与这项计算。</p>
+<p><strong>通过的因子数</strong></p>
+<p>对 <span class="tex">m</span> 个因子各作一次检验，<span class="tex">p&#95;{(k)}</span> 为第 <span class="tex">k</span> 小的 <span class="tex">p</span> 值。<span class="tex">&#92;alpha</span> = 5% 为允许的错误发现率。<span class="tex">h&#95;m</span> 为 <span class="tex">1/i</span> 之和，使结论在检验之间存在任意相关时仍然成立。从首位到第 <span class="tex">k^{&#42;}</span> 位的因子通过。没有 <span class="tex">k</span> 满足条件时，无因子通过。出处：<a href="https://doi.org/10.1214/aos/1013699998">Benjamini, Yekutieli (2001)</a>。</p>
+<div class="math"><div><div class="tex">k^{*} = \max\left\{ k : p_{(k)} \le \frac{k\, \alpha}{m\, h_m} \right\}</div><div class="tex">h_m = \sum_{i=1}^{m} \frac{1}{i}</div></div><span class="number">(1)</span></div>
+
+<p><strong>校正后的 p 值</strong></p>
+<p><span class="tex">&#92;tilde p&#95;{(k)}</span> 为使排名第 <span class="tex">k</span> 的因子通过所需的最低水平，在所有 <span class="tex">j &#92;ge k</span> 中取最小，<span class="keep"><span class="tex">p&#95;{(j)}</span>、</span><span class="tex">m</span> 和 <span class="tex">h&#95;m</span> 含义同 (1)。它不超过 <span class="tex">&#92;alpha</span> 时，因子通过。</p>
+<div class="math"><div><div class="tex">\tilde p_{(k)} = \min\left\{ 1,\ \min_{j \ge k} \frac{m\, h_m\, p_{(j)}}{j} \right\}</div></div><span class="number">(2)</span></div>
+
+<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>研究中检验过的因子全部计入。</p>
+<p>至少需要一个因子。</p>
+<p>临界值较严格，较弱的真实信号可能未通过检验。秩相关为正，校正后仍可能未通过检验。查看结果前，先选定较少的因子再检验。</p>
 <h2 id="in-alphalattice">在 AlphaLattice 中使用<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
 <ul>
 <li><code>study summary</code> — <code>result</code></li>
@@ -54,25 +75,11 @@
 <li><code>trial run</code> — <code>comparison</code></li>
 <li><code>trial show</code> — <code>comparison</code></li>
 </ul>
-<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
-<p>按秩相关的 p 值从小到大排列研究中的全部因子。分组收益差不参与计算。第 k 位的临界值等于 5% 乘以 k 与因子总数之比，再除以所有名次的倒数之和。检验之间可以存在任意相关结构。</p>
-<pre class="highlight"><code class="language-python">benjamini_yekutieli(p_values: 'tuple[tuple[str, float], ...]') -&gt; 'dict[str, float]'</code></pre>
-<h2 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h2>
+<h3 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
 <p>经多重检验校正后通过的因子。</p>
-<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
-<p>研究中检验过的因子全部计入。</p>
-<p>至少需要一个因子。</p>
-<p><strong>第 k 位的临界值条件</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>p</mi><mrow><mo stretchy="false">&#x00028;</mo><mi>k</mi><mo stretchy="false">&#x00029;</mo></mrow></msub><mo>&#x02264;</mo><mfrac><mrow><mi>k</mi></mrow><mrow><mi>m</mi><msubsup><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mrow><mi>m</mi></mrow></msubsup><mn>1</mn><mo>&#x0002F;</mo><mi>i</mi></mrow></mfrac><mspace width="0.167em" /><mi>&#x003B1;</mi></mrow></math></div>
-
-<p>p 值按升序排列，m 为因子总数，α = 5%。找出满足条件的最大 k，排名从首位到第 k 位的因子均通过。</p>
-<p>临界值较严格，较弱的真实信号可能未通过检验。</p>
-<p>秩相关为正，校正后仍可能未通过检验。</p>
-<p>查看结果前，先选定较少的因子再检验。</p>
-<p><a href="https://doi.org/10.1214/aos/1013699998">Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics.</a></p>
 <h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html">statsmodels.stats.multitest.multipletests</a> · <a href="https://www.statsmodels.org/stable/stats.html#multiple-tests-and-multiple-comparison-procedures">Multiple Tests and Multiple Comparison Procedures</a></p>
-<h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="python">用 Python 计算<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
 <p>四个因子的 p 值分别为 0.001、0.020、0.030 和 0.500。</p>
 <pre class="highlight"><code class="language-python">from statsmodels.stats.multitest import multipletests
 
@@ -82,10 +89,15 @@ print(passed.tolist())
 print([round(float(one), 3) for one in adjusted])</code></pre>
 <pre class="highlight"><code class="language-text">[True, False, False, False]
 [0.008, 0.083, 0.083, 1.0]</code></pre>
+<pre class="highlight"><code class="language-python">benjamini_yekutieli(p_values: tuple[tuple[str, float], ...]) -&gt; dict[str, float]</code></pre>
 <p>仅第一个因子通过，校正后的 p 值为 0.008。原始 p 值为 0.020 的因子单独检验时能通过，四个因子同时检验时，校正后的 p 值升至 0.083。</p>
+<h2 id="sources">出处<a class="headerlink" href="#sources" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="https://doi.org/10.1214/aos/1013699998">Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics.</a></li>
+</ul>
 <div class="nextcards"><a href="../mean-over-overlapping-days/"><small>上一页</small>重叠收益的均值检验（Newey–West）</a><a class="after" href="../walk-forward/"><small>下一页</small>滚动样本外检验（含隔离期和预留样本）</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#calculation">计算方法</a><a href="#returns">返回值</a><a href="#notes">说明与限制</a><a href="#see-also">另见</a><a href="#examples">示例</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

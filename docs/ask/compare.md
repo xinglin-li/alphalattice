@@ -1,0 +1,56 @@
+# Which did better, and is it real?
+
+Compare returns over the same days, and test whether the difference could be chance.
+
+```text
+Did JPMorgan really do better than Bank of America?
+```
+
+It is too early to say. JPMorgan led over one year and over ten, but the ten-year gap may still be chance.
+
+> 2025-12-23 to 2026-12-24, 252 sessions: JPMorgan Chase returned -2.6%; Bank of America returned -13.3%. Over all 2514 sessions they share, from 2016-12-22: Bank of America was behind JPMorgan Chase by 4.8 points a year, margin in points: ±4.2: not told apart from luck; at this lead it would take 20 years more to tell.
+
+The answer covers two periods:
+
+| Period | Result | What it tells you |
+| --- | --- | --- |
+| Last 252 trading days | JPMorgan -2.6%, Bank of America -13.3% | Which one returned more this year |
+| All 2,514 trading days | 4.8 points a year apart | It takes 8.3 points to rule out chance |
+
+The 8.3 points are about twice the margin of 4.2, which is the standard error. A smaller gap may still be chance.
+
+## Read the answer
+
+| Verdict | Meaning |
+| --- | --- |
+| Better, or worse | The difference is larger than chance usually gives |
+| Not told apart | The difference may be chance. The answer estimates how many more years it would take to tell |
+| Too few sessions | The two share fewer than 504 trading days, about two years |
+
+The verdict uses every day the two share. If you name a starting day, the returns shown first count from there.
+
+## What you can ask
+
+| To know | Say |
+| --- | --- |
+| Which of several did better | Which of JPMorgan, Bank of America and Wells Fargo has done best over three years? |
+| Whether your strategy leads the market | Did my strategy really do better than the S&P 500? |
+| Which one moves more | Which swings more, Nvidia or Tesla? |
+
+You can compare two to five at once. The more you compare, the larger a lead each one needs.
+
+## Limits
+
+- It does not say which will do better next.
+- Picking a stock because it has already risen tilts the comparison in its favor. Count from the day you chose it.
+- Under 60 trading days in common, the two are not compared. Under 504, you see the returns and get no verdict.
+
+## Ask next
+
+To see whether the two banks move together, go on with: [How closely do JPMorgan and Bank of America move together?](moves-with.md#ways)
+
+## How it is worked out
+
+[Test for a difference in returns](../reference/methods/lead-between-two.md) · [Total return](../reference/methods/total-return.md) · [Annualized volatility](../reference/methods/annualized-volatility.md)
+
+Available since 0.3.1.

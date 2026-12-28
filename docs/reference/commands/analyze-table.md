@@ -25,7 +25,7 @@ Use --save-as to keep the table for a later analysis.
 
 ## Methods behind the figures
 
-[Rank information coefficient (rank IC)](../methods/rank-correlation.md) · [Return spreads by score group](../methods/sorted-groups.md) · [What a signal adds beyond known factors](../methods/beyond-known-factors.md) · [Test for a difference in conditional returns](../methods/condition-against-its-like.md) · [Test for differences across market regimes](../methods/regime-difference.md) · [Lead–lag test](../methods/lead-and-lag.md) · [Cross-sectional residuals](../methods/cross-section-residual.md)
+[Rank information coefficient (rank IC)](../methods/rank-correlation.md) · [Return spreads by score group](../methods/sorted-groups.md) · [What a signal adds beyond known factors](../methods/beyond-known-factors.md) · [Daily cross-sectional regression (Fama–MacBeth)](../methods/fama-macbeth-regression.md) · [Test for a difference in conditional returns](../methods/condition-against-its-like.md) · [Test for differences across market regimes](../methods/regime-difference.md) · [Lead–lag test](../methods/lead-and-lag.md) · [Cross-sectional residuals](../methods/cross-section-residual.md)
 
 ## Examples
 

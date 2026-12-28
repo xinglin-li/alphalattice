@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/telemetry.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/telemetry/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="Documentation sections">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,16 +32,14 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
-</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="./" class="now" aria-current="page">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
+</div><details open><summary>Command index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">Command index</a><a href="../commands/">Command reference</a></details><details open><summary>For agents and engineers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../agent-apps/">Add your agent app</a><a href="../research-flows/">Research dependencies and results</a><a href="../extending/">Change and extend the workspace</a><a href="../where-a-change-goes/">Where a change goes</a><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="./" class="now" aria-current="page">Telemetry conventions</a></details><details open><summary>Releases and earlier cases<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">AlphaLattice release notes</a><a href="../third-party-and-data/">Downloads, data sources and terms</a><a href="../../../examples/0.2.13/">Example reports from 0.2.13</a><a href="../../../examples/0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a><a href="../">All guides</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Data and workspace</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>For agents and engineers</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../telemetry.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../telemetry.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <!-- Generated by Weaver from config/telemetry. -->
@@ -131,7 +128,7 @@
 <tr>
 <td><code>call_inputs</code></td>
 <td>string</td>
-<td>Local history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, with field names only for omitted and exported inputs.</td>
+<td>Local history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and an agent's SELECT statement of up to 2,000 characters, provided the whole input record is at most 4,096 bytes; a longer record keeps no values. Inputs it does not keep are listed by field name only.</td>
 </tr>
 <tr>
 <td><code>caller</code></td>
@@ -166,7 +163,7 @@
 <tr>
 <td><code>failure_code</code></td>
 <td>string</td>
-<td>The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds only declared field names or <code>unknown</code>.</td>
+<td>The product refusal code, as the CLI call's answer gave it, the part before a colon or the whole answer when it matches the code pattern, which keeps a detail after a colon of up to 160 characters. A request refused by its schema carries the names of the fields it refused.</td>
 </tr>
 <tr>
 <td><code>goal_id</code></td>
@@ -176,7 +173,7 @@
 <tr>
 <td><code>links</code></td>
 <td>string[]</td>
-<td>The preceding trace and span identifiers for linked CLI calls.</td>
+<td>The previous CLI call's trace and span identifiers, joined by a hyphen, for a call made in the same agent conversation; at most one entry, absent when there is none.</td>
 </tr>
 <tr>
 <td><code>operation</code></td>
@@ -211,7 +208,7 @@
 <tr>
 <td><code>unattributed</code></td>
 <td>boolean</td>
-<td>Whether the caller could not be attributed.</td>
+<td>Set to true on a CLI call with no agent caller; absent otherwise.</td>
 </tr>
 </tbody>
 </table>
@@ -312,7 +309,7 @@
 <li>https://opentelemetry.io/schemas/1.45.0</li>
 <li>https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-unreleased</li>
 </ul>
-<div class="nextcards"><a href="../privacy/"><small>Previous</small>Privacy and native usage reading</a><a class="after" href="../temporal-statements/"><small>Next</small>Read a result's temporal statement</a></div>
+<div class="nextcards"><a href="../temporal-statements/"><small>Previous</small>Read a result's temporal statement</a><a class="after" href="../release-notes/"><small>Next</small>AlphaLattice release notes</a></div>
 </main>
 <aside class="side"><strong>On this page</strong><a href="#attributes">Attributes</a><a href="#spans">Spans</a><a href="#events">Events</a><a href="#upstream-schemas">Upstream schemas</a></aside>
 </div>

@@ -1,11 +1,39 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+
+## Upgrade from 0.3.2
+
+0.3.3 opens a 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.3.3 command for your shell from
+   [Install and start](install.md#start-alphalattice-033). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.3.3. Start it with the updated checkout's launcher on the same data
+   root and workspace.
 
 ## Upgrade from 0.3.1
 
+**Historical: 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.2.**
+
 0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -13,7 +41,7 @@ its next daily update runs as before: nothing is computed again and nothing new 
    For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
    options with `host stop`. Wait for the Host to release the workspace.
 3. For a wheel, copy the 0.3.2 command for your shell from
-   [Install and start](install.md#start-alphalattice-032). Keep the wheel,
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.3.2/docs/public-source/install.md#start-alphalattice-032). Keep the wheel,
    requirements and overrides from that command. In PowerShell, replace
    `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
    your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
@@ -30,8 +58,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 **Historical: 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.1.**
 
 0.3.1 opens a 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -56,8 +85,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 **Historical: 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.0.**
 
 0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -82,8 +112,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 **Historical: 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.2.16.**
 
 0.2.16 opens a 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
 
 1. Back up your agent project's `.alphalattice/user/` folder and record the
    absolute paths of your data root and workspace.
@@ -271,7 +302,7 @@ the next section describes.
 ## Start with fresh data on 0.2.10
 
 Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. To use
-0.3.2 from a pre-0.2.10 release, keep the earlier data root, workspace and
+0.3.3 from a pre-0.2.10 release, keep the earlier data root, workspace and
 backups together with the original release for reads and restores.
 
 1. Back up your project's `.alphalattice/user/` and record the earlier workspace
@@ -279,7 +310,7 @@ backups together with the original release for reads and restores.
    launcher and those paths to run `host stop`. Wait for the Host to release
    its workspace.
 2. Choose a fresh data root and a new workspace. For a wheel, take your shell's
-   pinned 0.3.2 launcher from [Install and start](install.md#start-alphalattice-032).
+   pinned 0.3.3 launcher from [Install and start](install.md#start-alphalattice-033).
    If its default pair is fresh, run it as shown. Otherwise substitute both
    fresh absolute paths in that same invocation, using the shell-specific
    substitutions above. Run the resulting command once and keep its prefix for
@@ -318,8 +349,8 @@ cover installation requirements and setup repairs.
    For an isolated wheel, keep that release's `uvx` prefix, including its wheel,
    runtime requirements and overrides. Replace `serve` and its options with `host stop`.
 
-   The Host gives Tasks time to reach a safe point and keeps completed work.
-   Task status remains readable while it stops. See [what happens when the
+   The Host gives Tasks 30 seconds to reach a safe point and keeps completed work. While it stops, its
+   reply lists any Tasks still settling. See [what happens when the
    shutdown window runs out](cli.md#background-host-residency) and wait until
    the Host has released the workspace before replacing the installation.
 
@@ -340,7 +371,7 @@ through step 4. Continue with your saved workspace below.
 
 Download the replacement wheel to a separate installation directory. Replace
 `<version>` with its version. Set `--python` to the series that wheel declares:
-3.14 for this version, 3.12 for the published 0.2.9 wheel. Extract the requirements and
+3.14 for this version. Extract the requirements and
 resolver overrides from that same wheel. The replacement command uses
 `--force` to replace the existing tool installation.
 
@@ -365,7 +396,6 @@ alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
 If startup asks for a person-owned terminal, run its offered command once there
 and tell the agent to continue. This is separate from the standing network
 permission in your existing workspace.
-
 Open its printed Workbench link in your coding app's built-in browser. In the
 same agent project, ask for your next daily update as usual, for example
 `Positions for <next session>, reviewed.`
@@ -395,8 +425,7 @@ stores to still equal their pre-upgrade copies. Keep the recorded generations
 available until the upgrade finishes.
 
 An interrupted start resumes the first unfinished family. A failed comparison
-names that family and leaves its reader on the old store; the Host does not
-serve a partial upgrade. Repair the named problem before starting again. A
+names that family; the Host does not serve a partial upgrade. Repair the named problem before starting again. A
 completed family does not migrate again on the next start.
 
 The runner moves these families, in this order: market data, execution
@@ -414,6 +443,6 @@ alphalattice problem report --output "<workspace>/output/<session>/report.json"
 ```
 
 Review the whole report before sharing it. Then [open a GitHub issue](https://github.com/xinglin-li/alphalattice/issues)
-with the command, what you expected, the refusal and the reviewed report. An
-agent asks your permission before sending it. The [reporting procedure](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem)
+with the command, what you expected, the refusal and the reviewed report. The
+agent asks your permission before it sends it; the command itself only writes the file. The [reporting procedure](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem)
 describes the report and its issue link.

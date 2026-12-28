@@ -25,7 +25,7 @@ alphalattice analyze table <rows_from>
 
 ## 结果的计算方法
 
-[秩相关系数（Rank IC）](../methods/rank-correlation.md) · [按得分分组检验收益差](../methods/sorted-groups.md) · [剔除已知因子后的增量](../methods/beyond-known-factors.md) · [条件收益差检验](../methods/condition-against-its-like.md) · [市场状态差异检验](../methods/regime-difference.md) · [领先与滞后检验](../methods/lead-and-lag.md) · [截面中性化](../methods/cross-section-residual.md)
+[秩相关系数（Rank IC）](../methods/rank-correlation.md) · [按得分分组检验收益差](../methods/sorted-groups.md) · [剔除已知因子后的增量](../methods/beyond-known-factors.md) · [逐日截面回归（Fama–MacBeth）](../methods/fama-macbeth-regression.md) · [条件收益差检验](../methods/condition-against-its-like.md) · [市场状态差异检验](../methods/regime-difference.md) · [领先与滞后检验](../methods/lead-and-lag.md) · [截面中性化](../methods/cross-section-residual.md)
 
 ## 示例
 

@@ -1,0 +1,47 @@
+# Choose the list of companies
+
+Test a strategy on an index, an industry, companies you name or the most traded.
+
+The list sets which stocks a strategy may buy. It also sets what the strategy is measured against: holding those same companies in equal parts.
+
+```text
+Try the same rule on technology companies only.
+```
+
+| List | Say | What it holds |
+| --- | --- | --- |
+| An index | Use the S&P 500 only | The S&P 500, the Nasdaq-100 or the Dow |
+| An industry | Technology companies only | The companies of that industry |
+| Your own | Only the 50 companies I name | 30 to 400 companies |
+| The most traded | The 200 with the most money traded | Chosen each day by the 21 trading days before |
+
+If you name none, the strategy uses the workspace's own list. A first use starts on the Nasdaq-100.
+
+## At least 30 companies
+
+Ranking a handful of companies says little, so a list needs at least 30 on every day. In the example workspace, six industries have that many today:
+
+| Industry | Companies |
+| --- | ---: |
+| Technology | 83 |
+| Financials | 68 |
+| Industrials | 67 |
+| Healthcare | 56 |
+| Consumer cyclical | 52 |
+| Consumer staples | 32 |
+
+Energy has 21. A backtest on it is refused, and the answer says why.
+
+## How the list changes the result
+
+- **Your own companies and industries are chosen with today's knowledge.** The companies still here tend to be the ones that did well. That can flatter the strategy and its benchmark alike.
+- **An index is exact from the day your workspace first saved it.** Earlier days use that first list, without the companies that had already left. A Nasdaq-100 workspace can look further back day by day.
+- **Another list is another test.** It raises the threshold.
+
+The result states these limits before any number.
+
+## Limits
+
+- You can choose only among companies the workspace already holds.
+- If prices are missing for more than a tenth of the list, the backtest does not start and the answer names those companies.
+- A Nasdaq-100 workspace cannot switch to another index.

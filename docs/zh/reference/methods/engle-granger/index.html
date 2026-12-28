@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Engle–Granger 价差检验 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/reference/methods/engle-granger/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/reference/methods/engle-granger.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/reference/methods/engle-granger/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../../..">使用指南</a>
+
+<a href="../" class="on" aria-current="true">研究方法</a>
+
+<a href="../../commands/">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/reference/methods/engle-granger/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../..">使用指南</a>
+
+<a href="../" class="on" aria-current="true">研究方法</a>
+
+<a href="../../commands/">参考</a>
+</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">我们怎么研究，怎么检验</a><a href="../../../methods/notation/">符号约定</a><a href="../../../methods/glossary/">词汇表</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="../false-discovery-rate/">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../fama-macbeth-regression/">逐日截面回归（Fama–MacBeth）</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="../sector-factor-risk/">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a><a href="./" class="now" aria-current="page">Engle–Granger 价差检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>相关性与风险来源</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../engle-granger.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../engle-granger.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="englegranger-价差检验">Engle–Granger 价差检验<a class="headerlink" href="#englegranger-价差检验" title="Permanent link">#</a></h1>
+<p class="lede">两个标的之间的价差会收敛吗？</p>
+<p>业务相似的两家公司，股价之间常常保持稳定的比例。这项检验要回答的是：价格偏离这一比例后，价差是会重新收敛，还是两者各走各的。</p>
+<p>假设两只股票的价格偏离通常的比例 8%。如果每过一天价差保留 95%，它会这样收敛：</p>
+<figure class="case"><svg viewBox="0 0 360 128" aria-hidden="true"><path class="mark" d="M30 108H356"/><path class="two" d="M30 66.0H103.4V108"/><polyline class="one" points="30.0,24.0 35.4,28.2 40.9,32.2 46.3,36.0 51.7,39.6 57.2,43.0 62.6,46.3 68.0,49.3 73.5,52.3 78.9,55.1 84.3,57.7 89.8,60.2 95.2,62.6 100.6,64.9 106.1,67.0 111.5,69.1 116.9,71.0 122.4,72.9 127.8,74.6 133.2,76.3 138.7,77.9 144.1,79.4 149.5,80.8 155.0,82.2 160.4,83.5 165.8,84.7 171.3,85.9 176.7,87.0 182.1,88.0 187.6,89.0 193.0,90.0 198.4,90.9 203.9,91.7 209.3,92.5 214.7,93.3 220.2,94.0 225.6,94.7 231.0,95.4 236.5,96.0 241.9,96.6 247.3,97.2 252.8,97.7 258.2,98.3 263.6,98.7 269.1,99.2 274.5,99.6 279.9,100.1 285.4,100.5 290.8,100.8 296.2,101.2 301.7,101.5 307.1,101.9 312.5,102.2 318.0,102.5 323.4,102.7 328.8,103.0 334.3,103.2 339.7,103.5 345.1,103.7 350.6,103.9 356.0,104.1"/><text x="13" y="28.0">8%</text><text x="13" y="70.0">4%</text><text x="103.4" y="124">14</text></svg><figcaption><ul><li class="one">两者的价差，逐日变化</li><li class="two">半衰期：13.5 个交易日</li><li class="mark">价差为零</li></ul></figcaption></figure>
+
+<p>记价差经过一天后保留的比例为 <span class="keep"><span class="tex">&#92;hat&#92;theta</span>。</span>缩小一半所需的时间为：</p>
+<div class="math"><div><div class="tex">\two{h} = \frac{\ln(1/2)}{\ln \hat\theta}</div><div class="tex">\two{h} = \frac{\ln 0.5}{\ln 0.95} = \two{13.5}</div></div></div>
+
+<p>二十个交易日后，8% 的价差还剩 2.9%。</p>
+<h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
+<p>先看结论：只有三项检验都认为价差会收敛，半衰期才有意义。再看比例在后半段是否仍然成立。检验的组合多了，总有一些会碰巧显得收敛，因此应在查看价格之前选定两个标的。</p>
+<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>在<a href="../../../ask/price-gap/">示例工作区</a>中，可口可乐与百事的比例用前五年数据拟合，之后不再成立：后续 1,258 个交易日中，有 636 个的价差超过两倍标准差。</p>
+<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>用前半段数据拟合两者的价格比例，并检验围绕它的价差是否会收敛。之后保持比例不变，在后半段继续跟踪。</p>
+<p><strong>价格比例与价差</strong></p>
+<p><span class="tex">P&#95;{1,t}</span> 和 <span class="tex">P&#95;{2,t}</span> 为两者第 <span class="tex">t</span> 日的复权价格。用前半段数据作最小二乘拟合，得到对数价格之间的比例 <span class="tex">&#92;hat&#92;beta</span> 和截距 <span class="keep"><span class="tex">&#92;hat a</span>。</span><span class="tex">&#92;hat z&#95;t</span> 为余下的价差，以对数表示。出处：<a href="https://doi.org/10.2307/1913236">Engle, Granger (1987)</a>。</p>
+<div class="math"><div><div class="tex">\log P_{1,t} = a + \beta \log P_{2,t} + z_t</div><div class="tex">\hat z_t = \log P_{1,t} - \hat a - \hat\beta \log P_{2,t}</div></div><span class="number">(1)</span></div>
+
+<p><strong>原假设与备择假设</strong></p>
+<p>原假设 <span class="tex">H&#95;0</span> 下，(3) 中的系数 <span class="tex">&#92;phi</span> 为零，价差没有固定的中心。备择假设 <span class="tex">H&#95;1</span> 下，价差会被拉回。</p>
+<div class="math"><div><div class="tex">H_0:\ \phi = 0</div><div class="tex">H_1:\ \phi &lt; 0</div></div><span class="number">(2)</span></div>
+
+<p><strong>Engle–Granger 统计量</strong></p>
+<p><span class="tex">&#92;Delta</span> 表示相对前一日的变化。各 <span class="tex">&#92;psi&#95;j</span> 项用于吸收相邻交易日之间的相关性，项数 <span class="tex">k</span> 由赤池信息准则确定。<span class="tex">u&#95;t</span> 为误差项，<span class="tex">T</span> 为检验统计量，<span class="tex">&#92;widehat{&#92;mathrm{se}}(&#92;hat&#92;phi)</span> 为标准误。由于比例是拟合得到的，<span class="tex">T</span> 须对照专用的临界值，比 <span class="tex">t</span> 分布更严格。对同一价差还作 ADF 和 KPSS 检验，三者须在 5% 水平上一致。出处：<a href="https://doi.org/10.2307/1913236">Engle, Granger (1987)</a>。</p>
+<div class="math"><div><div class="tex">\Delta \hat z_t = \phi\, \hat z_{t-1} + \sum_{j=1}^{k} \psi_j\, \Delta \hat z_{t-j} + u_t</div><div class="tex">T = \frac{\hat\phi}{\widehat{\mathrm{se}}(\hat\phi)}</div></div><span class="number">(3)</span></div>
+
+<p><strong>半衰期</strong></p>
+<p><span class="tex">&#92;theta</span> 为价差在一日之后仍保留的比例，<span class="tex">&#92;mu</span> 为截距，<span class="tex">v&#95;t</span> 为误差项。<span class="tex">h</span> 为价差缩小一半所需的交易日数，仅当 <span class="tex">&#92;hat&#92;theta</span> 在 <span class="tex">0</span> 与 <span class="tex">1</span> 之间时给出。</p>
+<div class="math"><div><div class="tex">\hat z_t = \mu + \theta\, \hat z_{t-1} + v_t</div><div class="tex">h = \frac{\ln(1/2)}{\ln \hat\theta}</div></div><span class="number">(4)</span></div>
+
+<p><strong>后半段的价差扩大</strong></p>
+<p>保持 (1) 中的 <span class="tex">&#92;hat a</span> 和 <span class="tex">&#92;hat&#92;beta</span> 不变，<span class="tex">D&#95;t</span> 为后半段的价差，以前半段的样本标准差 <span class="tex">s&#95;z</span> 为单位，超过 2 倍即为扩大。价差扩大后在同一侧停留满 3 个半衰期，视为比例失效；半衰期未知时按 63 个交易日计算。</p>
+<div class="math"><div><div class="tex">D_t = \frac{\hat z_t}{s_z}</div><div class="tex">|D_t| &gt; 2</div></div><span class="number">(5)</span></div>
+
+<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>价格已复权、比例稳定、两个标的在查看数据前选定。</p>
+<p>至少 756 个有可用价格的共同交易日。</p>
+<p>比例发生变化，或查看行情后筛选了许多标的组合。沿用原比例后，原先会收敛的价差扩大且没有收敛，或已经检验了多组标的。参考前半段的检验前，先看后半段的表现和已检验的标的组合数。</p>
+<p>后半段沿用固定比例和前半段的波动尺度。同一目标下对每组标的只计数一次。 使用固定随机种子重放独立高斯随机游走，有 21 组被判为会收敛，共 512 组（4.10%）。</p>
+<h2 id="in-alphalattice">在 AlphaLattice 中使用<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
+<ul>
+<li><code>analyze gap</code> — <code>ratio</code>, <code>gap_now</code>, <code>wide_days</code>, <code>closed_within</code>, <code>engle_granger_statistic</code>, <code>engle_granger_p_value</code>, <code>adf_statistic</code>, <code>adf_p_value</code>, <code>kpss_statistic</code>, <code>kpss_p_value</code></li>
+</ul>
+<h3 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
+<p>价差是否收敛、半衰期，以及固定比例后的表现。</p>
+<h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
+<p><a href="https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.coint.html">statsmodels.tsa.stattools.coint</a> · <a href="https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.adfuller.html">statsmodels.tsa.stattools.adfuller</a> · <a href="https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.kpss.html">statsmodels.tsa.stattools.kpss</a> · <a href="https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html">statsmodels.regression.linear_model.OLS</a></p>
+<h2 id="python">用 Python 计算<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
+<p>用随机种子 104 生成拟合期的 378 个交易日。第一个对数价格等于第二个的 1.4 倍加上平稳扰动。</p>
+<pre class="highlight"><code class="language-python">from numpy import column_stack, ones
+from numpy.random import default_rng
+from statsmodels.regression.linear_model import OLS
+from statsmodels.tsa.stattools import coint
+
+rng = default_rng(104)
+other = rng.normal(size=378).cumsum()
+own = 1.4 * other + rng.normal(size=len(other))
+ratio = OLS(own, column_stack((ones(len(other)), other))).fit().params[1]
+_, p_value, _ = coint(own, other, trend="c", return_results=False)
+print(f"{ratio:.2f} {p_value:.3f}")</code></pre>
+<pre class="highlight"><code class="language-text">1.40 0.000</code></pre>
+<pre class="highlight"><code class="language-python">fit(log_prices: FloatArray, places: Places) -&gt; Fit
+replay(model: Fit, log_prices: FloatArray, places: Places) -&gt; Replay</code></pre>
+<p>拟合比例约为 1.4，Engle–Granger 拒绝无协整的原假设。完整结果还用 ADF 和 KPSS 检验价差。</p>
+<h2 id="sources">出处<a class="headerlink" href="#sources" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="https://doi.org/10.2307/1913236">Engle, Granger (1987). Co-Integration and Error Correction: Representation, Estimation, and Testing. Econometrica.</a></li>
+</ul>
+<div class="nextcards"><a href="../lead-and-lag/"><small>上一页</small>领先与滞后检验</a><a class="after" href="../own-past-range/"><small>下一页</small>基于历史收益的单日区间</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

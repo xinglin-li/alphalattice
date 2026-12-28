@@ -5,6 +5,42 @@
          <lastmod>2026-12-28</lastmod>
     </url>
     <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/company-figures/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/compare/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/filings/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/moves-with/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/performance/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/price-gap/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/range/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/sql/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/ask/which/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
          <loc>https://alphalattice.dev/docs/zh/examples/momentum-trials/</loc>
          <lastmod>2026-12-28</lastmod>
     </url>
@@ -22,6 +58,10 @@
     </url>
     <url>
          <loc>https://alphalattice.dev/docs/zh/guide/strategy-lead/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/guide/what-it-does/</loc>
          <lastmod>2026-12-28</lastmod>
     </url>
     <url>
@@ -114,6 +154,50 @@
     </url>
     <url>
          <loc>https://alphalattice.dev/docs/zh/guide/handbook/where-a-change-goes/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/methods/glossary/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/methods/notation/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/positions/daily-update/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/positions/first/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/positions/own-strategy/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/positions/review/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/record/evaluation/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/record/go-on/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/record/lessons/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/record/log/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/record/team/</loc>
          <lastmod>2026-12-28</lastmod>
     </url>
     <url>
@@ -245,6 +329,10 @@
          <lastmod>2026-12-28</lastmod>
     </url>
     <url>
+         <loc>https://alphalattice.dev/docs/zh/reference/methods/engle-granger/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
          <loc>https://alphalattice.dev/docs/zh/reference/methods/ewma-volatility/</loc>
          <lastmod>2026-12-28</lastmod>
     </url>
@@ -258,6 +346,10 @@
     </url>
     <url>
          <loc>https://alphalattice.dev/docs/zh/reference/methods/false-discovery-rate/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/reference/methods/fama-macbeth-regression/</loc>
          <lastmod>2026-12-28</lastmod>
     </url>
     <url>
@@ -358,6 +450,46 @@
     </url>
     <url>
          <loc>https://alphalattice.dev/docs/zh/reference/methods/worst-days-and-months/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/factors/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/lists/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/mistakes/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/scripts/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/signal/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/strategy/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/versions/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/research/which/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/risk/analysis/</loc>
+         <lastmod>2026-12-28</lastmod>
+    </url>
+    <url>
+         <loc>https://alphalattice.dev/docs/zh/risk/limits/</loc>
          <lastmod>2026-12-28</lastmod>
     </url>
 </urlset>

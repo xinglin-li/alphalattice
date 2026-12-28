@@ -1,0 +1,26 @@
+# Lessons and directions
+
+What a study taught, and how you want later research to go.
+
+## Lessons
+
+A study ends with one to three lessons and names the tests they rest on. The next study near it begins by reading them. If there was nothing new to learn, it says why.
+
+## Your directions
+
+Say once how you want later research to go:
+
+```text
+Stay away from the very volatile ones.
+```
+
+Your agent keeps the sentence in your own words. Every later study reads the newest five first and says at its end which it followed. Tell your agent when one no longer holds, and it is withdrawn.
+
+The **Research log** shows your directions at its head.
+
+## Limits
+
+- A lesson is an earlier conclusion. It does not replace a test.
+- A direction shapes what is studied. It changes no verdict and permits nothing.
+
+Available since 0.3.1.

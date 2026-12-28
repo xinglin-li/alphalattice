@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/reference/methods/diversification-ratio.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/reference/methods/diversification-ratio/">
 <link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="Documentation sections">
 <a href="../../..">Guides</a>
 
-<a href="../../commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../" class="on" aria-current="true">Methods</a>
+
+<a href="../../commands/">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,45 +34,47 @@
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../..">Guides</a>
 
-<a href="../../commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../" class="on" aria-current="true">Methods</a>
-</div><details open><summary>Method index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Šidák cutoff for multiple tries</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="./" class="now" aria-current="page">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="../range-over-a-longer-span/">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
+
+<a href="../../commands/">Reference</a>
+</div><details open><summary>Method index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a><a href="../../../methods/notation/">Notation</a><a href="../../../methods/glossary/">Glossary</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Threshold for multiple tests (Šidák)</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../fama-macbeth-regression/">Daily cross-sectional regression (Fama–MacBeth)</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="./" class="now" aria-current="page">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a><a href="../engle-granger/">Engle–Granger price gap</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="../range-over-a-longer-span/">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Drawdowns and portfolio risk</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../diversification-ratio.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../diversification-ratio.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="effective-number-of-independent-holdings">Effective number of independent holdings<a class="headerlink" href="#effective-number-of-independent-holdings" title="Permanent link">#</a></h1>
 <p class="lede">How many independent holdings would give the same diversification?</p>
+<p>Owning a hundred stocks does not spread the risk a hundred ways if they all move together. This number says how many unrelated holdings of equal risk would spread it as well.</p>
+<p>Take two stocks with half the money in each. Both have a volatility of 20%, and their correlation is 0.5. The portfolio's volatility is then 17.3%.</p>
+<p>Let <span class="tex">w&#95;i</span> and <span class="tex">&#92;sigma&#95;i</span> be the weight and volatility of each stock, and <span class="tex">&#92;sigma&#95;p</span> the volatility of the portfolio. The effective number of holdings is:</p>
+<div class="math"><div><div class="tex">N_{\mathrm{eff}} = \left( \frac{\sum_i |w_i|\, \sigma_i}{\sigma_p} \right)^2</div><div class="tex">N_{\mathrm{eff}} = \left( \frac{20\%}{17.3\%} \right)^2 = 1.33</div></div></div>
+
+<p>Two stocks spread the risk only as well as 1.33 unrelated ones. If they moved in step, the number would be 1.</p>
+<h2 id="verdicts">How to read the result<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
+<p>A number far below the count of holdings means that most of them move for the same reasons. Adding similar stocks hardly raises it. In a crash, correlations rise and the number falls just when it matters.</p>
+<h2 id="examples">In the English example<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>In the example workspace, the portfolio holds 114 companies. They spread the risk as well as 5.2 unrelated ones.</p>
+<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>The volatilities of the holdings, weighted and added up, are set against the volatility of the portfolio as a whole.</p>
+<p><strong>Effective number of holdings</strong></p>
+<p><span class="tex">w&#95;i</span> is the weight of holding <span class="tex">i</span> and <span class="tex">&#92;sigma&#95;i</span> its volatility. <span class="tex">&#92;Sigma</span> is the covariance matrix of the holdings' returns and <span class="tex">&#92;sigma&#95;p</span> the volatility of the portfolio. <span class="tex">N&#95;{&#92;mathrm{eff}}</span> is the number of equally risky, uncorrelated holdings that would diversify as much. Choueifaty and Coignard (2008) define the ratio inside the brackets. Source: <a href="https://doi.org/10.3905/jpm.2008.35.1.40">Choueifaty, Coignard (2008)</a>.</p>
+<div class="math"><div><div class="tex">\sigma_p^2 = w^{\top} \Sigma\, w</div><div class="tex">N_{\mathrm{eff}} = \left( \frac{\sum_i |w_i|\, \sigma_i}{\sigma_p} \right)^2</div></div></div>
+
+<h3 id="see-also">Methods it uses<a class="headerlink" href="#see-also" title="Permanent link">#</a></h3>
+<ul>
+<li><a href="../sector-factor-risk/">Sector factor risk model</a>: How volatile is the portfolio expected to be, and which holdings contribute most?</li>
+</ul>
+<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>The risk model estimates correlations accurately.</p>
+<p>The underlying risk model determines the data requirements.</p>
+<p>Correlations can rise sharply in a market crash. Check whether holdings moved together more closely during historical stress periods. Compare the estimate with historical decline scenarios.</p>
 <h2 id="in-alphalattice">In AlphaLattice<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
 <ul>
 <li><a href="../../commands/portfolio-risk/">portfolio risk</a> — <code>as_many_as</code></li>
 </ul>
-<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
-<p>Multiply each holding’s volatility by the absolute value of its weight. Sum these products, divide by portfolio volatility and square the result.</p>
-<pre class="highlight"><code class="language-python">_by_the_model(book: 'BookDay', held: 'NDArray[np.intp]', whole: 'risk_desk.BookRisk') -&gt; 'dict[str, object]'</code></pre>
-<h2 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h2>
+<h3 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
 <p>The number of independent holdings that would provide the same degree of risk diversification.</p>
-<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
-<p>The risk model estimates correlations accurately.</p>
-<p>The underlying risk model determines the data requirements.</p>
-<p><strong>Effective number of independent holdings</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>N</mi><mo>&#x0003D;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><mo stretchy="false">&#x0007C;</mo><msub><mi>w</mi><mi>i</mi></msub><mo stretchy="false">&#x0007C;</mo><msub><mi>&#x003C3;</mi><mi>i</mi></msub></mrow><mrow><msub><mi>&#x003C3;</mi><mi>p</mi></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></math></div>
-
-<p>wᵢ is the weight of holding i, σᵢ is its volatility and σₚ is portfolio volatility.</p>
-<p><strong>Covariance matrix of holding returns</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x003A3;</mi><mo>&#x0003D;</mo><mi>G</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>B</mi><mi>F</mi><msup><mi>B</mi><mrow><mo>&#x022A4;</mo></mrow></msup><mo>&#x0002B;</mo><mi>E</mi><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mi>G</mi></mrow></math></div>
-
-<p>G contains current stock volatilities, B records sector membership, F is the sector factor covariance matrix and E contains stock-specific variances.</p>
-<p>Correlations can rise sharply in a market crash.</p>
-<p>Check whether holdings moved together more closely during historical stress periods.</p>
-<p>Compare the estimate with historical decline scenarios.</p>
-<p><a href="https://doi.org/10.3905/jpm.2008.35.1.40">Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.</a></p>
-<h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
-<p><a href="../sector-factor-risk/">Sector factor risk model</a></p>
-<h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="python">In Python<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
 <p>Two holdings each have a weight of 50% and annualized volatility of 20%. Their correlation is 0.5.</p>
 <pre class="highlight"><code class="language-python">import numpy as np
 
@@ -85,9 +86,13 @@ print(f"{(weights @ swings / book) ** 2:.2f}")</code></pre>
 <pre class="highlight"><code class="language-text">17.3%
 1.33</code></pre>
 <p>Portfolio volatility is 17.3%. The diversification is equivalent to 1.33 independent holdings.</p>
+<h2 id="sources">Sources<a class="headerlink" href="#sources" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="https://doi.org/10.3905/jpm.2008.35.1.40">Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.</a></li>
+</ul>
 <div class="nextcards"><a href="../risk-model-check/"><small>Previous</small>Risk model backtest</a><a class="after" href="../daily-correlation/"><small>Next</small>Correlation of daily returns</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#in-alphalattice">In AlphaLattice</a><a href="#calculation">The calculation</a><a href="#returns">Returns</a><a href="#notes">Notes and limits</a><a href="#see-also">See also</a><a href="#examples">Examples</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#verdicts">How to read the result</a><a href="#examples">In the English example</a><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#python">In Python</a><a href="#sources">Sources</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

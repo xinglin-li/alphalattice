@@ -2,21 +2,67 @@
 
 哪一方的收益率更高？差异是否显著？
 
-## 在 AlphaLattice 中使用
+任何一段时间里，两只股票总有一只表现更好。这项检验要回答的是：这个差距说明两者确实不同，还是偶然也常常会出现这么大的差距。
 
-- [analyze compare](../commands/analyze-compare.md) — `lead_a_year`, `lead_over_the_days`, `lead_needed`, `more_years`, `verdict`（第一个以外的每个对象）
+假设两只基金有四年的共同历史，其中一只每年多赚 4 个百分点，标准误为 3 个百分点。差异相当于 1.33 个标准误，而临界值为 2.01：
+
+<svg viewBox="0 0 360 106" aria-hidden="true"><rect class="one" x="1" y="30" width="199.2" height="26" rx="3"/><rect class="two" x="1.0" y="66" width="148.9" height="26" rx="3"/><text class="on" x="11.0" y="84">1</text><rect class="two" x="151.9" y="66" width="48.3" height="26" rx="3"/><text class="on" x="161.9" y="84">2</text><path class="mark" d="M302.7 20V100"/><text x="302.7" y="13">2.01</text></svg>**<ul><li class="one">年化差异：4 个百分点</li><li class="two">标准误：每格 3 个百分点</li><li class="mark">临界值：标准误的 2.01 倍</li></ul>**
+记年化差异为 $\one{L}$，它的标准误为 $\two{\widehat{\mathrm{se}}(L)}$。检验时把两者之比与临界值比较：
+
+$$
+T = \frac{\one{L}}{\two{\widehat{\mathrm{se}}(L)}} \qquad T = \frac{\one{4}}{\two{3}} = 1.33
+$$
+
+因此暂时无法区分两者。差距要达到每年 6.0 个百分点才算显著。如果差距保持在 4 个百分点，大约还需 5 年数据。
+
+## 结果怎样判读
+
+差异显著，表示单凭偶然很少出现这么大的差距。差异不显著，不等于两者相同，只说明现有数据无法区分。如果其中一方是因为已经上涨才被选中，检验会偏向它，这时应从选定它的那一天开始计算。
+
+## 中文示例中的结果
+
+以[摩根大通和美国银行](../../ask/compare.md)为例，两者有十年共同历史，每年相差 4.8 个百分点，标准误为 4.2 个百分点。至少要相差 8.3 个百分点，才能排除偶然。
 
 ## 计算方法
 
-先将日收益率之差的均值年化。用区块标准误做双侧检验，临界值按本次成对比较的总次数调整。若差异不显著，再根据同一组数据估计还需多少年才能区分两者。
+把两者日收益率之差的均值与它的区块标准误比较。哪一方领先都有可能，因此采用双侧检验。差异可能出于偶然时，再估计还需积累多少年同类数据才能区分。
 
-```python
-_beside(name: 'str', days: 'Together', at: 'int', against: 'int', lacks: 'list[Lack]') -> 'tuple[dict[str, Figure], str]'
-```
+**年化差异**
 
-## 返回值
+$r_{i,t}$ 和 $r_{0,t}$ 分别为资产 $i$ 与首个比较对象第 $t$ 日的简单收益率，$n$ 为共同交易日数。$d_t$ 为日收益率之差，$\bar d$ 为其均值，按全年 $A$ = 252 个交易日折算得到年化差异 $L$。共同交易日不足一年时，改为报告 $n\, \bar d$。
 
-收益率较高的一方，以及差异能否用偶然因素解释。
+$$
+d_t = r_{i,t} - r_{0,t}, \qquad \bar d = \frac{1}{n} \sum_{t=1}^{n} d_t, \qquad L = A\, \bar d \tag{1}
+$$
+
+**原假设与备择假设**
+
+原假设 $H_0$ 认为日收益率之差的期望为零，备择假设 $H_1$ 认为不为零，任一方领先都算。
+
+$$
+H_0:\ \mathbb{E}[d_t] = 0, \qquad H_1:\ \mathbb{E}[d_t] \ne 0 \tag{2}
+$$
+
+**拒绝条件**
+
+$T$ 为检验统计量，$\widehat{\mathrm{se}}(\bar d)$ 为区块标准误，区块长度 $b$ = 21 个交易日。$|T|$ 大于临界值 $c_{2m}$ 时拒绝 $H_0$。$m$ 为本次回答中的比较次数，每次比较考虑正反两个方向，因此计作两次检验。$\alpha$ = 5% 为至少有一次因偶然通过的概率，$F_{t_\nu}$ 为自由度 $\nu$ 的 $t$ 分布函数。共同交易日不足 504 个时不作判定。
+
+$$
+T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)}, \qquad |T| > c_{2m}, \qquad c_{2m} = F^{-1}_{t_\nu}\!\left((1 - \alpha)^{1/(2m)}\right), \qquad \nu = \frac{n}{b} - 1 \tag{3}
+$$
+
+**还需积累的年数**
+
+未拒绝 $H_0$ 时给出 $Y_{+}$。它假定差异和波动保持不变，标准误随时间的平方根缩小，直到 $|T|$ 达到临界值。结果向上取整，超过 50 年时不报告。
+
+$$
+Y_{+} = \frac{n}{A} \left( \left( \frac{c_{2m}}{T} \right)^2 - 1 \right) \tag{4}
+$$
+
+### 用到的方法
+
+- [区块标准误](block-error.md)：日均值的抽样误差有多大？
+- [多重检验的临界值（Šidák 校正）](bar-for-tries.md)：检验多个版本后，最好的结果仍然显著吗？
 
 ## 说明与限制
 
@@ -24,30 +70,14 @@ _beside(name: 'str', days: 'Together', at: 'int', against: 'int', lacks: 'list[L
 
 比较至少需要 60 个共同交易日。达到 252 个交易日才报告年化结果，达到 504 个交易日才给出判定。
 
-**均值的标准误**
-
-$$
-\mathrm{se} = \sqrt{\frac{b}{n} \cdot \frac{1}{n} \sum_{i=1}^{n} \left(\bar{x}_{i,b} - \bar{x}\right)^2}
-$$
-
-x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交易日的均值，超过样本末尾时接回首日。
-
-**t 分布临界值**
-
-$$
-c_m = F_{t_\nu}^{-1}\!\left((1 - \alpha)^{1/m}\right), \qquad \nu = \frac{n}{b} - 1
-$$
-
-m 为检验次数，n 为交易日数。区块长度 b 默认为 21 个交易日，模型预测期较长时会增加。α = 5% 表示目标误报率。F 为 t 分布函数，自由度为 ν。
-
-根据已发生的上涨选择股票，会引入选择偏差。
-
-核对选入这只股票的原因是否为过去表现好。
-
-从选定这只股票之后的交易日开始比较。
+根据已发生的上涨选择股票，会引入选择偏差。核对选入这只股票的原因是否为过去表现好。从选定这只股票之后的交易日开始比较。
 
 结合区块标准误与多重检验校正。
 
-## 另见
+## 在 AlphaLattice 中使用
 
-[区块标准误](block-error.md) · [多重检验的临界值（Šidák 校正）](bar-for-tries.md)
+- [analyze compare](../commands/analyze-compare.md) — `lead_a_year`, `lead_over_the_days`, `lead_needed`, `more_years`, `verdict`（第一个以外的每个对象）
+
+### 返回值
+
+收益率较高的一方，以及差异能否用偶然因素解释。

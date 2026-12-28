@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/agents.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/agents/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="1">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="文档分类">
-<a href="../../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
+<a href="../../..">使用指南</a>
 
 <a href="../../../reference/methods/">研究方法</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,28 +32,134 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
+<a href="../../..">使用指南</a>
 
 <a href="../../../reference/methods/">研究方法</a>
-</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a></details><details open><summary>策略研究<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">检验策略是否领先</a><a href="../../spanning/">检验策略相对早期文件的增量</a></details><details open><summary>安装与使用<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">文档索引</a><a href="./" class="now" aria-current="page">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../getting-started/">开始使用</a><a href="../install/">安装并启动</a><a href="../upgrading/">升级工作区</a><a href="../release-notes/">发布记录</a></details><details open><summary>数据与工作区<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../privacy/">隐私、网络与用量</a><a href="../telemetry/">遥测字段与事件</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../data-sources/">数据来源</a><a href="../third-party-and-data/">外部软件与数据来源</a></details><details open><summary>扩展 AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">接入自己的智能体应用</a><a href="../extending/">扩展研究能力</a><a href="../formula-factors/">编写公式因子</a><a href="../plugins/">安装与开发插件</a><a href="../where-a-change-goes/">改动应该放在哪里</a></details><details open><summary>研究实践<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">架构与职责</a><a href="../design-principles/">设计取舍</a><a href="../research-flows/">从研究问题到可复核的结果</a></details></nav>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">参考</a>
+</div><details open><summary>命令索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">命令索引</a><a href="../commands/">命令清单</a></details><details open><summary>智能体与工程<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../agent-apps/">接入自己的智能体应用</a><a href="../research-flows/">从研究问题到可复核的结果</a><a href="../extending/">扩展研究能力</a><a href="../where-a-change-goes/">改动应该放在哪里</a><a href="../architecture/">架构与职责</a><a href="../design-principles/">设计原则</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../telemetry/">遥测字段与事件</a></details><details open><summary>版本与历史案例<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">发布记录</a><a href="../third-party-and-data/">外部软件与数据来源</a><a href="../../../examples/0.2.13/">0.2.13 的两次首次使用</a><a href="../../../examples/0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a><a href="../">文档索引</a></details><details open><summary>查询与导出数据<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>个股分析与比较<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>策略检验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>研究记录<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>安装与使用</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>智能体与工程</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../agents.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../agents.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="和研究智能体协作">和研究智能体协作<a class="headerlink" href="#和研究智能体协作" title="Permanent link">#</a></h1>
-<h2 id="start">提交研究请求<a class="headerlink" href="#start" title="Permanent link">#</a></h2>
-<p class="lede">在工作区所在目录打开会话，写明研究目标、时间范围和允许的操作。安装 Claude Code 插件后，可在同一会话继续。配置好 Codex 后，在该目录开启新会话即可启动服务。会话首次操作工作区时才与该工作区绑定。若 Host 提供下一条命令，照原样执行即可。</p>
+<p class="lede">你应用中的智能体主导你的研究；计算、校验和记录由 AlphaLattice 完成。</p>
+<ul>
+<li>在 Claude Code 中安装插件后，安装它的智能体在同一会话中继续。</li>
+<li>在 Codex 中，在该文件夹新开一个会话，服务随之启动。</li>
+<li>会话在首次操作工作区时自动绑定。</li>
+</ul>
+<p>智能体指南负责安装、委派和由你决定的事项。它的<a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/SKILL.md">研究技能</a>负责研究流程。</p>
+<p>拿到复核过的持仓后，可以直接问：</p>
+<pre class="highlight say"><code class="language-text">这组持仓有哪些异议？把依据给我看。</code></pre>
+<p>智能体会按复核记录列出每项异议及其裁定。异议不改动权重，是否采取行动由你决定。</p>
+<h2 id="start">开始会话<a class="headerlink" href="#start" title="Permanent link">#</a></h2>
+<p>在工作区所在的文件夹中打开智能体应用。</p>
+<ul>
+<li><strong>Claude Code</strong>：装好插件后，在当前会话里继续即可。在 Claude Code 桌面版中，智能体可以在应用的终端面板中启动服务（Host）；没有终端面板时，它会把确切的终端命令交给你。</li>
+<li>
+<p><strong>Codex</strong>：在该文件夹中新开会话，服务随会话启动。在 Windows 版 Codex 中，智能体运行的命令无法启动服务，因此它会调用 alphalattice 的 MCP 工具 <code>serve_workspace</code>，由它在本轮的沙箱之外启动服务。如果 Codex 列不出这个工具，就新开一个会话。</p>
+</li>
+<li>
+<p>只有在受信任的文件夹中，Codex 才会加载项目自身的配置，其中包括 AlphaLattice 的服务和专家。文件夹未受信任时，首次使用会告诉你需要做的那一步：信任该文件夹。</p>
+</li>
+<li>网络访问已获批准且文件夹已受信任时，启动和绑定不需要你做任何操作。</li>
+<li>在没有项目声明的文件夹中，Codex 会话的第一次认证研究请求会把它绑定到工作区。Codex 拒绝连接本机的服务时，智能体会请你允许一次网络访问。</li>
+</ul>
+<p>想知道工作区目前进行到哪一步，可以直接问「现在进行到哪一步」，对应的命令是：</p>
+<pre class="highlight"><code class="language-powershell">alphalattice workspace show</code></pre>
+<p>见<a href="../getting-started/">快速开始</a>。</p>
 <h2 id="specialists-and-evidence">各位专家负责什么<a class="headerlink" href="#specialists-and-evidence" title="Permanent link">#</a></h2>
-<p>Data、Factor、Alpha、Risk 和 Portfolio 分别解释各环节的结果。Evidence Analyst 根据已有材料核查发行人信息，CRO 独立复核选定的组合。专家可以提出异议和调整建议，讨论结果不能代替发布或交易授权。委员会记录应保留异议、裁定和证据范围。</p>
-<h2 id="goals-and-team">查阅研究记录<a class="headerlink" href="#goals-and-team" title="Permanent link">#</a></h2>
-<p>在 Goals 查看目标、任务和交付物，在 Team 核对任务分派和已提交的回答。解读结果时，分别核对比较、执行、约束、证据和激活状态。缺少记录时不能推定通过。各项状态能支持哪些结论，见<a href="../research-flows/">研究流程</a>。</p>
-<div class="nextcards"><a href="../"><small>上一页</small>文档索引</a><a class="after" href="../cli/"><small>下一页</small>使用命令行</a></div>
+<p>智能体按需要启动专家。专家只读取 AlphaLattice 准备好的材料，不能进行计算或启用任何内容。已接受的 CRO 答复，其风险会作为任务发布。</p>
+<table>
+<thead>
+<tr>
+<th>角色</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>数据</td>
+<td>说明数据问题和允许的处理选择</td>
+</tr>
+<tr>
+<td>因子</td>
+<td>解读筛选证据和整理结果</td>
+</tr>
+<tr>
+<td>Alpha</td>
+<td>解读候选模型、折叠和预测支持</td>
+</tr>
+<tr>
+<td>风险</td>
+<td>解读诊断和覆盖范围</td>
+</tr>
+<tr>
+<td>组合</td>
+<td>解读由 AlphaLattice 计算的组合，以及兼容的比较</td>
+</tr>
+<tr>
+<td>公告分析员</td>
+<td>从分到的数据包中提交附引用的公司发现</td>
+</tr>
+<tr>
+<td>CRO</td>
+<td>对照这些发现，独立质询选定的组合</td>
+</tr>
+</tbody>
+</table>
+<p>专家的判断不授予计算或激活的权限。阅读每项结果的五个状态字段：<code>comparison</code>、<code>execution</code>、<code>contract</code>、<code>evidence</code> 和 <code>activation</code>。每个状态的说明解释了它的标记。仅有一个已完成的任务，不能确立科学上的正确性，也不能确立激活。<a href="../research-flows/">研究流程</a>说明前置条件和结论的限度，<a href="../extending/">扩展</a>说明检验和激活。</p>
+<h2 id="committee">召开投委会<a class="headerlink" href="#committee" title="Permanent link">#</a></h2>
+<p>投委会讨论一组持仓的过程如下。</p>
+<ol>
+<li>各位成员先独立写出意见，全部提交后才互相可见。</li>
+<li>讨论期间，每位专家只能用一次发言提出 <code>CHALLENGE</code> 或 <code>REPLY</code>，或以 <code>PASS</code> 放弃发言。放弃发言不指向任何对象或立场，并结束该专家的参与。讨论开放期间，一位专家最多提交三条质询或答复。</li>
+<li>组合经理对每条质询作出裁定。</li>
+<li>当所有专家都已发言或放弃，且没有未裁定的质询时，讨论结束。讨论也可以在公开之后的短暂讨论窗口结束。窗口结束后仍保持沉默的专家视为已放弃发言（沉默），仍未裁定的质询会被标为未裁定。之后组合经理可以给出结论。</li>
+<li>限时结束时，仍可能有成员未被提及。</li>
+</ol>
+<p>结论是投委会的讨论记录，不是批准，也不是建议。结论有三种：</p>
+<table>
+<thead>
+<tr>
+<th>结论</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>通过，有保留意见 <code>PROCEED_WITH_NOTES</code></td>
+<td>组合经理的指示是默认给出此结论。保留意见作为备注列出。个别持仓的问题作为备注，并建议避开或减持，而不是 <code>DECLINE</code></td>
+</tr>
+<tr>
+<td>未通过 <code>DECLINE</code></td>
+<td>组合经理的指示是仅在指明的组合级硬缺陷时给出：数据错误影响组合、突破组合风险限制，或整个组合缺少关键证据</td>
+</tr>
+<tr>
+<td>待你决定 <code>FOR_THE_PERSON</code></td>
+<td>组合经理的指示是仅在一项指明的、需要你本人作出的决定时给出</td>
+</tr>
+</tbody>
+</table>
+<p>服务接受这四种结论中的任何一种，不检查以上依据。</p>
+<p>成员可以根据材料中的理由，建议避开、减持或增加特定的持仓。报告首屏给出结论、需要关注的持仓，以及每项异议及其裁定。其下方的投委会记录，先列出这些建议，再列出结论，最后说明投委会没有改动任何数字，是否采纳其建议由你决定。</p>
+<h2 id="your-decisions">回答智能体的问题<a class="headerlink" href="#your-decisions" title="Permanent link">#</a></h2>
+<p>需要你决定的事，智能体会向你提问。你可以直接在对话里回答。</p>
+<h2 id="goals-and-team">查看目标和团队<a class="headerlink" href="#goals-and-team" title="Permanent link">#</a></h2>
+<p><strong>目标</strong>记录目标、标准和交付物，并列出它正在等待的未完成工作。服务（Host）检查提交的结构和绑定：声明的标准、交付物引用、任务状态和未解决的问题。它不判断解读是否正确。请跟随目标的<strong>时间线</strong>、<strong>对话</strong>和<strong>成果</strong>标签页。</p>
+<p>Codex 任务的唤醒登记由服务保管。在 Claude Code 中，智能体在前台等待，每次一个有界的调用。</p>
+<p><strong>团队</strong>和<strong>对话</strong>页显示已记录的请求、已准备的数据包、已接受的答复、决定备注和观察到的用量。</p>
+<ul>
+<li>公告分析员或 CRO 使用其数据包的密钥提交自己的答复，并被记录为作者。</li>
+<li>由负责该阶段的智能体代为提交的角色答复，标为 <code>NOT_OBSERVED</code>。</li>
+<li>等待答复的数据包显示为未完成的任务，不妨碍提交。</li>
+<li>用量页分别显示每位成员的最新读数。</li>
+</ul>
+<p><a href="../privacy/">隐私</a>说明服务读取什么，以及你可以做的控制。研究服务不监听进行中的对话。</p>
+<div class="nextcards"><a href="../commands/"><small>上一页</small>命令清单</a><a class="after" href="../cli/"><small>下一页</small>使用命令行</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#start">提交研究请求</a><a href="#specialists-and-evidence">各位专家负责什么</a><a href="#goals-and-team">查阅研究记录</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#start">开始会话</a><a href="#specialists-and-evidence">各位专家负责什么</a><a href="#committee">召开投委会</a><a href="#your-decisions">回答智能体的问题</a><a href="#goals-and-team">查看目标和团队</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

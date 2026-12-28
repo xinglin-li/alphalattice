@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>哪个更好，差异是否真实 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/ask/compare/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/ask/compare.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/ask/compare/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/ask/compare/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">AlphaLattice 是什么</a><a href="../../guide/what-it-does/">功能总览</a><a href="../../guide/handbook/install/">安装并启动</a><a href="../../guide/handbook/getting-started/">开始使用</a><a href="../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../which/">可以问什么</a><a href="../performance/">表现如何</a><a href="./" class="now" aria-current="page">哪个更好，差异是否真实</a><a href="../moves-with/">和哪些资产一起涨跌</a><a href="../range/">接下来可能波动多大</a><a href="../price-gap/">价差会不会收敛</a><a href="../company-figures/">公司赚了多少</a><a href="../filings/">公告里怎么说</a><a href="../sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../research/which/">选择研究方式</a><a href="../../research/signal/">检验一个信号</a><a href="../../research/strategy/">检验一个策略</a><a href="../../research/versions/">一次比较多个版本</a><a href="../../research/lists/">选择股票池</a><a href="../../guide/strategy-lead/">读懂检验结论</a><a href="../../guide/spanning/">扣除旧策略后还剩多少超额收益</a><a href="../../research/factors/">检验因子，训练模型</a><a href="../../research/scripts/">写脚本研究</a><a href="../../research/mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">第一份持仓</a><a href="../../positions/daily-update/">每个交易日自动更新</a><a href="../../positions/review/">公告审查与投委会</a><a href="../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">风险分析</a><a href="../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">研究记录</a><a href="../../record/evaluation/">采纳、重做或弃用</a><a href="../../record/lessons/">带到下次研究的经验和要求</a><a href="../../record/go-on/">换一个应用继续</a><a href="../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/formula-factors/">编写公式因子</a><a href="../../guide/handbook/plugins/">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/data-and-care/">管理数据与工作区</a><a href="../../guide/handbook/data-sources/">数据来源</a><a href="../../guide/handbook/privacy/">隐私、网络与用量</a><a href="../../guide/handbook/upgrading/">升级工作区</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>提问</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../compare.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../compare.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="哪个更好差异是否真实">哪个更好，差异是否真实<a class="headerlink" href="#哪个更好差异是否真实" title="Permanent link">#</a></h1>
+<p class="lede">在相同的交易日比较收益，并检验差异是否显著。</p>
+<pre class="highlight say"><code class="language-text">摩根大通真的比美国银行表现好吗？</code></pre>
+<p>还不能确定。摩根大通过去一年和十年都领先，但十年的差距仍可能出于偶然。</p>
+<blockquote>
+<p>2025-12-23 至 2026-12-24，共 252 个交易日：摩根大通收益率 -2.6%；美国银行收益率 -13.3%。按各项共有的全部 2514 个交易日（自 2016-12-22 起）：美国银行年化落后摩根大通 4.8 个百分点（标准误 4.2 个百分点），差异不显著，按当前差距约需再积累 20 年数据。</p>
+</blockquote>
+<p>这段回答包含两个期间：</p>
+<table>
+<thead>
+<tr>
+<th>期间</th>
+<th>结果</th>
+<th>能说明什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>近 252 个交易日</td>
+<td>摩根大通 -2.6%，美国银行 -13.3%</td>
+<td>这一年谁的收益更高</td>
+</tr>
+<tr>
+<td>全部 2,514 个交易日</td>
+<td>每年相差 4.8 个百分点</td>
+<td>至少要相差 8.3 个百分点，才能排除偶然</td>
+</tr>
+</tbody>
+</table>
+<p>8.3 个百分点约为标准误 4.2 个百分点的两倍。差距小于这个数，就仍可能出于偶然。</p>
+<h2 id="read">结果说明<a class="headerlink" href="#read" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>结论</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>差异显著</td>
+<td>差距超出偶然波动的常见范围，并注明表现更好或更差</td>
+</tr>
+<tr>
+<td>差异不显著</td>
+<td>差距可能出于偶然，同时估计还需积累多少年数据</td>
+</tr>
+<tr>
+<td>区间过短，无法判断</td>
+<td>共同交易日不足 504 个，约两年</td>
+</tr>
+</tbody>
+</table>
+<p>结论依据双方全部的共同交易日。指定起始日后，开头的收益从该日算起。</p>
+<h2 id="ways">可以这样问<a class="headerlink" href="#ways" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>想知道</th>
+<th>示例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>几只股票中哪只更好</td>
+<td>摩根大通、美国银行和富国银行，三年来谁表现最好？</td>
+</tr>
+<tr>
+<td>策略是否跑赢大盘</td>
+<td>我的策略真的比标普 500 好吗？</td>
+</tr>
+<tr>
+<td>谁的波动更大</td>
+<td>英伟达和特斯拉，谁的波动更大？</td>
+</tr>
+</tbody>
+</table>
+<p>一次可以比较二至五个对象。对象越多，每个差距需要越大才算显著。</p>
+<h2 id="limits">适用范围<a class="headerlink" href="#limits" title="Permanent link">#</a></h2>
+<ul>
+<li>不判断今后谁更好。</li>
+<li>因为已经上涨才选中的股票，比较时会占便宜。请从选定它的那一天开始计算。</li>
+<li>共同交易日不足 60 个时不作比较，不足 504 个时只列出收益，不给结论。</li>
+</ul>
+<h2 id="next">接着问<a class="headerlink" href="#next" title="Permanent link">#</a></h2>
+<p>想知道两家银行是否总是同步涨跌，可以接着问：<a href="../moves-with/#ways">摩根大通和美国银行的走势有多一致？</a></p>
+<h2 id="methods">计算方法<a class="headerlink" href="#methods" title="Permanent link">#</a></h2>
+<p><a href="../../reference/methods/lead-between-two/">收益率差异检验</a> · <a href="../../reference/methods/total-return/">总收益率</a> · <a href="../../reference/methods/annualized-volatility/">年化波动率</a></p>
+<p>0.3.1 起提供。</p>
+<div class="nextcards"><a href="../performance/"><small>上一页</small>表现如何</a><a class="after" href="../moves-with/"><small>下一页</small>和哪些资产一起涨跌</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#read">结果说明</a><a href="#ways">可以这样问</a><a href="#limits">适用范围</a><a href="#next">接着问</a><a href="#methods">计算方法</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

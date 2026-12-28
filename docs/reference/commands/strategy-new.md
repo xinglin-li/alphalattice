@@ -1,6 +1,6 @@
 # strategy new
 
-Create a strategy file to edit, optionally from a working starter.
+Create a strategy file to edit, from a working starter or from a kept table's column.
 
 ## Notes and limits
 

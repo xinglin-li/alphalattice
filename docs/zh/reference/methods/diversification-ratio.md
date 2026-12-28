@@ -2,21 +2,41 @@
 
 组合的分散程度相当于多少只独立持仓？
 
-## 在 AlphaLattice 中使用
+持有一百只股票，如果它们同涨同跌，风险并没有分散到一百份。这个数字表示：当前组合的分散程度，相当于多少只风险相同且互不相关的股票。
 
-- [portfolio risk](../commands/portfolio-risk.md) — `as_many_as`
+假设两只股票各占一半资金，波动率均为 20%，相关系数为 0.5。此时组合波动率为 17.3%。
+
+记各只股票的权重和波动率为 $w_i$ 和 $\sigma_i$，组合波动率为 $\sigma_p$。等效持仓数为：
+
+$$
+N_{\mathrm{eff}} = \left( \frac{\sum_i |w_i|\, \sigma_i}{\sigma_p} \right)^2 \qquad N_{\mathrm{eff}} = \left( \frac{20\%}{17.3\%} \right)^2 = 1.33
+$$
+
+两只股票的分散效果只相当于 1.33 只互不相关的股票。如果两者完全同步，这个数字为 1。
+
+## 结果怎样判读
+
+数值远低于持仓数量，说明大部分股票受相同因素影响。继续买入相似的股票，几乎不会提高这个数值。市场暴跌时相关性上升，分散效果恰好在最需要时减弱。
+
+## 中文示例中的结果
+
+示例工作区中，当前组合持有 114 家公司，分散效果相当于 5.2 只互不相关的股票。
 
 ## 计算方法
 
-将每只股票的波动率乘以其持仓权重的绝对值。求和后除以组合波动率，再将比值平方。
+把各只股票的波动率按权重相加，再与整个组合的波动率比较。
 
-```python
-_by_the_model(book: 'BookDay', held: 'NDArray[np.intp]', whole: 'risk_desk.BookRisk') -> 'dict[str, object]'
-```
+**等效持仓数**
 
-## 返回值
+$w_i$ 为第 $i$ 只股票的权重，$\sigma_i$ 为其波动率。$\Sigma$ 为持仓收益率的协方差矩阵，$\sigma_p$ 为组合波动率。$N_{\mathrm{eff}}$ 表示分散程度相当于多少只风险相同且互不相关的股票。括号内的比率由 Choueifaty 和 Coignard (2008) 提出。出处：[Choueifaty, Coignard (2008)](https://doi.org/10.3905/jpm.2008.35.1.40)。
 
-达到相同风险分散程度所需的独立持仓数。
+$$
+\sigma_p^2 = w^{\top} \Sigma\, w, \qquad N_{\mathrm{eff}} = \left( \frac{\sum_i |w_i|\, \sigma_i}{\sigma_p} \right)^2
+$$
+
+### 用到的方法
+
+- [行业因子风险模型](sector-factor-risk.md)：预计组合波动率有多高？哪些持仓贡献的风险最大？
 
 ## 说明与限制
 
@@ -24,35 +44,17 @@ _by_the_model(book: 'BookDay', held: 'NDArray[np.intp]', whole: 'risk_desk.BookR
 
 所需数据与所用风险模型相同。
 
-**等效独立持仓数**
+市场急跌时，持仓间的相关性可能上升。查看历史压力情景下持仓之间的联动是否增强。结合历史下跌情景判断风险。
 
-$$
-N = \left( \frac{\sum_i |w_i| \sigma_i}{\sigma_p} \right)^2
-$$
+## 在 AlphaLattice 中使用
 
-wᵢ 为第 i 只股票的持仓权重，σᵢ 为该股波动率，σₚ 为组合波动率。
+- [portfolio risk](../commands/portfolio-risk.md) — `as_many_as`
 
-**持仓收益率的协方差矩阵**
+### 返回值
 
-$$
-\Sigma = G \left( B F B^{\top} + E \right) G
-$$
+达到相同风险分散程度所需的独立持仓数。
 
-G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差矩阵，E 为个股特有方差。
-
-市场急跌时，持仓间的相关性可能上升。
-
-查看历史压力情景下持仓之间的联动是否增强。
-
-结合历史下跌情景判断风险。
-
-[Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.2008.35.1.40)
-
-## 另见
-
-[行业因子风险模型](sector-factor-risk.md)
-
-## 示例
+## 用 Python 计算
 
 两只股票各占 50%，年化波动率均为 20%，相关系数为 0.5。
 
@@ -72,3 +74,7 @@ print(f"{(weights @ swings / book) ** 2:.2f}")
 ```
 
 组合波动率为 17.3%，分散程度相当于 1.33 只独立持仓。
+
+## 出处
+
+- [Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.2008.35.1.40)

@@ -1,6 +1,6 @@
 # strategy judge
 
-Enter a checked strategy for judgement or read its existing judgement.
+Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.
 
 ## In AlphaLattice
 
@@ -15,12 +15,14 @@ alphalattice strategy judge <strategy_file>
 | `changed-from` | string | Optional |
 | `file-kind` | string | Optional |
 | `sentence` | string | Optional |
+| `search-overrun-reason` | string | Optional |
 | `chance` | number | Optional |
 | `change` | string | Optional |
 | `considered` | array | Optional |
-| `strategy_file` | string | Required |
+| `strategy_file` | array / string | Required |
 | `idea` | string | Optional |
 | `label` | string | Optional |
+| `vary` | array | Optional |
 | `tried-in-scripts` | integer | Optional |
 
 **`--idea`, `--label`, `--chance`**
@@ -45,7 +47,7 @@ Follow the Task if the answer starts one.
 
 ## Methods behind the figures
 
-[Annualized volatility](../methods/annualized-volatility.md) · [Total return](../methods/total-return.md) · [Maximum drawdown](../methods/maximum-drawdown.md) · [Rank information coefficient (rank IC)](../methods/rank-correlation.md) · [Lead over holding the same list](../methods/strategy-lead.md) · [Incremental lead (spanning test)](../methods/added-to-earlier-files.md) · [Sharpe ratio](../methods/sharpe-ratio.md) · [Block standard error of the mean](../methods/block-error.md) · [Šidák cutoff for multiple tries](../methods/bar-for-tries.md) · [Brier score for a probability forecast](../methods/chance-score.md)
+[Annualized volatility](../methods/annualized-volatility.md) · [Total return](../methods/total-return.md) · [Maximum drawdown](../methods/maximum-drawdown.md) · [Rank information coefficient (rank IC)](../methods/rank-correlation.md) · [Lead over holding the same list](../methods/strategy-lead.md) · [Incremental lead (spanning test)](../methods/added-to-earlier-files.md) · [Sharpe ratio](../methods/sharpe-ratio.md) · [Block standard error of the mean](../methods/block-error.md) · [Threshold for multiple tests (Šidák)](../methods/bar-for-tries.md) · [Brier score for a probability forecast](../methods/chance-score.md)
 
 ## Examples
 

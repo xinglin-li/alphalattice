@@ -2,11 +2,104 @@
 
 Did the strategy beat an equally weighted list after costs?
 
+This test answers two questions. How much more did the strategy earn each year than holding every company on its list equally? And is that lead large enough to rule out chance? The t value answers the second: it counts how many standard errors fit into the lead.
+
+Take a strategy that led by 6 points a year over eight years, with a standard error of 2 points. Eight versions were tested, which puts the threshold at 2.54. The lead is 3 standard errors long, so it passes:
+
+<svg viewBox="0 0 360 106" aria-hidden="true"><rect class="one" x="1" y="30" width="314.4" height="26" rx="3"/><rect class="two" x="1.0" y="66" width="103.5" height="26" rx="3"/><text class="on" x="11.0" y="84">1</text><rect class="two" x="106.5" y="66" width="103.5" height="26" rx="3"/><text class="on" x="116.5" y="84">2</text><rect class="two" x="211.9" y="66" width="103.5" height="26" rx="3"/><text class="on" x="221.9" y="84">3</text><path class="mark" d="M267.6 20V100"/><text x="267.6" y="13">2.54</text></svg>**<ul><li class="one">Annualized lead: 6 points</li><li class="two">Standard error: 2 points each</li><li class="mark">Threshold: 2.54 standard errors</li></ul>**
+Let $\one{L}$ be the annualized lead and $\two{\widehat{\mathrm{se}}(L)}$ its standard error. The t value is their ratio:
+
+$$
+T = \frac{\one{L}}{\two{\widehat{\mathrm{se}}(L)}} \qquad T = \frac{\one{6}}{\two{2}} = 3
+$$
+
+With a standard error of 3 points, the same lead would come to a t value of 2 and fail.
+
+## How to read the result
+
+A high t value means the lead stands well clear of its own uncertainty. Near zero, it cannot be told from chance. Below zero, the strategy trailed its list. A high value misleads when the list holds only companies that are still there today, or when many versions were tried and not counted.
+
+| Result | When |
+| --- | --- |
+| **Passed** | The t value is above the threshold for every test run so far, the list is the one known on each day, and earlier strategies do not already explain the lead. |
+| **Failed** | The t value is not above the threshold, whichever list was used. A strategy that clearly trails is counted here too. |
+| **Undetermined** | The t value is above the threshold, but the backtest applied today’s companies to past years. |
+| **Not beyond earlier files** | The t value is above the threshold, but strategies tested earlier already explain the lead. |
+| **Too short to tell** | The backtest has fewer than 504 trading days. |
+
+## In the English example
+
+In the [first study](../../examples/momentum-trials.md), the best of eight versions led by 8.11 points a year with a standard error of 4.89 points. Its t value of 1.66 is below the threshold of 2.54, so it failed.
+
+## The calculation
+
+The annualized lead is the average daily difference between the strategy and its equally weighted list, over 252 sessions a year. Both are measured after trading costs.
+
+**Annualized lead**
+
+$r^{\mathrm{s}}_t$ and $r^{\mathrm{ew}}_t$ are the simple returns on day $t$ of the strategy and of its equally weighted list, both after trading costs. Over $n$ trading days, $d_t$ is the daily lead and $\bar d$ its mean. With $A$ = 252 trading days in a year, $L$ is the annualized lead. Source: [Sensoy (2009)](https://doi.org/10.1016/j.jfineco.2008.02.011).
+
+$$
+d_t = r^{\mathrm{s}}_t - r^{\mathrm{ew}}_t, \qquad \bar d = \frac{1}{n} \sum_{t=1}^{n} d_t, \qquad L = A\, \bar d \tag{1}
+$$
+
+**Hypotheses**
+
+The null hypothesis $H_0$ says that the expected daily lead is zero or less. The alternative $H_1$ says that it is above zero. The test is one-sided, so a strategy that trails its list cannot pass.
+
+$$
+H_0:\ \mathbb{E}[d_t] \le 0, \qquad H_1:\ \mathbb{E}[d_t] > 0 \tag{2}
+$$
+
+**Test statistic**
+
+$\widehat{\mathrm{se}}(\bar d)$ is the block standard error of $\bar d$. Holdings change little from one day to the next, so the error is estimated from blocks of $b$ = 21 trading days. Annualizing both sides leaves the ratio as it is: $T = L / \widehat{\mathrm{se}}(L)$. Künsch (1989) keeps the blocks inside the sample; here they wrap from the last day to the first, so that each day has equal weight. Source: [Künsch (1989)](https://doi.org/10.1214/aos/1176347265).
+
+$$
+T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)} \tag{3}
+$$
+
+**Rule of rejection**
+
+Reject $H_0$ when $T$ from (3) exceeds the threshold $c_m$. $F_{t_\nu}$ is the distribution function of Student’s $t$ with $\nu$ degrees of freedom. After $m$ tests, $\alpha$ = 5% is the probability that at least one passes by chance, if the tests are independent as Šidák (1967) assumes. Counting the $n/b$ blocks as independent observations is AlphaLattice’s own approximation. Under 504 trading days, no verdict is given. Source: [Šidák (1967)](https://doi.org/10.1080/01621459.1967.10482935).
+
+$$
+T > c_m, \qquad c_m = F^{-1}_{t_\nu}\!\left((1 - \alpha)^{1/m}\right), \qquad \nu = \frac{n}{b} - 1 \tag{4}
+$$
+
+**Lead beyond earlier strategies**
+
+This applies only when (4) holds and other strategies were tested before. $\hat a$ is the mean daily lead that a fixed mix of them does not explain, and $\widehat{\mathrm{se}}(\hat a)$ its standard error. Huberman and Kandel (1987) test the intercept and the weights together. Here the intercept alone is tested, against the larger of the two errors, so that a small, steady saving in costs does not pass. Source: [Huberman, Kandel (1987)](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x).
+
+$$
+\hat a > c_m \max\left\{\widehat{\mathrm{se}}(\hat a),\ \widehat{\mathrm{se}}(\bar d)\right\} \tag{5}
+$$
+
+### Methods it uses
+
+- [Block standard error of the mean](block-error.md): How much sampling uncertainty is there in the daily mean?
+- [Threshold for multiple tests (Šidák)](bar-for-tries.md): After several tries, is the best result still statistically significant?
+- [Incremental lead (spanning test)](added-to-earlier-files.md): Can a fixed mix of earlier strategies explain the new strategy’s lead?
+
+## Notes and limits
+
+The test uses the list as it was known on each trading day.
+
+At least 504 trading sessions are required.
+
+A backtest can apply today’s list to historical dates. A t value up to the threshold then reads “Failed”, and one above it reads “Undetermined”. Repeat the test with the list as it was known on each date.
+
+Sensoy (2009) describes the bias that comes from choosing an index. AlphaLattice therefore compares a strategy with its own list. [Zipline replay](../../guide/handbook/methods.md#zipline) reports the independently calculated book returns.
+
 ## In AlphaLattice
 
 - [strategy judge](../commands/strategy-judge.md) — `lead`, `word`, `word_today`, `at_costs`, `since_written`
 
-## Answer fields
+### Returns
+
+The annualized lead over the equally weighted list and the incremental lead beyond earlier strategies.
+
+### Answer fields
 
 | Name | Meaning |
 | --- | --- |
@@ -16,83 +109,9 @@ Did the strategy beat an equally weighted list after costs?
 | `lead.error` | Block standard error (return fraction per year). |
 | `lead.needed_today` | Lead needed with the current trial count (return fraction per year). |
 
-## The calculation
+## In Python
 
-Subtract the equally weighted list’s daily return from the strategy’s on the same days, both after costs. Annualize the mean difference using 252 sessions per year. Test the lead using its block standard error and the cutoff for all recorded tries. If the lead passes, test the incremental lead against the same cutoff using the larger of the two standard errors. Fewer than 504 sessions are insufficient for a verdict. Today’s list alone cannot establish a historical lead.
-
-```python
-lead(strategy: 'FloatArray', held_list: 'FloatArray') -> 'Lead'
-added_needs(found: 'Lead', adds: 'Lead', files: 'int', sessions: 'int') -> 'float'
-word(found: 'Lead | None', files: 'int', sessions: 'int', *, adds: 'Lead | None', todays_members: 'bool', together: 'int' = 21) -> 'Word'
-```
-
-## Returns
-
-The annualized lead over the equally weighted list and the incremental lead beyond earlier strategies.
-
-## Notes and limits
-
-The test uses the list as it was known on each trading day.
-
-At least 504 trading sessions are required.
-
-**Annualized lead**
-
-$$
-L = \frac{N}{n} \sum_{t=1}^{n} d_t
-$$
-
-dₜ is the strategy’s return on day t minus the equally weighted list’s return that day, both after costs. The sample contains n sessions, with N = 252 sessions per year.
-
-**Conditions for a significant lead**
-
-$$
-n \ge n_0, \qquad L > c_m E, \qquad A > c_m \max(E_A, E)
-$$
-
-n is the number of sessions and n₀ = 504 is the minimum for a verdict. E is the annualized block standard error of lead L. The cutoff for m tries is cₘ. A is the annualized incremental lead and its standard error is E with subscript A. All conditions must hold. Skip the final condition if there are no earlier strategies. With today’s list, even a result above the cutoff remains inconclusive.
-
-**Standard error of the mean**
-
-$$
-\mathrm{se} = \sqrt{\frac{b}{n} \cdot \frac{1}{n} \sum_{i=1}^{n} \left(\bar{x}_{i,b} - \bar{x}\right)^2}
-$$
-
-x̄ is the mean over n sessions. The block mean x̄ᵢ,ᵦ covers b sessions starting on day i, wrapping from the last day back to the first.
-
-**Critical t value**
-
-$$
-c_m = F_{t_\nu}^{-1}\!\left((1 - \alpha)^{1/m}\right), \qquad \nu = \frac{n}{b} - 1
-$$
-
-m is the number of tries and n is the number of trading sessions. Each block spans b = 21 sessions by default. Models with longer forecast horizons may use longer blocks. The target error rate is α = 5%. F is the cumulative distribution function of Student’s t distribution with ν degrees of freedom.
-
-**Average daily contribution**
-
-$$
-a = \begin{cases} \bar{d} - \sum_j \beta_j \bar{d}_j & \lVert e - \bar{e} \rVert > \varepsilon \lVert d - \bar{d} \rVert \\ 0 & \lVert e - \bar{e} \rVert \le \varepsilon \lVert d - \bar{d} \rVert \end{cases} \qquad \mathrm{se}(a) = \mathrm{se}_b(e) \sqrt{\frac{n}{n - k}}
-$$
-
-d is the new strategy’s daily lead and dⱼ is the daily lead of earlier strategy j. The fit uses n sessions and k earlier strategies. β gives the least-squares weights. Subtracting the weighted sum of earlier leads from d gives the difference e. The formula uses its block standard error. If the variation in e is at most ε = 1e-09 times the variation in d, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.
-
-A backtest can apply today’s list to historical dates.
-
-In that case the result cannot establish a lead.
-
-Repeat the test with the list as it was known on each date.
-
-The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass.
-
-[Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2008.02.011)
-
-## See also
-
-[Block standard error of the mean](block-error.md) · [Šidák cutoff for multiple tries](bar-for-tries.md) · [Incremental lead (spanning test)](added-to-earlier-files.md)
-
-## Examples
-
-Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tries.
+Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tests.
 
 ```python
 from scipy.special import stdtrit
@@ -112,4 +131,17 @@ for files, cutoff in enumerate(cutoffs, start=1):
 2 2.06240 1.71519 3.26
 ```
 
-With one try, the cutoff is 1.71387 standard errors. The lead of 2.71 percentage points just clears it. With 2 tries, the required lead would rise to 3.26 percentage points and the same result would fall short.
+```python
+lead(strategy: FloatArray, held_list: FloatArray) -> Lead
+added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float
+word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -> Word
+```
+
+After one test, the t value of 1.71519 is just above the threshold of 1.71387. After two tests the threshold rises to 2.06240, and the same t value falls below it.
+
+## Sources
+
+- [Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2008.02.011)
+- [Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics.](https://doi.org/10.1214/aos/1176347265)
+- [Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association.](https://doi.org/10.1080/01621459.1967.10482935)
+- [Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)

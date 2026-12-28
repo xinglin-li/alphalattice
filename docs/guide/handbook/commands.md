@@ -1,5 +1,4 @@
 <!-- Generated from the command registry. -->
-
 # Command reference
 
 Use each command with the `alphalattice` prefix. The
@@ -116,7 +115,7 @@ alphalattice data show
 {
   "market.price.columns.close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
   "market.price.columns.day": "The trading day.",
-  "market.price.columns.symbol": "The symbol the share trades under today, for all its days."
+  "market.price.columns.symbol": "The symbol the share trades under today, or last did, for all its days. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026."
 }
 ```
 
@@ -715,6 +714,12 @@ alphalattice analyze foretell EXA --ahead week
 }
 ```
 
+### analyze gap
+
+Does the gap between two prices close again?
+
+- Required `<pair>`.
+
 ### analyze look
 
 How has it done, and how does it move?
@@ -795,7 +800,7 @@ Answers a question over one share, a few or the whole list in steps: describes a
   - `--keep-always` — With --save-as, keep the saved table indefinitely instead of seven days.
   - `<rows-from>` — What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file.
   - `--save-as` — The name to keep the table under, for a later question to begin from.
-  - `--steps` — Steps in order: transform adds columns, describe reads columns and optional expected keys, sort groups by a signal and test compares outcomes or tests the last sort's spread in a regime.
+  - `--steps` — Steps in order: transform adds columns or declares a model with made_by, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime.
 
 - Use it — Run a sequence of analysis steps on dated rows.
 - Other cases — Use data ask if a read-only query answers the question.
@@ -938,7 +943,7 @@ Run a strategy's file on a few made-up days in its own guarded process: it passe
 
 - `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
 
-- Use it — Check that a strategy file can load and run on a small guarded sample.
+- Use it — Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
 - Other cases — Use strategy judge to submit a checked file for evaluation.
 - Next — Run strategy judge on the checked file.
 
@@ -981,7 +986,7 @@ Stops the strategy that runs, or the one named; its history stays readable; a pe
 Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.
 
 - Required `<strategy-name>`.
-- Optional `--dir`, `--person-said`, `--in-place-of`.
+- Optional `--dir`, `--person-said`, `--beside`, `--in-place-of`.
 
 ### strategy install
 
@@ -991,22 +996,24 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 
 ### strategy judge
 
-Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.
+Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
 
 - Required `<strategy-file>`.
-- Optional `--changed-from`, `--sentence`, `--change`, `--considered`, `--tried-in-scripts`.
+- Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--considered`, `--vary`, `--tried-in-scripts`.
 - `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
-  - `--changed-from` — The try this file was changed from, by the id its scorecard shows; a copy that `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none.
+  - `--changed-from` — Use the earlier try ID, or a strategy file name for the bytes it holds now.
   - `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
+  - `--search-overrun-reason` — Why this goal's search needs one more version beyond its declared limit.
   - `--chance` — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
   - `--change` — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.
   - `--considered` — What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.
   - `<strategy-file>` — The file to judge: its name in the workspace's folder of its kind, without .py.
   - `--idea` — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.
   - `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
+  - `--vary` — A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.
   - `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000
 
-- Use it — Enter a checked strategy for judgement or read its existing judgement.
+- Use it — Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.
 - Other cases — Use strategy check to validate the file before entering it.
 - Next — Follow the Task if the answer starts one.
 
@@ -1025,14 +1032,27 @@ alphalattice strategy judge example --idea 'Hold the sample list' --label 'Examp
 }
 ```
 
+### strategy limits
+
+Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.
+
+This command has no command-specific arguments.
+
 ### strategy new
 
 Write a strategy's file that runs as it stands into the workspace's strategies folder; the author then writes what it holds each day.
 
 - `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
 - `--like` — The working file to start from: a strategy of this workspace by its name, to change one thing in it, or one that ships: every name of the list held alike (hold-the-list), the 20 that rose most over a year in equal parts, the example a first use starts with (strongest-twenty), the 35, half in cash in rough times (momentum), or a ridge over every factor that learns each quarter (slow-ridge).
+- `--from-table` — Write the file from a rule instead: hold the names a kept table's column puts first. This names the table, and --score its column.
+- `--score` — With --from-table, the column to rank by, the highest first.
+- `--names` — With --from-table, how many names it holds; 20 when omitted.
+- `--keep` — With --from-table, a held name stays while it ranks within this many; half as many again as --names when omitted.
+- `--days` — With --from-table, when it trades: at every close, or at the first of each week or month; weekly when omitted.
+- `--largest` — With --from-table, the most of the money one name gets when it trades, as 0.05; what is above it stays cash. No limit when omitted.
+- `--cash` — With --from-table, the share of the money kept in cash; 0 when omitted.
 
-- Use it — Create a strategy file to edit, optionally from a working starter.
+- Use it — Create a strategy file to edit, from a working starter or from a kept table's column.
 - Other cases — Use strategy check if the file already exists.
 - Next — Run strategy check after editing the file.
 
@@ -1070,6 +1090,12 @@ Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies
 
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
+
+### strategy set-limit
+
+Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.
+
+- Optional `--deepest-fall`, `--largest-name`, `--largest-sector`, `--open-again`, `--remove`, `--person-said`, `--traded-a-day`.
 
 ### strategy show
 
@@ -1506,6 +1532,13 @@ Previews one data-issue option's consequences; nothing is applied.
 
 - Required `<case>`, `--evidence-hash`, `--option-hash`, `--option`.
 
+### issue reopen
+
+Takes back a person's decision to set a company aside for its price.
+
+- Required `<data-issue-symbol>`.
+- Optional `--data-issue-quarantine-hash`, `--person-said`.
+
 ### issue revoke
 
 Revokes a data-issue grant by its hash.
@@ -1557,6 +1590,13 @@ Shows what a running preparation has so far: its universe, then a preliminary ma
 Shows the latest preparation Task, or the one named, and the inputs it published.
 
 - Optional `--task`.
+
+### record judge
+
+Records the person's word on a finished research, factor test or backtest, that it is adopted, to be redone or dropped; it changes no result, starts nothing and is told to their agent.
+
+- Required `<id>`, `--word`.
+- Optional `--person-said`, `--replaces`, `--said`.
 
 ### record list
 

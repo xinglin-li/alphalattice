@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/agent-apps.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/agent-apps/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="Documentation sections">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,33 +32,32 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
-</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
+</div><details open><summary>Command index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">Command index</a><a href="../commands/">Command reference</a></details><details open><summary>For agents and engineers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="./" class="now" aria-current="page">Add your agent app</a><a href="../research-flows/">Research dependencies and results</a><a href="../extending/">Change and extend the workspace</a><a href="../where-a-change-goes/">Where a change goes</a><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../telemetry/">Telemetry conventions</a></details><details open><summary>Releases and earlier cases<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">AlphaLattice release notes</a><a href="../third-party-and-data/">Downloads, data sources and terms</a><a href="../../../examples/0.2.13/">Example reports from 0.2.13</a><a href="../../../examples/0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a><a href="../">All guides</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Extend AlphaLattice</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>For agents and engineers</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../agent-apps.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../agent-apps.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="add-your-agent-app">Add your agent app<a class="headerlink" href="#add-your-agent-app" title="Permanent link">#</a></h1>
-<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p class="lede">Last checked: 2026-12-28 against 0.3.3 at develop <code>92931ecdad2b8684efcf76f305608dbb3f691273</code></p>
 <p>AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
 that app works. Adding one is writing its file: no Python, and no list of names to extend. This
 page is for the person, or the agent, who adds an app.</p>
 <p>Any agent that reads <code>AGENTS.md</code> and runs shell commands works without a file of its own: set the
-folder up with <code>--host agent</code>. Everything asked from that folder is then one session's, and the
-one agent does every part. A file of its own gives an app its sessions, its waits and its helpers.</p>
+folder up with <code>--host agent</code>. Everything asked from that folder then belongs to the one session
+named in <code>ALPHALATTICE_AGENT_SESSION</code>, and without <code>start_member</code> that one agent does every part
+itself. A file of its own gives an app its sessions, its waits and its helpers.</p>
 <p>The files are in the folder <code>src/alphalattice/control/product_host/plugins/agent_apps/</code>. The least is
 seven lines. <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json">Claude Code's file</a>
 has 83 and <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json">Codex's</a> 157,
 because setup also writes into their settings and reads their token use.</p>
 <p>Write a new app's file in a <a href="../getting-started/#first-run-from-a-source-checkout">source checkout</a>.
-Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any app with a
-shell can use the general one, <code>--host agent</code>.</p>
+Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any agent that
+reads <code>AGENTS.md</code> and runs shell commands can use the general one, <code>--host agent</code>.</p>
 <h2 id="what-the-app-must-do">What the app must do<a class="headerlink" href="#what-the-app-must-do" title="Permanent link">#</a></h2>
 <p>To have your agent add your app, open a source checkout and ask it: “Add this app to AlphaLattice
 by <code>docs/public-source/agent-apps.md</code>.” This page is all it needs.</p>
@@ -102,7 +100,7 @@ by <code>docs/public-source/agent-apps.md</code>.” This page is all it needs.<
 </tr>
 <tr>
 <td><code>configuration</code></td>
-<td>The app's settings file inside the project. Setup leaves its mark in that file's folder and does not touch the file.</td>
+<td>The app's settings file inside the project. Setup leaves its mark in that file's folder. For an app that declares <code>setup</code>, <code>toml</code> or <code>server</code>, it also writes its own entries into that file and keeps every other setting.</td>
 </tr>
 <tr>
 <td><code>follow</code></td>
@@ -110,8 +108,8 @@ by <code>docs/public-source/agent-apps.md</code>.” This page is all it needs.<
 </tr>
 </tbody>
 </table>
-<p>With this file the app sets up a folder, asks a question, runs the research and gets its reviewed
-report. Its one agent does each specialist's part itself, one after another.</p>
+<p>Without <code>start_member</code>, the one agent does each specialist's part itself. Step 4 below is the first
+use that shows the whole run, from the question to the reviewed report.</p>
 <h2 id="what-more-a-file-can-say">What more a file can say<a class="headerlink" href="#what-more-a-file-can-say" title="Permanent link">#</a></h2>
 <p>Leave out what the app does not do. Each field adds one thing:</p>
 <table>
@@ -279,7 +277,8 @@ finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.</p>
    Messages: Claude Code takes the address, without its <code>/v1</code>, as <code>ANTHROPIC_BASE_URL</code>, and Codex as
    the <code>base_url</code> of a model provider in its <code>config.toml</code>. It answers in the model's place: it has
    the app run a command, start a helper and run a command of 150 seconds, which is longer than most
-   apps wait. It needs no sign-in and no key, and nothing is paid.</p>
+   apps wait.
+   It needs no sign-in and no key, and nothing is paid.</p>
 <p><code>differs</code> names each field where the app did otherwise than your file says, and <code>fields</code> holds what
    it did. <code>where_the_file_is_silent</code> lists the app's tools, what it said of the long command and
    whether that command's end started the agent's next turn. Of a helper's
@@ -303,18 +302,19 @@ finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.</p>
 <li>It has no shell, or it reads neither <code>AGENTS.md</code> nor a file that can point to it.</li>
 <li>It wakes a session in a way that <code>wake_transport</code> does not describe.</li>
 <li>Its settings are neither JSON nor TOML, and setup has to write into them.</li>
-<li>It records its token use in its own files and does not export it.</li>
+<li>It keeps its token use in its own files, which the Host does not read.</li>
 </ul>
 <p>Ask there too when a fact is not in the app's documentation, or when a field is not clear.</p>
 <h2 id="what-stays-the-persons">What stays the person's<a class="headerlink" href="#what-stays-the-persons" title="Permanent link">#</a></h2>
-<p>Setup writes inside the project folder and nowhere else. It adds its own files and registrations
+<p>Setup writes inside the project folder. Where an app keeps its settings in a home folder, setup reads
+that folder and writes nothing there. It adds its own files and registrations
 and leaves every setting that stands as it is. Signing in, keys and trust prompts are the person's.
 AlphaLattice calls no model itself: the app's agent does the thinking, on the person's own plan.</p>
 <h2 id="send-it">Send it<a class="headerlink" href="#send-it" title="Permanent link">#</a></h2>
 <p>Open a pull request with the file, the links you read each fact from, the app's version, and what
 the first use did: where it stopped, how long its waits were, and its report. Say what you could
 not check.</p>
-<div class="nextcards"><a href="../third-party-and-data/"><small>Previous</small>Downloads, data sources and terms</a><a class="after" href="../extending/"><small>Next</small>Change and extend the workspace</a></div>
+<div class="nextcards"><a href="../cli/"><small>Previous</small>Use the CLI</a><a class="after" href="../research-flows/"><small>Next</small>Research dependencies and results</a></div>
 </main>
 <aside class="side"><strong>On this page</strong><a href="#what-the-app-must-do">What the app must do</a><a href="#the-least-a-file-says">The least a file says</a><a href="#what-more-a-file-can-say">What more a file can say</a><a href="#what-we-saw-in-each-app">What we saw in each app</a><a href="#check-it-then-try-it">Check it, then try it</a><a href="#what-a-file-cannot-say">What a file cannot say</a><a href="#what-stays-the-persons">What stays the person's</a><a href="#send-it">Send it</a></aside>
 </div>

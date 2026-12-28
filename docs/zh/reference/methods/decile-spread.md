@@ -2,22 +2,35 @@
 
 排名最高和最低的两个十分位组，收益率相差多少？
 
-## 在 AlphaLattice 中使用
+这个数值比较排名的两端：最高十分之一股票的平均收益，减去最低十分之一的平均收益。它说明因子在信号最强的地方值多少。
 
-- `study summary` — `result`
-- `study verify` — `result`
+假设有二十只股票按某因子排名。最高的两只之后的收益率为 2.0% 和 1.6%，最低的两只为 -0.2% 和 -0.6%。
+
+记两端的平均收益率为 $\bar y_{\mathrm{high}}$ 和 $\bar y_{\mathrm{low}}$。收益差为：
+
+$$
+d = \bar y_{\mathrm{high}} - \bar y_{\mathrm{low}} \qquad d = 1.8\% - (-0.4\%) = 2.2\%
+$$
+
+## 结果怎样判读
+
+与使用全部股票的秩相关系数对照着看。如果收益差很大而相关系数接近零，说明结果来自两端的少数股票。这里没有扣除交易成本。
+
+## 中文示例中的结果
+
+示例工作区中，最强因子对应的未来一个月收益差为 0.51%。
 
 ## 计算方法
 
-每个交易日按因子值给股票排序，相同值取平均秩。用最高十分位组的平均后续简单收益率减去最低十分位组的对应值，再对各日收益差取均值。
+每天用因子值最高的十分之一股票的平均收益率，减去最低的十分之一。
 
-```python
-decile_spread_from_ranks(ranks: 'FloatArray', finite_targets: 'FloatArray') -> 'float | None'
-```
+**单日收益差**
 
-## 返回值
+在第 $t$ 日，$u_{i,t}$ 为股票 $i$ 按因子值在 $N_t$ 只股票中的排名，$\pi_{i,t}$ 为其在 $0$ 与 $1$ 之间的相对位置。$Q_t^{+}$ 为位置最高的十分之一股票，$Q_t^{-}$ 为最低的十分之一。$y_{i,t}$ 为之后的简单收益率，$d_t$ 为收益差，再对各日取平均。
 
-因子排名最高组与最低组的后续收益率之差。
+$$
+\pi_{i,t} = \frac{u_{i,t} - 1/2}{N_t}, \qquad d_t = \frac{1}{|Q_t^{+}|} \sum_{i \in Q_t^{+}} y_{i,t} - \frac{1}{|Q_t^{-}|} \sum_{i \in Q_t^{-}} y_{i,t}
+$$
 
 ## 说明与限制
 
@@ -25,15 +38,20 @@ decile_spread_from_ranks(ranks: 'FloatArray', finite_targets: 'FloatArray') -> '
 
 每个交易日至少需要 100 只股票。
 
-两端可能集中在少数小公司。
-
-核对两端分组的日换手率是否偏高。
-
-查看策略检验中扣除成本后的结果。
+两端可能集中在少数小公司。核对两端分组的日换手率是否偏高。查看策略检验中扣除成本后的结果。
 
 按十分位分组是通行做法，未引用特定论文。
 
-## 示例
+## 在 AlphaLattice 中使用
+
+- `study summary` — `result`
+- `study verify` — `result`
+
+### 返回值
+
+因子排名最高组与最低组的后续收益率之差。
+
+## 用 Python 计算
 
 将二十只股票按因子值排序，收益率随因子值逐只上升。
 
@@ -47,6 +65,10 @@ print(f"{earned[-tenth:].mean() - earned[:tenth].mean():.2%}")
 
 ```text
 3.60%
+```
+
+```python
+decile_spread_from_ranks(ranks: FloatArray, finite_targets: FloatArray) -> float | None
 ```
 
 排名最高的两只股票与最低的两只股票之间，平均收益率之差为 3.60%。

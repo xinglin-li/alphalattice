@@ -2,21 +2,31 @@
 
 剔除行业影响后，得分还剩多少？
 
-## 在 AlphaLattice 中使用
+银行和芯片公司本来就有许多不同。这种方法先扣除股票因行业、规模或其他指定特征而来的部分，只保留它自身的部分。
 
-- [analyze table](../commands/analyze-table.md) — `table`, `first_rows`（步骤要求剔除行业或指标时）
+假设某只股票的得分为 1.8。根据它的行业和规模，当日同类股票的得分应为 1.5。
+
+记得分为 $y$，由这些特征推算的得分为 $\hat y$。残差为：
+
+$$
+\hat e = y - \hat y \qquad \hat e = 1.8 - 1.5 = 0.3
+$$
+
+## 结果怎样判读
+
+大于零，表示得分高于同类股票。用残差代替得分，可以在不同行业之间公平比较。如果某个分组只有少数几只股票，推算的得分比较粗略，残差也不可靠。
 
 ## 计算方法
 
-每天在股票截面上单独做最小二乘回归。用指定的分组和数值变量解释得分，保留残差。
+每天以指定的分组和数值变量，对全部股票的数值作最小二乘回归，保留残差。
 
-```python
-left(found: 'Table', column: 'str', of: 'Sequence[str]', name: 'str') -> 'Table'
-```
+**单日残差**
 
-## 返回值
+在第 $t$ 日，$y_t$ 为各只股票的数值，$X_t$ 为需要剔除的各列，包括常数项、减去均值后的数值变量，以及除首组外每组一列的分组变量。$\hat e_t$ 为剔除后的残差。
 
-各项得分中无法由指定变量解释的部分。
+$$
+\hat e_t = y_t - X_t \left( X_t^{\top} X_t \right)^{-1} X_t^{\top} y_t
+$$
 
 ## 说明与限制
 
@@ -24,14 +34,24 @@ left(found: 'Table', column: 'str', of: 'Sequence[str]', name: 'str') -> 'Table'
 
 每个交易日的有效股票数至少为回归设计矩阵列数的两倍。
 
-部分分组的股票较少。
-
-部分交易日没有残差结果。
-
-改在各行业内分别对股票分组。
+部分分组的股票较少。部分交易日没有残差结果。改在各行业内分别对股票分组。
 
 逐日回归，不做显著性检验，未引用特定论文。
+
+## 在 AlphaLattice 中使用
+
+- [analyze table](../commands/analyze-table.md) — `table`, `first_rows`（步骤要求剔除行业或指标时）
+
+### 返回值
+
+各项得分中无法由指定变量解释的部分。
 
 ## 另见
 
 [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html)
+
+## 用 Python 计算
+
+```python
+left(found: Table, column: str, of: Sequence[str], name: str) -> Table
+```

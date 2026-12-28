@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Did the strategy beat an equally weighted list after costs? | [Lead over holding the same list](strategy-lead.md) |  | [strategy judge](../commands/strategy-judge.md) |
 | How much sampling uncertainty is there in the daily mean? | [Block standard error of the mean](block-error.md) |  | [strategy judge](../commands/strategy-judge.md) |
-| After several tries, is the best result still statistically significant? | [Šidák cutoff for multiple tries](bar-for-tries.md) | [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) | [strategy judge](../commands/strategy-judge.md) |
+| After several tries, is the best result still statistically significant? | [Threshold for multiple tests (Šidák)](bar-for-tries.md) | [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) | [strategy judge](../commands/strategy-judge.md) |
 | Can a fixed mix of earlier strategies explain the new strategy’s lead? | [Incremental lead (spanning test)](added-to-earlier-files.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [strategy judge](../commands/strategy-judge.md) |
 | Which performed better, and was the difference significant? | [Test for a difference in returns](lead-between-two.md) |  | [analyze compare](../commands/analyze-compare.md) |
 | Is the mean significant when return windows overlap? | [Newey–West test of a mean with overlapping returns](mean-over-overlapping-days.md) | [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) | `study summary` · `study verify` · `trial run` · `trial show` |
@@ -21,6 +21,7 @@
 | How did high-scoring stocks perform relative to low-scoring stocks? | [Return spreads by score group](sorted-groups.md) |  | [analyze table](../commands/analyze-table.md) |
 | How much did the top decile earn relative to the bottom decile? | [Top-minus-bottom decile spread](decile-spread.md) |  | `study summary` · `study verify` |
 | Does the score contain information beyond the factors already in the analysis? | [What a signal adds beyond known factors](beyond-known-factors.md) |  | [analyze table](../commands/analyze-table.md) |
+| Does the signal still explain forward returns with size, beta or industry held fixed? | [Daily cross-sectional regression (Fama–MacBeth)](fama-macbeth-regression.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [analyze table](../commands/analyze-table.md) |
 | How much of the score remains after accounting for industry? | [Cross-sectional residuals](cross-section-residual.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [analyze table](../commands/analyze-table.md) |
 | Does the signal’s performance depend on the market regime? | [Test for differences across market regimes](regime-difference.md) | [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) | [analyze table](../commands/analyze-table.md) |
 
@@ -60,6 +61,7 @@
 | Which holdings tend to move together? | [Clustering holdings by correlation (average linkage)](correlation-groups.md) | [scipy.cluster.hierarchy.linkage](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html) | [portfolio risk](../commands/portfolio-risk.md) |
 | How did the asset perform on the market’s worst days? | [Average return on the market’s worst days](when-the-market-falls.md) |  | [analyze relate](../commands/analyze-relate.md) |
 | Does one stock tend to move before another? | [Lead–lag test](lead-and-lag.md) |  | [analyze table](../commands/analyze-table.md) |
+| Does the gap between two prices close again? | [Engle–Granger price gap](engle-granger.md) | [statsmodels.tsa.stattools.coint](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.coint.html) · [statsmodels.tsa.stattools.adfuller](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.adfuller.html) · [statsmodels.tsa.stattools.kpss](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.kpss.html) · [statsmodels.regression.linear_model.OLS](https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html) | `analyze gap` |
 
 ## Forecasts and historical ranges
 

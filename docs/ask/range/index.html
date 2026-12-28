@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How far may it move next? · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/ask/range/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/ask/range.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/ask/range/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/methods/">Methods</a>
+
+<a href="../../reference/commands/">Reference</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/ask/range/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/methods/">Methods</a>
+
+<a href="../../reference/commands/">Reference</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">What is AlphaLattice?</a><a href="../../guide/what-it-does/">What it does</a><a href="../../guide/handbook/install/">Install and start</a><a href="../../guide/handbook/getting-started/">Getting started</a><a href="../../examples/momentum-trials/">Your first study</a></details><details open><summary>Ask a question<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../which/">What you can ask</a><a href="../performance/">How has it done?</a><a href="../compare/">Which did better, and is it real?</a><a href="../moves-with/">What does it move with?</a><a href="./" class="now" aria-current="page">How far may it move next?</a><a href="../price-gap/">Does a gap between two prices close?</a><a href="../company-figures/">What did the company earn?</a><a href="../filings/">What do the filings say?</a><a href="../sql/">Ask the data in SQL</a></details><details open><summary>Test an idea<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../research/which/">Which kind of study to use</a><a href="../../research/signal/">Test a signal</a><a href="../../research/strategy/">Test a strategy</a><a href="../../research/versions/">Compare many versions at once</a><a href="../../research/lists/">Choose the list of companies</a><a href="../../guide/strategy-lead/">Read the verdict</a><a href="../../guide/spanning/">What is left after earlier strategies</a><a href="../../research/factors/">Test factors and train models</a><a href="../../research/scripts/">Research with a script</a><a href="../../research/mistakes/">Common mistakes</a></details><details open><summary>Positions each day<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">The first portfolio</a><a href="../../positions/daily-update/">An update every trading day</a><a href="../../positions/review/">Filing review and committee</a><a href="../../positions/own-strategy/">Run your own strategy</a></details><details open><summary>Risk and limits<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">Risk analysis</a><a href="../../risk/limits/">Limits you set</a></details><details open><summary>Records and lessons<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">Research log</a><a href="../../record/evaluation/">Adopt, redo or drop</a><a href="../../record/lessons/">Lessons and directions</a><a href="../../record/go-on/">Go on in another app</a><a href="../../record/team/">Who does the research</a></details><details open><summary>Add your own<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/formula-factors/">Author a formula factor</a><a href="../../guide/handbook/plugins/">Write and verify a plugin</a></details><details open><summary>Data, privacy and upgrades<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/data-and-care/">Maintain data and the workspace</a><a href="../../guide/handbook/data-sources/">Data sources</a><a href="../../guide/handbook/privacy/">Privacy and native usage reading</a><a href="../../guide/handbook/upgrading/">Upgrading AlphaLattice</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Ask a question</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../range.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../range.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="how-far-may-it-move-next">How far may it move next?<a class="headerlink" href="#how-far-may-it-move-next" title="Permanent link">#</a></h1>
+<p class="lede">A price range for the next day, week or month, and how often such ranges held before.</p>
+<pre class="highlight say"><code class="language-text">How far may Apple move next week?</code></pre>
+<blockquote>
+<p>Apple, by the close of 2027-01-04: an 80% chance that it ends between $333.20 and $359.13, -3.6% to +3.9% from the close of 2026-12-24. Looking back, such ranges held 345 times of 439.</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Where it should close next week, 8 times in 10</td>
+<td>$333.20 to $359.13</td>
+</tr>
+<tr>
+<td>How often such ranges held before</td>
+<td>79%, or 345 weeks of 439</td>
+</tr>
+</tbody>
+</table>
+<p>The record comes close to the 80% intended, so the method has been about right for Apple so far.</p>
+<h2 id="read">Read the answer<a class="headerlink" href="#read" title="Permanent link">#</a></h2>
+<ul>
+<li><strong>The range</strong> is for the closing price on the day named. The price may leave it in between.</li>
+<li><strong>Two times in ten</strong> it ends outside, on either side.</li>
+<li><strong>The record</strong> is replayed on past prices. Each range uses only the days before it.</li>
+</ul>
+<p>A range asked before the next session opens is kept. When its day comes, AlphaLattice checks it against the actual close, and you can ask:</p>
+<pre class="highlight say"><code class="language-text">Were the ranges you gave me last month right?</code></pre>
+<h2 id="ways">What you can ask<a class="headerlink" href="#ways" title="Permanent link">#</a></h2>
+<p>Ask for the next day, week or month, for up to five stocks or sectors at once. For a stock, the answer also gives a range for the money traded in it each day.</p>
+<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">#</a></h2>
+<ul>
+<li>It does not say whether the price will rise or fall, and it gives no price target. In our own test, a stock's own past called the direction right on 51% of days and 50% of weeks.</li>
+<li>It knows past prices only. An earnings report or other news can carry the price further.</li>
+<li>It needs at least 315 daily returns.</li>
+</ul>
+<h2 id="next">Ask next<a class="headerlink" href="#next" title="Permanent link">#</a></h2>
+<p>To see whether it moves more than usual now, go on with: <a href="../performance/#unusual">Is Apple more volatile than usual?</a></p>
+<h2 id="methods">How it is worked out<a class="headerlink" href="#methods" title="Permanent link">#</a></h2>
+<p><a href="../../reference/methods/own-past-range/">One-day range</a> · <a href="../../reference/methods/range-over-a-longer-span/">Ranges over longer horizons</a> · <a href="../../reference/methods/ewma-volatility/">Weighted volatility</a> · <a href="../../reference/methods/coverage-of-past-ranges/">Historical coverage</a></p>
+<p>Available since 0.3.1.</p>
+<div class="nextcards"><a href="../moves-with/"><small>Previous</small>What does it move with?</a><a class="after" href="../price-gap/"><small>Next</small>Does a gap between two prices close?</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#read">Read the answer</a><a href="#ways">What you can ask</a><a href="#limits">Limits</a><a href="#next">Ask next</a><a href="#methods">How it is worked out</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

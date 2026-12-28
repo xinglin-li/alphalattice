@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Eight momentum trials · AlphaLattice Docs</title>
+<title>Your first study · AlphaLattice Docs</title>
 <link rel="canonical" href="https://alphalattice.dev/docs/examples/momentum-trials/">
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/examples/momentum-trials.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/examples/momentum-trials/">
 <link rel="stylesheet" href="../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../.." data-zh="0">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="Documentation sections">
-<a href="../..">Guides</a>
-
-<a href="../../reference/commands/">Command reference</a>
-
-<a href="./" class="on" aria-current="true">Examples</a>
+<a href="../.." class="on" aria-current="true">Guides</a>
 
 <a href="../../reference/methods/">Methods</a>
+
+<a href="../../reference/commands/">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,161 +32,238 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../..">Guides</a>
-
-<a href="../../reference/commands/">Command reference</a>
-
-<a href="./" class="on" aria-current="true">Examples</a>
+<a href="../.." class="on" aria-current="true">Guides</a>
 
 <a href="../../reference/methods/">Methods</a>
-</div><details open><summary>Worked examples<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Eight momentum trials</a><a href="../0.2.13/">Example reports from 0.2.13</a><a href="../0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a></details></nav>
+
+<a href="../../reference/commands/">Reference</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">What is AlphaLattice?</a><a href="../../guide/what-it-does/">What it does</a><a href="../../guide/handbook/install/">Install and start</a><a href="../../guide/handbook/getting-started/">Getting started</a><a href="./" class="now" aria-current="page">Your first study</a></details><details open><summary>Ask a question<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../ask/which/">What you can ask</a><a href="../../ask/performance/">How has it done?</a><a href="../../ask/compare/">Which did better, and is it real?</a><a href="../../ask/moves-with/">What does it move with?</a><a href="../../ask/range/">How far may it move next?</a><a href="../../ask/price-gap/">Does a gap between two prices close?</a><a href="../../ask/company-figures/">What did the company earn?</a><a href="../../ask/filings/">What do the filings say?</a><a href="../../ask/sql/">Ask the data in SQL</a></details><details open><summary>Test an idea<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../research/which/">Which kind of study to use</a><a href="../../research/signal/">Test a signal</a><a href="../../research/strategy/">Test a strategy</a><a href="../../research/versions/">Compare many versions at once</a><a href="../../research/lists/">Choose the list of companies</a><a href="../../guide/strategy-lead/">Read the verdict</a><a href="../../guide/spanning/">What is left after earlier strategies</a><a href="../../research/factors/">Test factors and train models</a><a href="../../research/scripts/">Research with a script</a><a href="../../research/mistakes/">Common mistakes</a></details><details open><summary>Positions each day<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">The first portfolio</a><a href="../../positions/daily-update/">An update every trading day</a><a href="../../positions/review/">Filing review and committee</a><a href="../../positions/own-strategy/">Run your own strategy</a></details><details open><summary>Risk and limits<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">Risk analysis</a><a href="../../risk/limits/">Limits you set</a></details><details open><summary>Records and lessons<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">Research log</a><a href="../../record/evaluation/">Adopt, redo or drop</a><a href="../../record/lessons/">Lessons and directions</a><a href="../../record/go-on/">Go on in another app</a><a href="../../record/team/">Who does the research</a></details><details open><summary>Add your own<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/formula-factors/">Author a formula factor</a><a href="../../guide/handbook/plugins/">Write and verify a plugin</a></details><details open><summary>Data, privacy and upgrades<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/data-and-care/">Maintain data and the workspace</a><a href="../../guide/handbook/data-sources/">Data sources</a><a href="../../guide/handbook/privacy/">Privacy and native usage reading</a><a href="../../guide/handbook/upgrading/">Upgrading AlphaLattice</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Worked examples</span></div>
+<div class="ln"><div class="crumb"><a href="../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Start here</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../momentum-trials.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../momentum-trials.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
-<h1 id="eight-momentum-trials">Eight momentum trials<a class="headerlink" href="#eight-momentum-trials" title="Permanent link">#</a></h1>
-<p class="lede">Among large US companies, did the stocks with the biggest gains over the previous year beat an equal allocation to the full list? The study kept the original strategy and varied one condition at a time.</p>
-<p class="note">Website study 831f325e · 2,010 sessions · Dec 22, 2017 to Dec 22, 2025</p>
-<h2 id="result-table">Compare the eight versions<a class="headerlink" href="#result-table" title="Permanent link">#</a></h2>
-<p>Each bar shows one version’s t statistic. Select <strong>At each test</strong> to see the cutoff at the time of each try. Select <strong>All eight</strong> to compare every version against the same final cutoff.</p>
-<figure class="interactive" data-chart="trials">
-<figcaption>None of the eight versions cleared the cutoff</figcaption>
+<h1 id="your-first-study">Your first study<a class="headerlink" href="#your-first-study" title="Permanent link">#</a></h1>
+<p class="lede">Do last year&#x27;s biggest winners beat holding every company equally? One real study, from the question to the verdict.</p>
+<p>Buying only the past year's biggest winners led the benchmark by up to 8.1 points a year over eight years. It still failed the test. The benchmark splits its money equally among every company on the list.</p>
+<figure class="shotbox"><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-report-phone-dark.webp"><img class="dk" alt="The start of the study's report: eight tests, none passed. The best version led by 8.1% a year with a t value of 1.66. An example from public data, not investment advice." src="../../assets/first-study-report-dark.webp" loading="lazy"></picture><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-report-phone-light.webp"><img class="lt" alt="The start of the study's report: eight tests, none passed. The best version led by 8.1% a year with a t value of 1.66. An example from public data, not investment advice." src="../../assets/first-study-report-light.webp" loading="lazy"></picture><figcaption>The start of the study's report: eight tests, none passed. The best version led by 8.1% a year with a t value of 1.66. An example from public data, not investment advice.</figcaption></figure>
+<h2 id="open">1. Open the example<a class="headerlink" href="#open" title="Permanent link">#</a></h2>
+<p>If you only want to follow along, read on. To see it on your own computer, <a href="../../guide/handbook/install/">install AlphaLattice</a> and tell your agent:</p>
+<pre class="highlight say"><code class="language-text">Open the example workspace that comes with AlphaLattice.</code></pre>
+<p>Your browser opens a finished workspace. It downloads nothing, and no agent does research in it. Under <strong>Research log</strong>, open <strong>Do the past year's biggest winners beat holding all of them equally?</strong> and follow each step beside this page.</p>
+<h2 id="ask">2. Ask the question<a class="headerlink" href="#ask" title="Permanent link">#</a></h2>
+<p>To run the study yourself, take your workspace through its <a href="../../guide/handbook/getting-started/">first preparation</a>, then send this to Claude Code or Codex:</p>
+<pre class="highlight say"><code class="language-text">Among large US companies, does buying only the past year's biggest winners beat buying a bit of everything? Try eight versions, changing one thing at a time. Then tell me what you conclude, and remember what we learned.</code></pre>
+<p>The request settles the four things a test needs:</p>
 <table>
 <thead>
 <tr>
-<th>Version</th>
-<th style="text-align: right;">t</th>
-<th style="text-align: right;">Cutoff at the time</th>
-<th style="text-align: right;">Cutoff after eight tries</th>
+<th>A test needs</th>
+<th>Here</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Original strategy</td>
+<td>A list</td>
+<td>Large US companies</td>
+</tr>
+<tr>
+<td>A rule</td>
+<td>Buy the past year's biggest winners</td>
+</tr>
+<tr>
+<td>Something to beat</td>
+<td>Holding every company equally</td>
+</tr>
+<tr>
+<td>A limit on the search</td>
+<td>Eight versions, one change each</td>
+</tr>
+</tbody>
+</table>
+<h2 id="versions">3. Write the eight versions<a class="headerlink" href="#versions" title="Permanent link">#</a></h2>
+<p>The first version holds the 35 companies that rose most over the past year, not counting the latest month. No company may exceed 6% of the portfolio, and half the money moves to cash when the market turns rough. Each of the other seven changes one thing:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">#</th>
+<th>Version</th>
+<th>What changed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Momentum</td>
+<td>The first version</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Winners fully invested</td>
+<td>Never moves to cash</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Winners 10</td>
+<td>Holds 10 companies</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Winners 60</td>
+<td>Holds 60 companies</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td>Winners 6-month</td>
+<td>Ranks by the six-month rise</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td>Winners no skip</td>
+<td>Counts the latest month</td>
+</tr>
+<tr>
+<td style="text-align: right;">7</td>
+<td>Winners monthly</td>
+<td>Rebalances over a month instead of three days</td>
+</tr>
+<tr>
+<td style="text-align: right;">8</td>
+<td>Winners within sector</td>
+<td>Ranks each company within its own sector</td>
+</tr>
+</tbody>
+</table>
+<p>The agent writes each version as one Python file. Open any of them, or ask the agent to explain it line by line.</p>
+<h2 id="backtest">4. Backtest day by day<a class="headerlink" href="#backtest" title="Permanent link">#</a></h2>
+<p>AlphaLattice ran every version from December 22, 2017 to December 22, 2025, a total of 2,010 trading days. The strategy and the benchmark both paid 0.05% (5 basis points) of the amount traded, on every purchase and every sale. The most recent year of prices was left out, so repeated changes could not be fitted to it.</p>
+<p><strong>Steps</strong> shows what each step did and how long it took. The eight backtests took 7 minutes 4 seconds.</p>
+<figure class="shotbox"><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-steps-phone-dark.webp"><img class="dk" alt="The study's steps: each version's backtest, the time it took and its annual excess return." src="../../assets/first-study-steps-dark.webp" loading="lazy"></picture><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-steps-phone-light.webp"><img class="lt" alt="The study's steps: each version's backtest, the time it took and its annual excess return." src="../../assets/first-study-steps-light.webp" loading="lazy"></picture><figcaption>The study's steps: each version's backtest, the time it took and its annual excess return.</figcaption></figure>
+<p>Version 2 led by the most. This is how it went:</p>
+<figure class="shotbox"><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-curve-phone-dark.webp"><img class="dk" alt="Version 2 and the benchmark: total return above, drawdown below." src="../../assets/first-study-curve-dark.webp" loading="lazy"></picture><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-curve-phone-light.webp"><img class="lt" alt="Version 2 and the benchmark: total return above, drawdown below." src="../../assets/first-study-curve-light.webp" loading="lazy"></picture><figcaption>Version 2 and the benchmark: total return above, drawdown below.</figcaption></figure>
+<ul>
+<li><strong>The upper chart shows return.</strong> It sets the version beside the benchmark. The version led in six of the eight years.</li>
+<li><strong>The lower chart shows risk.</strong> This version once fell 38.0% from its high, against 36.2% for the benchmark. Of $100,000 put in at that high, about $62,000 was left at the bottom.</li>
+</ul>
+<h2 id="result-table">5. Test whether the lead is significant<a class="headerlink" href="#result-table" title="Permanent link">#</a></h2>
+<p>The t value measures how reliable a lead is, and it must be above the threshold to pass. All eight versions finished ahead of the benchmark. None passed:</p>
+<figure class="interactive" data-chart="trials">
+<figcaption>Eight t values against the threshold</figcaption>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th style="text-align: right;">t value</th>
+<th style="text-align: right;">Threshold at the time</th>
+<th style="text-align: right;">Threshold after eight tests</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Momentum</td>
 <td style="text-align: right;">1.08</td>
 <td style="text-align: right;">1.66</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 <tr>
-<td>20 stocks</td>
-<td style="text-align: right;">1.21</td>
+<td>Winners fully invested</td>
+<td style="text-align: right;">1.66</td>
 <td style="text-align: right;">1.98</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 <tr>
-<td>50 stocks</td>
-<td style="text-align: right;">0.87</td>
+<td>Winners 10</td>
+<td style="text-align: right;">0.78</td>
 <td style="text-align: right;">2.15</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 <tr>
-<td>Rebalance all at once</td>
-<td style="text-align: right;">1.17</td>
+<td>Winners 60</td>
+<td style="text-align: right;">0.82</td>
 <td style="text-align: right;">2.27</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 <tr>
-<td>Rotate 21 tranches</td>
-<td style="text-align: right;">0.95</td>
+<td>Winners 6-month</td>
+<td style="text-align: right;">1.06</td>
 <td style="text-align: right;">2.36</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 <tr>
-<td>10% cap per stock</td>
-<td style="text-align: right;">1.08</td>
+<td>Winners no skip</td>
+<td style="text-align: right;">1.06</td>
 <td style="text-align: right;">2.43</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 <tr>
-<td>No volatility target</td>
-<td style="text-align: right;">1.66</td>
+<td>Winners monthly</td>
+<td style="text-align: right;">0.95</td>
 <td style="text-align: right;">2.49</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 <tr>
-<td>Six-month momentum</td>
-<td style="text-align: right;">1.06</td>
+<td>Winners within sector</td>
+<td style="text-align: right;">0.95</td>
 <td style="text-align: right;">2.54</td>
 <td style="text-align: right;">2.54</td>
 </tr>
 </tbody>
 </table>
 </figure>
+<p><strong>Look at the second bar first.</strong> This version led by 8.11 points a year with a standard error of 4.89 points, and 8.11 ÷ 4.89 ≈ 1.66. After eight tests the threshold is 2.54, so it falls well short.</p>
+<p><strong>Then see why the threshold rises.</strong> The more versions you try, the more likely one of them leads by chance:</p>
 <table>
 <thead>
 <tr>
-<th>Condition</th>
-<th>Strategy setting</th>
-<th>t</th>
-<th>Cutoff at the time</th>
+<th>Tests</th>
+<th style="text-align: right;">Threshold</th>
+<th>A t value of 1.66</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Original version</td>
-<td>Rank stocks by their gains over the previous year</td>
-<td>1.08</td>
-<td>1.66</td>
+<td>1</td>
+<td style="text-align: right;">1.66</td>
+<td>Just below</td>
 </tr>
 <tr>
-<td>Number of holdings</td>
-<td>20 stocks</td>
-<td>1.21</td>
-<td>1.98</td>
-</tr>
-<tr>
-<td>Number of holdings</td>
-<td>50 stocks</td>
-<td>0.87</td>
-<td>2.15</td>
-</tr>
-<tr>
-<td>Rebalancing</td>
-<td>Rebalance the entire portfolio at once</td>
-<td>1.17</td>
-<td>2.27</td>
-</tr>
-<tr>
-<td>Rebalancing</td>
-<td>Rotate 21 tranches</td>
-<td>0.95</td>
-<td>2.36</td>
-</tr>
-<tr>
-<td>Weight limit per stock</td>
-<td>Raise from 6% to 10%</td>
-<td>1.08</td>
-<td>2.43</td>
-</tr>
-<tr>
-<td>Volatility targeting</td>
-<td>Remove the target</td>
-<td>1.66</td>
-<td>2.49</td>
-</tr>
-<tr>
-<td>Lookback period</td>
-<td>Shorten from one year to six months</td>
-<td>1.06</td>
-<td>2.54</td>
+<td>8</td>
+<td style="text-align: right;">2.54</td>
+<td>Below</td>
 </tr>
 </tbody>
 </table>
-<h2 id="case-code">Reproduce the final cutoff<a class="headerlink" href="#case-code" title="Permanent link">#</a></h2>
-<p>Use 2,010 sessions and eight tries in the <a href="../../reference/methods/strategy-lead/#notes">cutoff formula</a>. Then compare the highest t statistic, 1.66, with the final cutoff.</p>
-<pre class="highlight"><code class="language-python">from scipy.special import stdtrit
-
-cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))
-assert 1.66 &lt;= cutoff
-print(round(cutoff, 5), bool(1.66 &gt; cutoff))</code></pre>
-<pre class="highlight"><code class="language-text">2.53795 False</code></pre>
-<h2 id="case-limit">What the study shows<a class="headerlink" href="#case-limit" title="Permanent link">#</a></h2>
-<p>The highest t statistic fell below the final cutoff. None of the eight versions passed.</p>
-<p>The backtest used today’s list, omitting companies that had left it. Even if a version cleared the cutoff, you would still need to check the list’s historical membership and trading costs.</p>
-<p>The versions appear in the order used in the Chinese edition of <a href="https://alphalattice.dev/">the original replay</a>.</p>
-<div class="nextcards"><a href="../../guide/spanning/"><small>Previous</small>What a strategy adds beyond earlier files</a><a class="after" href="../0.2.13/"><small>Next</small>Example reports from 0.2.13</a></div>
+<p>Two later studies near this one brought the count to 13 and the threshold to 2.72. The Workbench holds every version to the latest count, so its report shows 2.72.</p>
+<p id="case-code">See <a href="../../reference/methods/bar-for-tries/">how the threshold is worked out</a>.</p>
+<h2 id="case-limit">6. Know what the verdict covers<a class="headerlink" href="#case-limit" title="Permanent link">#</a></h2>
+<p>Failing the test means this history cannot confirm the rule. It does not prove that the rule is useless. Two more things limit the result.</p>
+<h3 id="today-list">The list holds today's companies<a class="headerlink" href="#today-list" title="Permanent link">#</a></h3>
+<p>Those that left it are missing, which can make any rule look better than it was. Even a t value above the threshold would only read <strong>Undetermined</strong> here. A workspace of the <a href="../../positions/first/">Nasdaq-100</a> knows its members on each past day and can repeat the test on the list as it was.</p>
+<h3 id="cash">The biggest lead came with the deepest fall<a class="headerlink" href="#cash" title="Permanent link">#</a></h3>
+<p>Staying fully invested gave the 8.1-point lead and a drawdown of 38.0%. The first version moved to cash when the market turned rough. It led by 5.4 points and fell 23.7%.</p>
+<h2 id="review">7. Review it and keep the lessons<a class="headerlink" href="#review" title="Permanent link">#</a></h2>
+<p>A finished study waits under <strong>Evaluation</strong> for your word. You can adopt one that failed its test:</p>
+<ul>
+<li><strong>Adopt</strong>: you accept what the study concluded. This puts no strategy to work.</li>
+<li><strong>Redo</strong>: the agent studies it again.</li>
+<li><strong>Drop</strong>: you want no more of this direction. The next study near it sees this one first.</li>
+</ul>
+<p>Your agent receives your exact words. The test result and the saved lessons stay as they are.</p>
+<figure class="shotbox"><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-review-phone-dark.webp"><img class="dk" alt="Evaluation: add a note, then adopt the study, ask for it again or drop it." src="../../assets/first-study-review-dark.webp" loading="lazy"></picture><picture><source media="(max-width: 600px)" srcset="../../assets/first-study-review-phone-light.webp"><img class="lt" alt="Evaluation: add a note, then adopt the study, ask for it again or drop it." src="../../assets/first-study-review-light.webp" loading="lazy"></picture><figcaption>Evaluation: add a note, then adopt the study, ask for it again or drop it.</figcaption></figure>
+<p>The agent also saved what it learned. One of its lessons, as it wrote it:</p>
+<blockquote>
+<p>The universe is today's index list and the Host does not claim historical membership, so the window may favour names that later stayed in the index; treat the result as a question about this list, not as market history.</p>
+</blockquote>
+<h2 id="next-study">8. Build on it<a class="headerlink" href="#next-study" title="Permanent link">#</a></h2>
+<p>The next study near this one starts by reading those lessons. In the example, the agent then tested the opposite rule: buy the past year's biggest losers. They led the same list too, by 5.1 points a year against 5.4 for the winners. Both ends of the ranking led by about as much, so a lead over today's list says little for the ranking itself.</p>
+<h2 id="next">Next steps<a class="headerlink" href="#next" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="../../guide/strategy-lead/">Read the verdict</a>: read every figure on the scorecard.</li>
+<li><a href="../../reference/methods/strategy-lead/">Lead over holding the same list</a>: the hypothesis, the formulas and the source of this test.</li>
+<li><a href="../../guide/what-it-does/">What AlphaLattice can do</a>: what else you can ask, and how far each answer goes.</li>
+</ul>
+<div class="nextcards"><a href="../../guide/handbook/getting-started/"><small>Previous</small>Getting started</a><a class="after" href="../../ask/which/"><small>Next</small>What you can ask</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#result-table">Compare the eight versions</a><a href="#case-code">Reproduce the final cutoff</a><a href="#case-limit">What the study shows</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#open">1. Open the example</a><a href="#ask">2. Ask the question</a><a href="#versions">3. Write the eight versions</a><a href="#backtest">4. Backtest day by day</a><a href="#result-table">5. Test whether the lead is significant</a><a href="#case-limit">6. Know what the verdict covers</a><a href="#review">7. Review it and keep the lessons</a><a href="#next-study">8. Build on it</a><a href="#next">Next steps</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../assets/site.js" defer></script>

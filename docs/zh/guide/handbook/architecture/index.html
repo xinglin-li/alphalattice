@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/architecture.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/architecture/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="1">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="文档分类">
-<a href="../../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
+<a href="../../..">使用指南</a>
 
 <a href="../../../reference/methods/">研究方法</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,27 +32,88 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
+<a href="../../..">使用指南</a>
 
 <a href="../../../reference/methods/">研究方法</a>
-</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a></details><details open><summary>策略研究<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">检验策略是否领先</a><a href="../../spanning/">检验策略相对早期文件的增量</a></details><details open><summary>安装与使用<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">文档索引</a><a href="../agents/">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../getting-started/">开始使用</a><a href="../install/">安装并启动</a><a href="../upgrading/">升级工作区</a><a href="../release-notes/">发布记录</a></details><details open><summary>数据与工作区<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../privacy/">隐私、网络与用量</a><a href="../telemetry/">遥测字段与事件</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../data-sources/">数据来源</a><a href="../third-party-and-data/">外部软件与数据来源</a></details><details open><summary>扩展 AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">接入自己的智能体应用</a><a href="../extending/">扩展研究能力</a><a href="../formula-factors/">编写公式因子</a><a href="../plugins/">安装与开发插件</a><a href="../where-a-change-goes/">改动应该放在哪里</a></details><details open><summary>研究实践<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">架构与职责</a><a href="../design-principles/">设计取舍</a><a href="../research-flows/">从研究问题到可复核的结果</a></details></nav>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">参考</a>
+</div><details open><summary>命令索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">命令索引</a><a href="../commands/">命令清单</a></details><details open><summary>智能体与工程<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../agent-apps/">接入自己的智能体应用</a><a href="../research-flows/">从研究问题到可复核的结果</a><a href="../extending/">扩展研究能力</a><a href="../where-a-change-goes/">改动应该放在哪里</a><a href="./" class="now" aria-current="page">架构与职责</a><a href="../design-principles/">设计原则</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../telemetry/">遥测字段与事件</a></details><details open><summary>版本与历史案例<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">发布记录</a><a href="../third-party-and-data/">外部软件与数据来源</a><a href="../../../examples/0.2.13/">0.2.13 的两次首次使用</a><a href="../../../examples/0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a><a href="../">文档索引</a></details><details open><summary>查询与导出数据<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>个股分析与比较<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>策略检验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>研究记录<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>研究实践</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>智能体与工程</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../architecture.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../architecture.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="架构与职责">架构与职责<a class="headerlink" href="#架构与职责" title="Permanent link">#</a></h1>
-<h2 id="research-owners">谁负责计算和判断<a class="headerlink" href="#research-owners" title="Permanent link">#</a></h2>
-<p class="lede">工作台与命令行共用本地 Host。Host 验证请求，管理权限、计算、任务和发布。Claude Code 或 Codex 中的智能体解释证据、提出方案。实际计算由 AlphaLattice 已注册的功能完成。</p>
-<p>准备阶段发布的输入版本固定不变。Factor 的证据和筛选结果可以构成一份非当前版本的 Alpha Foundation，供 Alpha 研究使用。Risk 与 Alpha 同为 Portfolio 的上游环节。Portfolio 根据声明的输入构建研究组合，再由 Evidence 与 CRO 复核选定的组合。</p>
-<h2 id="history-and-records">怎样保留历史记录<a class="headerlink" href="#history-and-records" title="Permanent link">#</a></h2>
-<p>价格、特征和原始证据保存在本地。已发布的面板仍引用原来的数据版本。股票池变动从生效日开始计入。缺少数据、权限、资源包或已发布的结果时，Host 会拒绝请求。历史数据的适用范围见<a href="../temporal-statements/">时间口径</a>。</p>
-<div class="nextcards"><a href="../where-a-change-goes/"><small>上一页</small>改动应该放在哪里</a><a class="after" href="../design-principles/"><small>下一页</small>设计取舍</a></div>
+<p class="lede">AlphaLattice 由几个部分组成。本地 Web 工作台和命令行经过同一批负责计算、权限、任务和发布的模块。外部的 Claude Code 或 Codex 智能体负责解释证据、提出选择，角色卡本身不增加任何权限。</p>
+<p>研究步骤由<a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md">智能体指南</a>负责，<a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides">需要你决定的选择</a>列在其中。</p>
+<h2 id="research-owners">每一部分由谁负责<a class="headerlink" href="#research-owners" title="Permanent link">#</a></h2>
+<p>本地服务（Host）验证请求，并管理权限、计算、任务和发布。Claude Code 或 Codex 中的智能体解释证据、提出方案。实际计算由 AlphaLattice 已注册的功能完成。</p>
+<table>
+<thead>
+<tr>
+<th>部分</th>
+<th>负责什么</th>
+<th>边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>服务（Host）</strong></td>
+<td>验证请求；管理权限、计算、任务和发布</td>
+<td>请求先经服务验证</td>
+</tr>
+<tr>
+<td><strong>智能体</strong>（Claude Code 或 Codex）</td>
+<td>解释证据，提出方案</td>
+<td>角色卡不增加任何权限</td>
+</tr>
+<tr>
+<td><strong>已注册的功能</strong></td>
+<td>完成实际计算</td>
+<td>计算只由已注册的功能完成</td>
+</tr>
+<tr>
+<td><strong>准备（Preparation）</strong></td>
+<td>发布输入版本，每个版本有自己的身份</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>风险（Risk）</strong></td>
+<td>与 Alpha 研究并列的独立研究负责方</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>组合（Portfolio）</strong></td>
+<td>读取声明的输入</td>
+<td>其选定的持仓须经复核</td>
+</tr>
+<tr>
+<td><strong>证据与首席风险官（CRO）</strong></td>
+<td>复核选定的持仓</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>报告</strong></td>
+<td>研究证据</td>
+<td>从来不是订单</td>
+</tr>
+</tbody>
+</table>
+<p>特征的计算分为几步，细节见<a href="../formula-factors/">公式因子</a>：</p>
+<ul>
+<li>特征定义是目录数据。</li>
+<li>公式内核解析有界的表达式，将其规范化，并检查其支持范围与规模。</li>
+<li>预处理负责截面变换。</li>
+<li>一个符合条件的日频定义被启用后，下一次数据更新会构建日频目录。</li>
+<li>行业收益的叶节点仅供研究，直到日频输入被准入。</li>
+</ul>
+<h2 id="history-and-records">历史和记录怎样保存<a class="headerlink" href="#history-and-records" title="Permanent link">#</a></h2>
+<p>面板（Panel）保留成分和行业历史；刷新只改变生效日起的交易日。<a href="../temporal-statements/">时间口径</a>说明一个结果评估哪些窗口、读取哪些历史，以及如何处理未知情况。</p>
+<p>每份声明在规划或运行前，都先按其带类型的模式核对。每个已安装的负责模块提供它自己的方法和支持的选项。</p>
+<p>任务控制（Task Control）负责准入、进度、取消和恢复。目标把带署名的任务与精确的产品读取联系起来。智能体在各自的宿主中运行。</p>
+<p>原始数据和特征保存在本地存储中；不可变的数组以按内容寻址的产物保存。数据切换后，清理步骤使面板的可用状态与磁盘上的文件一致。缺少数据、资源包、许可或产物时，系统产生拒绝。</p>
+<div class="nextcards"><a href="../where-a-change-goes/"><small>上一页</small>改动应该放在哪里</a><a class="after" href="../design-principles/"><small>下一页</small>设计原则</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#research-owners">谁负责计算和判断</a><a href="#history-and-records">怎样保留历史记录</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#research-owners">每一部分由谁负责</a><a href="#history-and-records">历史和记录怎样保存</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

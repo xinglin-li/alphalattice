@@ -2,21 +2,50 @@
 
 Can a fixed mix of earlier strategies explain the new strategy’s lead?
 
-## In AlphaLattice
+A new strategy may lead only because it resembles one you already have. This test takes away the part that a fixed mix of earlier strategies would have earned, and asks whether what is left is real.
 
-- [strategy judge](../commands/strategy-judge.md) — `before_it` (Where other files were judged before it on the same list.)
+Take a new strategy that leads its list by 6 points a year. An earlier one leads by 8, and the new one moves with it at a weight of 0.6:
+
+<svg viewBox="0 0 360 92" aria-hidden="true"><rect class="one" x="1" y="4" width="352.0" height="26" rx="3"/><rect class="two" x="1" y="38" width="281.6" height="26" rx="3"/><path class="mark" d="M282.6 34V84M353.0 34V84"/><text x="316.8" y="56">1.2</text></svg>**<ul><li class="one">Lead of the new strategy: 6.0 points a year</li><li class="two">Part the earlier strategy explains: 4.8</li><li class="mark">What is left: 1.2</li></ul>**
+Let $\one{L}$ be the lead of the new strategy, $L_1$ that of the earlier one and $\hat\beta_1$ its weight. What the earlier strategy does not explain is:
+
+$$
+\hat a = \one{L} - \two{\hat\beta_1 L_1} \qquad \hat a = \one{6.0} - \two{0.6 \times 8.0} = 1.2
+$$
+
+With a standard error of 1.5 points, 1.2 points come to a t value of 0.8, far below the threshold of 2.54. The earlier strategy explains the lead.
+
+## How to read the result
+
+A large remainder with a high t value means the strategy adds something new. Near zero, it repeats what you had. The test knows only the strategies recorded here, and it cannot see one you tried elsewhere.
+
+## In the English example
+
+Once all eight versions of the [first study](../../examples/momentum-trials.md) are counted, none exceeds the threshold, so this test was not needed. [Explained by earlier strategies](../../guide/spanning.md) shows how the verdict is reached.
 
 ## The calculation
 
-Use daily leads on the same list. Include at most one earlier strategy per 10 sessions, starting with the strongest correlations in absolute value. Center each series and fit the weights by least squares. Apply those weights to the original daily leads and subtract the result from the new strategy’s lead. The mean difference is the daily contribution. A difference that is constant within rounding error counts as zero contribution. The adjustment to the block standard error grows with the number of strategies included.
+The new strategy's daily lead is regressed on the leads of earlier strategies on the same list. The most correlated ones come first, at most one for every 10 trading days. The intercept is the lead they do not explain.
 
-```python
-added(days: 'FloatArray', before: 'FloatArray', *, together: 'int' = 21) -> 'Added'
-```
+**What earlier strategies do not explain**
 
-## Returns
+$d_t$ is the new strategy's lead over its list on day $t$, and $d_{j,t}$ the lead of earlier strategy $j$, zero on a day it does not have. Least squares over $n$ days and $k$ earlier strategies gives the weights $\hat\beta_j$ and the intercept $\hat a$, the mean daily lead that the weights leave over. Without earlier strategies, $\hat a$ is the mean of $d_t$. Source: [Huberman, Kandel (1987)](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x).
 
-The part of the strategy’s lead that a fixed mix of earlier strategies cannot explain.
+$$
+(\hat a, \hat\beta) = \arg\min_{a,\, \beta} \sum_{t=1}^{n} \Big(d_t - a - \sum_{j=1}^{k} \beta_j\, d_{j,t}\Big)^2 \tag{1}
+$$
+
+**Standard error of the intercept**
+
+$\hat e_t$ is what the weights in (1) leave of day $t$, and $\widehat{\mathrm{se}}(\bar e)$ the block standard error of its mean. The root allows for the $k$ weights fitted. If $\hat e_t$ varies by no more than $10^{-9}$ of the variation of $d_t$, that is rounding, and both $\hat a$ and its error are set to zero.
+
+$$
+\hat e_t = d_t - \sum_{j=1}^{k} \hat\beta_j\, d_{j,t}, \qquad \widehat{\mathrm{se}}(\hat a) = \widehat{\mathrm{se}}(\bar e)\, \sqrt{\frac{n}{n - k}} \tag{2}
+$$
+
+### Methods it uses
+
+- [Block standard error of the mean](block-error.md): How much sampling uncertainty is there in the daily mean?
 
 ## Notes and limits
 
@@ -24,39 +53,23 @@ The weights of the earlier strategies stay fixed throughout the sample.
 
 The comparison requires at least one earlier strategy tested on the same list and 10 sessions per strategy included.
 
-**Average daily contribution**
-
-$$
-a = \begin{cases} \bar{d} - \sum_j \beta_j \bar{d}_j & \lVert e - \bar{e} \rVert > \varepsilon \lVert d - \bar{d} \rVert \\ 0 & \lVert e - \bar{e} \rVert \le \varepsilon \lVert d - \bar{d} \rVert \end{cases} \qquad \mathrm{se}(a) = \mathrm{se}_b(e) \sqrt{\frac{n}{n - k}}
-$$
-
-d is the new strategy’s daily lead and dⱼ is the daily lead of earlier strategy j. The fit uses n sessions and k earlier strategies. β gives the least-squares weights. Subtracting the weighted sum of earlier leads from d gives the difference e. The formula uses its block standard error. If the variation in e is at most ε = 1e-09 times the variation in d, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.
-
-**Standard error of the mean**
-
-$$
-\mathrm{se} = \sqrt{\frac{b}{n} \cdot \frac{1}{n} \sum_{i=1}^{n} \left(\bar{x}_{i,b} - \bar{x}\right)^2}
-$$
-
-x̄ is the mean over n sessions. The block mean x̄ᵢ,ᵦ covers b sessions starting on day i, wrapping from the last day back to the first.
-
-The comparison excludes strategies tested elsewhere that have no record here.
-
-The figures alone cannot reveal which strategies are missing.
-
-Test the strategy on data collected after you chose it.
+The comparison excludes strategies tested elsewhere that have no record here. The figures alone cannot reveal which strategies are missing. Test the strategy on data collected after you chose it.
 
 AlphaLattice estimates the standard error in blocks of trading days. If an earlier strategy has no data for a day, its lead for that day counts as zero.
 
-[Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
+## In AlphaLattice
 
-[Harvey, Liu (2021). Lucky factors. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2021.04.014)
+- [strategy judge](../commands/strategy-judge.md) — `before_it` (Where other files were judged before it on the same list.)
+
+### Returns
+
+The part of the strategy’s lead that a fixed mix of earlier strategies cannot explain.
 
 ## See also
 
-[Block standard error of the mean](block-error.md) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html)
+[numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html)
 
-## Examples
+## In Python
 
 The new strategy’s daily lead equals half the daily lead of an earlier strategy plus a small additional amount.
 
@@ -73,4 +86,13 @@ print(f"{slope:.2f}", f"{file.mean():.2f}", f"{file.mean() - slope * earlier.mea
 0.51 0.07 0.02
 ```
 
+```python
+added(days: FloatArray, before: FloatArray, *, together: int = 21) -> Added
+```
+
 The new strategy led by 0.07 percentage points per day on average. After accounting for the earlier strategy, 0.02 percentage points remained.
+
+## Sources
+
+- [Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
+- [Harvey, Liu (2021). Lucky factors. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2021.04.014)

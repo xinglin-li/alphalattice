@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/reference/methods/strategy-lead.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/reference/methods/strategy-lead/">
 <link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="1">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="文档分类">
 <a href="../../..">使用指南</a>
 
-<a href="../../commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../" class="on" aria-current="true">研究方法</a>
+
+<a href="../../commands/">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,23 +34,98 @@
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../..">使用指南</a>
 
-<a href="../../commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../" class="on" aria-current="true">研究方法</a>
-</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">我们怎么研究，怎么检验</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="../false-discovery-rate/">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="../sector-factor-risk/">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
+
+<a href="../../commands/">参考</a>
+</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">我们怎么研究，怎么检验</a><a href="../../../methods/notation/">符号约定</a><a href="../../../methods/glossary/">词汇表</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="../false-discovery-rate/">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../fama-macbeth-regression/">逐日截面回归（Fama–MacBeth）</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="../sector-factor-risk/">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a><a href="../engle-granger/">Engle–Granger 价差检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>统计检验与验证</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../strategy-lead.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../strategy-lead.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="相对持有原股票池的超额收益">相对持有原股票池的超额收益<a class="headerlink" href="#相对持有原股票池的超额收益" title="Permanent link">#</a></h1>
 <p class="lede">扣除成本后，策略能否跑赢同一股票池的等权组合？</p>
+<p>这项检验回答两个问题：策略平均每年比等权持有同一批股票多赚多少，以及这份领先是否足以排除偶然。第二个问题看 t 值，也就是年化超额收益相当于几个标准误。</p>
+<p>假设一个策略回测八年，平均每年领先 6 个百分点，标准误为 2 个百分点。这条规则共检验过八个版本，临界值为 2.54。领先相当于 3 个标准误，因此通过：</p>
+<figure class="case"><svg viewBox="0 0 360 106" aria-hidden="true"><rect class="one" x="1" y="30" width="314.4" height="26" rx="3"/><rect class="two" x="1.0" y="66" width="103.5" height="26" rx="3"/><text class="on" x="11.0" y="84">1</text><rect class="two" x="106.5" y="66" width="103.5" height="26" rx="3"/><text class="on" x="116.5" y="84">2</text><rect class="two" x="211.9" y="66" width="103.5" height="26" rx="3"/><text class="on" x="221.9" y="84">3</text><path class="mark" d="M267.6 20V100"/><text x="267.6" y="13">2.54</text></svg><figcaption><ul><li class="one">年化超额收益：6 个百分点</li><li class="two">标准误：每格 2 个百分点</li><li class="mark">临界值：标准误的 2.54 倍</li></ul></figcaption></figure>
+
+<p>记年化超额收益为 <span class="keep"><span class="tex">&#92;one{L}</span>，</span>它的标准误为 <span class="keep"><span class="tex">&#92;two{&#92;widehat{&#92;mathrm{se}}(L)}</span>。</span>t 值是两者之比：</p>
+<div class="math"><div><div class="tex">T = \frac{\one{L}}{\two{\widehat{\mathrm{se}}(L)}}</div><div class="tex">T = \frac{\one{6}}{\two{2}} = 3</div></div></div>
+
+<p>如果标准误为 3 个百分点，同样的领先只有 2 个标准误，就不能通过。</p>
+<h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
+<p>t 值越高，领先越不容易用偶然解释。接近零时，领先与随机波动无法区分；低于零表示策略落后。如果股票池只含今天仍在的公司，或者试过很多版本却没有计入，较高的 t 值也会误导。</p>
+<table>
+<thead>
+<tr>
+<th>结论</th>
+<th>条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>通过</strong></td>
+<td>t 值高于按累计检验次数计算的临界值，股票池为逐日成分，并且超额收益不能由此前的策略解释。</td>
+</tr>
+<tr>
+<td><strong>未通过</strong></td>
+<td>t 值未超过临界值，与使用哪种股票池无关。明显落后的策略也归入此类。</td>
+</tr>
+<tr>
+<td><strong>无法判断</strong></td>
+<td>t 值超过临界值，但回测用今天的成分股回溯历史。</td>
+</tr>
+<tr>
+<td><strong>未超出先前文件</strong></td>
+<td>t 值超过临界值，但此前检验过的策略已能解释这部分超额收益。</td>
+</tr>
+<tr>
+<td><strong>样本期限不足</strong></td>
+<td>回测不足 504 个交易日。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>在<a href="../../../examples/momentum-trials/">第一项研究</a>中，八个版本里最好的一个年化超额收益为 15.71 个百分点，标准误为 6.21 个百分点。t 值 2.53 低于临界值 2.54，因此未通过。</p>
+<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>年化超额收益是策略与原股票池等权组合每日收益率之差的平均值，按全年 252 个交易日折算。两者都已扣除交易成本。</p>
+<p><strong>年化超额收益</strong></p>
+<p><span class="tex">r^{&#92;mathrm{s}}&#95;t</span> 为策略第 <span class="tex">t</span> 日的收益率，<span class="tex">r^{&#92;mathrm{ew}}&#95;t</span> 为同一股票池等权组合当日的收益率，均为扣除交易成本后的简单收益率。<span class="tex">n</span> 为交易日数，<span class="tex">d&#95;t</span> 为日超额收益，<span class="tex">&#92;bar d</span> 为其均值。按全年 <span class="tex">A</span> = 252 个交易日折算，得到年化超额收益 <span class="keep"><span class="tex">L</span>。</span>出处：<a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009)</a>。</p>
+<div class="math"><div><div class="tex">d_t = r^{\mathrm{s}}_t - r^{\mathrm{ew}}_t</div><div class="tex">\bar d = \frac{1}{n} \sum_{t=1}^{n} d_t</div><div class="tex">L = A\, \bar d</div></div><span class="number">(1)</span></div>
+
+<p><strong>原假设与备择假设</strong></p>
+<p>原假设 <span class="tex">H&#95;0</span> 认为日超额收益的期望不大于零，备择假设 <span class="tex">H&#95;1</span> 认为它大于零。这是单侧检验，落后于股票池的策略不会通过。</p>
+<div class="math"><div><div class="tex">H_0:\ \mathbb{E}[d_t] \le 0</div><div class="tex">H_1:\ \mathbb{E}[d_t] &gt; 0</div></div><span class="number">(2)</span></div>
+
+<p><strong>检验统计量</strong></p>
+<p><span class="tex">&#92;widehat{&#92;mathrm{se}}(&#92;bar d)</span> 为 <span class="tex">&#92;bar d</span> 的区块标准误。相邻几天的持仓相近，收益率可能相关，所以按 <span class="tex">b</span> = 21 个交易日的区块估计。分子和分母同时年化，比值不变，即 <span class="keep"><span class="tex">T = L / &#92;widehat{&#92;mathrm{se}}(L)</span>。</span>Künsch (1989) 的区块不超出样本首尾，这里的区块首尾相接，使每个交易日权重相同。出处：<a href="https://doi.org/10.1214/aos/1176347265">Künsch (1989)</a>。</p>
+<div class="math"><div><div class="tex">T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)}</div></div><span class="number">(3)</span></div>
+
+<p><strong>拒绝条件</strong></p>
+<p>按 (3) 计算的 <span class="tex">T</span> 大于临界值 <span class="tex">c&#95;m</span> 时，拒绝 <span class="keep"><span class="tex">H&#95;0</span>。</span><span class="tex">F&#95;{t&#95;&#92;nu}</span> 为自由度 <span class="tex">&#92;nu</span> 的 <span class="tex">t</span> 分布函数，<span class="tex">m</span> 为累计检验次数。<span class="tex">&#92;alpha</span> = 5% 为各次检验中至少有一次因偶然通过的概率，沿用 Šidák (1967) 的假设，各次检验相互独立。把 <span class="tex">n/b</span> 个区块当作独立观测来确定自由度，是 AlphaLattice 采用的近似。不足 504 个交易日时不作判定。出处：<a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967)</a>。</p>
+<div class="math"><div><div class="tex">T &gt; c_m</div><div class="tex">c_m = F^{-1}_{t_\nu}\!\left((1 - \alpha)^{1/m}\right)</div><div class="tex">\nu = \frac{n}{b} - 1</div></div><span class="number">(4)</span></div>
+
+<p><strong>扣除此前策略后的条件</strong></p>
+<p>只在 (4) 成立且以前检验过其他策略时使用。<span class="tex">&#92;hat a</span> 为这些策略的固定权重组合无法解释的日均超额收益，<span class="tex">&#92;widehat{&#92;mathrm{se}}(&#92;hat a)</span> 为它的标准误。Huberman 和 Kandel (1987) 联合检验截距与权重，这里只检验截距，并取两个标准误中较大的一个，以免微小而稳定的成本节省通过检验。出处：<a href="https://doi.org/10.1111/j.1540-6261.1987.tb03917.x">Huberman, Kandel (1987)</a>。</p>
+<div class="math"><div><div class="tex">\hat a &gt; c_m \max\left\{\widehat{\mathrm{se}}(\hat a),\ \widehat{\mathrm{se}}(\bar d)\right\}</div></div><span class="number">(5)</span></div>
+
+<h3 id="see-also">用到的方法<a class="headerlink" href="#see-also" title="Permanent link">#</a></h3>
+<ul>
+<li><a href="../block-error/">区块标准误</a>：日均值的抽样误差有多大？</li>
+<li><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a>：检验多个版本后，最好的结果仍然显著吗？</li>
+<li><a href="../added-to-earlier-files/">策略增量（张成检验）</a>：此前策略的固定权重组合能解释新策略的超额收益吗？</li>
+</ul>
+<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>每个交易日使用当时已知的股票池。</p>
+<p>至少需要 504 个交易日。</p>
+<p>回测可能将当前成分股用于过去的交易日。这时，t 值未超过临界值记为“未通过”，超过时记为“无法判断”。改用逐日成分已知的股票池重新检验。</p>
+<p>Sensoy (2009) 讨论了自行选择指数带来的偏差，因此 AlphaLattice 用策略自身的股票池作对照。<a href="../../../guide/handbook/methods/#zipline">Zipline 回放核对</a>列出了独立复算的组合收益。</p>
 <h2 id="in-alphalattice">在 AlphaLattice 中使用<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
 <ul>
 <li><a href="../../commands/strategy-judge/">strategy judge</a> — <code>lead</code>, <code>word</code>, <code>word_today</code>, <code>at_costs</code>, <code>since_written</code></li>
 </ul>
-<h2 id="answer-fields">返回字段<a class="headerlink" href="#answer-fields" title="Permanent link">#</a></h2>
+<h3 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
+<p>相对原股票池等权组合的年化超额收益，以及相对此前策略的年化增量。</p>
+<h3 id="answer-fields">返回字段<a class="headerlink" href="#answer-fields" title="Permanent link">#</a></h3>
 <table>
 <thead>
 <tr>
@@ -82,44 +156,7 @@
 </tr>
 </tbody>
 </table>
-<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
-<p>按同一交易日比较扣除成本后的收益率。用策略日收益率减去原股票池等权组合的日收益率，取均值后按全年 252 个交易日年化。用区块标准误和全部检验次数对应的临界值检验超额收益。通过后，再用同一临界值检验相对此前策略的增量，标准误取两者中较大的一个。样本不足 504 个交易日时不作判定。用当前成分股回溯历史时，无法确认策略领先。</p>
-<pre class="highlight"><code class="language-python">lead(strategy: 'FloatArray', held_list: 'FloatArray') -&gt; 'Lead'
-added_needs(found: 'Lead', adds: 'Lead', files: 'int', sessions: 'int') -&gt; 'float'
-word(found: 'Lead | None', files: 'int', sessions: 'int', *, adds: 'Lead | None', todays_members: 'bool', together: 'int' = 21) -&gt; 'Word'</code></pre>
-<h2 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h2>
-<p>相对原股票池等权组合的年化超额收益，以及相对此前策略的年化增量。</p>
-<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
-<p>每个交易日使用当时已知的股票池。</p>
-<p>至少需要 504 个交易日。</p>
-<p><strong>年化超额收益</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>L</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>N</mi></mrow><mrow><mi>n</mi></mrow></mfrac><munderover><mo>&#x02211;</mo><mrow><mi>t</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mrow><mi>n</mi></mrow></munderover><msub><mi>d</mi><mi>t</mi></msub></mrow></math></div>
-
-<p>dₜ 为第 t 日策略与原股票池等权组合的收益率之差，两者均已扣除成本。n 为样本交易日数，N = 252 为全年交易日数。</p>
-<p><strong>判定策略领先的条件</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>n</mi><mo>&#x02265;</mo><msub><mi>n</mi><mn>0</mn></msub><mo>&#x0002C;</mo><mspace width="2em" /><mi>L</mi><mo>&#x0003E;</mo><msub><mi>c</mi><mi>m</mi></msub><mi>E</mi><mo>&#x0002C;</mo><mspace width="2em" /><mi>A</mi><mo>&#x0003E;</mo><msub><mi>c</mi><mi>m</mi></msub><mo>max</mo><mo stretchy="false">&#x00028;</mo><msub><mi>E</mi><mi>A</mi></msub><mo>&#x0002C;</mo><mi>E</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-
-<p>n 为交易日数，n₀ = 504 为给出判定所需的最少交易日数。E 为年化超额收益 L 的区块标准误，cₘ 为检验 m 次后的临界值。A 为相对此前策略的年化增量，下标为 A 的 E 表示增量的标准误。各条件须同时满足。此前没有检验过的策略时，跳过最后一项。用当前成分股回溯历史时，即使超过临界值，结论仍为“无法判断”。</p>
-<p><strong>均值的标准误</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow><mo>&#x0003D;</mo><msqrt><mrow><mfrac><mrow><mi>b</mi></mrow><mrow><mi>n</mi></mrow></mfrac><mo>&#x000B7;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>n</mi></mrow></mfrac><msubsup><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mrow><mi>n</mi></mrow></msubsup><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mover><mrow><mi>x</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>i</mi><mo>&#x0002C;</mo><mi>b</mi></mrow></msub><mo>&#x02212;</mo><mover><mrow><mi>x</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></msqrt></mrow></math></div>
-
-<p>x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交易日的均值，超过样本末尾时接回首日。</p>
-<p><strong>t 分布临界值</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>c</mi><mi>m</mi></msub><mo>&#x0003D;</mo><msubsup><mi>F</mi><mrow><msub><mi>t</mi><mi>&#x003BD;</mi></msub></mrow><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msubsup><mspace width="negativethinmathspace" /><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003B1;</mi><msup><mo stretchy="false">&#x00029;</mo><mrow><mn>1</mn><mo>&#x0002F;</mo><mi>m</mi></mrow></msup><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mo>&#x0002C;</mo><mspace width="2em" /><mi>&#x003BD;</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>n</mi></mrow><mrow><mi>b</mi></mrow></mfrac><mo>&#x02212;</mo><mn>1</mn></mrow></math></div>
-
-<p>m 为检验次数，n 为交易日数。区块长度 b 默认为 21 个交易日，模型预测期较长时会增加。α = 5% 表示目标误报率。F 为 t 分布函数，自由度为 ν。</p>
-<p><strong>日均增量</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>a</mi><mo>&#x0003D;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007B;</mo><mtable><mtr><mtd columnalign="left"><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02212;</mo><munder><mo>&#x02211;</mo><mi>j</mi></munder><msub><mi>&#x003B2;</mi><mi>j</mi></msub><msub><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mi>j</mi></msub></mtd><mtd columnalign="left"><mo>&#x02016;</mo><mi>e</mi><mo>&#x02212;</mo><mover><mrow><mi>e</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo><mo>&#x0003E;</mo><mi>&#x003B5;</mi><mo>&#x02016;</mo><mi>d</mi><mo>&#x02212;</mo><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo></mtd></mtr><mtr><mtd columnalign="left"><mn>0</mn></mtd><mtd columnalign="left"><mo>&#x02016;</mo><mi>e</mi><mo>&#x02212;</mo><mover><mrow><mi>e</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo><mo>&#x02264;</mo><mi>&#x003B5;</mi><mo>&#x02016;</mo><mi>d</mi><mo>&#x02212;</mo><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo></mtd></mtr></mtable></mrow><mspace width="2em" /><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow><mo stretchy="false">&#x00028;</mo><mi>a</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow><mi>b</mi></msub><mo stretchy="false">&#x00028;</mo><mi>e</mi><mo stretchy="false">&#x00029;</mo><msqrt><mrow><mfrac><mrow><mi>n</mi></mrow><mrow><mi>n</mi><mo>&#x02212;</mo><mi>k</mi></mrow></mfrac></mrow></msqrt></mrow></math></div>
-
-<p>d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收益。用 n 个交易日的数据和 k 个此前的策略，按最小二乘法估计权重 β。e 为新策略与该组合的日超额收益之差，采用区块法估计标准误。若 e 的波动不超过 d 的波动的 ε 倍（ε = 1e-09），则按舍入误差处理。此时两条序列至多相差一个常数，增量和标准误都记为零。</p>
-<p>回测可能将当前成分股用于过去的交易日。</p>
-<p>这种情况下，领先与否的结论为“无法判断”。</p>
-<p>改用逐日成分已知的股票池重新检验。</p>
-<p>文献讨论了自行选择指数带来的偏差。AlphaLattice 选用策略自身的股票池作对照，检验增量时取较大的标准误。只用增量自身的标准误，微小而稳定的交易成本节省也可能通过检验。</p>
-<p><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.</a></p>
-<h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
-<p><a href="../block-error/">区块标准误</a> · <a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a> · <a href="../added-to-earlier-files/">策略增量（张成检验）</a></p>
-<h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="python">用 Python 计算<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
 <p>在 504 个交易日内，策略的年化超额收益为 2.71 个百分点，标准误为 1.58 个百分点。此前没有检验过其他版本。</p>
 <pre class="highlight"><code class="language-python">from scipy.special import stdtrit
 
@@ -133,10 +170,20 @@ for files, cutoff in enumerate(cutoffs, start=1):
     print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")</code></pre>
 <pre class="highlight"><code class="language-text">1 1.71387 1.71519 2.71
 2 2.06240 1.71519 3.26</code></pre>
-<p>只检验 1 次时，临界值为 1.71387 倍标准误，结果刚好通过。检验 2 次时，超额收益须达到 3.26 个百分点，同样的结果未通过。</p>
-<div class="nextcards"><a href="../../../guide/handbook/research-flows/"><small>上一页</small>从研究问题到可复核的结果</a><a class="after" href="../block-error/"><small>下一页</small>区块标准误</a></div>
+<pre class="highlight"><code class="language-python">lead(strategy: FloatArray, held_list: FloatArray) -&gt; Lead
+added_needs(found: Lead, adds: Lead, files: int, sessions: int) -&gt; float
+word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -&gt; Word</code></pre>
+<p>只检验一次时，t 值 1.71519 略高于临界值 1.71387。累计检验两次后，临界值升至 2.06240，同一个 t 值就低于临界值了。</p>
+<h2 id="sources">出处<a class="headerlink" href="#sources" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.</a></li>
+<li><a href="https://doi.org/10.1214/aos/1176347265">Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics.</a></li>
+<li><a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association.</a></li>
+<li><a href="https://doi.org/10.1111/j.1540-6261.1987.tb03917.x">Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.</a></li>
+</ul>
+<div class="nextcards"><a href="../../../methods/glossary/"><small>上一页</small>词汇表</a><a class="after" href="../block-error/"><small>下一页</small>区块标准误</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#answer-fields">返回字段</a><a href="#calculation">计算方法</a><a href="#returns">返回值</a><a href="#notes">说明与限制</a><a href="#see-also">另见</a><a href="#examples">示例</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

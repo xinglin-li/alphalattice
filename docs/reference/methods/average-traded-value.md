@@ -2,21 +2,31 @@
 
 What is the average value of shares traded each day?
 
-## In AlphaLattice
+This is how much money changes hands in a stock on an ordinary day. It tells you whether a position can be bought or sold without moving the price.
 
-- [analyze look](../commands/analyze-look.md) — `traded_a_day` (For a share or SPY.)
+Take a stock that trades 2 million shares at 50 dollars on one day and 3 million at 51 on the next.
+
+Let $Q_t$ be the money traded on day $t$, in millions of dollars. The mean over $n$ days is:
+
+$$
+\bar Q = \frac{1}{n} \sum_{t=1}^{n} Q_t \qquad \bar Q = \frac{100 + 153}{2} = 126.5
+$$
+
+## How to read the result
+
+A position worth more than a small part of a day's trading takes several days to sell. Results and index changes bring days of heavy trading that lift the mean, so do not expect it every day.
 
 ## The calculation
 
-Multiply the share price by the number of shares traded each day. Average the results over the last 20 trading sessions with volume data.
+The value traded each day, averaged over the last 20 trading days.
 
-```python
-_moves(one: 'Course') -> 'tuple[dict[str, Figure], list[Lack]]'
-```
+**Mean traded value**
 
-## Returns
+$Q_t$ is the value traded on day $t$, the share price times the number of shares, and $\bar Q$ its mean over the last $n$ = 20 days with a volume.
 
-The average daily value of shares traded over the period.
+$$
+\bar Q = \frac{1}{n} \sum_{t=1}^{n} Q_t
+$$
 
 ## Notes and limits
 
@@ -24,10 +34,14 @@ The past month is representative of the next month.
 
 At least one trading session with volume data.
 
-An earnings announcement or an index change can distort the average.
-
-Check whether one day’s traded value was several times the average.
-
-Check the traded value range in the range forecast.
+An earnings announcement or an index change can distort the average. Check whether one day’s traded value was several times the average. Check the traded value range in the range forecast.
 
 This is an arithmetic mean. No specific paper is cited.
+
+## In AlphaLattice
+
+- [analyze look](../commands/analyze-look.md) — `traded_a_day` (For a share or SPY.)
+
+### Returns
+
+The average daily value of shares traded over the period.

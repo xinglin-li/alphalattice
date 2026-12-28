@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>检验策略相对早期文件的增量 · AlphaLattice Docs</title>
+<title>扣除旧策略后还剩多少超额收益 · AlphaLattice Docs</title>
 <link rel="canonical" href="https://alphalattice.dev/docs/zh/guide/spanning/">
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/spanning.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/spanning/">
 <link rel="stylesheet" href="../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../.." data-zh="1">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="文档分类">
 <a href="../.." class="on" aria-current="true">使用指南</a>
 
-<a href="../../reference/commands/">命令参考</a>
-
-<a href="../../examples/momentum-trials/">案例</a>
-
 <a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,42 +34,59 @@
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../.." class="on" aria-current="true">使用指南</a>
 
-<a href="../../reference/commands/">命令参考</a>
-
-<a href="../../examples/momentum-trials/">案例</a>
-
 <a href="../../reference/methods/">研究方法</a>
-</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">AlphaLattice 是什么</a></details><details open><summary>策略研究<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">检验策略是否领先</a><a href="./" class="now" aria-current="page">检验策略相对早期文件的增量</a></details><details open><summary>安装与使用<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/">文档索引</a><a href="../handbook/agents/">和研究智能体协作</a><a href="../handbook/cli/">使用命令行</a><a href="../handbook/getting-started/">开始使用</a><a href="../handbook/install/">安装并启动</a><a href="../handbook/upgrading/">升级工作区</a><a href="../handbook/release-notes/">发布记录</a></details><details open><summary>数据与工作区<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/data-and-care/">管理数据与工作区</a><a href="../handbook/privacy/">隐私、网络与用量</a><a href="../handbook/telemetry/">遥测字段与事件</a><a href="../handbook/temporal-statements/">读懂结果里的时间口径</a><a href="../handbook/data-sources/">数据来源</a><a href="../handbook/third-party-and-data/">外部软件与数据来源</a></details><details open><summary>扩展 AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/agent-apps/">接入自己的智能体应用</a><a href="../handbook/extending/">扩展研究能力</a><a href="../handbook/formula-factors/">编写公式因子</a><a href="../handbook/plugins/">安装与开发插件</a><a href="../handbook/where-a-change-goes/">改动应该放在哪里</a></details><details open><summary>研究实践<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/architecture/">架构与职责</a><a href="../handbook/design-principles/">设计取舍</a><a href="../handbook/research-flows/">从研究问题到可复核的结果</a></details></nav>
+
+<a href="../../reference/commands/">参考</a>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">AlphaLattice 是什么</a><a href="../what-it-does/">功能总览</a><a href="../handbook/install/">安装并启动</a><a href="../handbook/getting-started/">开始使用</a><a href="../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../ask/which/">可以问什么</a><a href="../../ask/performance/">表现如何</a><a href="../../ask/compare/">哪个更好，差异是否真实</a><a href="../../ask/moves-with/">和哪些资产一起涨跌</a><a href="../../ask/range/">接下来可能波动多大</a><a href="../../ask/price-gap/">价差会不会收敛</a><a href="../../ask/company-figures/">公司赚了多少</a><a href="../../ask/filings/">公告里怎么说</a><a href="../../ask/sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../research/which/">选择研究方式</a><a href="../../research/signal/">检验一个信号</a><a href="../../research/strategy/">检验一个策略</a><a href="../../research/versions/">一次比较多个版本</a><a href="../../research/lists/">选择股票池</a><a href="../strategy-lead/">读懂检验结论</a><a href="./" class="now" aria-current="page">扣除旧策略后还剩多少超额收益</a><a href="../../research/factors/">检验因子，训练模型</a><a href="../../research/scripts/">写脚本研究</a><a href="../../research/mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">第一份持仓</a><a href="../../positions/daily-update/">每个交易日自动更新</a><a href="../../positions/review/">公告审查与投委会</a><a href="../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">风险分析</a><a href="../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">研究记录</a><a href="../../record/evaluation/">采纳、重做或弃用</a><a href="../../record/lessons/">带到下次研究的经验和要求</a><a href="../../record/go-on/">换一个应用继续</a><a href="../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/formula-factors/">编写公式因子</a><a href="../handbook/plugins/">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/data-and-care/">管理数据与工作区</a><a href="../handbook/data-sources/">数据来源</a><a href="../handbook/privacy/">隐私、网络与用量</a><a href="../handbook/upgrading/">升级工作区</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>策略研究</span></div>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>检验想法</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../spanning.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../spanning.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
-<h1 id="检验策略相对早期文件的增量">检验策略相对早期文件的增量<a class="headerlink" href="#检验策略相对早期文件的增量" title="Permanent link">#</a></h1>
-<p class="lede">策略即使跑赢股票池，也要看它是否超出了早期文件已有的贡献。</p>
-<p>从回测中挑出表现最好的策略再组合，往往能在同一段历史上取得领先。此前策略的固定权重组合能否解释新策略的超额收益？增量检验回答这个问题。</p>
+<h1 id="扣除旧策略后还剩多少超额收益">扣除旧策略后还剩多少超额收益<a class="headerlink" href="#扣除旧策略后还剩多少超额收益" title="Permanent link">#</a></h1>
+<p class="lede">新策略跑赢股票池后，还要看它是否只是旧策略的重新组合。</p>
+<p>从回测中挑出表现最好的几个策略再组合，往往能在同一段历史上领先。这种领先没有带来新的信息。</p>
+<p>超额收益通过检验后，AlphaLattice 会用以前的策略按固定权重拟合新策略，再检验拟合后余下的部分。余下的部分叫<strong>增量</strong>。</p>
 <h2 id="inputs">哪些策略纳入比较<a class="headerlink" href="#inputs" title="Permanent link">#</a></h2>
-<p>只考虑此前已检验过、对照口径相同的策略。按交易日对齐各策略的日超额收益。此前的策略缺少某日数据时，当日超额收益按零计。</p>
-<p>剔除没有波动的序列后，按与新策略日超额收益的相关系数绝对值从高到低选取。每十个交易日最多纳入一条序列。</p>
+<ul>
+<li>只比较以前在同一股票池上检验过的策略。</li>
+<li>优先选择与新策略最相关的策略，每十个交易日最多纳入一个。</li>
+<li>以前的策略缺少某日数据时，当日超额收益按零计。</li>
+</ul>
 <h2 id="verdict">怎样判定增量是否显著<a class="headerlink" href="#verdict" title="Permanent link">#</a></h2>
-<p>先检验<a href="../../reference/methods/strategy-lead/">相对持有原股票池的超额收益</a>是否显著。临界值随检验次数调整。通过后，再用同一临界值检验增量。</p>
-<p>检验增量时，取增量和整体超额收益两者中较大的标准误。组合策略可能节省少量交易成本。如果每天节省的金额很稳定，只用增量自身的标准误，容易将这部分节省误判为新信号。</p>
-<p>如果整体超额收益通过检验，但增量未通过，现有证据还不足以区分新策略与此前的策略。可以用开发时留出的一年或策略启用后的交易日继续检验。</p>
-<h2 id="example">复算固定权重组合的增量<a class="headerlink" href="#example" title="Permanent link">#</a></h2>
-<p>用 504 个交易日的模拟数据，将两条已有序列按固定权重组合。新序列完全由这两条序列构成，日均增量为零。</p>
-<pre class="highlight"><code class="language-python">import numpy as np
-from alphalattice.capabilities.validation.spanning import added
-
-day = np.arange(504)
-earlier = np.column_stack((np.sin(day / 5) / 100, np.cos(day / 9) / 100))
-result = added(earlier @ np.array([0.6, 0.4]), earlier)
-assert result.against == 2
-assert result.mean == 0.0
-print(result.against, result.mean)</code></pre>
-<pre class="highlight"><code class="language-text">2 0.0</code></pre>
-<p>这一问题见 Huberman 和 Kandel 的《Mean-Variance Spanning》（1987）。取较大的标准误和按样本长度限制序列数，都是 AlphaLattice 的实现选择。</p>
-<div class="nextcards"><a href="../strategy-lead/"><small>上一页</small>检验策略是否领先</a><a class="after" href="../../examples/momentum-trials/"><small>下一页</small>动量策略的八次检验</a></div>
+<table>
+<thead>
+<tr>
+<th>超额收益</th>
+<th>增量</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未通过</td>
+<td>不再检验</td>
+<td>未通过</td>
+</tr>
+<tr>
+<td>通过</td>
+<td>通过</td>
+<td>通过</td>
+</tr>
+<tr>
+<td>通过</td>
+<td>未通过</td>
+<td>未超出先前文件</td>
+</tr>
+</tbody>
+</table>
+<p>两次检验使用同一临界值。增量检验的标准更严：即使增量很稳定，如果幅度很小，例如只是省下一点交易成本，也不会判为新的收益来源。</p>
+<p>结论为<strong>未超出先前文件</strong>时，可以启用后观察新的交易日，再判断它是否真的不同。</p>
+<h2 id="example">一个简单的例子<a class="headerlink" href="#example" title="Permanent link">#</a></h2>
+<p>把两个旧策略按六成和四成的资金合成一个新策略。它的每日收益完全由旧策略决定，所以增量为零。即使它跑赢了股票池，也没有增加新的收益来源。</p>
+<p>计算公式见<a href="../../reference/methods/added-to-earlier-files/">策略增量</a>。</p>
+<div class="nextcards"><a href="../strategy-lead/"><small>上一页</small>读懂检验结论</a><a class="after" href="../../research/factors/"><small>下一页</small>检验因子，训练模型</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#inputs">哪些策略纳入比较</a><a href="#verdict">怎样判定增量是否显著</a><a href="#example">复算固定权重组合的增量</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#inputs">哪些策略纳入比较</a><a href="#verdict">怎样判定增量是否显著</a><a href="#example">一个简单的例子</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../assets/site.js" defer></script>

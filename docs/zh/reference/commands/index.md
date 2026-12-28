@@ -8,7 +8,7 @@
 | 查看工作区提供的市场数据视图与字段。 | [data show](data-show.md) |  |
 | 通过只读 SQL 获取有限行数的查询结果。 | [data ask](data-ask.md) |  |
 | 将市场数据查询结果写入 CSV 或 Parquet。 | [data take](data-take.md) |  |
-| 对带日期的记录依次执行分析步骤。 | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) |
+| 对带日期的记录依次执行分析步骤。 | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) |
 
 ## 个股分析与比较
 
@@ -23,9 +23,9 @@
 
 | 问题 | 名称 | 计算库 |
 | --- | --- | --- |
-| 新建可编辑的策略文件，也可从现有模板开始。 | [strategy new](strategy-new.md) |  |
-| 检查策略文件能否加载，并在受限环境的小样本上运行。 | [strategy check](strategy-check.md) |  |
-| 提交已检查的策略进行评估，或读取现有评估。 | [strategy judge](strategy-judge.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) |
+| 新建可编辑的策略文件，可从现有模板开始，也可按已保存表格的一列打分生成。 | [strategy new](strategy-new.md) |  |
+| 检查策略文件能否加载，并在受限环境的小样本上运行。检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。 | [strategy check](strategy-check.md) |  |
+| 提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。 | [strategy judge](strategy-judge.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) |
 | 查看工作区所跟踪策略的当前状态。 | [strategy watch](strategy-watch.md) |  |
 
 ## 组合风险

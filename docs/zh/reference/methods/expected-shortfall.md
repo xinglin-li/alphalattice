@@ -2,22 +2,48 @@
 
 在亏损最大的二十分之一交易日中，组合平均亏损多少？
 
-## 在 AlphaLattice 中使用
+预期尾部损失回答风险价值没有说明的问题：糟糕的日子真的来了，平均会亏多少。它是最差的 5% 交易日的平均亏损。
 
-- [portfolio risk](../commands/portfolio-risk.md) — `expected_shortfall_one_day_in_twenty`, `historical_tail_loss`
+假设某组合的单日波动率为 1.2%。糟糕的日子从亏损 2.0% 开始，平均亏损则更大：
+
+<svg viewBox="0 0 360 128" aria-hidden="true"><polygon class="two" points="5.1,112 5.1,111.7 7.0,111.7 8.9,111.7 10.8,111.6 12.7,111.6 14.5,111.5 16.4,111.4 18.3,111.4 20.2,111.3 22.1,111.2 23.9,111.1 25.8,111.0 27.7,110.9 29.6,110.8 31.5,110.6 33.4,110.5 35.2,110.3 37.1,110.1 39.0,109.9 40.9,109.7 42.8,109.5 44.6,109.2 46.5,109.0 48.4,108.7 50.3,108.3 52.2,108.0 54.0,107.6 55.9,107.2 57.8,106.8 59.7,106.3 61.6,105.8 63.4,105.3 65.3,104.7 67.2,104.1 69.1,103.4 71.0,102.7 72.8,102.0 74.7,101.2 76.6,100.3 78.5,99.5 80.4,98.5 82.2,97.5 84.1,96.5 86.0,95.4 87.9,94.3 89.8,93.1 91.6,91.9 93.5,90.6 95.4,89.3 95.4,112"/><polyline class="plain" points="5.1,111.7 12.4,111.6 19.7,111.3 27.0,110.9 34.3,110.4 41.6,109.6 48.9,108.6 56.1,107.2 63.4,105.3 70.7,102.8 78.0,99.7 85.3,95.9 92.6,91.3 99.9,85.9 107.1,79.7 114.4,73.0 121.7,65.7 129.0,58.2 136.3,50.7 143.6,43.5 150.9,37.1 158.1,31.6 165.4,27.5 172.7,24.9 180.0,24.0 187.3,24.9 194.6,27.5 201.9,31.6 209.1,37.1 216.4,43.5 223.7,50.7 231.0,58.2 238.3,65.7 245.6,73.0 252.9,79.7 260.1,85.9 267.4,91.3 274.7,95.9 282.0,99.7 289.3,102.8 296.6,105.3 303.9,107.2 311.1,108.6 318.4,109.6 325.7,110.4 333.0,110.9 340.3,111.3 347.6,111.6 354.9,111.7"/><path class="axis" d="M1 112H359"/><path class="mark" d="M73.9 34V112"/><path class="one" d="M95.4 34V112"/><text class="before" x="68.9" y="44">-2.5%</text><text class="end" x="100.4" y="44">-2.0%</text></svg>**<ul><li class="one">风险价值：2.0%</li><li class="two">最差的 5% 交易日</li><li class="mark">预期尾部损失，即这些交易日的平均亏损：2.5%</li></ul>**
+记单日波动率为 $\sigma_p$，最差交易日的占比为 $\two{\alpha}$ = 5%，正态曲线在其起点处的高度为 $\varphi(z)$。平均亏损为：
+
+$$
+\mathrm{ES} = \frac{\varphi(z)}{\two{\alpha}}\, \sigma_p \qquad \mathrm{ES} = \frac{0.103}{\two{0.05}} \times 1.2\% = 2.5\%
+$$
+
+## 结果怎样判读
+
+它总是大于风险价值。如果按历史收益率算出的结果远高于正态模型，说明过去一年出现过模型预料之外的大跌。如果过去一年行情平稳，按历史收益率算出的结果会偏低。
+
+## 中文示例中的结果
+
+示例工作区中，正态模型的结果为 2.63%，按同一持仓回溯过去一年的结果为 1.95%。
 
 ## 计算方法
 
-正态模型用单日波动率乘以 2.063。历史法按报告日的持仓权重回溯，最多取最近 252 个交易日，只用相邻交易日之间的收益率。取收益率最低的二十分之一，计算平均亏损。边界观测只计入所需的比例。
+对同一个量给出两种估计。一种假设日收益率服从正态分布，只需要波动率。另一种用当前持仓回溯过去一年，对最差的二十分之一交易日取平均。
 
-```python
-_by_the_model(book: 'BookDay', held: 'NDArray[np.intp]', whole: 'risk_desk.BookRisk') -> 'dict[str, object]'
-_historical_tail(daily: 'Array', complete: 'NDArray[np.bool_]', weights: 'Array', names: 'Sequence[str]') -> 'dict[str, object]'
-```
+**正态模型**
 
-## 返回值
+组合收益率 $r_{p,t}$ 低于 $-\mathrm{VaR}_{1-\alpha}$ 的概率 $\alpha$ 为 20 分之一，$\mathrm{ES}_{1-\alpha}$ 为这些交易日的期望损失。收益率服从均值为零的正态分布时，它是单日波动率 $\sigma_p$ 的固定倍数。$\varphi$ 和 $\Phi$ 为标准正态分布的密度函数与分布函数，$z$ 为对应的分位数。出处：[Rockafellar, Uryasev (2000)](https://doi.org/10.21314/JOR.2000.038)。
 
-最差二十分之一情形下的平均亏损，同时列出正态模型和历史估计结果。
+$$
+\mathrm{ES}_{1-\alpha} = -\mathbb{E}\left[ r_{p,t} \mid r_{p,t} < -\mathrm{VaR}_{1-\alpha} \right], \qquad \mathrm{ES}_{1-\alpha} = \frac{\varphi(z)}{\alpha}\, \sigma_p, \qquad z = \Phi^{-1}(1 - \alpha) \tag{1}
+$$
+
+**历史收益率**
+
+$r_{(1)} \le \dots \le r_{(n)}$ 为当前持仓最近 $n$ 个交易日的收益率，由低到高排列，最多取 252 个。$k$ 为最差的二十分之一中完整的天数。按照 Acerbi 和 Tasche (2002) 的做法，第 $k+1$ 日只计入仍需的部分，使参与平均的天数恰好为 $\alpha n$。出处：[Acerbi, Tasche (2002)](https://doi.org/10.1016/S0378-4266(02)00283-2)。
+
+$$
+\widehat{\mathrm{ES}} = -\frac{1}{\alpha n} \Big( \sum_{j=1}^{k} r_{(j)} + (\alpha n - k)\, r_{(k+1)} \Big), \qquad k = \lfloor \alpha n \rfloor \tag{2}
+$$
+
+### 用到的方法
+
+- [单日风险价值（95% VaR）](value-at-risk.md)：模型估计单日亏损超过多少的概率为二十分之一？
 
 ## 说明与限制
 
@@ -25,41 +51,23 @@ _historical_tail(daily: 'Array', complete: 'NDArray[np.bool_]', weights: 'Array'
 
 正态法需要风险模型给出的组合单日波动率，历史法需要可用的日收益率。
 
-**正态模型下的预期尾部损失**
-
-$$
-\mathrm{ES}=\sigma\,\phi(z)/a
-$$
-
-σ 为组合单日波动率，φ 为标准正态分布的密度函数。标准正态分位数 z 对应的右尾概率 a 为二十分之一。
-
-**单日风险价值**
-
-$$
-\mathrm{VaR} = z\, \sigma_{\mathrm{day}}
-$$
-
-z = 1.6449，σ 为组合单日波动率。
-
-样本期短、市场状态变化或多只持仓缺少历史价格时，估计可能不稳定。
-
-核对尾部样本数、价格不全的持仓名单和两种估计的差异。
-
-结合历史压力测试，比较不同市场状态下的估计结果。
+样本期短、市场状态变化或多只持仓缺少历史价格时，估计可能不稳定。核对尾部样本数、价格不全的持仓名单和两种估计的差异。结合历史压力测试，比较不同市场状态下的估计结果。
 
 历史估计沿用 skfolio cvar 对等权观测的定义。现金收益按零计。持仓缺少价格时，使用当日有价格持仓的加权平均收益率。
 
-[Rockafellar, Uryasev (2000). Optimization of Conditional Value-at-Risk. The Journal of Risk.](https://doi.org/10.21314/JOR.2000.038)
+## 在 AlphaLattice 中使用
 
-[Acerbi, Tasche (2002). On the Coherence of Expected Shortfall. Journal of Banking & Finance.](https://doi.org/10.1016/S0378-4266(02)00283-2)
+- [portfolio risk](../commands/portfolio-risk.md) — `expected_shortfall_one_day_in_twenty`, `historical_tail_loss`
 
-[skfolio (2026). skfolio.measures.cvar.](https://skfolio.org/generated/skfolio.measures.cvar.html)
+### 返回值
+
+最差二十分之一情形下的平均亏损，同时列出正态模型和历史估计结果。
 
 ## 另见
 
-[单日风险价值（95% VaR）](value-at-risk.md) · [scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html)
+[scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html)
 
-## 示例
+## 用 Python 计算
 
 某组合单日波动率为 1%，二十个交易日的亏损从 0.05% 到 1.00% 不等。
 
@@ -79,3 +87,9 @@ print(f"{losses[-1]:.2%}")
 ```
 
 正态模型估计的预期尾部损失为 2.06%。历史亏损界限为 0.95%。只有最差的一个交易日计入尾部均值，历史预期尾部损失为 1.00%。
+
+## 出处
+
+- [Rockafellar, Uryasev (2000). Optimization of Conditional Value-at-Risk. The Journal of Risk.](https://doi.org/10.21314/JOR.2000.038)
+- [Acerbi, Tasche (2002). On the Coherence of Expected Shortfall. Journal of Banking & Finance.](https://doi.org/10.1016/S0378-4266(02)00283-2)
+- [skfolio (2026). skfolio.measures.cvar.](https://skfolio.org/generated/skfolio.measures.cvar.html)

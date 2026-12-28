@@ -2,21 +2,41 @@
 
 Which holdings tend to move together?
 
-## In AlphaLattice
+This gathers the holdings that have moved together, whatever their industry label says. A large group is one bet, even when it holds many names.
 
-- [portfolio risk](../commands/portfolio-risk.md) — `groups` (Where the holdings' prices are held.)
+Take two groups of two stocks each. The four correlations between them are 0.5, 0.3, 0.6 and 0.4.
+
+Let $\hat\rho_{ij}$ be the correlation of stock $i$ in one group with stock $j$ in the other. The mean between the groups is:
+
+$$
+\bar\rho = \frac{1}{|g|\,|h|} \sum_{i \in g} \sum_{j \in h} \hat\rho_{ij} \qquad \bar\rho = \frac{0.5 + 0.3 + 0.6 + 0.4}{2 \times 2} = 0.45
+$$
+
+That is above 0.4, so the two groups become one.
+
+## How to read the result
+
+Look at the share of risk of each group and at the industries in it. A group that crosses industries shows a link the labels hide. Groups come from the last year alone and can change.
+
+## In the English example
+
+In the example workspace, the largest group holds 17 companies. It has 19.4% of the money and 32.4% of the risk.
 
 ## The calculation
 
-Start with one group per stock. For each pair of groups, average the correlations between stocks in different groups over the last 252 sessions. Merge the two groups with the highest average. Repeat until that average falls below 0.4.
+The two groups whose holdings move most alike over the last 252 trading days are joined, again and again, until no two are alike enough.
 
-```python
-groups(known: 'NDArray[np.intp]', tie: 'Array', held: 'Held', shares: 'Array') -> 'list[dict[str, Any]]'
-```
+**Mean correlation of two groups**
 
-## Returns
+$\hat\rho_{ij}$ is the correlation of the daily returns of holdings $i$ and $j$, and $|g|$ the number of holdings in group $g$. Starting from one group for each holding, the two groups $g$ and $h$ with the largest $\bar\rho_{gh}$ become one, for as long as it is 0.4 or more.
 
-Groups of holdings with similar daily return patterns.
+$$
+\bar\rho_{gh} = \frac{1}{|g|\, |h|} \sum_{i \in g} \sum_{j \in h} \hat\rho_{ij}
+$$
+
+### Methods it uses
+
+- [Correlation of daily returns](daily-correlation.md): How closely do the two daily return series move together?
 
 ## Notes and limits
 
@@ -24,16 +44,28 @@ Correlations over the last year remain representative over the next month.
 
 The calculation requires more than 21 sessions. It excludes holdings with gaps in their price history.
 
-Holdings may move together only briefly.
+Holdings may move together only briefly. The average correlation within a group is close to the threshold. Recheck pairwise correlations over a longer period.
 
-The average correlation within a group is close to the cutoff.
+The paper groups stocks by correlation. AlphaLattice uses average linkage and sets the threshold.
 
-Recheck pairwise correlations over a longer period.
+## In AlphaLattice
 
-The paper groups stocks by correlation. AlphaLattice uses average linkage and sets the cutoff.
+- [portfolio risk](../commands/portfolio-risk.md) — `groups` (Where the holdings' prices are held.)
 
-[Mantegna (1999). Hierarchical structure in financial markets. The European Physical Journal B.](https://doi.org/10.1007/s100510050929)
+### Returns
+
+Groups of holdings with similar daily return patterns.
 
 ## See also
 
-[Correlation of daily returns](daily-correlation.md) · [scipy.cluster.hierarchy.linkage](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html)
+[scipy.cluster.hierarchy.linkage](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html)
+
+## In Python
+
+```python
+groups(known: NDArray[np.intp], tie: Array, held: Held, shares: Array) -> list[dict[str, Any]]
+```
+
+## Sources
+
+- [Mantegna (1999). Hierarchical structure in financial markets. The European Physical Journal B.](https://doi.org/10.1007/s100510050929)

@@ -1,0 +1,54 @@
+# Test factors and train models
+
+See which measures predict returns, and combine them into one score.
+
+A factor is one number for each stock each day, such as its rise over the past year. Testing it means asking whether stocks with a high number go on to earn more. AlphaLattice comes with 53 factors made from prices and volume, each with its source.
+
+```text
+Do past moves predict next month's return?
+```
+
+![Factor tests: the t value across, the spread between the highest and lowest group upward. The dashed line is the threshold.](../assets/research-factors-dark.webp)
+
+In the example, none of the 53 factors passed for the next month's return. The highest t value was 2.71, against a threshold of 3.71.
+
+## Read the result
+
+| Measure | What it means |
+| --- | --- |
+| IC | How closely the factor's ranking matches the ranking of the returns that followed, from -1 to 1. Zero means no relation. Even useful factors reach only a few hundredths |
+| Spread | What the group with the highest values earned above the group with the lowest |
+| t value | The measured effect divided by its standard error. The further from zero, the stronger the evidence |
+| Threshold | What the t value has to exceed. The more factors tested together, the higher it is |
+
+## Train a model
+
+A single factor usually predicts little. A model combines many into one score:
+
+```text
+Train a model on these factors and show whether its forecasts came true.
+```
+
+It learns only from what was known at the time and is tested on the days after. **Models** shows month by month how its forecasts compared with what happened.
+
+## What you can ask
+
+| To know | Say |
+| --- | --- |
+| Whether a family of factors works | Do momentum factors still work? |
+| How far ahead they predict | Do these factors predict next week's return? |
+| Whether your own formula works | Write a factor: money traded this month over money traded this year. Then test it. |
+| Whether your own model works | Write a ridge model that retrains every quarter, and test its scores. |
+
+## Limits
+
+- Factor tests and the models that come with AlphaLattice need a workspace with the S&P 500. On the Nasdaq-100 alone, write the idea as a strategy and test that.
+- A model file of your own is tested on the list it names.
+- Trading costs are not counted. A factor that passes need not make money when traded.
+- On today's list, a t value above the threshold still reads **Undetermined**.
+
+## How it is worked out
+
+[Rank information coefficient](../reference/methods/rank-correlation.md) · [Top-minus-bottom decile spread](../reference/methods/decile-spread.md) · [Test of a mean with overlapping returns](../reference/methods/mean-over-overlapping-days.md) · [False discovery rate control](../reference/methods/false-discovery-rate.md) · [Walk-forward validation](../reference/methods/walk-forward.md)
+
+Available since 0.1.0.

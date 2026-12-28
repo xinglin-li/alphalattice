@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>安装与开发插件 · AlphaLattice Docs</title>
+<title>编写和验证插件 · AlphaLattice Docs</title>
 <link rel="canonical" href="https://alphalattice.dev/docs/zh/guide/handbook/plugins/">
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/plugins.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/plugins/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="1">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="文档分类">
 <a href="../../.." class="on" aria-current="true">使用指南</a>
 
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../../../reference/methods/">研究方法</a>
+
+<a href="../../../reference/commands/">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,32 +34,695 @@
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../.." class="on" aria-current="true">使用指南</a>
 
-<a href="../../../reference/commands/">命令参考</a>
-
-<a href="../../../examples/momentum-trials/">案例</a>
-
 <a href="../../../reference/methods/">研究方法</a>
-</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a></details><details open><summary>策略研究<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">检验策略是否领先</a><a href="../../spanning/">检验策略相对早期文件的增量</a></details><details open><summary>安装与使用<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">文档索引</a><a href="../agents/">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../getting-started/">开始使用</a><a href="../install/">安装并启动</a><a href="../upgrading/">升级工作区</a><a href="../release-notes/">发布记录</a></details><details open><summary>数据与工作区<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../privacy/">隐私、网络与用量</a><a href="../telemetry/">遥测字段与事件</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../data-sources/">数据来源</a><a href="../third-party-and-data/">外部软件与数据来源</a></details><details open><summary>扩展 AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">接入自己的智能体应用</a><a href="../extending/">扩展研究能力</a><a href="../formula-factors/">编写公式因子</a><a href="./" class="now" aria-current="page">安装与开发插件</a><a href="../where-a-change-goes/">改动应该放在哪里</a></details><details open><summary>研究实践<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">架构与职责</a><a href="../design-principles/">设计取舍</a><a href="../research-flows/">从研究问题到可复核的结果</a></details></nav>
+
+<a href="../../../reference/commands/">参考</a>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a><a href="../../what-it-does/">功能总览</a><a href="../install/">安装并启动</a><a href="../getting-started/">开始使用</a><a href="../../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../ask/which/">可以问什么</a><a href="../../../ask/performance/">表现如何</a><a href="../../../ask/compare/">哪个更好，差异是否真实</a><a href="../../../ask/moves-with/">和哪些资产一起涨跌</a><a href="../../../ask/range/">接下来可能波动多大</a><a href="../../../ask/price-gap/">价差会不会收敛</a><a href="../../../ask/company-figures/">公司赚了多少</a><a href="../../../ask/filings/">公告里怎么说</a><a href="../../../ask/sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../research/which/">选择研究方式</a><a href="../../../research/signal/">检验一个信号</a><a href="../../../research/strategy/">检验一个策略</a><a href="../../../research/versions/">一次比较多个版本</a><a href="../../../research/lists/">选择股票池</a><a href="../../strategy-lead/">读懂检验结论</a><a href="../../spanning/">扣除旧策略后还剩多少超额收益</a><a href="../../../research/factors/">检验因子，训练模型</a><a href="../../../research/scripts/">写脚本研究</a><a href="../../../research/mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../positions/first/">第一份持仓</a><a href="../../../positions/daily-update/">每个交易日自动更新</a><a href="../../../positions/review/">公告审查与投委会</a><a href="../../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../risk/analysis/">风险分析</a><a href="../../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../record/log/">研究记录</a><a href="../../../record/evaluation/">采纳、重做或弃用</a><a href="../../../record/lessons/">带到下次研究的经验和要求</a><a href="../../../record/go-on/">换一个应用继续</a><a href="../../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../formula-factors/">编写公式因子</a><a href="./" class="now" aria-current="page">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../data-sources/">数据来源</a><a href="../privacy/">隐私、网络与用量</a><a href="../upgrading/">升级工作区</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>扩展 AlphaLattice</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>加入自己的内容</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../plugins.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../plugins.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
-<h1 id="安装与开发插件">安装与开发插件<a class="headerlink" href="#安装与开发插件" title="Permanent link">#</a></h1>
-<h2 id="scaffold-and-verify">核对插件声明<a class="headerlink" href="#scaffold-and-verify" title="Permanent link">#</a></h2>
-<p class="lede">安装前，查看插件声明的功能、版本、依赖和所需权限，再运行插件验证。核对声明与实际提供的工具或数据源是否一致。验证结果会标出不符之处。</p>
-<h2 id="enable-and-approve">启用插件与授权<a class="headerlink" href="#enable-and-approve" title="Permanent link">#</a></h2>
-<p>验证通过后，还须按工作区提示启用所需功能。插件只能在当前工作区批准的范围内使用数据。向外部发出请求还须符合工作区的网络设置。</p>
-<h2 id="staging-commit-and-effects">核对已发布的结果<a class="headerlink" href="#staging-commit-and-effects" title="Permanent link">#</a></h2>
-<p>支持暂存写入的插件先将结果写入暂存区。Host 核对返回结果、暂存文件和输入版本，确认无误后提交结果和回执。单独验证插件时只使用临时目录，不向工作区发布结果。</p>
-<p>读取已发布的结果时，核对日期、来源和版本。添加数据源前，先读<a href="../extending/">扩展研究能力</a>和<a href="../third-party-and-data/">外部数据来源</a>。</p>
-<h2 id="add-a-source-of-data">接入数据来源<a class="headerlink" href="#add-a-source-of-data" title="Permanent link">#</a></h2>
-<p>运行 <code>alphalattice plugin new my-prices --kind data</code> 创建插件。填写来源声明、读取函数和样本，再运行 <code>alphalattice plugin record my-prices</code> 录制样本，用 <code>alphalattice plugin verify my-prices</code> 离线验证。字段及示例见<a href="https://alphalattice.dev/docs/guide/handbook/plugins/#add-a-source-of-data">数据源插件模板</a>。</p>
-<p>自定义数据源的记录可通过 <code>data ask</code> 查看，也可通过 <code>data take</code> 导出。因子、模型和策略研究仍使用工作区已准备的市场数据。</p>
-<h3 id="terms-for-files-and-endpoints">数据来源条款<a class="headerlink" href="#terms-for-files-and-endpoints" title="Permanent link">#</a></h3>
-<p>在插件的 <code>plugin.json</code> 中查阅 <code>source.terms.page</code>。OpenBB 以 <code>source.library.openbb.provider</code> 指定的供应商条款为准，CCXT 以插件调用 <code>candles</code> 时指定的交易所条款为准。使用 AKShare 时，可按 <code>source.reach</code> 声明的域名查阅 <code>stock_zh_a_hist_tx</code> 和 <code>stock_history_dividend_detail</code> 所用源站的条款。自有接口以接口所有者的条款为准，本地文件以原始数据供应商的条款为准。</p>
-<div class="nextcards"><a href="../formula-factors/"><small>上一页</small>编写公式因子</a><a class="after" href="../where-a-change-goes/"><small>下一页</small>改动应该放在哪里</a></div>
+<h1 id="编写和验证插件">编写和验证插件<a class="headerlink" href="#编写和验证插件" title="Permanent link">#</a></h1>
+<p class="lede">AlphaLattice 支持三类插件：工作区因子插件、工作区数据源，以及已安装的 Evidence 数据源插件。数据提供方的回答若需要你自己的代码才能读取，请见<a href="#add-a-source-of-data">接入一个数据源</a>。</p>
+<p>本页前半部分用已安装的命令行写一个自定义因子：把每个交易日的复权收盘价乘以原始成交量。把 <code>&lt;dir&gt;</code> 换成你的工作区目录。</p>
+<p>Evidence 数据源使用入口点组 <code>alphalattice.evidence_sources</code>。内置的 <code>evidence.recorded</code> 数据源通过服务（Host）读取已准入的资料库。下面的因子脚手架和指纹批准只适用于工作区因子。</p>
+<h2 id="scaffold-and-verify">生成插件并验证它<a class="headerlink" href="#scaffold-and-verify" title="Permanent link">#</a></h2>
+<p>生成和验证两个命令都需要研究工作区的清单（manifest）。没有清单时，它们分别返回 <code>plugin_new.workspace_absent</code> 或 <code>plugin_verify.workspace_absent</code>。</p>
+<p>新建工作区的步骤：在一个新建或空的文件夹中启动服务，然后在同一个文件夹中生成插件。若本项目已在另一个工作区完成过首次使用，只有当你要另开一项研究时，才给 <code>serve</code> 加上 <code>--new-research</code>。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" serve --no-browser --detach
+alphalattice --workspace "&lt;dir&gt;" plugin new my-factor</code></pre>
+<p><code>plugin new</code> 会生成 <code>plugins/my-factor/</code>，其中含 <code>plugin.json</code>、<code>my_factor.py</code>、<code>sample.json</code> 和 <code>test_my_factor.py</code>。它不会覆盖已有的插件。</p>
+<p>名称规则如下：</p>
+<ul>
+<li>以小写 ASCII 字母开头，之后可用小写 ASCII 字母、数字、连字符、下划线和点。</li>
+<li>点把名称分成若干非空的段。</li>
+<li>Windows 保留名称会被拒绝。</li>
+<li>插件名中的连字符和点，在生成的 Python 模块名中变为下划线。</li>
+</ul>
+<p>保留生成的清单和样例，用下面的实现替换 <code>my_factor.py</code>：</p>
+<pre class="highlight"><code class="language-python">def run(params, context):
+    del context
+    values = [
+        [
+            close * volume if close is not None and volume is not None else None
+            for close, volume in zip(close_row, volume_row, strict=True)
+        ]
+        for close_row, volume_row in zip(params["close"], params["volume"], strict=True)
+    ]
+    return {"dates": list(params["dates"]), "values": values}</code></pre>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin verify my-factor</code></pre>
+<p>工作区建好后，编写插件时服务可以是停止的。验证直接读取指定的插件，因此在启用或批准之前就能运行。</p>
+<ul>
+<li><strong>通过</strong>（<code>PASSED</code>）：回答含有 <code>fingerprint</code>，以及 <code>passed</code> 中列出的检查项。</li>
+<li><strong>未通过</strong>（<code>FAILED</code>）：回答在 <code>failed.check</code>、<code>failed.code</code>、<code>failed.what</code> 和 <code>failed.change</code> 中给出第一个失败。修改后再次验证。</li>
+</ul>
+<h2 id="the-custom-factor-slot">自定义因子怎样被研究调用<a class="headerlink" href="#the-custom-factor-slot" title="Permanent link">#</a></h2>
+<p>研究用 <code>formula_ref</code> 设为 <code>factor.plugin.my-factor</code> 来引用这个因子。它对一次构建的整个交易日和股票切片只运行一次。清单必须声明 <code>READ_ONLY</code>；输入中要求 <code>dates</code> 和 <code>symbols</code>；输出中要求 <code>dates</code> 和 <code>values</code>。</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>形状</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dates</code></td>
+<td>输入：按交易日先后升序排列的 ISO 日期数组。</td>
+</tr>
+<tr>
+<td><code>symbols</code></td>
+<td>输入：按切片列顺序排列的股票标识数组。</td>
+</tr>
+<tr>
+<td><code>close</code>, <code>volume</code></td>
+<td>输入：行的数组。每行为每只股票含一个数字或 <code>null</code>。<code>close</code> 是按之后的拆股和分红调整过的收盘价，由存储的价格计算（由 0.2.15.2 或更早版本建立的工作区，保留提供方自己的收盘价）。<code>volume</code> 是原始成交量。</td>
+</tr>
+<tr>
+<td>返回的 <code>dates</code></td>
+<td>与输入日期的顺序完全一致。</td>
+</tr>
+<tr>
+<td>返回的 <code>values</code></td>
+<td>每个日期一行，每只股票一列，列顺序与输入相同。返回有限的数字；无定义的格子返回 <code>None</code>，它会变成 JSON 的 <code>null</code>。</td>
+</tr>
+</tbody>
+</table>
+<p>槽位只提供你在 <code>input_schema</code> 中标为必需的字段。除 <code>close</code> 和 <code>volume</code> 外，它还按名称识别下列字段：<code>open_raw</code>、<code>high_raw</code>、<code>low_raw</code>、<code>close_raw</code>、<code>volume_raw</code>、<code>open_split_adjusted</code>、<code>high_split_adjusted</code>、<code>low_split_adjusted</code>、<code>close_split_adjusted</code> 和 <code>provider_adjusted_close</code>。</p>
+<p>要请求其他受支持的字段，就添加它的可为空数字矩阵模式，并把它列入 <code>required</code>。即使某个值缺失，输出的两个维度也要保持不变。研究会检查模式。如果回答的日期或矩阵维度与输入切片不一致，研究会在记录任何值之前拒绝该回答。</p>
+<p>研究在运行因子前，会先检查它自己的列缓冲区预算，检查范围包括解码切片所用的内存。若研究返回 <code>feature_research.new_column_buffer_budget_exceeded</code>，请改用更小的切片，或请求更少的源字段。插件租约管理受保护的子进程。</p>
+<h3 id="the-sample-slice">样例切片<a class="headerlink" href="#the-sample-slice" title="Permanent link">#</a></h3>
+<p>生成的 <code>sample.json</code> 含 12 个工作日和三个样例股票代码。替换样例时，至少用四个日期，且股票数量须与原来不同。保持清单中声明的字段和行的形状。</p>
+<p>前缀检查会缩短每个长度与日期数相同的顶层数组。轴长不同的数组保持不变，股票不会被截断。</p>
+<p>验证对同一样例运行两次，以检查结果是否确定。它还会取消一次受保护的运行，检查该运行能否在一秒内结束。然后去掉最后三个交易日，把保留下来的值与完整回答中相同日期的值比较。每个值都只能由当天及之前的交易日算出。验证在断网状态下运行，即使清单声明了将来要用的网络。</p>
+<h2 id="manifest-contract-and-lease">写清单、声明契约与租约<a class="headerlink" href="#manifest-contract-and-lease" title="Permanent link">#</a></h2>
+<p>工作区清单是 <code>plugins/&lt;name&gt;/plugin.json</code>。把 <code>entry</code> 设为 <code>&lt;module&gt;:&lt;callable&gt;</code>，并在 <code>files</code> 中列出入口模块和插件的全部源文件。路径相对于清单所在的目录，用正斜杠书写。文件须留在该目录之内，且不能是链接。脚手架把 <code>entry</code> 设为 <code>my_factor:run</code>。这个可调用对象接收 <code>params</code> 和 <code>context</code>，返回一个可 JSON 化的回答对象。</p>
+<p>服务根据清单和已验证的身份生成 <code>ActionSpec</code>，字段含义如下：</p>
+<table>
+<thead>
+<tr>
+<th><code>ActionSpec</code> 字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capability_id</code>, <code>plugin_id</code></td>
+<td>工作区插件的名称。两个字段取值相同。</td>
+</tr>
+<tr>
+<td><code>code_role_hash</code></td>
+<td>对名称、entry、清单和列出的文件做带标签的 BLAKE3 指纹。</td>
+</tr>
+<tr>
+<td><code>effect_mode</code></td>
+<td>该能力可以改变什么，由插件声明。</td>
+</tr>
+<tr>
+<td><code>execution_mode</code></td>
+<td>工作区插件、已安装的 Evidence 数据源，以及智能体宿主（内置或已安装）使用 <code>SANDBOX_SUBPROCESS</code>。其他内置能力使用 <code>TRUSTED_POOL</code>。</td>
+</tr>
+<tr>
+<td><code>lease</code></td>
+<td>每次运行声明的资源和网络权限。</td>
+</tr>
+<tr>
+<td><code>input_schema</code>, <code>output_schema</code></td>
+<td>输入和回答的 JSON Schema。引用须能在本地解析，不得获取远程资源。</td>
+</tr>
+<tr>
+<td><code>inputs</code></td>
+<td>可选的目录表名，默认为空。</td>
+</tr>
+<tr>
+<td><code>as_of_param</code></td>
+<td>可选的参数名，供需要传入日期的目录调用方使用。工作区自定义因子应保持不设，改用切片的 <code>dates</code>。验证和自定义因子槽位都不为注入提供日期。</td>
+</tr>
+<tr>
+<td><code>schema_version</code></td>
+<td>记录的模式版本，默认为 <code>"1"</code>。</td>
+</tr>
+</tbody>
+</table>
+<p>在清单中设置 <code>effect_mode</code>、<code>lease</code>、<code>input_schema</code>、<code>output_schema</code>、<code>entry</code> 和 <code>files</code>。自定义因子示例保留脚手架的默认值。标识、指纹和执行模式由服务设定。</p>
+<p>租约须给出正数的 <code>memory_bytes</code>、<code>threads</code> 和 <code>timeout_ms</code>。可选的 <code>network</code> 默认为 <code>false</code>。脚手架的起始值为 512 MiB、一个线程和 30 秒。受保护的子进程会把线程预算应用到原生库。</p>
+<p><code>ExecutionContext</code> 携带调用和目录快照的 ID、只读数据根目录、<code>staging_dir</code>、租约、优先级和推测标志。示例只用到 <code>params</code>。</p>
+<h2 id="staging-commit-and-effects">结果怎样暂存并提交<a class="headerlink" href="#staging-commit-and-effects" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>效果模式</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>READ_ONLY</code></td>
+<td>只计算回答，不发布产物，也不改动账本。自定义因子槽位使用此模式，并由研究负责方记录已批准的值。</td>
+</tr>
+<tr>
+<td><code>STAGING_WRITE</code></td>
+<td>准备输出，由服务检验后提交。</td>
+</tr>
+<tr>
+<td><code>LEDGER_COMMIT</code></td>
+<td>声明一次数据层写入。直接运行 <code>plugin run</code> 会拒绝此效果。</td>
+</tr>
+</tbody>
+</table>
+<p>从 <code>run</code> 返回回答。受保护的子进程会暂存返回的 JSON。临时文件只能写在 <code>context.staging_dir</code> 之内，并使用直接路径。</p>
+<p>对于受支持的暂存写入，服务会检查回答和暂存文件，重新核对声明的输入版本，然后连同回执发布结果。提交由服务负责。验证使用临时暂存，不发布任何工作区结果。工作区自定义因子通过研究运行。直接运行 <code>plugin run</code> 目前只执行内置能力。</p>
+<h2 id="enable-and-approve">启用插件并批准它<a class="headerlink" href="#enable-and-approve" title="Permanent link">#</a></h2>
+<p>把验证返回的指纹写入工作区的 <code>plugins.toml</code> 的 <code>[enabled]</code> 下。若该表已存在，就把这一项加进表中。把占位符换成验证返回的完整 <code>blake3:…</code> 值。</p>
+<pre class="highlight"><code class="language-toml">[enabled]
+"my-factor" = "&lt;fingerprint-from-verify&gt;"</code></pre>
+<p>服务只使用此表中写明的名称和指纹。文件或对应条目缺失时，插件保持停用。保存表后，停止并重新启动服务一次；之后 <code>plugin list</code> 会显示该插件。</p>
+<p>仅启用不等于批准。你要确认插件名称，以及所请求效果对应的确切指纹：</p>
+<ul>
+<li>暂存写入或自定义因子的结果，确认 <code>result</code>。</li>
+<li>授予网络的租约，确认 <code>network</code>。</li>
+<li>账本写入，确认 <code>data_layer</code>。</li>
+</ul>
+<p>不记录结果且网络关闭的只读调用，无需效果批准。有人值守的请求可以请求批准。缺少批准的后台请求会被拒绝。</p>
+<p>修改清单或任何列出的源文件，都会改变指纹。此时须重新验证、更新固定的指纹，并由你确认新指纹。之后才能记录结果，或使用其他需要批准的效果。批准只涵盖它所列出的效果。</p>
+<h2 id="add-a-source-of-data">接入一个数据源<a class="headerlink" href="#add-a-source-of-data" title="Permanent link">#</a></h2>
+<p>只有当提供方的回答需要你自己的代码才能读取时，才需要写数据源。这不是入门的地方。</p>
+<p>数据源只有一份声明和一个函数。声明说明每行是什么，以及要请求哪些地址。函数负责请求，并把数据行交回。服务掌握地址、请求速率、用量上限和你的密钥，因此它们都不取决于函数做什么。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin new my-prices --kind data</code></pre>
+<p>这会生成一个数据源，它原样就能通过 <code>plugin verify</code>，并在 <code>recorded.json</code> 中附一份虚构的回答。改三个文件，然后录制并验证：</p>
+<ol>
+<li>在 <code>plugin.json</code> 中，按下表填写 <code>source</code>。</li>
+<li>在模块中编写 <code>fetch(ask, get)</code>。</li>
+<li>在 <code>sample.json</code> 中写明提供方持有的几个名称，以及一段较短的日期区间。若是行情，选一家发生过拆股的公司，并选包含该拆股的日期。</li>
+</ol>
+<pre class="highlight"><code class="language-python">def fetch(ask, get):
+    rows = []
+    for name in ask.names:
+        body = get(
+            "https://api.example.com/daily",
+            symbol=name.lower(),
+            start=ask.first_day,
+            end=ask.last_day,
+        )
+        if body is None:  # the provider does not hold this name
+            continue
+        for bar in body["bars"]:
+            rows.append(
+                {
+                    "name": name,
+                    "day": bar["date"],
+                    "open": bar["o"],
+                    "high": bar["h"],
+                    "low": bar["l"],
+                    "close": bar["c"],
+                    "volume": bar["v"],
+                    "split": bar["split"],
+                    "dividend": bar["dividend"],
+                }
+            )
+    return rows</code></pre>
+<p><code>get(url, name=value)</code> 返回提供方 JSON 的内容；若类型不是 JSON，则返回其文本。声明了 <code>pages</code> 时，它会自行读取每一后续页，然后返回所有页的列表。登录页、限流、重定向，以及任何不构成答案的回应，都会让本次运行以具体名称结束，因此函数无需自己判断。数字按提供方的原样返回，不做填充、调整或删除。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin record my-prices
+alphalattice --workspace "&lt;dir&gt;" plugin verify my-prices</code></pre>
+<p><code>plugin record</code> 是唯一在启用数据源之前请求真实地址的一步。它会先列出这些地址，需要工作区的网络已开启，并把回答写入 <code>recorded.json</code>，其中不含密钥。<code>plugin verify</code> 从该文件重新运行函数，从不联网。然后按上文用指纹启用它。</p>
+<p>把要请求的内容按 <code>sample.json</code> 的格式存入 <code>params.json</code>：名称、起始日和截止日。<code>plugin run my-prices --params "@params.json"</code> 会请你确认 <code>network</code> 和 <code>result</code> 对应的指纹，并在每个请求发出时重新读取工作区的网络设置。</p>
+<h3 id="the-persons-key">你的密钥<a class="headerlink" href="#the-persons-key" title="Permanent link">#</a></h3>
+<p>密钥只属于它所发往的那一个主机，变量名就写明了这一点：<code>ALPHALATTICE_KEY_</code> 加上大写的主机名，点换成一个下划线，连字符换成两个下划线。<code>api.tiingo.com</code> 的密钥变量是 <code>ALPHALATTICE_KEY_API_TIINGO_COM</code>。</p>
+<p>密钥由你在启动 AlphaLattice 的环境中设置，由此决定它可以发往哪里。数据源无法指定变量名，因此也无法索取其他机密。提供方自己的密钥变量名，例如 <code>TIINGO_API_KEY</code>，不会被读取。服务只把密钥加到该主机的请求上，函数看不到密钥。</p>
+<h3 id="terms-for-files-and-endpoints">文件与接口的条款<a class="headerlink" href="#terms-for-files-and-endpoints" title="Permanent link">#</a></h3>
+<p>对已配置的数据源，打开 <code>plugin.json</code> 中的 <code>source.terms.page</code>。</p>
+<ul>
+<li>使用 <code>source.library.openbb.provider</code> 所指 OpenBB 供应商的条款，或插件 CCXT <code>candles</code> 调用中指定交易所的条款。</li>
+<li>对于 AKShare，对照 <code>source.reach</code> 中声明的主机，查看上游网站上 <code>stock_zh_a_hist_tx</code> 和 <code>stock_history_dividend_detail</code> 的条款。</li>
+<li>对于你自己的接口，使用其所有者的条款。</li>
+<li>对于文件，查阅原始数据供应商的条款。</li>
+</ul>
+<h3 id="let-a-library-do-the-asking">让库代为取数<a class="headerlink" href="#let-a-library-do-the-asking" title="Permanent link">#</a></h3>
+<p><a id="libraries"></a></p>
+<p>如果已有的库能读取该提供方，数据源就无需取数代码。你只需写明这个库，再由我们的映射把库返回的内容转为数据行。随附三个库：</p>
+<table>
+<thead>
+<tr>
+<th>库</th>
+<th>在本项目中的模块</th>
+<th>读取的内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://docs.openbb.co">OpenBB</a></td>
+<td><code>openbb</code></td>
+<td>其所含供应商和公共机构提供的行情、拆股、分红和时间序列</td>
+</tr>
+<tr>
+<td><a href="https://akshare.akfamily.xyz">akshare</a></td>
+<td><code>akshare</code></td>
+<td>上海、深圳和北京交易所的日行情、拆股和分红</td>
+</tr>
+<tr>
+<td><a href="https://docs.ccxt.com">ccxt</a></td>
+<td><code>ccxt</code></td>
+<td>加密货币交易所的日线</td>
+</tr>
+</tbody>
+</table>
+<p>在 <code>plugin.json</code> 的 <code>source</code> 中加入 <code>library</code>，并把模块写成这一行：</p>
+<pre class="highlight"><code class="language-python">from alphalattice.protocols.plugin_contract.openbb import fetch</code></pre>
+<p>OpenBB 的声明写明供应商及其标准模型。所有供应商共用同一张映射表，因此换一个供应商只需改这几行，无需写代码：</p>
+<pre class="highlight"><code class="language-json">"library": {
+  "packages": ["openbb-core==2.0.1", "openbb-fred==2.0.0"],
+  "sends_by": "python",
+  "openbb": {"provider": "fred", "model": "FredSeries"}
+},
+"key": {"host": "api.stlouisfed.org", "name": "fred_api_key", "location": "library"}</code></pre>
+<p>akshare 的模块给出同样的 <code>fetch</code>，但其 <code>actions</code> 要声明为 <code>apart</code>。ccxt 的模块则指明交易所：</p>
+<pre class="highlight"><code class="language-python">from alphalattice.protocols.plugin_contract.ccxt import candles
+
+
+def fetch(ask, get):
+    return candles(ask, get, "kraken", at_once=300)</code></pre>
+<p>交易所没有的交易对，或它没有回答的某一天，都没有对应的数据行。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin library my-prices</code></pre>
+<p>这一命令只向 PyPI 查询库的要求，不安装任何东西。它给出一个需要你决定的问题：哪些软件包、体积多大、会访问哪些主机。你同意后，加上 <code>--confirm PLAN</code>（即该命令给出的计划）、<code>--person-said</code> 和 <code>--asked</code> 再运行同一命令，即可按这些确切版本装入一个位于数据根目录下的环境。它绝不会装入 AlphaLattice 自己的环境。声明了相同软件包的数据源共用这个环境。</p>
+<p>库在自己的进程中运行。该进程只能访问 <code>reach</code> 中的主机。它的连接数、字节数和秒数都经过一道计数网关，并受 <code>limits</code> 约束。</p>
+<p>密钥只交给这个进程：由 <code>location</code> 为 <code>library</code> 的 <code>key.name</code> 设置传入，并从每条错误和缓存的回答中被删去。接收密钥的库，其 <code>reach</code> 中只能有该密钥所属的主机。工作区网络关闭时，不会启动任何库进程。</p>
+<p>通过原生代码发送请求的库，若忽略了所给的代理，就能绕过这道网关。请把它声明为 <code>native</code>。这样，询问时会先告诉你，然后才会安装任何东西。</p>
+<h3 id="read-a-file-of-your-own">读取你自己的文件<a class="headerlink" href="#read-a-file-of-your-own" title="Permanent link">#</a></h3>
+<p>你自己的 CSV 也是数据源。它不请求任何地址，也不发送任何内容。用文件路径代替地址，并在 <code>columns</code> 中写明文件的哪一列对应我们的哪一列（我们的列名在前）：</p>
+<pre class="highlight"><code class="language-json">"source": {
+  "serves": "prices",
+  "names": "tickers as in the file",
+  "file": "C:/Books/Mine/prices.csv",
+  "answers": "text/csv",
+  "columns": {"name": "Ticker", "day": "Trade Date", "close": "Adj Close", "volume": null},
+  "public_on": "close",
+  "may_change": "never",
+  "market": {"calendar": "XNYS", "currency": "USD"},
+  "prices_are": "split_adjusted",
+  "volume_is": "shares",
+  "actions": "none"
+}</code></pre>
+<p>它的模块只有一行：</p>
+<pre class="highlight"><code class="language-python">from alphalattice.protocols.plugin_contract.csv_file import fetch</code></pre>
+<p><code>columns</code> 对所有数据源都适用，因此 <code>fetch</code> 可以原样交回提供方的数据行。没有列出的列按我们的名称对应。<code>null</code> 表示文件没有该列，例如没有成交量。日期写成年在前，如 <code>2026-08-03</code>。</p>
+<p>文件必须在本机。在 Windows 上，网络共享中的文件不会被读取。在其他系统上，你已挂接的文件夹视为本机。</p>
+<h3 id="ask-what-your-sources-brought">查询数据源带来的内容<a class="headerlink" href="#ask-what-your-sources-brought" title="Permanent link">#</a></h3>
+<p><a id="ask-your-sources"></a></p>
+<p>无论数据从哪里来，行情和时间序列都用同样的列查询：</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" data ask "SELECT source, symbol, day, close, currency, prices_are FROM source_price ORDER BY symbol, day"</code></pre>
+<table>
+<thead>
+<tr>
+<th>视图</th>
+<th>一行是</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source_price</code></td>
+<td>一个来源、一个名称、一个交易日：价格、成交量及其所代表的内容、当日的拆股或分红、货币、<code>prices_are</code>，以及它公开的时间。</td>
+</tr>
+<tr>
+<td><code>source_value</code></td>
+<td>一个来源、一个序列、一个交易日和一次发布：数值、单位、公开的时间，以及之后被哪次发布取代的时间。</td>
+</tr>
+<tr>
+<td><code>source_row</code></td>
+<td>任何格式都无法描述的行，以 JSON 保留该来源自己的列。</td>
+</tr>
+</tbody>
+</table>
+<p>对同一个 SELECT 语句加上 <code>data take</code>，即可导出数据行。<code>data show</code> 列出各列。因子、模型和策略研究仍然使用工作区已准备好的市场数据。这些视图只用于查看或导出自定义数据源的数据行。</p>
+<ul>
+<li><strong>来源在这些列之外的内容</strong>放在 <code>beside</code> 中，保留其自己的名称。按 <code>split</code> 和 <code>dividend</code> 放在 <code>beside_action</code> 中，与价格区分开。没有的内容留空。</li>
+<li><strong>两个来源不会在你不知情时被并排比较。</strong> 若你所问的几个来源复权方式不同，或计价货币不同，回答会注明各自是哪一个。</li>
+<li><strong>来源事后更正的行</strong>只保留一条，使用最新的数值，并附上 <code>corrected</code>，以及带来这些数据的那次读取的时间 <code>read_at</code>。某天的拆股或分红被更正，或在价格之后才得知，同样只保留一条。若之后的读取覆盖了同一名称和日期，却省略了价格、拆股或分红，则该值为空，<code>ended_at</code> 给出那次读取的时间。请依据 <code>known_day</code> 来判断。</li>
+<li><strong>同一名称出现在两个市场</strong>是两件不同的事，<code>market</code> 用来区分它们。</li>
+<li><strong>表单不接受的行</strong>会被排除。本次运行的回答会写明该行的日期、它所含的内容和原因。尚未结束的交易日也在其中。若错误出在数据源自身，<code>plugin verify</code> 会失败。</li>
+<li><strong>一条行情记录（bar）只代表一天。</strong> 更短的记录暂不支持：日期带小时的价格，或 <code>bar</code> 不是 <code>1d</code> 的价格，会被排除并注明原因。</li>
+</ul>
+<h3 id="forget-a-source">删除一个来源<a class="headerlink" href="#forget-a-source" title="Permanent link">#</a></h3>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" source forget my-prices</code></pre>
+<p>该命令会说明这个来源带来了多少个文件（其中包括 <code>recorded.json</code> 里的样例），以及有多少份备份保存着它们，并请你确认。这个问题带有它自己的标记，你的同意只对这一个问题有效。</p>
+<p>同意后，该来源带来的每一行都会从工作区和每一份备份中删除。每份备份本身仍可还原。为它安装的库也一并删除，除非有其他数据源在用。由这些数据行算出的结果会保留，该来源的声明和代码也保留。</p>
+<h3 id="what-a-source-declares">数据源声明的字段<a class="headerlink" href="#what-a-source-declares" title="Permanent link">#</a></h3>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>serves</code></td>
+<td><code>prices</code>（行情）或 <code>series</code>（序列）。</td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>用一句话说明名称在该来源中怎样写。</td>
+</tr>
+<tr>
+<td><code>market</code></td>
+<td>对行情而言：<code>calendar</code> 是 exchange_calendars 包中的代码，如 <code>XNYS</code>、<code>XSHG</code> 或 <code>24/7</code>；<code>currency</code> 为货币。</td>
+</tr>
+<tr>
+<td><code>prices_are</code></td>
+<td>对行情而言：<code>raw</code>（未调整）、<code>split_adjusted</code>（已按拆股调整），或 <code>adjusted</code>（拆股和分红都已调整）。</td>
+</tr>
+<tr>
+<td><code>volume_is</code></td>
+<td>对行情而言：<code>shares</code>（股）、<code>lots</code>（手）、<code>coins</code>（币）或 <code>money</code>（金额）。</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>对行情而言：拆股和分红随每个价格给出（<code>with</code>），或在另一次调用中给出（<code>apart</code>，此时 <code>ask.part</code> 为 <code>actions</code>），或完全不给（<code>none</code>）。取值为 <code>none</code> 时，价格只供查看：其中的拆股会被读作下跌，每个回答都会注明这一点。</td>
+</tr>
+<tr>
+<td><code>public_on</code></td>
+<td>数值何时公开：<code>close</code>（当日收盘时），或当日之后的若干天。对序列而言，为该行自己的 <code>public</code> 日（<code>field</code>）。</td>
+</tr>
+<tr>
+<td><code>may_change</code></td>
+<td><code>never</code>，或 <code>versions</code>（提供方会修订数值）。</td>
+</tr>
+<tr>
+<td><code>columns</code></td>
+<td>来源的哪一列对应我们的哪一列，我们的列名在前。</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>你自己的 CSV，写完整路径。它代替 <code>reach</code>、<code>pace</code> 和 <code>terms</code>。</td>
+</tr>
+<tr>
+<td><code>unit</code>, <code>currency</code></td>
+<td>对序列而言：其数值代表什么。若没有名为 <code>unit</code> 或 <code>currency</code> 的列，就在此声明。<code>unit</code> 是 2 到 32 个字符的名称，用小写字母和下划线，如 <code>count</code>、<code>percent</code> 或 <code>index_points</code>；符合这一形式的名称都会被接受。金额类须同时写明货币。未声明单位的序列，保留在它自己的列中。</td>
+</tr>
+<tr>
+<td><code>zone</code></td>
+<td>对序列而言：其 <code>public</code> 日期和时间所用的时区，如 <code>America/New_York</code>。若不写，则一个日期要在各地都结束后才算公开；没有自身时区的时间会被拒绝。</td>
+</tr>
+<tr>
+<td><code>reach</code></td>
+<td>被请求的确切主机，走 HTTPS。不接受通配模式。</td>
+</tr>
+<tr>
+<td><code>pace</code></td>
+<td>每秒最多请求次数，范围 0.01 到 50。若多个数据源同时请求同一主机，最慢的速率对所有这些数据源生效。</td>
+</tr>
+<tr>
+<td><code>key</code></td>
+<td>你自己的密钥：它发往 <code>reach</code> 中的 <code>host</code>（只有一个主机时可省略），以及发送时所用的 <code>name</code> 和 <code>location</code>（<code>query</code>、<code>header</code> 或 <code>cookie</code>）。库的密钥，其 <code>location</code> 为 <code>library</code>，它的主机则是整个 <code>reach</code>。</td>
+</tr>
+<tr>
+<td><code>library</code></td>
+<td>负责请求的库（如有）：其 <code>packages</code>（每个都固定为一个确切版本）、所需的 <code>python</code>、<code>sends_by</code>（<code>python</code> 或 <code>native</code>）。对 OpenBB 还有 <code>openbb</code>，其中含 <code>provider</code>、<code>model</code>，以及在 <code>asks</code> 中另行请求的内容。</td>
+</tr>
+<tr>
+<td><code>answers</code></td>
+<td>每个回答的类型，未声明时为 <code>application/json</code>。</td>
+</tr>
+<tr>
+<td><code>absent</code></td>
+<td>表示名称未被持有的状态码，未声明时为 404。绝不可为 401、403、407 或 429，它们表示密钥错误或请求过多。</td>
+</tr>
+<tr>
+<td><code>no_value</code></td>
+<td>提供方在数值缺失处写入的内容，如 <code>"."</code>。</td>
+</tr>
+<tr>
+<td><code>pages</code></td>
+<td>如何请求下一页，用 dlt 的说法：<code>offset</code>、<code>page_number</code>、<code>cursor</code>、<code>json_link</code>、<code>header_link</code> 或 <code>header_cursor</code>。</td>
+</tr>
+<tr>
+<td><code>limits</code></td>
+<td>单次运行的用量上限：<code>requests</code>、<code>bytes</code> 和 <code>seconds</code>。</td>
+</tr>
+<tr>
+<td><code>terms</code></td>
+<td>提供方的条款：其 <code>page</code>，以及 <code>may_keep</code>（其数据行能否保留）。你自己的数据源与其他数据源一样被保留，其条款由你和提供方之间约定。</td>
+</tr>
+</tbody>
+</table>
+<p>行情的数据行含 <code>name</code>、<code>day</code>、<code>open</code>、<code>high</code>、<code>low</code>、<code>close</code> 和 <code>volume</code>；若拆股和分红随价格给出，还含 <code>split</code> 和 <code>dividend</code>。序列的数据行含 <code>name</code>、<code>day</code> 和 <code>value</code>，以及 <code>public</code>（一个日期或一个时间，在 <code>public_on</code> 为 <code>field</code> 时使用）。两者都可以各自带上 <code>currency</code>；序列可带 <code>unit</code>，行情可带 <code>bar</code>。服务会为每一行加上它公开的时间。</p>
+<p>一次运行带回的内容与工作区一起保存，记在该数据源的名称和指纹之下，每种数据行一个文件。回答会显示前几行，以及读取它们的 SELECT 语句。数据源变更或移除后，这些行仍然保留。</p>
+<p><code>plugin list</code> 会注明这些数据是否已不再更新，给出该数据源最后带来数据的那一天。若变更有记录，还会给出自哪一天起不再更新。工作区的<strong>数据</strong>页列出每一类数据、它的归属、以及数据保留到的最后一天（<code>through</code>）。记录种类之前保存的数据行，保留在 <code>source_row</code> 中。没有任何因子、模型或策略读取这些行。</p>
+<h3 id="when-a-source-is-refused">数据源被拒绝时<a class="headerlink" href="#when-a-source-is-refused" title="Permanent link">#</a></h3>
+<table>
+<thead>
+<tr>
+<th>代码</th>
+<th>处理方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>task_control.source_request_invalid</code></td>
+<td>用一个地址和普通的查询值调用 <code>get</code>。</td>
+</tr>
+<tr>
+<td><code>task_control.source_host_refused</code></td>
+<td>只请求 <code>reach</code> 中的主机，并使用 HTTPS。</td>
+</tr>
+<tr>
+<td><code>task_control.source_redirected</code></td>
+<td>请求它被重定向到的地址，并把该主机写入 <code>reach</code>。</td>
+</tr>
+<tr>
+<td><code>task_control.source_rate_limited</code></td>
+<td>降低 <code>pace</code>，稍后再运行。</td>
+</tr>
+<tr>
+<td><code>task_control.source_status_refused</code></td>
+<td>更正请求。表示名称未被持有的状态码，应写入 <code>absent</code>。</td>
+</tr>
+<tr>
+<td><code>task_control.source_type_refused</code></td>
+<td>它可能是登录页。更正请求，或更正 <code>answers</code>。</td>
+</tr>
+<tr>
+<td><code>task_control.source_limit_reached</code></td>
+<td>少请求一些，或提高 <code>limits</code> 中的上限。</td>
+</tr>
+<tr>
+<td><code>task_control.source_network_closed</code></td>
+<td>由你打开工作区的网络。<code>network show</code> 会说明由谁决定。</td>
+</tr>
+<tr>
+<td><code>task_control.source_key_absent</code></td>
+<td>在启动 AlphaLattice 的环境中，把它所指的变量设为你给该主机的密钥，密钥至少 8 个字符。</td>
+</tr>
+<tr>
+<td><code>task_control.source_unreachable</code></td>
+<td>再运行一次。系统不会自行重新请求；若再次出现，请检查地址。</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_absent</code></td>
+<td>读取该数据源的库未安装在本机。运行 <code>plugin library</code>：它会说明该库从 PyPI 取得什么，并在你同意后安装。</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_replanned</code></td>
+<td>询问之后，安装计划已经改变。请重新运行 <code>plugin library</code>，并就它现在给出的计划作答。</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_unmade</code></td>
+<td>uv 找不到这些软件包或无法安装，其最后的输出见回答。更正 <code>library.packages</code>，或再运行一次。</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_failed</code></td>
+<td>读取该数据源的库会说明出错的原因。更正所请求的内容或密钥，或稍后再运行。</td>
+</tr>
+<tr>
+<td><code>task_control.source_not_recorded</code></td>
+<td>重新运行 <code>plugin record</code>，然后验证。若 <code>recorded.json</code> 是链接，请先由你自己删除它。</td>
+</tr>
+<tr>
+<td><code>task_control.source_row_not_asked</code></td>
+<td>只返回 <code>ask</code> 中的名称和日期。</td>
+</tr>
+<tr>
+<td><code>task_control.source_rows_invalid</code></td>
+<td>每一行都返回它必须有的列，每个名称和日期只出现一次。更正回答中指出的内容，或 <code>columns</code> 说明的列对应关系。</td>
+</tr>
+<tr>
+<td><code>task_control.source_file_unread</code></td>
+<td>在 <code>file</code> 中写出本机上一个存在的 CSV 的完整路径。</td>
+</tr>
+<tr>
+<td><code>task_control.source_market_unknown</code></td>
+<td>为 <code>market.calendar</code> 填写该软件包所有的代码。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.source_empty</code></td>
+<td>在 <code>sample.json</code> 中写出提供方所持有的内容，然后重新录制。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.changed_form_accepted</code></td>
+<td>按名称读取必须存在的内容，绝不使用默认值。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.key_recorded</code></td>
+<td>删除 <code>recorded.json</code>，然后重新录制。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.market_closed</code></td>
+<td>写明价格所用的市场，并按该市场的算法给出每一天。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.split_contradicts</code></td>
+<td>更正 <code>prices_are</code>，或请求它所声明的价格。</td>
+</tr>
+</tbody>
+</table>
+<p>若录制中没有拆股，验证通过时会在 <code>unproved</code> 下列出 <code>splits</code>。这表示目前还没有证据证明 <code>prices_are</code> 为真。</p>
+<h2 id="installed-evidence-sources">安装 Evidence 数据源插件<a class="headerlink" href="#installed-evidence-sources" title="Permanent link">#</a></h2>
+<p>在发行包的 <code>pyproject.toml</code> 中，把已安装的数据源登记到 Evidence 入口点组下：</p>
+<pre class="highlight"><code class="language-toml">[project.entry-points."alphalattice.evidence_sources"]
+"acme.archive" = "acme_archive.source:read"</code></pre>
+<p>发行包要附带 <code>acme_archive/plugin.json</code> 和所有声明的源文件。入口点指明可调用对象。清单提供模式、离线租约，以及相对于 <code>acme_archive</code> 的源文件路径。</p>
+<p><code>read(params, context)</code> 接收审查中按顺序排列、带版本的读取记录，以及服务为每个单元准入的材料。它在每个单元的发行方和截止日范围内做选择。它按相同的顺序为每个单元返回一个结果，并附上该单元所提供材料的引用。服务会通过各自的 Evidence 负责方，核验并发布每个单元。已安装的记录数据源即用此契约处理本地的记录文件。</p>
+<p>内置的 SEC EDGAR 数据源在受保护的子进程中选择公告，并规范化 Companyfacts。服务执行 SEC 的同意和限制，获取已准入的资源，并提交每份公告。</p>
+<p>用户安装的入口需要工作区的指纹固定，以及你对记录结果的批准。Evidence 租约使网络保持关闭。</p>
+<h2 id="imports-and-runtime-guards">插件能导入什么，运行时受什么约束<a class="headerlink" href="#imports-and-runtime-guards" title="Permanent link">#</a></h2>
+<p>插件只能从 Python 标准库、已安装的环境，或清单中声明的插件文件导入。使用运行该插件的环境中已有的依赖。未声明的工作区辅助模块，以及只存在于该环境之外的模块，都在导入边界之外。把所有计算放在 <code>run</code> 中，不要启动子进程，也不要 fork。</p>
+<p>在 macOS 上，这些防护是尽力而为的。它们使用 Python 审计和导入检查、POSIX 的 CPU 与打开文件数限制、重定向的主目录和临时目录，以及带采样驻留内存的受监管进程组。只运行你信任的代码。这些防护只能拦住无意的违规，对恶意代码不构成安全边界。</p>
+<h2 id="verify-failures">验证未通过时怎么改<a class="headerlink" href="#verify-failures" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th><code>failed.code</code></th>
+<th><code>failed.check</code></th>
+<th>处理方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>plugin_verify.name_invalid</code></td>
+<td><code>schema</code></td>
+<td>选择符合脚手架命名规则的名称。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.manifest_invalid</code></td>
+<td><code>schema</code></td>
+<td>以生成的清单为范本，检查效果、租约、模式、入口和列出的文件，并把文件保留在插件目录之内。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.sample_unreadable</code></td>
+<td><code>schema</code></td>
+<td>在插件文件夹内的 <code>sample.json</code> 中写入一个可读的 JSON 对象。使用直接路径。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.sample_invalid</code></td>
+<td><code>schema</code></td>
+<td>让样例的键和值类型与 <code>input_schema</code> 一致，或更正声明。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.output_invalid</code></td>
+<td><code>schema</code></td>
+<td>返回与 <code>output_schema</code> 相符的 JSON 对象，或更正声明。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.import_outside_environment</code></td>
+<td><code>schema</code></td>
+<td>使用已安装的模块，或把辅助文件列入清单。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.failed</code></td>
+<td><code>schema</code></td>
+<td>修正报告出的异常，或返回可序列化的回答。用已安装的 CLI 运行 <code>plugin verify &lt;name&gt;</code>，即可重复生成的测试所做的检查。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.network</code></td>
+<td><code>network</code></td>
+<td>从已验证的计算中去掉网络调用，改用所给的输入。验证始终禁用网络。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.subprocess</code></td>
+<td><code>network</code></td>
+<td>在插件进程中完成工作，不要启动或 fork 子进程。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.write_outside_staging</code></td>
+<td><code>write_outside_staging</code></td>
+<td>返回回答，并把所有文件写入都保留在 <code>context.staging_dir</code> 之内，使用直接路径。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.nondeterministic</code></td>
+<td><code>deterministic</code></td>
+<td>按所给输入，以稳定的顺序和类型作答。从结果中去掉时钟、未设种子的随机数和无序迭代。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.memory_cap</code></td>
+<td><code>memory_cap</code></td>
+<td>把运行占用的字节数与租约声明的字节数比较，拒绝信息会写明这两个数。减少内存占用，或在 <code>plugin.json</code> 中提高 <code>lease.memory_bytes</code>。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.timeout</code></td>
+<td><code>memory_cap</code></td>
+<td>减少运行时间，或为所需的工作量提高 <code>lease.timeout_ms</code>。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.cancel_unproved</code></td>
+<td><code>cancel</code></td>
+<td>重新验证。若反复出现，请报告那个无法观察受保护运行的系统。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.cancel_slow</code></td>
+<td><code>cancel</code></td>
+<td>去掉在 <code>run</code> 结束后仍在运行的线程、进程或原生工作。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.look_ahead</code></td>
+<td><code>look_ahead</code></td>
+<td>每个值只由该交易日及之前的交易日推导。去掉居中窗口、未来位移和整段切片的归一化。</td>
+</tr>
+<tr>
+<td><code>plugin_verify.look_ahead_unproved</code></td>
+<td><code>look_ahead</code></td>
+<td>样例至少给出四个交易日，并使股票数量与之不同。原样返回所给日期，每个日期输出一行。</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_guard_unavailable</code></td>
+<td><code>schema</code></td>
+<td>在可用标准 CPython 审计钩子的环境中运行。</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_confinement_failed</code></td>
+<td><code>schema</code></td>
+<td>重新运行。若防护仍无法启动，请报告该系统。</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_unlabelable</code></td>
+<td><code>schema</code></td>
+<td>在 Windows 上，以拥有工作区文件夹的账户运行，且该账户有权更改其权限。</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_label_uncleared</code></td>
+<td><code>schema</code></td>
+<td>在 Windows 上，以拥有工作区文件夹的账户运行，且该账户有权读取并更改其权限。</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_unentered</code></td>
+<td><code>schema</code></td>
+<td>把工作区移到更短的路径下，或启用 Windows 长路径。</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_unproved</code></td>
+<td><code>schema</code></td>
+<td>把工作区暂存文件夹中的链接换成文件夹，然后重新运行。</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_child_unanswered</code></td>
+<td><code>schema</code></td>
+<td>重新运行。若子进程仍在没有有效回答的情况下退出，请报告该系统。</td>
+</tr>
+</tbody>
+</table>
+<p>回答中没有 <code>failed.check</code> 时，说明拒绝发生在验证给出回答之前，请使用该命令的拒绝代码。<code>local_client.plugin_unavailable</code> 表示 CLI 缺少插件命令的绑定。意外的文件或数值错误，即使出现在 Verify 命令上，也可能带有共享的 <code>plugin_new.refused</code> 事件前缀。</p>
+<p>列出和运行内置能力，见 <a href="../cli/#installed-capabilities">CLI</a>；其他扩展方式，见<a href="../extending/">扩展</a>。</p>
+<div class="nextcards"><a href="../formula-factors/"><small>上一页</small>编写公式因子</a><a class="after" href="../data-and-care/"><small>下一页</small>管理数据与工作区</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#scaffold-and-verify">核对插件声明</a><a href="#enable-and-approve">启用插件与授权</a><a href="#staging-commit-and-effects">核对已发布的结果</a><a href="#add-a-source-of-data">接入数据来源</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#scaffold-and-verify">生成插件并验证它</a><a href="#the-custom-factor-slot">自定义因子怎样被研究调用</a><a href="#manifest-contract-and-lease">写清单、声明契约与租约</a><a href="#staging-commit-and-effects">结果怎样暂存并提交</a><a href="#enable-and-approve">启用插件并批准它</a><a href="#add-a-source-of-data">接入一个数据源</a><a href="#installed-evidence-sources">安装 Evidence 数据源插件</a><a href="#imports-and-runtime-guards">插件能导入什么，运行时受什么约束</a><a href="#verify-failures">验证未通过时怎么改</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

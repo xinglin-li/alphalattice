@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/README.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/">
 <link rel="stylesheet" href="../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../.." data-zh="1">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="文档分类">
-<a href="../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../reference/commands/">命令参考</a>
-
-<a href="../../examples/momentum-trials/">案例</a>
+<a href="../..">使用指南</a>
 
 <a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/" class="on" aria-current="true">参考</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,31 +32,66 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../.." class="on" aria-current="true">使用指南</a>
-
-<a href="../../reference/commands/">命令参考</a>
-
-<a href="../../examples/momentum-trials/">案例</a>
+<a href="../..">使用指南</a>
 
 <a href="../../reference/methods/">研究方法</a>
-</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">AlphaLattice 是什么</a></details><details open><summary>策略研究<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">检验策略是否领先</a><a href="../spanning/">检验策略相对早期文件的增量</a></details><details open><summary>安装与使用<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">文档索引</a><a href="agents/">和研究智能体协作</a><a href="cli/">使用命令行</a><a href="getting-started/">开始使用</a><a href="install/">安装并启动</a><a href="upgrading/">升级工作区</a><a href="release-notes/">发布记录</a></details><details open><summary>数据与工作区<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="data-and-care/">管理数据与工作区</a><a href="privacy/">隐私、网络与用量</a><a href="telemetry/">遥测字段与事件</a><a href="temporal-statements/">读懂结果里的时间口径</a><a href="data-sources/">数据来源</a><a href="third-party-and-data/">外部软件与数据来源</a></details><details open><summary>扩展 AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="agent-apps/">接入自己的智能体应用</a><a href="extending/">扩展研究能力</a><a href="formula-factors/">编写公式因子</a><a href="plugins/">安装与开发插件</a><a href="where-a-change-goes/">改动应该放在哪里</a></details><details open><summary>研究实践<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="architecture/">架构与职责</a><a href="design-principles/">设计取舍</a><a href="research-flows/">从研究问题到可复核的结果</a></details></nav>
+
+<a href="../../reference/commands/" class="on" aria-current="true">参考</a>
+</div><details open><summary>命令索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/commands/">命令索引</a><a href="commands/">命令清单</a></details><details open><summary>智能体与工程<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="agents/">和研究智能体协作</a><a href="cli/">使用命令行</a><a href="agent-apps/">接入自己的智能体应用</a><a href="research-flows/">从研究问题到可复核的结果</a><a href="extending/">扩展研究能力</a><a href="where-a-change-goes/">改动应该放在哪里</a><a href="architecture/">架构与职责</a><a href="design-principles/">设计原则</a><a href="temporal-statements/">读懂结果里的时间口径</a><a href="telemetry/">遥测字段与事件</a></details><details open><summary>版本与历史案例<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="release-notes/">发布记录</a><a href="third-party-and-data/">外部软件与数据来源</a><a href="../../examples/0.2.13/">0.2.13 的两次首次使用</a><a href="../../examples/0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a><a href="./" class="now" aria-current="page">文档索引</a></details><details open><summary>查询与导出数据<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/commands/workspace-show/">workspace show</a><a href="../../reference/commands/data-show/">data show</a><a href="../../reference/commands/data-ask/">data ask</a><a href="../../reference/commands/data-take/">data take</a><a href="../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>个股分析与比较<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/commands/analyze-look/">analyze look</a><a href="../../reference/commands/analyze-compare/">analyze compare</a><a href="../../reference/commands/analyze-relate/">analyze relate</a><a href="../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>策略检验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/commands/strategy-new/">strategy new</a><a href="../../reference/commands/strategy-check/">strategy check</a><a href="../../reference/commands/strategy-judge/">strategy judge</a><a href="../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>研究记录<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/commands/record-list/">record list</a><a href="../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>安装与使用</span></div>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>版本与历史案例</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="README.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="README.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="文档索引">文档索引<a class="headerlink" href="#文档索引" title="Permanent link">#</a></h1>
-<h2 id="start">从哪里开始<a class="headerlink" href="#start" title="Permanent link">#</a></h2>
+<h2 id="guides">指南<a class="headerlink" href="#guides" title="Permanent link">#</a></h2>
+<p class="lede">把一个研究意图和仓库链接交给你的 Claude Code 或 Codex 智能体，它会在你的文件夹中完成 AlphaLattice 的设置。使用 Claude Code 插件时，它在同一会话中继续；否则它会请你在该文件夹中新开一个会话。你可以在本机 Web 中查看任务、结果和复核。<a href="getting-started/">开始使用</a>介绍首次使用。<a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md">智能体指南</a>说明操作流程，以及哪些决定由你来做。</p>
+<p>AlphaLattice 在本机计算股票研究，并记录其证据。研究报告记录的是历史研究；启用的已安装策略可以发布带日期的前向研究持仓。<a href="research-flows/">研究流程</a>说明这些结论及其限制。AlphaLattice 不执行任何交易，也不承诺未来收益。</p>
+<p>先看<a href="../what-it-does/">功能总览</a>：能做什么，做到什么程度。再按你想做的事选择指南：</p>
+<h2 id="start">开始<a class="headerlink" href="#start" title="Permanent link">#</a></h2>
 <ul>
-<li>首次使用时，先读<a href="install/">安装并启动</a>，再看<a href="getting-started/">开始使用</a>：在新文件夹里可以直接提问。</li>
-<li>在智能体应用中发起研究，先读<a href="agents/">和研究智能体协作</a>，再看<a href="research-flows/">研究流程</a>。</li>
-<li>核对结果时，先查<a href="temporal-statements/">时间口径</a>，再看<a href="methods/">研究与检验方法</a>。</li>
-<li>核对权限和数据去向，参见<a href="privacy/">隐私和用量</a>与<a href="third-party-and-data/">外部数据来源</a>。</li>
+<li><a href="install/">安装并启动</a>：安装方式，以及各版本的启动命令。</li>
+<li><a href="getting-started/">开始使用</a>：首次使用，实测的容量。在新文件夹里可以直接提问。</li>
+</ul>
+<h2 id="research">做研究<a class="headerlink" href="#research" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="agents/">和研究智能体协作</a>：专家、目标和团队。</li>
+<li><a href="research-flows/">研究流程</a>：研究、持仓、前向研究和复核。</li>
+<li><a href="methods/">研究与检验方法</a>：每类结果如何检验。</li>
+<li><a href="temporal-statements/">时间口径</a>：日期、成分、行业和价格。核对结果时先查这里。</li>
+<li><a href="formula-factors/">公式因子</a>：公式、配方、试验和复核。</li>
+</ul>
+<h2 id="daily-use">每天使用<a class="headerlink" href="#daily-use" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="cli/">CLI</a>：回答、文件、续办和拒绝。</li>
+<li><a href="privacy/">隐私和用量</a>：用量的读取与控制，以及数据去向。</li>
+</ul>
+<h2 id="manage-data">管理数据<a class="headerlink" href="#manage-data" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="data-and-care/">数据与维护</a>：更新、问题、备份和存储。</li>
+<li><a href="upgrading/">升级工作区</a>：升级到新版本，沿用原来的工作区和数据。</li>
+<li><a href="third-party-and-data/">外部数据</a>：模型、数据来源和条款。</li>
+</ul>
+<h2 id="extend">扩展<a class="headerlink" href="#extend" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="extending/">扩展</a>：扩展方式的选择和试验。</li>
+<li><a href="where-a-change-goes/">修改去向</a>：每类修改的位置、示例和检查。</li>
+<li><a href="plugins/">插件</a>：编写并检验工作区插件。</li>
+<li><a href="agent-apps/">智能体应用</a>：用一个文件接入你的智能体应用。</li>
+</ul>
+<h2 id="design">了解设计<a class="headerlink" href="#design" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="architecture/">架构</a>：各负责方及其边界。</li>
+<li><a href="telemetry/">遥测约定</a>：span、事件和属性的名称。</li>
+<li><a href="release-notes/">发布记录</a>：功能和平台情况。</li>
+<li><a href="../../">参考索引</a>：生成的 API 文档。</li>
 </ul>
 <h2 id="evidence">判断证据能支持什么结论<a class="headerlink" href="#evidence" title="Permanent link">#</a></h2>
-<p class="lede">从研究结果可以追溯到当时的输入和任务记录。若用仍在股票池中的公司回填历史成分，已退出的公司可能被漏掉，造成幸存者偏差。数据覆盖不足、资料过期或检验未运行时，结论中应注明这些限制。策略持仓和委员会讨论仅供研究参考，后续行动由使用者决定。</p>
-<div class="nextcards"><a href="../../examples/0.2.13/positions-2026-12-08/"><small>上一页</small>2026-12-08 持仓与审核摘要</a><a class="after" href="agents/"><small>下一页</small>和研究智能体协作</a></div>
+<p>从研究结果可以追溯到当时的输入和任务记录。若用仍在股票池中的公司回填历史成分，已退出的公司可能被漏掉，造成幸存者偏差。数据覆盖不足、资料过期或检验未运行时，结论中应注明这些限制。策略持仓和委员会讨论仅供研究参考，后续行动由使用者决定。</p>
+<h2 id="read-results-within-their-scope">在结果的适用范围内阅读<a class="headerlink" href="#read-results-within-their-scope" title="Permanent link">#</a></h2>
+<p>阅读每项结果时，先看它的状态、输入、方法、覆盖范围和时间口径。成分股、行业回填、幸存者偏差和价格基准都会限制结论的适用范围。命令执行成功或结果已发布，都不代表科学上的背书。</p>
+<div class="nextcards"><a href="../../examples/0.2.13/positions-2026-12-08/"><small>上一页</small>2026-12-08 持仓与审核摘要</a><a class="after" href="../../reference/commands/workspace-show/"><small>下一页</small>workspace show</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#start">从哪里开始</a><a href="#evidence">判断证据能支持什么结论</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#guides">指南</a><a href="#start">开始</a><a href="#research">做研究</a><a href="#daily-use">每天使用</a><a href="#manage-data">管理数据</a><a href="#extend">扩展</a><a href="#design">了解设计</a><a href="#evidence">判断证据能支持什么结论</a><a href="#read-results-within-their-scope">在结果的适用范围内阅读</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../assets/site.js" defer></script>

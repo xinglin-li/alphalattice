@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/upgrading.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/upgrading/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="Documentation sections">
 <a href="../../.." class="on" aria-current="true">Guides</a>
 
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../../../reference/methods/">Methods</a>
+
+<a href="../../../reference/commands/">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,22 +34,45 @@
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../.." class="on" aria-current="true">Guides</a>
 
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../../../reference/methods/">Methods</a>
-</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start</a><a href="./" class="now" aria-current="page">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+
+<a href="../../../reference/commands/">Reference</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a><a href="../../what-it-does/">What it does</a><a href="../install/">Install and start</a><a href="../getting-started/">Getting started</a><a href="../../../examples/momentum-trials/">Your first study</a></details><details open><summary>Ask a question<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../ask/which/">What you can ask</a><a href="../../../ask/performance/">How has it done?</a><a href="../../../ask/compare/">Which did better, and is it real?</a><a href="../../../ask/moves-with/">What does it move with?</a><a href="../../../ask/range/">How far may it move next?</a><a href="../../../ask/price-gap/">Does a gap between two prices close?</a><a href="../../../ask/company-figures/">What did the company earn?</a><a href="../../../ask/filings/">What do the filings say?</a><a href="../../../ask/sql/">Ask the data in SQL</a></details><details open><summary>Test an idea<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../research/which/">Which kind of study to use</a><a href="../../../research/signal/">Test a signal</a><a href="../../../research/strategy/">Test a strategy</a><a href="../../../research/versions/">Compare many versions at once</a><a href="../../../research/lists/">Choose the list of companies</a><a href="../../strategy-lead/">Read the verdict</a><a href="../../spanning/">What is left after earlier strategies</a><a href="../../../research/factors/">Test factors and train models</a><a href="../../../research/scripts/">Research with a script</a><a href="../../../research/mistakes/">Common mistakes</a></details><details open><summary>Positions each day<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../positions/first/">The first portfolio</a><a href="../../../positions/daily-update/">An update every trading day</a><a href="../../../positions/review/">Filing review and committee</a><a href="../../../positions/own-strategy/">Run your own strategy</a></details><details open><summary>Risk and limits<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../risk/analysis/">Risk analysis</a><a href="../../../risk/limits/">Limits you set</a></details><details open><summary>Records and lessons<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../record/log/">Research log</a><a href="../../../record/evaluation/">Adopt, redo or drop</a><a href="../../../record/lessons/">Lessons and directions</a><a href="../../../record/go-on/">Go on in another app</a><a href="../../../record/team/">Who does the research</a></details><details open><summary>Add your own<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a></details><details open><summary>Data, privacy and upgrades<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../data-sources/">Data sources</a><a href="../privacy/">Privacy and native usage reading</a><a href="./" class="now" aria-current="page">Upgrading AlphaLattice</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Setup and usage</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Data, privacy and upgrades</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../upgrading.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../upgrading.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="upgrading-alphalattice">Upgrading AlphaLattice<a class="headerlink" href="#upgrading-alphalattice" title="Permanent link">#</a></h1>
-<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p class="lede">Last checked: 2026-12-28 against 0.3.3 at develop <code>92931ecdad2b8684efcf76f305608dbb3f691273</code></p>
+<h2 id="upgrade-from-032">Upgrade from 0.3.2<a class="headerlink" href="#upgrade-from-032" title="Permanent link">#</a></h2>
+<p>0.3.3 opens a 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.</p>
+<ol>
+<li>Back up your agent project's <code>.alphalattice/user/</code> folder and record the
+   absolute paths of your data root and workspace.</li>
+<li>Run <code>host stop</code> through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old <code>uvx</code> prefix and replace <code>serve</code> and its
+   options with <code>host stop</code>. Wait for the Host to release the workspace.</li>
+<li>For a wheel, copy the 0.3.3 command for your shell from
+   <a href="../install/#start-alphalattice-033">Install and start</a>. Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   <code>Join-Path $PWD.Path 'alphalattice-data'</code> with the quoted absolute path of
+   your data root. In Bash, replace <code>"$PWD/alphalattice-data"</code> with the quoted
+   data-root path. In either shell, replace <code>./alphalattice-workspace</code> with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.</li>
+</ol>
+<p>For a source checkout, follow <a href="#source-checkout">Source checkout</a> to update
+   to 0.3.3. Start it with the updated checkout's launcher on the same data
+   root and workspace.</p>
 <h2 id="upgrade-from-031">Upgrade from 0.3.1<a class="headerlink" href="#upgrade-from-031" title="Permanent link">#</a></h2>
+<p><strong>Historical: 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.2.</strong></p>
 <p>0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.</p>
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.</p>
 <ol>
 <li>Back up your agent project's <code>.alphalattice/user/</code> folder and record the
    absolute paths of your data root and workspace.</li>
@@ -58,7 +80,7 @@ its next daily update runs as before: nothing is computed again and nothing new 
    For an isolated wheel, keep the old <code>uvx</code> prefix and replace <code>serve</code> and its
    options with <code>host stop</code>. Wait for the Host to release the workspace.</li>
 <li>For a wheel, copy the 0.3.2 command for your shell from
-   <a href="../install/#start-alphalattice-032">Install and start</a>. Keep the wheel,
+   <a href="https://github.com/xinglin-li/alphalattice/blob/v0.3.2/docs/public-source/install.md#start-alphalattice-032">Install and start</a>. Keep the wheel,
    requirements and overrides from that command. In PowerShell, replace
    <code>Join-Path $PWD.Path 'alphalattice-data'</code> with the quoted absolute path of
    your data root. In Bash, replace <code>"$PWD/alphalattice-data"</code> with the quoted
@@ -72,8 +94,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 <h2 id="upgrade-from-030">Upgrade from 0.3.0<a class="headerlink" href="#upgrade-from-030" title="Permanent link">#</a></h2>
 <p><strong>Historical: 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.1.</strong></p>
 <p>0.3.1 opens a 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.</p>
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.</p>
 <ol>
 <li>Back up your agent project's <code>.alphalattice/user/</code> folder and record the
    absolute paths of your data root and workspace.</li>
@@ -95,8 +118,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 <h2 id="upgrade-from-0216">Upgrade from 0.2.16<a class="headerlink" href="#upgrade-from-0216" title="Permanent link">#</a></h2>
 <p><strong>Historical: 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.0.</strong></p>
 <p>0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.</p>
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.</p>
 <ol>
 <li>Back up your agent project's <code>.alphalattice/user/</code> folder and record the
    absolute paths of your data root and workspace.</li>
@@ -118,8 +142,9 @@ its next daily update runs as before: nothing is computed again and nothing new 
 <h2 id="upgrade-from-02152">Upgrade from 0.2.15.2<a class="headerlink" href="#upgrade-from-02152" title="Permanent link">#</a></h2>
 <p><strong>Historical: 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.2.16.</strong></p>
 <p>0.2.16 opens a 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, so
-its next daily update runs as before: nothing is computed again and nothing new is asked.</p>
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.</p>
 <ol>
 <li>Back up your agent project's <code>.alphalattice/user/</code> folder and record the
    absolute paths of your data root and workspace.</li>
@@ -279,7 +304,7 @@ Use these steps for either version.</p>
 the next section describes.</p>
 <h2 id="start-with-fresh-data-on-0210">Start with fresh data on 0.2.10<a class="headerlink" href="#start-with-fresh-data-on-0210" title="Permanent link">#</a></h2>
 <p>Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. To use
-0.3.2 from a pre-0.2.10 release, keep the earlier data root, workspace and
+0.3.3 from a pre-0.2.10 release, keep the earlier data root, workspace and
 backups together with the original release for reads and restores.</p>
 <ol>
 <li>Back up your project's <code>.alphalattice/user/</code> and record the earlier workspace
@@ -287,7 +312,7 @@ backups together with the original release for reads and restores.</p>
    launcher and those paths to run <code>host stop</code>. Wait for the Host to release
    its workspace.</li>
 <li>Choose a fresh data root and a new workspace. For a wheel, take your shell's
-   pinned 0.3.2 launcher from <a href="../install/#start-alphalattice-032">Install and start</a>.
+   pinned 0.3.3 launcher from <a href="../install/#start-alphalattice-033">Install and start</a>.
    If its default pair is fresh, run it as shown. Otherwise substitute both
    fresh absolute paths in that same invocation, using the shell-specific
    substitutions above. Run the resulting command once and keep its prefix for
@@ -323,8 +348,8 @@ cover installation requirements and setup repairs.</p>
    For an isolated wheel, keep that release's <code>uvx</code> prefix, including its wheel,
    runtime requirements and overrides. Replace <code>serve</code> and its options with <code>host stop</code>.</li>
 </ol>
-<p>The Host gives Tasks time to reach a safe point and keeps completed work.
-   Task status remains readable while it stops. See <a href="../cli/#background-host-residency">what happens when the
+<p>The Host gives Tasks 30 seconds to reach a safe point and keeps completed work. While it stops, its
+   reply lists any Tasks still settling. See <a href="../cli/#background-host-residency">what happens when the
    shutdown window runs out</a> and wait until
    the Host has released the workspace before replacing the installation.</p>
 <h2 id="source-checkout">Source checkout<a class="headerlink" href="#source-checkout" title="Permanent link">#</a></h2>
@@ -337,7 +362,7 @@ through step 4. Continue with your saved workspace below.</p>
 <h2 id="release-wheel">Release wheel<a class="headerlink" href="#release-wheel" title="Permanent link">#</a></h2>
 <p>Download the replacement wheel to a separate installation directory. Replace
 <code>&lt;version&gt;</code> with its version. Set <code>--python</code> to the series that wheel declares:
-3.14 for this version, 3.12 for the published 0.2.9 wheel. Extract the requirements and
+3.14 for this version. Extract the requirements and
 resolver overrides from that same wheel. The replacement command uses
 <code>--force</code> to replace the existing tool installation.</p>
 <pre class="highlight"><code class="language-powershell">python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-&lt;version&gt;-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"
@@ -351,8 +376,8 @@ agent project, then continue with your saved workspace below.</p>
 <pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;existing-workspace-path&gt;" serve --no-browser --detach</code></pre>
 <p>If startup asks for a person-owned terminal, run its offered command once there
 and tell the agent to continue. This is separate from the standing network
-permission in your existing workspace.</p>
-<p>Open its printed Workbench link in your coding app's built-in browser. In the
+permission in your existing workspace.
+Open its printed Workbench link in your coding app's built-in browser. In the
 same agent project, ask for your next daily update as usual, for example
 <code>Positions for &lt;next session&gt;, reviewed.</code></p>
 <p>The first daily update after an upgrade may need a one-time rebuild of derived
@@ -375,8 +400,7 @@ stores. It does not substitute a newer backup or require the partially migrated
 stores to still equal their pre-upgrade copies. Keep the recorded generations
 available until the upgrade finishes.</p>
 <p>An interrupted start resumes the first unfinished family. A failed comparison
-names that family and leaves its reader on the old store; the Host does not
-serve a partial upgrade. Repair the named problem before starting again. A
+names that family; the Host does not serve a partial upgrade. Repair the named problem before starting again. A
 completed family does not migrate again on the next start.</p>
 <p>The runner moves these families, in this order: market data, execution
 outcomes, Strategy Lab lanes, Alpha arrays, protected validation, risk covariance,
@@ -387,12 +411,12 @@ research inputs and the machine backup's copies of research inputs.</p>
 generate a report, choosing a new output folder in your workspace:</p>
 <pre class="highlight"><code class="language-powershell">alphalattice problem report --output "&lt;workspace&gt;/output/&lt;session&gt;/report.json"</code></pre>
 <p>Review the whole report before sharing it. Then <a href="https://github.com/xinglin-li/alphalattice/issues">open a GitHub issue</a>
-with the command, what you expected, the refusal and the reviewed report. An
-agent asks your permission before sending it. The <a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem">reporting procedure</a>
+with the command, what you expected, the refusal and the reviewed report. The
+agent asks your permission before it sends it; the command itself only writes the file. The <a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem">reporting procedure</a>
 describes the report and its issue link.</p>
-<div class="nextcards"><a href="../install/"><small>Previous</small>Install and start</a><a class="after" href="../release-notes/"><small>Next</small>AlphaLattice release notes</a></div>
+<div class="nextcards"><a href="../privacy/"><small>Previous</small>Privacy and native usage reading</a><a class="after" href="../../../reference/methods/"><small>Next</small>Method index</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#upgrade-from-031">Upgrade from 0.3.1</a><a href="#upgrade-from-030">Upgrade from 0.3.0</a><a href="#upgrade-from-0216">Upgrade from 0.2.16</a><a href="#upgrade-from-02152">Upgrade from 0.2.15.2</a><a href="#upgrade-from-02151">Upgrade from 0.2.15.1</a><a href="#upgrade-from-0215">Upgrade from 0.2.15</a><a href="#upgrade-from-0214">Upgrade from 0.2.14</a><a href="#upgrade-from-0213">Upgrade from 0.2.13</a><a href="#upgrade-from-0212">Upgrade from 0.2.12</a><a href="#upgrade-from-0211">Upgrade from 0.2.11</a><a href="#upgrade-from-0210">Upgrade from 0.2.10</a><a href="#start-with-fresh-data-on-0210">Start with fresh data on 0.2.10</a><a href="#upgrading-within-releases-through-029">Upgrading within releases through 0.2.9</a><a href="#before-you-upgrade">Before you upgrade</a><a href="#source-checkout">Source checkout</a><a href="#release-wheel">Release wheel</a><a href="#continue-your-daily-update">Continue your daily update</a><a href="#the-028-data-move">The 0.2.8 data move</a><a href="#if-a-command-refuses">If a command refuses</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#upgrade-from-032">Upgrade from 0.3.2</a><a href="#upgrade-from-031">Upgrade from 0.3.1</a><a href="#upgrade-from-030">Upgrade from 0.3.0</a><a href="#upgrade-from-0216">Upgrade from 0.2.16</a><a href="#upgrade-from-02152">Upgrade from 0.2.15.2</a><a href="#upgrade-from-02151">Upgrade from 0.2.15.1</a><a href="#upgrade-from-0215">Upgrade from 0.2.15</a><a href="#upgrade-from-0214">Upgrade from 0.2.14</a><a href="#upgrade-from-0213">Upgrade from 0.2.13</a><a href="#upgrade-from-0212">Upgrade from 0.2.12</a><a href="#upgrade-from-0211">Upgrade from 0.2.11</a><a href="#upgrade-from-0210">Upgrade from 0.2.10</a><a href="#start-with-fresh-data-on-0210">Start with fresh data on 0.2.10</a><a href="#upgrading-within-releases-through-029">Upgrading within releases through 0.2.9</a><a href="#before-you-upgrade">Before you upgrade</a><a href="#source-checkout">Source checkout</a><a href="#release-wheel">Release wheel</a><a href="#continue-your-daily-update">Continue your daily update</a><a href="#the-028-data-move">The 0.2.8 data move</a><a href="#if-a-command-refuses">If a command refuses</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

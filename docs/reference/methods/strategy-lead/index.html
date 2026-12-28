@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/reference/methods/strategy-lead.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/reference/methods/strategy-lead/">
 <link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="Documentation sections">
 <a href="../../..">Guides</a>
 
-<a href="../../commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../" class="on" aria-current="true">Methods</a>
+
+<a href="../../commands/">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,23 +34,98 @@
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../..">Guides</a>
 
-<a href="../../commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../" class="on" aria-current="true">Methods</a>
-</div><details open><summary>Method index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Šidák cutoff for multiple tries</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="../diversification-ratio/">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="../range-over-a-longer-span/">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
+
+<a href="../../commands/">Reference</a>
+</div><details open><summary>Method index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a><a href="../../../methods/notation/">Notation</a><a href="../../../methods/glossary/">Glossary</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Threshold for multiple tests (Šidák)</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../fama-macbeth-regression/">Daily cross-sectional regression (Fama–MacBeth)</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="../diversification-ratio/">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a><a href="../engle-granger/">Engle–Granger price gap</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="../range-over-a-longer-span/">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Statistical tests and validation</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../strategy-lead.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../strategy-lead.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="lead-over-holding-the-same-list">Lead over holding the same list<a class="headerlink" href="#lead-over-holding-the-same-list" title="Permanent link">#</a></h1>
 <p class="lede">Did the strategy beat an equally weighted list after costs?</p>
+<p>This test answers two questions. How much more did the strategy earn each year than holding every company on its list equally? And is that lead large enough to rule out chance? The t value answers the second: it counts how many standard errors fit into the lead.</p>
+<p>Take a strategy that led by 6 points a year over eight years, with a standard error of 2 points. Eight versions were tested, which puts the threshold at 2.54. The lead is 3 standard errors long, so it passes:</p>
+<figure class="case"><svg viewBox="0 0 360 106" aria-hidden="true"><rect class="one" x="1" y="30" width="314.4" height="26" rx="3"/><rect class="two" x="1.0" y="66" width="103.5" height="26" rx="3"/><text class="on" x="11.0" y="84">1</text><rect class="two" x="106.5" y="66" width="103.5" height="26" rx="3"/><text class="on" x="116.5" y="84">2</text><rect class="two" x="211.9" y="66" width="103.5" height="26" rx="3"/><text class="on" x="221.9" y="84">3</text><path class="mark" d="M267.6 20V100"/><text x="267.6" y="13">2.54</text></svg><figcaption><ul><li class="one">Annualized lead: 6 points</li><li class="two">Standard error: 2 points each</li><li class="mark">Threshold: 2.54 standard errors</li></ul></figcaption></figure>
+
+<p>Let <span class="tex">&#92;one{L}</span> be the annualized lead and <span class="tex">&#92;two{&#92;widehat{&#92;mathrm{se}}(L)}</span> its standard error. The t value is their ratio:</p>
+<div class="math"><div><div class="tex">T = \frac{\one{L}}{\two{\widehat{\mathrm{se}}(L)}}</div><div class="tex">T = \frac{\one{6}}{\two{2}} = 3</div></div></div>
+
+<p>With a standard error of 3 points, the same lead would come to a t value of 2 and fail.</p>
+<h2 id="verdicts">How to read the result<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
+<p>A high t value means the lead stands well clear of its own uncertainty. Near zero, it cannot be told from chance. Below zero, the strategy trailed its list. A high value misleads when the list holds only companies that are still there today, or when many versions were tried and not counted.</p>
+<table>
+<thead>
+<tr>
+<th>Result</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Passed</strong></td>
+<td>The t value is above the threshold for every test run so far, the list is the one known on each day, and earlier strategies do not already explain the lead.</td>
+</tr>
+<tr>
+<td><strong>Failed</strong></td>
+<td>The t value is not above the threshold, whichever list was used. A strategy that clearly trails is counted here too.</td>
+</tr>
+<tr>
+<td><strong>Undetermined</strong></td>
+<td>The t value is above the threshold, but the backtest applied today’s companies to past years.</td>
+</tr>
+<tr>
+<td><strong>Not beyond earlier files</strong></td>
+<td>The t value is above the threshold, but strategies tested earlier already explain the lead.</td>
+</tr>
+<tr>
+<td><strong>Too short to tell</strong></td>
+<td>The backtest has fewer than 504 trading days.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="examples">In the English example<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>In the <a href="../../../examples/momentum-trials/">first study</a>, the best of eight versions led by 8.11 points a year with a standard error of 4.89 points. Its t value of 1.66 is below the threshold of 2.54, so it failed.</p>
+<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>The annualized lead is the average daily difference between the strategy and its equally weighted list, over 252 sessions a year. Both are measured after trading costs.</p>
+<p><strong>Annualized lead</strong></p>
+<p><span class="tex">r^{&#92;mathrm{s}}&#95;t</span> and <span class="tex">r^{&#92;mathrm{ew}}&#95;t</span> are the simple returns on day <span class="tex">t</span> of the strategy and of its equally weighted list, both after trading costs. Over <span class="tex">n</span> trading days, <span class="tex">d&#95;t</span> is the daily lead and <span class="tex">&#92;bar d</span> its mean. With <span class="tex">A</span> = 252 trading days in a year, <span class="tex">L</span> is the annualized lead. Source: <a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009)</a>.</p>
+<div class="math"><div><div class="tex">d_t = r^{\mathrm{s}}_t - r^{\mathrm{ew}}_t</div><div class="tex">\bar d = \frac{1}{n} \sum_{t=1}^{n} d_t</div><div class="tex">L = A\, \bar d</div></div><span class="number">(1)</span></div>
+
+<p><strong>Hypotheses</strong></p>
+<p>The null hypothesis <span class="tex">H&#95;0</span> says that the expected daily lead is zero or less. The alternative <span class="tex">H&#95;1</span> says that it is above zero. The test is one-sided, so a strategy that trails its list cannot pass.</p>
+<div class="math"><div><div class="tex">H_0:\ \mathbb{E}[d_t] \le 0</div><div class="tex">H_1:\ \mathbb{E}[d_t] &gt; 0</div></div><span class="number">(2)</span></div>
+
+<p><strong>Test statistic</strong></p>
+<p><span class="tex">&#92;widehat{&#92;mathrm{se}}(&#92;bar d)</span> is the block standard error of <span class="keep"><span class="tex">&#92;bar d</span>.</span> Holdings change little from one day to the next, so the error is estimated from blocks of <span class="tex">b</span> = 21 trading days. Annualizing both sides leaves the ratio as it is: <span class="keep"><span class="tex">T = L / &#92;widehat{&#92;mathrm{se}}(L)</span>.</span> Künsch (1989) keeps the blocks inside the sample; here they wrap from the last day to the first, so that each day has equal weight. Source: <a href="https://doi.org/10.1214/aos/1176347265">Künsch (1989)</a>.</p>
+<div class="math"><div><div class="tex">T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)}</div></div><span class="number">(3)</span></div>
+
+<p><strong>Rule of rejection</strong></p>
+<p>Reject <span class="tex">H&#95;0</span> when <span class="tex">T</span> from (3) exceeds the threshold <span class="keep"><span class="tex">c&#95;m</span>.</span> <span class="tex">F&#95;{t&#95;&#92;nu}</span> is the distribution function of Student’s <span class="tex">t</span> with <span class="tex">&#92;nu</span> degrees of freedom. After <span class="tex">m</span> tests, <span class="tex">&#92;alpha</span> = 5% is the probability that at least one passes by chance, if the tests are independent as Šidák (1967) assumes. Counting the <span class="tex">n/b</span> blocks as independent observations is AlphaLattice’s own approximation. Under 504 trading days, no verdict is given. Source: <a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967)</a>.</p>
+<div class="math"><div><div class="tex">T &gt; c_m</div><div class="tex">c_m = F^{-1}_{t_\nu}\!\left((1 - \alpha)^{1/m}\right)</div><div class="tex">\nu = \frac{n}{b} - 1</div></div><span class="number">(4)</span></div>
+
+<p><strong>Lead beyond earlier strategies</strong></p>
+<p>This applies only when (4) holds and other strategies were tested before. <span class="tex">&#92;hat a</span> is the mean daily lead that a fixed mix of them does not explain, and <span class="tex">&#92;widehat{&#92;mathrm{se}}(&#92;hat a)</span> its standard error. Huberman and Kandel (1987) test the intercept and the weights together. Here the intercept alone is tested, against the larger of the two errors, so that a small, steady saving in costs does not pass. Source: <a href="https://doi.org/10.1111/j.1540-6261.1987.tb03917.x">Huberman, Kandel (1987)</a>.</p>
+<div class="math"><div><div class="tex">\hat a &gt; c_m \max\left\{\widehat{\mathrm{se}}(\hat a),\ \widehat{\mathrm{se}}(\bar d)\right\}</div></div><span class="number">(5)</span></div>
+
+<h3 id="see-also">Methods it uses<a class="headerlink" href="#see-also" title="Permanent link">#</a></h3>
+<ul>
+<li><a href="../block-error/">Block standard error of the mean</a>: How much sampling uncertainty is there in the daily mean?</li>
+<li><a href="../bar-for-tries/">Threshold for multiple tests (Šidák)</a>: After several tries, is the best result still statistically significant?</li>
+<li><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a>: Can a fixed mix of earlier strategies explain the new strategy’s lead?</li>
+</ul>
+<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>The test uses the list as it was known on each trading day.</p>
+<p>At least 504 trading sessions are required.</p>
+<p>A backtest can apply today’s list to historical dates. A t value up to the threshold then reads “Failed”, and one above it reads “Undetermined”. Repeat the test with the list as it was known on each date.</p>
+<p>Sensoy (2009) describes the bias that comes from choosing an index. AlphaLattice therefore compares a strategy with its own list. <a href="../../../guide/handbook/methods/#zipline">Zipline replay</a> reports the independently calculated book returns.</p>
 <h2 id="in-alphalattice">In AlphaLattice<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
 <ul>
 <li><a href="../../commands/strategy-judge/">strategy judge</a> — <code>lead</code>, <code>word</code>, <code>word_today</code>, <code>at_costs</code>, <code>since_written</code></li>
 </ul>
-<h2 id="answer-fields">Answer fields<a class="headerlink" href="#answer-fields" title="Permanent link">#</a></h2>
+<h3 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
+<p>The annualized lead over the equally weighted list and the incremental lead beyond earlier strategies.</p>
+<h3 id="answer-fields">Answer fields<a class="headerlink" href="#answer-fields" title="Permanent link">#</a></h3>
 <table>
 <thead>
 <tr>
@@ -82,45 +156,8 @@
 </tr>
 </tbody>
 </table>
-<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
-<p>Subtract the equally weighted list’s daily return from the strategy’s on the same days, both after costs. Annualize the mean difference using 252 sessions per year. Test the lead using its block standard error and the cutoff for all recorded tries. If the lead passes, test the incremental lead against the same cutoff using the larger of the two standard errors. Fewer than 504 sessions are insufficient for a verdict. Today’s list alone cannot establish a historical lead.</p>
-<pre class="highlight"><code class="language-python">lead(strategy: 'FloatArray', held_list: 'FloatArray') -&gt; 'Lead'
-added_needs(found: 'Lead', adds: 'Lead', files: 'int', sessions: 'int') -&gt; 'float'
-word(found: 'Lead | None', files: 'int', sessions: 'int', *, adds: 'Lead | None', todays_members: 'bool', together: 'int' = 21) -&gt; 'Word'</code></pre>
-<h2 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h2>
-<p>The annualized lead over the equally weighted list and the incremental lead beyond earlier strategies.</p>
-<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
-<p>The test uses the list as it was known on each trading day.</p>
-<p>At least 504 trading sessions are required.</p>
-<p><strong>Annualized lead</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>L</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>N</mi></mrow><mrow><mi>n</mi></mrow></mfrac><munderover><mo>&#x02211;</mo><mrow><mi>t</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mrow><mi>n</mi></mrow></munderover><msub><mi>d</mi><mi>t</mi></msub></mrow></math></div>
-
-<p>dₜ is the strategy’s return on day t minus the equally weighted list’s return that day, both after costs. The sample contains n sessions, with N = 252 sessions per year.</p>
-<p><strong>Conditions for a significant lead</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>n</mi><mo>&#x02265;</mo><msub><mi>n</mi><mn>0</mn></msub><mo>&#x0002C;</mo><mspace width="2em" /><mi>L</mi><mo>&#x0003E;</mo><msub><mi>c</mi><mi>m</mi></msub><mi>E</mi><mo>&#x0002C;</mo><mspace width="2em" /><mi>A</mi><mo>&#x0003E;</mo><msub><mi>c</mi><mi>m</mi></msub><mo>max</mo><mo stretchy="false">&#x00028;</mo><msub><mi>E</mi><mi>A</mi></msub><mo>&#x0002C;</mo><mi>E</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-
-<p>n is the number of sessions and n₀ = 504 is the minimum for a verdict. E is the annualized block standard error of lead L. The cutoff for m tries is cₘ. A is the annualized incremental lead and its standard error is E with subscript A. All conditions must hold. Skip the final condition if there are no earlier strategies. With today’s list, even a result above the cutoff remains inconclusive.</p>
-<p><strong>Standard error of the mean</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow><mo>&#x0003D;</mo><msqrt><mrow><mfrac><mrow><mi>b</mi></mrow><mrow><mi>n</mi></mrow></mfrac><mo>&#x000B7;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>n</mi></mrow></mfrac><msubsup><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mrow><mi>n</mi></mrow></msubsup><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mover><mrow><mi>x</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>i</mi><mo>&#x0002C;</mo><mi>b</mi></mrow></msub><mo>&#x02212;</mo><mover><mrow><mi>x</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></msqrt></mrow></math></div>
-
-<p>x̄ is the mean over n sessions. The block mean x̄ᵢ,ᵦ covers b sessions starting on day i, wrapping from the last day back to the first.</p>
-<p><strong>Critical t value</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>c</mi><mi>m</mi></msub><mo>&#x0003D;</mo><msubsup><mi>F</mi><mrow><msub><mi>t</mi><mi>&#x003BD;</mi></msub></mrow><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msubsup><mspace width="negativethinmathspace" /><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003B1;</mi><msup><mo stretchy="false">&#x00029;</mo><mrow><mn>1</mn><mo>&#x0002F;</mo><mi>m</mi></mrow></msup><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mo>&#x0002C;</mo><mspace width="2em" /><mi>&#x003BD;</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>n</mi></mrow><mrow><mi>b</mi></mrow></mfrac><mo>&#x02212;</mo><mn>1</mn></mrow></math></div>
-
-<p>m is the number of tries and n is the number of trading sessions. Each block spans b = 21 sessions by default. Models with longer forecast horizons may use longer blocks. The target error rate is α = 5%. F is the cumulative distribution function of Student’s t distribution with ν degrees of freedom.</p>
-<p><strong>Average daily contribution</strong></p>
-<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>a</mi><mo>&#x0003D;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007B;</mo><mtable><mtr><mtd columnalign="left"><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02212;</mo><munder><mo>&#x02211;</mo><mi>j</mi></munder><msub><mi>&#x003B2;</mi><mi>j</mi></msub><msub><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mi>j</mi></msub></mtd><mtd columnalign="left"><mo>&#x02016;</mo><mi>e</mi><mo>&#x02212;</mo><mover><mrow><mi>e</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo><mo>&#x0003E;</mo><mi>&#x003B5;</mi><mo>&#x02016;</mo><mi>d</mi><mo>&#x02212;</mo><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo></mtd></mtr><mtr><mtd columnalign="left"><mn>0</mn></mtd><mtd columnalign="left"><mo>&#x02016;</mo><mi>e</mi><mo>&#x02212;</mo><mover><mrow><mi>e</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo><mo>&#x02264;</mo><mi>&#x003B5;</mi><mo>&#x02016;</mo><mi>d</mi><mo>&#x02212;</mo><mover><mrow><mi>d</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x02016;</mo></mtd></mtr></mtable></mrow><mspace width="2em" /><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow><mo stretchy="false">&#x00028;</mo><mi>a</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow><mi>b</mi></msub><mo stretchy="false">&#x00028;</mo><mi>e</mi><mo stretchy="false">&#x00029;</mo><msqrt><mrow><mfrac><mrow><mi>n</mi></mrow><mrow><mi>n</mi><mo>&#x02212;</mo><mi>k</mi></mrow></mfrac></mrow></msqrt></mrow></math></div>
-
-<p>d is the new strategy’s daily lead and dⱼ is the daily lead of earlier strategy j. The fit uses n sessions and k earlier strategies. β gives the least-squares weights. Subtracting the weighted sum of earlier leads from d gives the difference e. The formula uses its block standard error. If the variation in e is at most ε = 1e-09 times the variation in d, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.</p>
-<p>A backtest can apply today’s list to historical dates.</p>
-<p>In that case the result cannot establish a lead.</p>
-<p>Repeat the test with the list as it was known on each date.</p>
-<p>The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass.</p>
-<p><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.</a></p>
-<h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
-<p><a href="../block-error/">Block standard error of the mean</a> · <a href="../bar-for-tries/">Šidák cutoff for multiple tries</a> · <a href="../added-to-earlier-files/">Incremental lead (spanning test)</a></p>
-<h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
-<p>Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tries.</p>
+<h2 id="python">In Python<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
+<p>Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tests.</p>
 <pre class="highlight"><code class="language-python">from scipy.special import stdtrit
 
 lead, error, sessions = 2.71, 1.58, 504
@@ -133,10 +170,20 @@ for files, cutoff in enumerate(cutoffs, start=1):
     print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")</code></pre>
 <pre class="highlight"><code class="language-text">1 1.71387 1.71519 2.71
 2 2.06240 1.71519 3.26</code></pre>
-<p>With one try, the cutoff is 1.71387 standard errors. The lead of 2.71 percentage points just clears it. With 2 tries, the required lead would rise to 3.26 percentage points and the same result would fall short.</p>
-<div class="nextcards"><a href="../../../guide/handbook/research-flows/"><small>Previous</small>Research dependencies and results</a><a class="after" href="../block-error/"><small>Next</small>Block standard error of the mean</a></div>
+<pre class="highlight"><code class="language-python">lead(strategy: FloatArray, held_list: FloatArray) -&gt; Lead
+added_needs(found: Lead, adds: Lead, files: int, sessions: int) -&gt; float
+word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -&gt; Word</code></pre>
+<p>After one test, the t value of 1.71519 is just above the threshold of 1.71387. After two tests the threshold rises to 2.06240, and the same t value falls below it.</p>
+<h2 id="sources">Sources<a class="headerlink" href="#sources" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.</a></li>
+<li><a href="https://doi.org/10.1214/aos/1176347265">Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics.</a></li>
+<li><a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association.</a></li>
+<li><a href="https://doi.org/10.1111/j.1540-6261.1987.tb03917.x">Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.</a></li>
+</ul>
+<div class="nextcards"><a href="../../../methods/glossary/"><small>Previous</small>Glossary</a><a class="after" href="../block-error/"><small>Next</small>Block standard error of the mean</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#in-alphalattice">In AlphaLattice</a><a href="#answer-fields">Answer fields</a><a href="#calculation">The calculation</a><a href="#returns">Returns</a><a href="#notes">Notes and limits</a><a href="#see-also">See also</a><a href="#examples">Examples</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#verdicts">How to read the result</a><a href="#examples">In the English example</a><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#python">In Python</a><a href="#sources">Sources</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

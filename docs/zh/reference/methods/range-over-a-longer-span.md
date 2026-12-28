@@ -2,21 +2,49 @@
 
 一周或一个月内，价格可能变动多少？
 
-## 在 AlphaLattice 中使用
+一周或一个月的涨跌会相互叠加，也会部分抵消。区间随时间的平方根变宽，形状逐渐接近正态分布。
 
-- [analyze foretell](../commands/analyze-foretell.md) — `low`, `high`, `low_price`, `high_price`（预测多个交易日时）
+假设某只股票的单日波动率为 1.5%，要估计未来 5 个交易日的区间。在下端，自身历史给出 -1.10，正态分布给出 -1.28，均以波动率为单位。
+
+记天数为 $h$。自身历史的权重为 $1/\sqrt{h}$，其余归于正态分布：
+
+$$
+q = \frac{1}{\sqrt{h}}\, \hat Q + \Big( 1 - \frac{1}{\sqrt{h}} \Big) \Phi^{-1} \qquad q = 0.45 \times (-1.10) + 0.55 \times (-1.28) = -1.20
+$$
+
+未来 5 个交易日，区间下端对应的收益率为 -3.9%。
+
+## 结果怎样判读
+
+区间针对最后一日的收盘价，途中价格可能超出后再回来。时间越远，区间越宽。计算时假定波动率保持当前水平。
+
+## 中文示例中的结果
+
+在[示例工作区](../../ask/range.md)中，苹果未来一周的区间为 -3.6% 至 +3.9%。
 
 ## 计算方法
 
-将波动率乘以交易日数的平方根。历史分位数的权重为该平方根的倒数，剩余权重分配给对应的正态分位数。
+单日波动率按交易日数的平方根放大。向前的天数越多，区间的形状越接近正态分布。
 
-```python
-_ends(moves: 'Array', sessions: 'int') -> 'Array'
-```
+**多日区间的分位数**
 
-## 返回值
+$h$ 为向前的交易日数，$u$ 为区间端点的概率，即 10% 或 90%。$\hat Q(u)$ 为该股历史变动的分位数，$\Phi^{-1}(u)$ 为标准正态分布的分位数，$q_h(u)$ 为实际采用的分位数。三者均以波动率为单位。$h$ 越大，自身历史所占的权重越小。
 
-一周或一个月的收益率估计区间。
+$$
+q_h(u) = \frac{1}{\sqrt{h}}\, \hat Q(u) + \left(1 - \frac{1}{\sqrt{h}}\right) \Phi^{-1}(u) \tag{1}
+$$
+
+**区间端点**
+
+$\hat\sigma_{n+1}$ 为下一交易日的预期波动率，乘以 $\sqrt h$ 折算到 $h$ 个交易日。$B_h(u)$ 为区间端点，以简单收益率表示。
+
+$$
+B_h(u) = \exp\left( \sqrt{h}\, \hat\sigma_{n+1}\, q_h(u) \right) - 1 \tag{2}
+$$
+
+### 用到的方法
+
+- [基于历史收益的单日区间](own-past-range.md)：到下一个收盘时，价格可能变动多少？
 
 ## 说明与限制
 
@@ -24,22 +52,18 @@ _ends(moves: 'Array', sessions: 'int') -> 'Array'
 
 所需数据与单日区间相同。
 
-**h 个交易日的区间端点**
-
-$$
-q_h = \frac{1}{\sqrt{h}}\, q_{\mathrm{own}} + \left(1 - \frac{1}{\sqrt{h}}\right) q_{\mathrm{normal}}
-$$
-
-各 q 分别表示历史分位数和正态分位数，均以波动率为单位。
-
-趋势行情或下跌可能持续数周。
-
-实际命中率明显低于目标水平。
-
-改用单日区间，逐日更新。
+趋势行情或下跌可能持续数周。实际命中率明显低于目标水平。改用单日区间，逐日更新。
 
 多日收益率之和趋近正态分布。两种分位数的权重由 AlphaLattice 设定。
 
+## 在 AlphaLattice 中使用
+
+- [analyze foretell](../commands/analyze-foretell.md) — `low`, `high`, `low_price`, `high_price`（预测多个交易日时）
+
+### 返回值
+
+一周或一个月的收益率估计区间。
+
 ## 另见
 
-[基于历史收益的单日区间](own-past-range.md) · [scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html)
+[scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html)

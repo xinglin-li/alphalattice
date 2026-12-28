@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>符号约定 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/methods/notation/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/methods/notation.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/methods/notation/">
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="stylesheet" href="../../assets/katex/katex.min.css"><script src="../../assets/katex/katex.min.js" defer></script>
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../..">使用指南</a>
+
+<a href="../../reference/methods/" class="on" aria-current="true">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/methods/notation/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../..">使用指南</a>
+
+<a href="../../reference/methods/" class="on" aria-current="true">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</div><details open><summary>方法索引<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/methods/">方法索引</a><a href="../../guide/handbook/methods/">我们怎么研究，怎么检验</a><a href="./" class="now" aria-current="page">符号约定</a><a href="../glossary/">词汇表</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/methods/strategy-lead/">相对持有原股票池的超额收益</a><a href="../../reference/methods/block-error/">区块标准误</a><a href="../../reference/methods/bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../../reference/methods/added-to-earlier-files/">策略增量（张成检验）</a><a href="../../reference/methods/lead-between-two/">收益率差异检验</a><a href="../../reference/methods/mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="../../reference/methods/false-discovery-rate/">错误发现率控制（Benjamini–Yekutieli）</a><a href="../../reference/methods/walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/methods/rank-correlation/">秩相关系数（Rank IC）</a><a href="../../reference/methods/sorted-groups/">按得分分组检验收益差</a><a href="../../reference/methods/decile-spread/">最高与最低十分位组的收益差</a><a href="../../reference/methods/beyond-known-factors/">剔除已知因子后的增量</a><a href="../../reference/methods/fama-macbeth-regression/">逐日截面回归（Fama–MacBeth）</a><a href="../../reference/methods/cross-section-residual/">截面中性化</a><a href="../../reference/methods/regime-difference/">市场状态差异检验</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/methods/total-return/">总收益率</a><a href="../../reference/methods/sharpe-ratio/">夏普比率</a><a href="../../reference/methods/annualized-volatility/">年化波动率</a><a href="../../reference/methods/usual-volatility/">近月波动率的历史分位</a><a href="../../reference/methods/place-among-its-days/">单日收益的历史分位</a><a href="../../reference/methods/average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/methods/maximum-drawdown/">最大回撤</a><a href="../../reference/methods/value-at-risk/">单日风险价值（95% VaR）</a><a href="../../reference/methods/expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../../reference/methods/worst-days-and-months/">单日大跌与最差月份</a><a href="../../reference/methods/sector-factor-risk/">行业因子风险模型</a><a href="../../reference/methods/past-falls/">历史下跌情景</a><a href="../../reference/methods/risk-model-check/">风险模型事后检验</a><a href="../../reference/methods/diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/methods/daily-correlation/">日收益率相关系数</a><a href="../../reference/methods/market-beta/">组合贝塔系数</a><a href="../../reference/methods/slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../../reference/methods/factor-tilts/">组合因子偏离</a><a href="../../reference/methods/principal-directions/">有效风险方向数（主成分分析）</a><a href="../../reference/methods/correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../../reference/methods/when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../../reference/methods/lead-and-lag/">领先与滞后检验</a><a href="../../reference/methods/engle-granger/">Engle–Granger 价差检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../reference/methods/own-past-range/">基于历史收益的单日区间</a><a href="../../reference/methods/range-over-a-longer-span/">多日收益率区间</a><a href="../../reference/methods/ewma-volatility/">指数加权波动率（EWMA）</a><a href="../../reference/methods/coverage-of-past-ranges/">预测区间的历史命中率</a><a href="../../reference/methods/traded-value-range/">日均成交额预测区间</a><a href="../../reference/methods/chance-score/">概率预测的 Brier 评分</a><a href="../../reference/methods/condition-against-its-like/">条件收益差检验</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>方法索引</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../notation.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../notation.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="符号约定">符号约定<a class="headerlink" href="#符号约定" title="Permanent link">#</a></h1>
+<p class="lede">各方法页的公式使用同一套符号，每个符号只有一个含义。</p>
+<table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="tex">r&#95;{i,t}</span></td>
+<td>资产 <span class="tex">i</span> 第 <span class="tex">t</span> 日的简单收益率</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;ell&#95;t</span></td>
+<td>第 <span class="tex">t</span> 日的对数收益率</td>
+</tr>
+<tr>
+<td><span class="tex">w&#95;i</span></td>
+<td>资产 <span class="tex">i</span> 在组合中的权重</td>
+</tr>
+<tr>
+<td><span class="tex">V&#95;t</span></td>
+<td>第 <span class="tex">t</span> 日收盘时的组合价值</td>
+</tr>
+<tr>
+<td><span class="tex">n</span></td>
+<td>样本中的交易日数</td>
+</tr>
+<tr>
+<td><span class="tex">A</span></td>
+<td>全年交易日数，取 252</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;bar x</span></td>
+<td><span class="tex">x</span> 的样本均值</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;hat&#92;theta</span></td>
+<td>由样本得到的 <span class="tex">&#92;theta</span> 的估计值</td>
+</tr>
+<tr>
+<td><span class="tex">s</span></td>
+<td>样本标准差，除数为 <span class="tex">n-1</span></td>
+</tr>
+<tr>
+<td><span class="tex">&#92;sigma</span></td>
+<td>波动率</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;Sigma</span></td>
+<td>收益率的协方差矩阵</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;beta</span></td>
+<td>回归斜率，例如相对指数的贝塔</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;widehat{&#92;mathrm{se}}(&#92;cdot)</span></td>
+<td>估计的标准误</td>
+</tr>
+<tr>
+<td><span class="tex">b</span></td>
+<td>区块长度，以交易日计</td>
+</tr>
+<tr>
+<td><span class="tex">m</span></td>
+<td>检验次数</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;alpha</span></td>
+<td>检验的显著性水平</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;nu</span></td>
+<td>自由度</td>
+</tr>
+<tr>
+<td><span class="tex">c&#95;m</span></td>
+<td>检验 <span class="tex">m</span> 次后的临界值</td>
+</tr>
+<tr>
+<td><span class="tex">T</span></td>
+<td>检验统计量</td>
+</tr>
+<tr>
+<td><span class="tex">H&#95;0,&#92; H&#95;1</span></td>
+<td>原假设与备择假设</td>
+</tr>
+<tr>
+<td><span class="tex">&#92;mathbb{E}[x]</span></td>
+<td><span class="tex">x</span> 的期望</td>
+</tr>
+<tr>
+<td><span class="tex">F^{-1}</span></td>
+<td>分布的分位数函数</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>帽子表示估计值，横线表示样本均值。</li>
+<li>粗体不作区分，向量和矩阵的含义在使用处说明。</li>
+<li>只在一页中使用的符号，在该页的公式旁边说明。</li>
+<li>带编号的公式在同一页内以编号引用，例如 (3)。</li>
+<li>中文示例和英文示例是两次独立的研究，因此同一项的数字可能不同。</li>
+</ul>
+<div class="nextcards"><a href="../../guide/handbook/methods/"><small>上一页</small>我们怎么研究，怎么检验</a><a class="after" href="../glossary/"><small>下一页</small>词汇表</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

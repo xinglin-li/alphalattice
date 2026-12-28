@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Common mistakes · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/research/mistakes/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/research/mistakes.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/research/mistakes/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/methods/">Methods</a>
+
+<a href="../../reference/commands/">Reference</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/research/mistakes/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/methods/">Methods</a>
+
+<a href="../../reference/commands/">Reference</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">What is AlphaLattice?</a><a href="../../guide/what-it-does/">What it does</a><a href="../../guide/handbook/install/">Install and start</a><a href="../../guide/handbook/getting-started/">Getting started</a><a href="../../examples/momentum-trials/">Your first study</a></details><details open><summary>Ask a question<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../ask/which/">What you can ask</a><a href="../../ask/performance/">How has it done?</a><a href="../../ask/compare/">Which did better, and is it real?</a><a href="../../ask/moves-with/">What does it move with?</a><a href="../../ask/range/">How far may it move next?</a><a href="../../ask/price-gap/">Does a gap between two prices close?</a><a href="../../ask/company-figures/">What did the company earn?</a><a href="../../ask/filings/">What do the filings say?</a><a href="../../ask/sql/">Ask the data in SQL</a></details><details open><summary>Test an idea<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../which/">Which kind of study to use</a><a href="../signal/">Test a signal</a><a href="../strategy/">Test a strategy</a><a href="../versions/">Compare many versions at once</a><a href="../lists/">Choose the list of companies</a><a href="../../guide/strategy-lead/">Read the verdict</a><a href="../../guide/spanning/">What is left after earlier strategies</a><a href="../factors/">Test factors and train models</a><a href="../scripts/">Research with a script</a><a href="./" class="now" aria-current="page">Common mistakes</a></details><details open><summary>Positions each day<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">The first portfolio</a><a href="../../positions/daily-update/">An update every trading day</a><a href="../../positions/review/">Filing review and committee</a><a href="../../positions/own-strategy/">Run your own strategy</a></details><details open><summary>Risk and limits<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">Risk analysis</a><a href="../../risk/limits/">Limits you set</a></details><details open><summary>Records and lessons<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">Research log</a><a href="../../record/evaluation/">Adopt, redo or drop</a><a href="../../record/lessons/">Lessons and directions</a><a href="../../record/go-on/">Go on in another app</a><a href="../../record/team/">Who does the research</a></details><details open><summary>Add your own<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/formula-factors/">Author a formula factor</a><a href="../../guide/handbook/plugins/">Write and verify a plugin</a></details><details open><summary>Data, privacy and upgrades<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/data-and-care/">Maintain data and the workspace</a><a href="../../guide/handbook/data-sources/">Data sources</a><a href="../../guide/handbook/privacy/">Privacy and native usage reading</a><a href="../../guide/handbook/upgrading/">Upgrading AlphaLattice</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Test an idea</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../mistakes.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../mistakes.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="common-mistakes">Common mistakes<a class="headerlink" href="#common-mistakes" title="Permanent link">#</a></h1>
+<p class="lede">Eight ways to make a result look better than it is, and what to say instead.</p>
+<p>Each of these makes a result look better than it is. Every section sets what goes wrong beside what to say instead.</p>
+<h2 id="best">Report only the best version<a class="headerlink" href="#best" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Try eight versions and tell me the best result.</td>
+<td>Try eight versions, list every result and judge them as eight tests.</td>
+</tr>
+</tbody>
+</table>
+<p>Take eight unrelated versions that are worth nothing. If each is held to the threshold for one test, the chance that at least one passes is about 34%. AlphaLattice counts every test. See <a href="../versions/#bar">Compare many versions</a>.</p>
+<h2 id="today">Test the past on today's list<a class="headerlink" href="#today" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Test the past eight years on today's S&amp;P 500 companies.</td>
+<td>Test it on the Nasdaq-100 as it stood on each day.</td>
+</tr>
+</tbody>
+</table>
+<p>Today's list leaves out the companies that left and includes others years before they joined. We ran one simple rule both ways. On today's list it led by about 14 points a year. Counting only companies already in the index, it led by about 3.</p>
+<h2 id="two">Change two things at once<a class="headerlink" href="#two" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hold only 10 stocks and trade monthly.</td>
+<td>First change only the number of stocks. Then try monthly trading by itself.</td>
+</tr>
+</tbody>
+</table>
+<p>One change can also bring another with it. If no stock may exceed 5%, holding 10 stocks invests at most half the money. The difference you see may come from the cash.</p>
+<h2 id="cost">Leave out trading costs<a class="headerlink" href="#cost" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Switch to the highest-ranked stocks every day.</td>
+<td>Triple the trading costs and see whether it still leads.</td>
+</tr>
+</tbody>
+</table>
+<p>A strategy that turns over 20 times a year pays about 2% a year when each purchase and sale costs 0.05%. At 0.15%, it pays about 6%.</p>
+<h2 id="tuned">Keep tuning on the same years<a class="headerlink" href="#tuned" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Keep changing the settings until it passes.</td>
+<td>Decide how many versions to try, then draw the conclusion.</td>
+</tr>
+</tbody>
+</table>
+<p>A rule changed often enough fits its own past and little else. AlphaLattice keeps the most recent year out of every backtest and uses it once, when you put a strategy to work.</p>
+<h2 id="early">Use figures before they were public<a class="headerlink" href="#early" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Use full-year 2025 profits to pick stocks for the start of 2025.</td>
+<td>On each day, use only the reports already public that day.</td>
+</tr>
+</tbody>
+</table>
+<p>A full year's profit is usually published the year after. AlphaLattice keeps the time each company figure became public. A filing accepted after the close counts from the next trading day.</p>
+<h2 id="overlap">Count overlapping days as separate evidence<a class="headerlink" href="#overlap" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ten years give over two thousand observations, so the result is certain.</td>
+<td>How many periods are left if none may overlap?</td>
+</tr>
+</tbody>
+</table>
+<p>If you look at the next 21 trading days from every day, neighboring periods share 20 of them. Out of 2,473 starting days, only about 118 periods do not overlap. AlphaLattice groups neighboring days before it estimates the standard error.</p>
+<h2 id="after">Pick a stock after it has risen<a class="headerlink" href="#after" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Goes wrong</th>
+<th>Say instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>This stock tripled in three years. Is it better than its peers?</td>
+<td>Since the day I picked it, has it done better than its peers?</td>
+</tr>
+</tbody>
+</table>
+<p>A stock picked because it rose will win any comparison over the same years. Count from the day you picked it. See <a href="../../ask/compare/#limits">Which did better</a>.</p>
+<div class="nextcards"><a href="../scripts/"><small>Previous</small>Research with a script</a><a class="after" href="../../positions/first/"><small>Next</small>The first portfolio</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#best">Report only the best version</a><a href="#today">Test the past on today's list</a><a href="#two">Change two things at once</a><a href="#cost">Leave out trading costs</a><a href="#tuned">Keep tuning on the same years</a><a href="#early">Use figures before they were public</a><a href="#overlap">Count overlapping days as separate evidence</a><a href="#after">Pick a stock after it has risen</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

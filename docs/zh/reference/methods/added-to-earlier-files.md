@@ -2,21 +2,50 @@
 
 此前策略的固定权重组合能解释新策略的超额收益吗？
 
-## 在 AlphaLattice 中使用
+新策略领先，可能只是因为它与已有的策略相似。这项检验先扣除旧策略按固定权重组合就能得到的部分，再判断余下的是否显著。
 
-- [strategy judge](../commands/strategy-judge.md) — `before_it`（同一股票池此前已检验过其他文件时）
+假设新策略每年领先股票池 6 个百分点，旧策略领先 8 个百分点，拟合得到的权重为 0.6：
+
+<svg viewBox="0 0 360 92" aria-hidden="true"><rect class="one" x="1" y="4" width="352.0" height="26" rx="3"/><rect class="two" x="1" y="38" width="281.6" height="26" rx="3"/><path class="mark" d="M282.6 34V84M353.0 34V84"/><text x="316.8" y="56">1.2</text></svg>**<ul><li class="one">新策略的年化超额收益：6.0 个百分点</li><li class="two">旧策略能解释的部分：4.8</li><li class="mark">余下的增量：1.2</li></ul>**
+记新策略的超额收益为 $\one{L}$，旧策略的超额收益为 $L_1$，权重为 $\hat\beta_1$。旧策略无法解释的部分为：
+
+$$
+\hat a = \one{L} - \two{\hat\beta_1 L_1} \qquad \hat a = \one{6.0} - \two{0.6 \times 8.0} = 1.2
+$$
+
+如果标准误为 1.5 个百分点，余下的 1.2 个百分点对应的 t 值为 0.8，远低于临界值 2.54。结论是“未超出先前文件”。
+
+## 结果怎样判读
+
+余下的部分较大且 t 值较高，说明策略带来了新的收益来源。接近零时，它只是重复了已有的策略。检验只考虑这里记录过的策略，无法计入在别处试过的策略。
+
+## 中文示例中的结果
+
+[第一项研究](../../examples/momentum-trials.md)的八个版本全部计入后，没有一个超过临界值，因此无须再作这项检验。判定过程见[扣除旧策略后还剩多少超额收益](../../guide/spanning.md)。
 
 ## 计算方法
 
-在同一股票池上，先计算新策略与此前各策略日超额收益的相关系数。按相关系数的绝对值从高到低选取策略，每 10 个交易日最多纳入一个。各序列减去各自的均值后，用最小二乘法估计组合权重。将权重用于原始序列，算出组合的日超额收益，再从新策略的日超额收益中扣除。差值的均值就是日均增量。若差值在舍入误差范围内保持不变，增量记为零。纳入的策略越多，区块标准误的上调幅度越大。
+以同一股票池上旧策略的日超额收益，对新策略的日超额收益作回归。优先纳入相关性最高的旧策略，每 10 个交易日最多一个。截距就是旧策略无法解释的部分。
 
-```python
-added(days: 'FloatArray', before: 'FloatArray', *, together: 'int' = 21) -> 'Added'
-```
+**旧策略无法解释的部分**
 
-## 返回值
+$d_t$ 为新策略第 $t$ 日的超额收益，$d_{j,t}$ 为此前第 $j$ 个策略当日的超额收益，缺失时按零计。用 $n$ 个交易日和 $k$ 个旧策略作最小二乘拟合，得到权重 $\hat\beta_j$ 和截距 $\hat a$。截距就是这些权重无法解释的日均超额收益。没有旧策略时，$\hat a$ 为 $d_t$ 的均值。出处：[Huberman, Kandel (1987)](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)。
 
-此前策略的固定权重组合无法解释的超额收益。
+$$
+(\hat a, \hat\beta) = \arg\min_{a,\, \beta} \sum_{t=1}^{n} \Big(d_t - a - \sum_{j=1}^{k} \beta_j\, d_{j,t}\Big)^2 \tag{1}
+$$
+
+**截距的标准误**
+
+$\hat e_t$ 为扣除 (1) 中各权重后第 $t$ 日的余量，$\widehat{\mathrm{se}}(\bar e)$ 为其均值的区块标准误。根号项用于补偿拟合 $k$ 个权重所占用的自由度。$\hat e_t$ 的波动不超过 $d_t$ 波动的 $10^{-9}$ 倍时视为舍入误差，$\hat a$ 及其标准误均记为零。
+
+$$
+\hat e_t = d_t - \sum_{j=1}^{k} \hat\beta_j\, d_{j,t}, \qquad \widehat{\mathrm{se}}(\hat a) = \widehat{\mathrm{se}}(\bar e)\, \sqrt{\frac{n}{n - k}} \tag{2}
+$$
+
+### 用到的方法
+
+- [区块标准误](block-error.md)：日均值的抽样误差有多大？
 
 ## 说明与限制
 
@@ -24,39 +53,23 @@ added(days: 'FloatArray', before: 'FloatArray', *, together: 'int' = 21) -> 'Add
 
 同一股票池上至少要有一个此前检验过的策略。每纳入一个策略，至少需要 10 个交易日。
 
-**日均增量**
-
-$$
-a = \begin{cases} \bar{d} - \sum_j \beta_j \bar{d}_j & \lVert e - \bar{e} \rVert > \varepsilon \lVert d - \bar{d} \rVert \\ 0 & \lVert e - \bar{e} \rVert \le \varepsilon \lVert d - \bar{d} \rVert \end{cases} \qquad \mathrm{se}(a) = \mathrm{se}_b(e) \sqrt{\frac{n}{n - k}}
-$$
-
-d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收益。用 n 个交易日的数据和 k 个此前的策略，按最小二乘法估计权重 β。e 为新策略与该组合的日超额收益之差，采用区块法估计标准误。若 e 的波动不超过 d 的波动的 ε 倍（ε = 1e-09），则按舍入误差处理。此时两条序列至多相差一个常数，增量和标准误都记为零。
-
-**均值的标准误**
-
-$$
-\mathrm{se} = \sqrt{\frac{b}{n} \cdot \frac{1}{n} \sum_{i=1}^{n} \left(\bar{x}_{i,b} - \bar{x}\right)^2}
-$$
-
-x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交易日的均值，超过样本末尾时接回首日。
-
-在其他地方检验过、此处没有记录的策略不会纳入比较。
-
-仅凭结果无法判断哪些策略未计入。
-
-用选定策略之后的新数据再次检验。
+在其他地方检验过、此处没有记录的策略不会纳入比较。仅凭结果无法判断哪些策略未计入。用选定策略之后的新数据再次检验。
 
 按交易日区块估计标准误。此前的策略在某个交易日缺少数据时，当日超额收益按零计。
 
-[Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
+## 在 AlphaLattice 中使用
 
-[Harvey, Liu (2021). Lucky factors. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2021.04.014)
+- [strategy judge](../commands/strategy-judge.md) — `before_it`（同一股票池此前已检验过其他文件时）
+
+### 返回值
+
+此前策略的固定权重组合无法解释的超额收益。
 
 ## 另见
 
-[区块标准误](block-error.md) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html)
+[numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html)
 
-## 示例
+## 用 Python 计算
 
 新策略每天的超额收益等于原策略当天超额收益的一半，再加上一个较小的数。
 
@@ -73,4 +86,13 @@ print(f"{slope:.2f}", f"{file.mean():.2f}", f"{file.mean() - slope * earlier.mea
 0.51 0.07 0.02
 ```
 
+```python
+added(days: FloatArray, before: FloatArray, *, together: int = 21) -> Added
+```
+
 新策略日均超额收益为 0.07 个百分点。扣除此前策略能解释的部分，日均增量为 0.02 个百分点。
+
+## 出处
+
+- [Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
+- [Harvey, Liu (2021). Lucky factors. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2021.04.014)

@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/install.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/install/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="Documentation sections">
 <a href="../../.." class="on" aria-current="true">Guides</a>
 
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../../../reference/methods/">Methods</a>
+
+<a href="../../../reference/commands/">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,88 +34,163 @@
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../.." class="on" aria-current="true">Guides</a>
 
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../../../reference/methods/">Methods</a>
-</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="./" class="now" aria-current="page">Install and start</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+
+<a href="../../../reference/commands/">Reference</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a><a href="../../what-it-does/">What it does</a><a href="./" class="now" aria-current="page">Install and start</a><a href="../getting-started/">Getting started</a><a href="../../../examples/momentum-trials/">Your first study</a></details><details open><summary>Ask a question<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../ask/which/">What you can ask</a><a href="../../../ask/performance/">How has it done?</a><a href="../../../ask/compare/">Which did better, and is it real?</a><a href="../../../ask/moves-with/">What does it move with?</a><a href="../../../ask/range/">How far may it move next?</a><a href="../../../ask/price-gap/">Does a gap between two prices close?</a><a href="../../../ask/company-figures/">What did the company earn?</a><a href="../../../ask/filings/">What do the filings say?</a><a href="../../../ask/sql/">Ask the data in SQL</a></details><details open><summary>Test an idea<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../research/which/">Which kind of study to use</a><a href="../../../research/signal/">Test a signal</a><a href="../../../research/strategy/">Test a strategy</a><a href="../../../research/versions/">Compare many versions at once</a><a href="../../../research/lists/">Choose the list of companies</a><a href="../../strategy-lead/">Read the verdict</a><a href="../../spanning/">What is left after earlier strategies</a><a href="../../../research/factors/">Test factors and train models</a><a href="../../../research/scripts/">Research with a script</a><a href="../../../research/mistakes/">Common mistakes</a></details><details open><summary>Positions each day<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../positions/first/">The first portfolio</a><a href="../../../positions/daily-update/">An update every trading day</a><a href="../../../positions/review/">Filing review and committee</a><a href="../../../positions/own-strategy/">Run your own strategy</a></details><details open><summary>Risk and limits<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../risk/analysis/">Risk analysis</a><a href="../../../risk/limits/">Limits you set</a></details><details open><summary>Records and lessons<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../record/log/">Research log</a><a href="../../../record/evaluation/">Adopt, redo or drop</a><a href="../../../record/lessons/">Lessons and directions</a><a href="../../../record/go-on/">Go on in another app</a><a href="../../../record/team/">Who does the research</a></details><details open><summary>Add your own<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a></details><details open><summary>Data, privacy and upgrades<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../data-sources/">Data sources</a><a href="../privacy/">Privacy and native usage reading</a><a href="../upgrading/">Upgrading AlphaLattice</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Setup and usage</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Start here</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../install.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../install.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="install-and-start">Install and start<a class="headerlink" href="#install-and-start" title="Permanent link">#</a></h1>
-<h2 id="start-alphalattice-032">Start AlphaLattice 0.3.2<a class="headerlink" href="#start-alphalattice-032" title="Permanent link">#</a></h2>
-<p class="lede">Open a terminal in the folder where you want your workspace. Run the
-command for your shell. It installs <a href="https://pypi.org/project/alphalattice/0.3.2/">0.3.2 from PyPI</a>
-with the package versions its <a href="https://github.com/xinglin-li/alphalattice/releases/tag/v0.3.2">release</a>
-locks, and starts the local Host. It uses the <code>alphalattice-workspace</code> and
-<code>alphalattice-data</code> subfolders, so an older Host can keep serving on its own
-machine data root. Open the Workbench
-link printed by the Host. This Host runs in the terminal; Ctrl+C stops it. Once it
-has stopped, a supported workspace command starts a Host in the background
-(help does not, and rerunning this <code>serve</code> command runs its Host in the terminal
-again). The background Host outlives the terminal and stops after fifteen idle
-minutes when it has no work due. To stop it, keep the launcher prefix through
-<code>--workspace ./alphalattice-workspace</code> and replace <code>serve --no-browser</code> with
-<code>host stop</code>. Keep the data-root setting from your launch. Before starting a
-replacement, wait for the <a href="../cli/#background-host-residency">workspace lease to be released</a>.</p>
-<p>For follow-up commands in a new session, keep the launcher prefix through
-<code>--workspace ./alphalattice-workspace</code>. Starting in AlphaLattice 0.2.10, a new workspace
-remembers its data root, so you can leave out the data-root setting. For an older
-workspace, keep its setting if it uses a separate data root. If the recorded
-folder is missing, create it again or pass <code>--data-root</code> with the absolute path
-to the new data root. See <a href="../getting-started/">Getting started</a> for system
-prerequisites and <a href="../upgrading/">Upgrading</a> for existing workspaces.</p>
-<h3 id="windows-powershell">Windows PowerShell<a class="headerlink" href="#windows-powershell" title="Permanent link">#</a></h3>
-<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
-<h3 id="macos-and-linux">macOS and Linux<a class="headerlink" href="#macos-and-linux" title="Permanent link">#</a></h3>
-<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
-<h2 id="from-a-downloaded-release-folder">From a downloaded release folder<a class="headerlink" href="#from-a-downloaded-release-folder" title="Permanent link">#</a></h2>
-<p>If you downloaded <code>alphalattice-0.3.2-py3-none-any.whl</code>,
-<code>alphalattice-runtime-requirements.txt</code> and <code>alphalattice-runtime-overrides.txt</code> into one
-folder, open a terminal inside that folder and run the command for your shell. It names the
-three files by their relative paths, so it works when the folder's path holds a space
-(uv splits an <code>--overrides</code> path at its spaces). It starts the same Host as the commands
-above, with the workspace and data in subfolders of this folder. For Codex, also save the
-release's <a href="https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.2/.codex/config.toml"><code>.codex/config.toml</code></a>
-as <code>.codex/config.toml</code> in this folder, then open a new session there: Codex starts
-AlphaLattice's server only when a session starts.</p>
-<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from ./alphalattice-0.3.2-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
-<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from ./alphalattice-0.3.2-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
-<h2 id="first-use-doctor">First-use doctor<a class="headerlink" href="#first-use-doctor" title="Permanent link">#</a></h2>
-<p>Run the full command for your shell below from the launch folder. It checks readiness for
-Claude Code (<code>--host claude-code</code>); for Codex, change it to <code>--host codex</code>.
-Use its <code>host_readiness</code> report to decide any repairs before
-research. Run the same doctor again when a required dependency is missing.
-The wheel includes a built Workbench. Its doctor reports readiness for the
-packaged assets. The CPU entry also shows the effective open-file limit on
-POSIX, from the workspace Host when a Session is bound.</p>
-<p>In a fresh plugin folder the doctor reports <code>native_bridge.project_declaration_missing</code>
-until you configure a project for Session binding. It still reports readiness.
-For workspace commands, keep the explicit <code>--workspace</code> from the launch guide.
-Inside a Codex session it reports <code>BIND_ON_FIRST_RESEARCH_REQUEST</code> instead: the served
-Host binds the session on its first research request, so no configure or bind step is needed.</p>
-<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
-<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+<p class="lede">Open a new, empty folder in the agent app you use, follow the steps for that app, then ask your
+first question. Install <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> first; it
+brings Python and every other package. Linux needs <a href="../getting-started/#prerequisites-by-system">two system packages</a>
+as well.</p>
+<table>
+<thead>
+<tr>
+<th>You use</th>
+<th>Go to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Code</td>
+<td><a href="#claude-code">Claude Code</a></td>
+</tr>
+<tr>
+<td>Codex or the ChatGPT desktop app</td>
+<td><a href="#codex">Codex</a></td>
+</tr>
+<tr>
+<td>Another agent app</td>
+<td><a href="../agent-apps/">Agent apps</a></td>
+</tr>
+<tr>
+<td>No agent, or a terminal of your own</td>
+<td><a href="#start-alphalattice-033">Start AlphaLattice 0.3.3</a></td>
+</tr>
+<tr>
+<td>A workspace you have already</td>
+<td><a href="../upgrading/">Upgrading</a></td>
+</tr>
+</tbody>
+</table>
 <h2 id="claude-code">Claude Code<a class="headerlink" href="#claude-code" title="Permanent link">#</a></h2>
-<p>Run this command in Claude Code 2.1.275 or later to add the AlphaLattice marketplace
-and install the plugin. Then use <code>/alphalattice:start</code> in your chosen workspace. You can also give
-your agent the <a href="../getting-started/">repository link and a research intent</a>.</p>
+<p>Claude Code 2.1.275 or later. Send these three messages, one after another:</p>
 <pre class="highlight"><code class="language-text">/plugin install alphalattice --marketplace xinglin-li/alphalattice</code></pre>
-<p>The plugin starts AlphaLattice's server through uv, the one thing to install first
-(<a href="../cli/#mcp-over-stdio">how it starts</a>). When a release runner
-loads a plugin copy for an isolated wheel, that copy's manifest starts MCP through the
-same resolver, wheel and dependency arguments as the recorded AlphaLattice launch.</p>
+<pre class="highlight"><code class="language-text">/alphalattice:start</code></pre>
+<pre class="highlight say"><code class="language-text">How has Rocket Lab done this year?</code></pre>
+<p>If the second message answers with a terminal command, run that command in a terminal of your own,
+in this folder, before you ask.</p>
 <h2 id="codex">Codex<a class="headerlink" href="#codex" title="Permanent link">#</a></h2>
-<p>Run these two commands in a terminal, or give them to Codex and ask it to run them. Then
-open a new session in the folder you want to work in and send your request. Plugins work in
-the Codex terminal and in the ChatGPT desktop app, not in the IDE extension.</p>
+<p>Run these two commands in a terminal, or give them to Codex and ask it to run them:</p>
 <pre class="highlight"><code class="language-text">codex plugin marketplace add xinglin-li/alphalattice
 codex plugin add alphalattice@alphalattice-tools</code></pre>
-<p>You do not have to trust the folder for the plugin's server to start. In a folder where you
-want no plugin, use the <a href="#from-a-downloaded-release-folder">downloaded release folder</a>
-and its Codex settings instead.</p>
+<p>Then <strong>open a new session</strong> in the same folder and ask your question. Codex starts AlphaLattice's
+server only when a session starts. Plugins work in the Codex terminal and in the ChatGPT desktop
+app, not in the IDE extension. The plugin's server starts whether or not you trust the folder.</p>
+<p>To work without the plugin, use the
+<a href="#from-a-downloaded-release-folder">downloaded release folder</a> and its Codex settings.</p>
+<h2 id="what-happens-the-first-time">What happens the first time<a class="headerlink" href="#what-happens-the-first-time" title="Permanent link">#</a></h2>
+<ol>
+<li>The plugin downloads AlphaLattice and Python through uv. Until that is done, an answer says how
+   many MB have arrived; send the message again a little later.</li>
+<li>Your agent makes the workspace and asks you once whether it may use the network.</li>
+<li>It answers your question and gives you the link to the Workbench, the page in your browser that
+   shows research, positions and tasks.</li>
+</ol>
+<p>Later sessions start from the copy on your computer. <a href="../getting-started/">Getting started</a> goes on
+from here.</p>
+<h2 id="start-alphalattice-033">Start AlphaLattice 0.3.3<a class="headerlink" href="#start-alphalattice-033" title="Permanent link">#</a></h2>
+<p>Without a plugin, one command installs <a href="https://pypi.org/project/alphalattice/0.3.3/">0.3.3 from PyPI</a>,
+with the package versions its <a href="https://github.com/xinglin-li/alphalattice/releases/tag/v0.3.3">release</a>
+locks, and starts it. Open a terminal in the folder you chose and run the line for your shell. Then
+open the Workbench link it prints.</p>
+<h3 id="windows-powershell">Windows PowerShell<a class="headerlink" href="#windows-powershell" title="Permanent link">#</a></h3>
+<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
+<h3 id="macos-and-linux">macOS and Linux<a class="headerlink" href="#macos-and-linux" title="Permanent link">#</a></h3>
+<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+<h3 id="what-it-makes-and-how-to-stop-it">What it makes, and how to stop it<a class="headerlink" href="#what-it-makes-and-how-to-stop-it" title="Permanent link">#</a></h3>
+<ul>
+<li>The command makes two folders beside each other: <code>alphalattice-workspace</code> holds your work and
+  <code>alphalattice-data</code> its data. Another AlphaLattice on this computer goes on with its own.</li>
+<li>The service (the Host) runs in that terminal. Ctrl+C stops it.</li>
+<li>A later workspace command starts the Host in the background when none runs; help does not. That one
+  outlives the terminal and stops by itself after fifteen idle minutes with no work due.</li>
+<li>To stop the background Host, repeat your launch command with <code>host stop</code> in place of
+  <code>serve --no-browser</code>. Wait until the
+  <a href="../cli/#background-host-residency">workspace is released</a> before you start another.</li>
+</ul>
+<h3 id="run-other-commands">Run other commands<a class="headerlink" href="#run-other-commands" title="Permanent link">#</a></h3>
+<p>Keep your launch command up to and including <code>--workspace ./alphalattice-workspace</code> and put the new
+command after it, for example <code>workbench link</code> for a fresh link.</p>
+<p>A workspace made by 0.2.10 or later remembers its data folder. For an older one, keep the data-root
+setting you launched it with. If that folder is missing, make it again, or name another with
+<code>--data-root</code> and its absolute path.</p>
+<h2 id="from-a-downloaded-release-folder">From a downloaded release folder<a class="headerlink" href="#from-a-downloaded-release-folder" title="Permanent link">#</a></h2>
+<p>Download <code>alphalattice-0.3.3-py3-none-any.whl</code>, <code>alphalattice-runtime-requirements.txt</code> and
+<code>alphalattice-runtime-overrides.txt</code> into one folder, open a terminal there and run the line for your
+shell. It starts the same Host, with the workspace and its data in subfolders of this folder. The
+files are named by their relative paths, so the folder's own path may hold a space (uv splits an
+<code>--overrides</code> path at its spaces).</p>
+<p>For Codex, also save the release's
+<a href="https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.3/.codex/config.toml"><code>.codex/config.toml</code></a>
+as <code>.codex/config.toml</code> in this folder, then open a new session there.</p>
+<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from ./alphalattice-0.3.3-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
+<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from ./alphalattice-0.3.3-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+<h2 id="first-use-doctor">First-use doctor<a class="headerlink" href="#first-use-doctor" title="Permanent link">#</a></h2>
+<p>The doctor checks whether this computer is ready and names what is missing. Run the line for your
+shell in the launch folder. It reads for Claude Code; for Codex, change <code>claude-code</code> to <code>codex</code> at
+its end.</p>
+<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
+<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+<ul>
+<li><code>host_readiness</code> lists each requirement. Repair what it names before you begin research, and run the
+  doctor again whenever something is missing.</li>
+<li>In a new plugin folder it says <code>native_bridge.project_declaration_missing</code> until a project is
+  configured. The rest of the report still holds.</li>
+<li>Inside a Codex session it says <code>BIND_ON_FIRST_RESEARCH_REQUEST</code>: the running Host binds the session
+  at your first request, and there is nothing to configure.</li>
+<li>On macOS and Linux the CPU entry also shows the limit on open files. The Workbench comes built with
+  the wheel, and the doctor says whether its files are there.</li>
+</ul>
+<h2 id="when-it-does-not-install">When it does not install<a class="headerlink" href="#when-it-does-not-install" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>You see</th>
+<th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uvx</code> is not found</td>
+<td>Install uv and open the terminal again</td>
+</tr>
+<tr>
+<td>Codex has no <code>serve_workspace</code> tool</td>
+<td>The server has not started. Open a new session in the same folder</td>
+</tr>
+<tr>
+<td>A new session still has none</td>
+<td>Check the network. With project settings instead of the plugin, trust the folder too</td>
+</tr>
+<tr>
+<td><code>data_layer.host_running</code></td>
+<td>Another workspace uses the same data folder. Stop it, or give the new workspace a data folder of its own</td>
+</tr>
+<tr>
+<td>Windows says an extension's path is too long</td>
+<td>In PowerShell, run <code>$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\uvt"</code> and install again</td>
+</tr>
+</tbody>
+</table>
+<h2 id="how-the-plugin-starts-its-server">How the plugin starts its server<a class="headerlink" href="#how-the-plugin-starts-its-server" title="Permanent link">#</a></h2>
+<p>The plugin starts AlphaLattice's server through uv (<a href="../cli/#mcp-over-stdio">how it starts</a>). When a
+release is tested from its own wheel, the plugin copy's manifest starts the server with the same
+resolver, wheel and dependency arguments as the recorded launch.</p>
 <h2 id="remove-alphalattice">Remove AlphaLattice<a class="headerlink" href="#remove-alphalattice" title="Permanent link">#</a></h2>
 <p>Your research stays on your computer until you delete it.</p>
 <ol>
@@ -124,10 +198,10 @@ and its Codex settings instead.</p>
    <code>serve --no-browser</code>.</li>
 <li>Copy anything you want to keep. A workspace folder and its data folder belong together;
    <code>.alphalattice/user</code> in your project holds your own notes and settings for the agent.</li>
-<li>Remove the program. The commands on this page keep it in uv's package cache, with the packages
-   it needs: <code>uv cache clean alphalattice</code> clears AlphaLattice, and <code>uv cache prune</code> clears what
-   nothing uses any more. If you ran <code>uv tool install</code>, run <code>uv tool uninstall alphalattice</code>. In
-   Claude Code, open <code>/plugin</code> and uninstall AlphaLattice there.</li>
+<li>Remove the program. The commands on this page keep it in uv's package cache:
+   <code>uv cache clean alphalattice</code> clears AlphaLattice, and <code>uv cache prune</code> clears what nothing uses
+   any more. If you ran <code>uv tool install</code>, run <code>uv tool uninstall alphalattice</code>. In Claude Code, open
+   <code>/plugin</code> and uninstall AlphaLattice there.</li>
 <li>Delete the folder you started it in, with its workspace and data subfolders, and then the
    folders below. <strong>The first one holds every workspace's backups,</strong> so delete it last.</li>
 </ol>
@@ -153,15 +227,15 @@ and its Codex settings instead.</p>
 <tr>
 <td><code>%USERPROFILE%\.alphalattice</code></td>
 <td><code>~/.alphalattice</code></td>
-<td>where an earlier version put that model; it may be absent</td>
+<td>where an earlier version noted the place of that model; it may be absent</td>
 </tr>
 </tbody>
 </table>
 <p>A folder you named yourself, with <code>ALPHALATTICE_DATA_ROOT</code>, <code>ALPHALATTICE_BACKUP_ROOT</code>,
 <code>ALPHALATTICE_MODEL_STORE</code> or <code>ALPHALATTICE_CACHE_ROOT</code>, is where you put it.</p>
-<div class="nextcards"><a href="../getting-started/"><small>Previous</small>Getting started</a><a class="after" href="../upgrading/"><small>Next</small>Upgrading AlphaLattice</a></div>
+<div class="nextcards"><a href="../../what-it-does/"><small>Previous</small>What it does</a><a class="after" href="../getting-started/"><small>Next</small>Getting started</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#start-alphalattice-032">Start AlphaLattice 0.3.2</a><a href="#from-a-downloaded-release-folder">From a downloaded release folder</a><a href="#first-use-doctor">First-use doctor</a><a href="#claude-code">Claude Code</a><a href="#codex">Codex</a><a href="#remove-alphalattice">Remove AlphaLattice</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#claude-code">Claude Code</a><a href="#codex">Codex</a><a href="#what-happens-the-first-time">What happens the first time</a><a href="#start-alphalattice-033">Start AlphaLattice 0.3.3</a><a href="#from-a-downloaded-release-folder">From a downloaded release folder</a><a href="#first-use-doctor">First-use doctor</a><a href="#when-it-does-not-install">When it does not install</a><a href="#how-the-plugin-starts-its-server">How the plugin starts its server</a><a href="#remove-alphalattice">Remove AlphaLattice</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

@@ -2,22 +2,37 @@
 
 实际收益率有多大比例落在预测区间内？
 
-## 在 AlphaLattice 中使用
+如果一个区间声称十次中有八次命中，就可以检验：回到过去，只用当时已知的数据估计区间，再统计实际命中多少次。
 
-- [analyze foretell](../commands/analyze-foretell.md) — `held_before`, `held_since`（此前的区间已到期后）
+假设某只股票有 50 个过去的星期可供检验，区间的目标命中率为 80%，实际有 41 周落在区间以内。
+
+记区间数为 $K$。命中率为：
+
+$$
+\hat p = \frac{\text{held}}{K} \qquad \hat p = \frac{41}{50} = 82\%
+$$
+
+预期约为 40 周，说明这种方法在这只股票上表现良好。
+
+## 结果怎样判读
+
+命中率远低于目标，说明区间过窄；远高于目标，说明区间过宽，用处不大。区间数较少时，例如按月检验，单独一次就会使命中率变动几个百分点。
+
+## 中文示例中的结果
+
+在[示例工作区](../../ask/range.md)中，苹果的周度区间在过去 439 周中命中 345 周，即 79%。
 
 ## 计算方法
 
-回测最多覆盖 2,520 个交易日。划分互不重叠的区间，在每个区间起点只用此前数据估计范围，再核对实际收益率。此前已发布的预测区间另行统计，到期后逐一核对。
+在最多 2,520 个交易日的历史中，按每段起点当时的数据估计区间，再与实际结果比较。实际给出过的区间另行统计，到期后逐一核对。
 
-```python
-_looked_back(one: 'Course', sessions: 'int', known: 'NDArray[np.bool_]') -> 'tuple[int, list[bool]]'
-_marked(said: 'Forecast', one: 'Course', rows: 'NDArray[np.intp]', days: 'NDArray[np.datetime64]', session_after: 'Callable[[date, int], date]') -> 'dict[str, Any]'
-```
+**历史命中率**
 
-## 返回值
+把历史划分为 $K$ 个互不重叠的区间。$B_k^{-}$ 和 $B_k^{+}$ 为第 $k$ 段开始之前只用此前数据算出的端点，$R_k$ 为实际收益率。$\hat p$ 为实际收益率落在区间以内的占比。
 
-实际收益率落在预测区间内的比例。
+$$
+\hat p = \frac{1}{K} \sum_{k=1}^{K} \mathbf{1}\{ B_k^{-} \le R_k \le B_k^{+} \}
+$$
 
 ## 说明与限制
 
@@ -25,10 +40,14 @@ _marked(said: 'Forecast', one: 'Course', rows: 'NDArray[np.intp]', days: 'NDArra
 
 至少需要 10 个可回测区间。
 
-月度样本较少时，一次命中与否就能使命中率相差数个百分点。
-
-核对样本数和标准误。
-
-同时查看单日区间的命中率。
+月度样本较少时，一次命中与否就能使命中率相差数个百分点。核对样本数和标准误。同时查看单日区间的命中率。
 
 只统计实际命中频率，不作显著性判定。
+
+## 在 AlphaLattice 中使用
+
+- [analyze foretell](../commands/analyze-foretell.md) — `held_before`, `held_since`（此前的区间已到期后）
+
+### 返回值
+
+实际收益率落在预测区间内的比例。

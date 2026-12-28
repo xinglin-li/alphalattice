@@ -2,21 +2,41 @@
 
 How many independent holdings would give the same diversification?
 
-## In AlphaLattice
+Owning a hundred stocks does not spread the risk a hundred ways if they all move together. This number says how many unrelated holdings of equal risk would spread it as well.
 
-- [portfolio risk](../commands/portfolio-risk.md) — `as_many_as`
+Take two stocks with half the money in each. Both have a volatility of 20%, and their correlation is 0.5. The portfolio's volatility is then 17.3%.
+
+Let $w_i$ and $\sigma_i$ be the weight and volatility of each stock, and $\sigma_p$ the volatility of the portfolio. The effective number of holdings is:
+
+$$
+N_{\mathrm{eff}} = \left( \frac{\sum_i |w_i|\, \sigma_i}{\sigma_p} \right)^2 \qquad N_{\mathrm{eff}} = \left( \frac{20\%}{17.3\%} \right)^2 = 1.33
+$$
+
+Two stocks spread the risk only as well as 1.33 unrelated ones. If they moved in step, the number would be 1.
+
+## How to read the result
+
+A number far below the count of holdings means that most of them move for the same reasons. Adding similar stocks hardly raises it. In a crash, correlations rise and the number falls just when it matters.
+
+## In the English example
+
+In the example workspace, the portfolio holds 114 companies. They spread the risk as well as 5.2 unrelated ones.
 
 ## The calculation
 
-Multiply each holding’s volatility by the absolute value of its weight. Sum these products, divide by portfolio volatility and square the result.
+The volatilities of the holdings, weighted and added up, are set against the volatility of the portfolio as a whole.
 
-```python
-_by_the_model(book: 'BookDay', held: 'NDArray[np.intp]', whole: 'risk_desk.BookRisk') -> 'dict[str, object]'
-```
+**Effective number of holdings**
 
-## Returns
+$w_i$ is the weight of holding $i$ and $\sigma_i$ its volatility. $\Sigma$ is the covariance matrix of the holdings' returns and $\sigma_p$ the volatility of the portfolio. $N_{\mathrm{eff}}$ is the number of equally risky, uncorrelated holdings that would diversify as much. Choueifaty and Coignard (2008) define the ratio inside the brackets. Source: [Choueifaty, Coignard (2008)](https://doi.org/10.3905/jpm.2008.35.1.40).
 
-The number of independent holdings that would provide the same degree of risk diversification.
+$$
+\sigma_p^2 = w^{\top} \Sigma\, w, \qquad N_{\mathrm{eff}} = \left( \frac{\sum_i |w_i|\, \sigma_i}{\sigma_p} \right)^2
+$$
+
+### Methods it uses
+
+- [Sector factor risk model](sector-factor-risk.md): How volatile is the portfolio expected to be, and which holdings contribute most?
 
 ## Notes and limits
 
@@ -24,35 +44,17 @@ The risk model estimates correlations accurately.
 
 The underlying risk model determines the data requirements.
 
-**Effective number of independent holdings**
+Correlations can rise sharply in a market crash. Check whether holdings moved together more closely during historical stress periods. Compare the estimate with historical decline scenarios.
 
-$$
-N = \left( \frac{\sum_i |w_i| \sigma_i}{\sigma_p} \right)^2
-$$
+## In AlphaLattice
 
-wᵢ is the weight of holding i, σᵢ is its volatility and σₚ is portfolio volatility.
+- [portfolio risk](../commands/portfolio-risk.md) — `as_many_as`
 
-**Covariance matrix of holding returns**
+### Returns
 
-$$
-\Sigma = G \left( B F B^{\top} + E \right) G
-$$
+The number of independent holdings that would provide the same degree of risk diversification.
 
-G contains current stock volatilities, B records sector membership, F is the sector factor covariance matrix and E contains stock-specific variances.
-
-Correlations can rise sharply in a market crash.
-
-Check whether holdings moved together more closely during historical stress periods.
-
-Compare the estimate with historical decline scenarios.
-
-[Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.2008.35.1.40)
-
-## See also
-
-[Sector factor risk model](sector-factor-risk.md)
-
-## Examples
+## In Python
 
 Two holdings each have a weight of 50% and annualized volatility of 20%. Their correlation is 0.5.
 
@@ -72,3 +74,7 @@ print(f"{(weights @ swings / book) ** 2:.2f}")
 ```
 
 Portfolio volatility is 17.3%. The diversification is equivalent to 1.33 independent holdings.
+
+## Sources
+
+- [Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.2008.35.1.40)

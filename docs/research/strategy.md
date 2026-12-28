@@ -1,0 +1,59 @@
+# Test a strategy
+
+Run a rule day by day over the past and test whether it beats its list.
+
+Describe what to buy and when to trade. Your agent writes the rule as one Python file. AlphaLattice runs it day by day over the past, beside holding the whole list in equal parts, and tests whether the lead is significant.
+
+```text
+Does buying the 35 stocks that rose most over the past year, always fully invested, beat holding the whole list?
+```
+
+![Results by year: the lead, the strategy's return and the return of the equal-weight benchmark.](../assets/research-years-dark.webp)
+
+This rule beat the benchmark in six years of eight and led by 8.1 points a year. It still failed its test. [Your first study](../examples/momentum-trials.md) shows why, step by step.
+
+## Rules you can set
+
+| Rule | For example |
+| --- | --- |
+| What to buy | The 35 stocks that rose most over the past year |
+| When to trade | Every day, week or month |
+| When to sell | Once a stock drops out of the first 70 |
+| Largest share | No stock above 6% |
+| Cash | Keep half in cash while the market is rough |
+| The list | [An index, an industry or companies you name](lists.md) |
+
+Your agent fills in whatever you leave out. Open the file to see it, or ask your agent to explain it line by line.
+
+## How the backtest runs
+
+1. **A trial run.** The file first runs on made-up days. If it breaks, the answer names the line and what to change.
+2. **The idea is written down.** So is the chance you give it. Neither can be changed once the result is known.
+3. **Day by day.** Each day uses only what was known at the close. Trades happen at the next open and cost 0.05% of the amount traded.
+4. **Against the list.** The benchmark holds the same list in equal parts and pays the same costs.
+5. **The verdict.** It counts every test so far. See [Read the verdict](../guide/strategy-lead.md).
+
+## What you can ask
+
+| To know | Say |
+| --- | --- |
+| Which year went worst | In which year did this strategy trail the most? |
+| What higher costs would do | Does it still lead if trading costs three times as much? |
+| Whether the verdict can be repeated | Work this verdict out again and tell me whether it is the same. |
+| Whether the rule can learn | Let the strategy retrain every quarter on what was known then. |
+
+## Limits
+
+- It holds long positions only, without shorting or leverage.
+- A backtest needs three years of prices, and a verdict needs four.
+- The most recent year is left out, so that repeated changes cannot be fitted to it. It is used once, when you put the strategy to work.
+- On today's list, a t value above the threshold still reads **Undetermined**. A Nasdaq-100 workspace knows the members of each day and avoids this.
+- A strategy that passed can still lose money.
+
+To have a strategy decide each day, see [Put your own strategy to work](../positions/own-strategy.md).
+
+## How it is worked out
+
+[Lead over holding the same list](../reference/methods/strategy-lead.md) · [Threshold for multiple tests](../reference/methods/bar-for-tries.md) · [Maximum drawdown](../reference/methods/maximum-drawdown.md) · [Sharpe ratio](../reference/methods/sharpe-ratio.md)
+
+Available since 0.3.0.

@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/cli.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/cli/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="Documentation sections">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,20 +32,18 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
-</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="./" class="now" aria-current="page">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
+</div><details open><summary>Command index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">Command index</a><a href="../commands/">Command reference</a></details><details open><summary>For agents and engineers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">Work with research agents</a><a href="./" class="now" aria-current="page">Use the CLI</a><a href="../agent-apps/">Add your agent app</a><a href="../research-flows/">Research dependencies and results</a><a href="../extending/">Change and extend the workspace</a><a href="../where-a-change-goes/">Where a change goes</a><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../telemetry/">Telemetry conventions</a></details><details open><summary>Releases and earlier cases<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">AlphaLattice release notes</a><a href="../third-party-and-data/">Downloads, data sources and terms</a><a href="../../../examples/0.2.13/">Example reports from 0.2.13</a><a href="../../../examples/0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a><a href="../">All guides</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Setup and usage</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>For agents and engineers</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../cli.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../cli.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="use-the-cli">Use the CLI<a class="headerlink" href="#use-the-cli" title="Permanent link">#</a></h1>
-<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p class="lede">Last checked: 2026-12-28 against 0.3.3 at develop <code>92931ecdad2b8684efcf76f305608dbb3f691273</code></p>
 <p>Use <code>alphalattice &lt;noun&gt; &lt;verb&gt;</code>. Global <code>--workspace</code>, <code>--view</code>,
 <code>--goal</code> and <code>--lang</code> options work before the noun or after the action. Most
 operations need the workspace's Host; an agent session binds itself by working
@@ -64,8 +61,7 @@ precedence. Other unbound Windows launches with a redirected sandbox profile ask
 for an explicit root and offer the ordinary user location if it can be identified.
 On Windows Codex, an explicit or implicit start is refused before launch and
 names the MCP tool <code>serve_workspace</code> and its arguments, described below. Once its
-Host is ready, retry the operation that triggered an implicit start. For an explicit <code>serve</code>, the readiness result completes
-startup. Offered commands use your safe launch prefix.
+Host is ready, retry the operation that triggered an implicit start. Offered commands use your safe launch prefix.
 A uvx line that carries a
 credential, such as a signed package URL, is never repeated: its offers name
 the environment's <code>alphalattice</code> instead. <a href="../getting-started/">Getting started</a> covers installation;
@@ -78,8 +74,16 @@ fields. Help and <code>operation list</code> describe installed operations and g
 permission. <code>--lang zh</code> changes detail wording with English fallback; codes,
 fields and authority stay unchanged.</p>
 <p>The <a href="../commands/">Command reference</a> lists the commands from the operation table
-by help group. The CLI's top-level help also lists commands that select a
-workspace before contacting its Host.</p>
+by help group. The CLI's top-level help also lists the common path and every help group.</p>
+<p>A research goal can declare its strategy search in the file passed to
+<code>goal open</code>. Set <code>search.versions</code> to the number of versions you intend to try,
+<code>search.lead_that_matters</code> to the annual lead over the comparison in percentage
+points, and <code>search.ends_when</code> to your stopping condition. The optional
+<code>search.names</code> list names the files or hashes you plan to judge. The judge reports
+the remaining versions and any named files still owed. If you go past the limit,
+give the reason with <code>strategy judge --search-overrun-reason</code>. When closing a
+search that has judged versions, put the exact try ID in the submission's
+<code>rests_on</code> field or give <code>none</code> if the conclusion rests on none of them.</p>
 <p>Ask your agent "Show me a five-minute trial.", or run <code>alphalattice tryout run</code> from your
 project yourself, to open or resume the trial in its own numbered workspace. If another
 workspace's Host holds the data root, the command reports <code>data_layer.host_running</code> with
@@ -88,7 +92,7 @@ the available next step.</p>
 Task available through <code>recovery show</code>. When <code>recovery run</code> hands the Task back
 to its worker, <code>previous_stop</code> gives the earlier failure code and its cause.</p>
 <p>If reading back an already published activation runs out of memory, its reply
-stays <code>ACTIVATED</code> and the first update answers separately. The
+stays <code>ACTIVATED</code>. The
 <code>manifest_readback</code> or <code>date_readback</code> field names the allocation refusal.</p>
 <h2 id="ask-the-product-in-a-sentence">Ask the product in a sentence<a class="headerlink" href="#ask-the-product-in-a-sentence" title="Permanent link">#</a></h2>
 <p>When you know what you want and not its command, say it:</p>
@@ -138,10 +142,10 @@ picks from stand at each month's end, since the daily prices behind them are not
 pass on. The strategy's own line is daily. A list that was cut says how much of it is there.</p>
 <p><code>alphalattice demo show</code> prints the example's research whole: what was asked, each version
 tried and why it was left, the conclusion and the lesson. An agent reads it as a model
-before a workspace's first research. It is never evidence.</p>
+before a workspace's first research. It is no evidence for your own research.</p>
 <h2 id="background-host-residency">Background Host residency<a class="headerlink" href="#background-host-residency" title="Permanent link">#</a></h2>
 <p>Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
-A person who clicks, types or scrolls in the Workbench keeps it. A page left open after
+An action in the Workbench that changes the workspace keeps it; a page that only reads does not. A page left open after
 its Host has stopped keeps what it showed, and says how to open the Workbench again.
 To keep a Host resident for one launch, run:</p>
 <pre class="highlight"><code class="language-powershell">alphalattice serve --detach --resident</code></pre>
@@ -161,13 +165,12 @@ attention.</p>
 current build. If a previous build's Host refuses to stop, the command reports
 the refusal. During shutdown, a command waits for the Host's writer lease even
 after discovery disappears. If the lease is still held at the deadline, the
-refusal says to retry after the Host releases it. If another workspace holds the
-data root, the command reports that Host and leaves it serving. Doctor,
-discovery, and Task follow only read an existing Host.</p>
+refusal says to retry after the Host finishes stopping. If another workspace holds the
+data root, the command reports that Host and leaves it serving. A command that does not start a Host only reads an existing one.</p>
 <p>A resident Host releases its workspace database connections and workspace
 writer lease after two idle minutes and reopens them on the next request. It
 keeps its data-root lease while it serves. After thirty idle minutes
-or under memory pressure it also unloads models, retires extra workers, and
+or under memory pressure it also retires idle workers, and
 releases the history reader, verified-content cache and Evidence review runtime.
 They reopen or refill on their next use.
 Terminal-attached Hosts also trim by default and continue serving.</p>
@@ -194,13 +197,12 @@ For example, in a shell with the installation on its path:</p>
 <pre class="highlight"><code class="language-text">alphalattice-mcp --workspace /path/to/workspace</code></pre>
 <p>The AlphaLattice plugin starts this server through uv, with nothing installed first. The
 server is connected at once: it lists its tools, and downloads and installs the release
-behind that answer. A call made meanwhile waits up to 45 seconds. If the release is still
+behind that answer. A call that gives no deadline and is made meanwhile waits up to 45 seconds. If the release is still
 on its way, the answer says how many MB have arrived and asks for the same call again. A
 download that fails is tried again while the session is open. A later session starts from
 uv's cache and needs no network. AlphaLattice's specialist subagents always send their
 routes through the CLI: a subagent working in the background cannot ask you to approve
-an MCP tool, so its call would be refused. One case differs: in a Codex session that may
-only read, a review's specialist hands its answer to <code>bundle_submit</code>, which needs no approval,
+an MCP tool, so its call would be refused. One case differs: in a Codex session, a review's specialist hands its answer to <code>bundle_submit</code>, which needs no approval,
 and the Host writes the answer file. In every app, the lead's own next steps of an open first
 use go through <code>wait_task</code>: <code>first-use prepare</code> run again, <code>strategy-book controls</code>,
 <code>strategy-book review</code> and <code>review continue</code>. That Codex session needs no approval for them.
@@ -210,7 +212,7 @@ local. A yes that only you can give, to the network, a data decision, a strategy
 a clearing of storage, is still yours: AlphaLattice refuses each from an agent that does not
 send your own words with it, by a tool as by a command.
 The Host takes them only from the session that leads the first use, for that first use's own
-review, until it closes or 24 hours pass; otherwise the answer gives the command, as a <code>run</code>.</p>
+review.</p>
 <p>The server offers every app the same fifteen tools:</p>
 <table>
 <thead>
@@ -261,7 +263,7 @@ sends, and is refused what the line is refused. The next steps of an answer are 
 A call that names a <code>workspace</code> runs, waits and reads its answer back there. Each wait
 and request it makes ends within its <code>deadline_seconds</code>.
 What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
-Windows, <code>demo</code>, <code>script run</code>, <code>backup restore</code>, <code>plugin library</code>, <code>problem report</code>, a file the
+Windows, <code>demo</code>, <code>script run</code>, <code>backup restore</code>, <code>plugin library</code>, <code>problem report</code>, <code>tryout run</code>, a file the
 line reads or writes, and a wait of more than 540 seconds. The tools an earlier release listed,
 one for each command of a first use, are still answered.
 A question for the person is still
@@ -277,22 +279,23 @@ reuses the Host of a workspace inside the folder Codex opened and returns the
 launch line; any other app is given the line to start it. Codex runs its MCP servers outside a turn's sandbox and each command
 a turn runs inside it, so a Codex session's own <code>serve</code> is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
-CLI does, and a Host it starts ends with the Codex session. Once the project's first use
+CLI does, and a Host it starts ends with the Codex session. From a source checkout, an already
+serving workspace returns <code>ALREADY_SERVING</code> with its Workbench link. If the server refuses a start
+because its installation lies inside the project, run the command in its reply from your own
+terminal. Once the project's first use
 has opened, the tool named with no workspace serves the one that first use recorded. While
 that first use is unfinished, starting a new workspace, here or with <code>serve</code>, starts the
 recorded one instead; the answer's <code>first_use</code> gives its date and the commands that resume
 it. Once it has completed, a start naming another is refused with the recorded workspace's
 start. <code>serve --new-research</code> starts separate research either way. <code>serve --use-this-copy</code>
-makes a copied folder the workspace in place of the one it was copied from, only on the
-person's yes. A release folder's
-declaration names the sha256 of its wheel and two runtime files: the server starts with
-the session, before any install, only from verified copies of those files, and its first
-start downloads their locked set behind its first answers, as the plugin's does. With a
-changed or missing file nothing is started, and each call is answered with the reason.
+makes a copied folder the workspace in place of the one it was copied from. Use it only when
+the person says yes. A release folder's declaration names its two runtime files and their
+sha256. Its first start downloads their locked set behind its first answers, as the plugin's does.
 First use from a release folder checks the release's own launcher. If the check fails,
 the reply names the launcher and the reason. The project's Codex settings make the first
 turn wait for the server. If Codex still lists no <code>serve_workspace</code>, it has not started
-the server: open a new session in the folder and send the request there. The plugin's server
+the server: open a new session in the folder and send the request there.
+The plugin's server
 needs no trust; one set up by the project's own configuration starts only in a trusted folder.
 If you have done both, the server could not start: check the network, then open another session.</p>
 <p>To run Portfolio research through ordinary MCP tools:</p>
@@ -305,7 +308,7 @@ If you have done both, the server could not start: check the network, then open 
    progress token receive progress as the Host starts and verifies work.</li>
 <li>After a timeout or disconnect, <code>read</code> the command <code>task show</code> with the same ID to see
    the retained Task. <code>run</code> the command <code>task cancel</code> to request cancellation explicitly.
-   If the Host is stopped, read <code>task show</code> to attach before retrying <code>wait_task</code>.</li>
+   If the Host has stopped, read <code>task show</code> to see the Task before retrying <code>wait_task</code>.</li>
 </ol>
 <p>Use the command <code>issue list</code> to find a blocked preparation's exact remediation
 choices. <code>resolve_data_issue</code> returns <code>PENDING_APPROVAL</code> with the person's
@@ -321,8 +324,8 @@ arguments it gives. The retry keeps the original deadline or Task selector
 and adds the workspace the server found in this project.</p>
 <p>Large tool replies have a summary of up to 8 KiB and a <code>resource_uri</code>. Read the
 URI with <code>resources/read</code> in the workspace that received it. The resource is
-the original saved JSON answer, including its UTF-8 bytes. A <code>step</code> prints what its
-command prints and always gives its whole answer this way. In an app that reads no
+the original saved JSON answer, including its UTF-8 bytes. A <code>step</code> that runs prints what its
+command prints and gives its whole answer this way. In an app that reads no
 resource, <code>read</code> gives one part: the command <code>answer show</code>, with the <code>resource_uri</code> as
 <code>file</code> and a path that <code>omitted_sections</code> names as <code>section</code>. The stdio session
 keeps its eight newest result resources, which expire when that session ends.</p>
@@ -407,7 +410,7 @@ owner's value in one thing: where an exported report or a completed goal holds a
 the answer says <code>{"file": "&lt;path&gt;"}</code>, and the page is the file beside it. <code>--view full</code>
 prints the same, and <code>--from</code> reads such an answer as any other. A page that cannot be
 written is refused by name.
-Compact output leads with <code>status</code>, <code>next_action</code> and <code>task_id</code>; the original
+Compact output leads with <code>status</code>, <code>next_action</code> and <code>next_command</code>; the original
 fields remain in <code>data</code> and in the saved answer.
 <code>--save-declaration</code> writes an editable declaration. Compact view names omitted
 paths in <code>omitted_sections</code>; <code>--section &lt;dotted-path&gt;</code> selects one for display,
@@ -421,9 +424,9 @@ Stdout remains one answer envelope.
 Piped Chinese answers use literal UTF-8 on macOS, Linux, Git Bash and Windows
 with console output code page 65001. Other Windows pipes use JSON escapes.
 The compact limit counts the bytes the CLI writes.
-The compact update readback keeps the positive-position count, five largest
-holdings, dates and current review standing. Raw publications, history, HTML,
-labels and full position rows are named in <code>omitted_sections</code> for <code>--section</code>.
+When an update has a publication, the compact update readback keeps its <code>summary</code>: the count of
+positive-weight positions and up to five top holdings. Other parts are named in <code>omitted_sections</code>
+for <code>--section</code>.
 A refusal's <code>error_info</code> keeps its category, reason and words in either bounded
 view; when its field violations do not all fit, the leading ones show whole and
 <code>field_violations_left</code> counts the rest and names their <code>--section</code> path.</p>
@@ -445,7 +448,8 @@ Unknown section paths return <code>INVALID_INPUT</code> and available sections.<
 selection, including a day or page. An explicit non-target selection flag wins;
 a different Task or goal is refused. For a next operation, it takes the offered
 request, draft's plan or named Task. Explicit values fill open choices while
-bound fields stay fixed. <code>--list-next</code> lists actions; <code>--choices choices.yaml</code>
+bound fields stay fixed.
+<code>--list-next</code> lists actions; <code>--choices choices.yaml</code>
 supplies missing values. A printed template quotes each placeholder as one
 argument. Fill the named choices before running it, keeping each value as
 one argument. For a partly filled object, keep the fields shown and add the
@@ -460,8 +464,7 @@ through stdin to <code>request --file -</code>.</p>
 <p>When <code>goal submit</code> returns <code>INCOMPLETE</code>, read <code>missing</code> for the items to correct.
 If the outcome conflicts with the criteria, use the outcome the recorded answers
 require, or correct the criterion answers and cite why a criterion was unmet.
-The offered resubmission keeps the Goal and the evidence it already names. For a
-research of judged strategy files it cites that research's own tries, so one in
+For a research of judged strategy files, the goal cites that research's own tries, so one in
 which nothing passed can also be completed, with its criteria <code>NOT_MET</code>.
 <code>goal show</code> returns the outcome recorded in the sealed submission. An unresolved
 Goal with no conclusion reports <code>QUESTION_OPEN</code>.</p>
@@ -471,18 +474,17 @@ not be delivered. The Goal submission retains its own status and exit code.</p>
 <p>Use <code>goal profile &lt;goal&gt;</code> to read a goal's recorded timings and coverage.</p>
 <p>A Goal's profile reports recorded requests, Task stages, interval overlap and
 coverage gaps. Follow the Goal's profile read and use <code>--output</code> for the complete
-profile. Missing observations stay unobserved; unattributed elapsed time is not
-agent time, and incomplete clocks do not establish a critical path. The
+profile. Missing observations stay unobserved, and unattributed elapsed time is not agent time.
+A profile gives no critical path, because the causal links between steps are not recorded. The
 <a href="../release-notes/#023">0.2.3 release notes</a> describe the scope of these diagnostics.
 Reads accept <code>summary</code>, <code>compact</code> and <code>full</code>. In the bounded views, <code>summary</code> and <code>compact</code>, a
 command's whole print, its progress lines and its envelope together, stays within 29,000 bytes
 (the answer within 12,000 for <code>strategy-book controls</code>). The commands an agent acts on
 print within 4,000, progress included, their first 1,500 for where the work stands, what
 you are asked, the next command and a few facts. They are <code>first-use prepare</code>, <code>road run</code>,
-<code>review continue</code>, <code>research-update show</code>, <code>plan</code> and <code>run</code>, <code>goal submit</code> and <code>show</code>,
-<code>committee open</code> and <code>wait</code> (whose messages print whole, up to 12,000 more; the wait it offers
-reads the words of one longer than that), <code>activity wait</code>
-and <code>task show</code>. Of these, <code>goal submit</code> and <code>first-use prepare</code> give an answer no command
+<code>review continue</code>, <code>research-update show</code>, <code>research-update plan</code>, <code>research-update run</code>,
+<code>goal submit</code>, <code>goal show</code>, <code>committee open</code>, <code>committee wait</code> (whose messages print whole, up to 12,000
+more; the wait it offers reads the words of one longer than that), <code>activity wait</code> and <code>task show</code>. Of these, <code>goal submit</code> and <code>first-use prepare</code> give an answer no command
 reads again: without <code>--output</code>, its one file under the workspace's <code>output/answers</code> keeps
 the latest.
 Progress past its share is reported in one <code>WITHHELD</code> line. First use counts omitted
@@ -497,7 +499,7 @@ deprecated in favour of the summary and a saved answer
 <p><code>alphalattice task show &lt;task&gt; --section storage</code> shows the data root's
 allocated bytes by category and how many bytes the current workspace can
 reclaim. It also reports which Task scratch directories the Host removed at
-startup and which it kept because it could not prove their ownership or removal. With
+startup, and which it kept: those a live process still holds, and those whose ownership or removal it could not prove. With
 <code>--wait</code>, storage is read from the answering Host when the follow ends within its
 wait budget. If the wait reaches its cap or loses the Host, read the storage
 section separately when the Host is available.</p>
@@ -516,10 +518,11 @@ the same way. In a terminal the command asks about each one itself, and its answ
 <code>missing_workspaces</code> says what each question came to. Unconfirmed, a workspace keeps its results
 and backups. See <a href="../data-and-care/#storage">storage and workspace care</a>.</p>
 <h2 id="put-another-strategy-to-work">Put another strategy to work<a class="headerlink" href="#put-another-strategy-to-work" title="Permanent link">#</a></h2>
-<p>While one strategy runs, another starts only in its place, and <code>strategy activate</code> is refused.
+<p>While one strategy runs, <code>strategy activate</code> is refused, and another starts by a question.
 For example, <code>alphalattice strategy deploy my-strategy</code> asks one question:
 what starts, what stops, from which session, what the daily schedule does and how the strategy's
-own run did. Nothing starts before their yes, given on the page or relayed with
+own run did. An installed strategy starts in the place of the one that runs; a judged strategy file
+may also start beside it. Nothing starts before their yes, given on the page or relayed with
 <code>--person-said</code> and the question's <code>--question-id</code>. If anything the question states has changed by
 then, nothing starts and the question is asked again as it now stands.</p>
 <p>On the yes an installed strategy starts from its own reviewed book in the service that is already running,
@@ -532,9 +535,10 @@ sessions are worked out afterwards and about how many minutes that takes. Such a
 marked as not in time and never counts in the forward record.</p>
 <p>The same command takes a judged strategy file by its name, as in <code>strategy deploy my-idea</code> for
 <code>strategies/my-idea.py</code>: <a href="../extending/#put-it-to-work">Put it to work</a> says what its question adds,
-the year kept from the judge among it, which is run before the file's first day.</p>
-<p>A workspace that already runs two strategies keeps both. The question then asks which one goes;
-a relayed answer names it with <code>--in-place-of</code>.</p>
+the year the judge kept back among it: the prices after the days it was judged on. That year opens on your yes, before the file takes over from the strategy it replaces.</p>
+<p>A workspace that runs two strategies keeps both. The question then asks which one goes; a relayed
+answer names it with <code>--in-place-of</code>. For a strategy file the answer may be <code>--beside</code> instead, and
+nothing goes.</p>
 <p><code>alphalattice strategy deactivate</code> stops whatever runs. There is no daily update until a strategy
 is put to work again.</p>
 <h3 id="see-whether-it-still-does-as-its-history-did">See whether it still does as its history did<a class="headerlink" href="#see-whether-it-still-does-as-its-history-did" title="Permanent link">#</a></h3>
@@ -582,6 +586,54 @@ the one you open day by day inside its range. <strong>Overview</strong> names on
 <p>What it measures against is set on the day the strategy goes to work and does not move with later
 days. A strategy whose package or file changes begins again. The answer changes nothing: it stops
 no strategy and asks nothing of you.</p>
+<h3 id="keep-every-strategy-inside-your-own-limits">Keep every strategy inside your own limits<a class="headerlink" href="#keep-every-strategy-inside-your-own-limits" title="Permanent link">#</a></h3>
+<p>You can say once how much may be at stake, and every strategy at work keeps inside it. There are
+four limits, and none is set until you set it. Tell your agent, for example, "never put more than
+10% in one stock". It sends <code>alphalattice strategy set-limit --largest-name 0.1</code>, which asks you to
+confirm.</p>
+<table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--largest-name</code></td>
+<td>The largest share one company may have.</td>
+</tr>
+<tr>
+<td><code>--largest-sector</code></td>
+<td>The largest share the companies of one Sector may have together.</td>
+</tr>
+<tr>
+<td><code>--traded-a-day</code></td>
+<td>The most that may be bought in a day, and the most that may be sold.</td>
+</tr>
+<tr>
+<td><code>--deepest-fall</code></td>
+<td>How far the book may fall from its highest value.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Each is a share of one strategy's own book:</strong> 0.1 is 10%. Two strategies at work are each held
+  to it, an installed one and a file alike. A strategy with a narrower limit of its own keeps it.</li>
+<li><strong>Nothing is sold to meet a limit.</strong> What is past it already is not added to, and what may not be
+  bought stays cash. A company whose Sector is not known counts as a Sector of its own.</li>
+<li><strong>Past the deepest fall a strategy only sells.</strong> It is read on settled days, after costs. The
+  strategy buys again when you say so, on <code>strategy set-limit --open-again &lt;id&gt;</code>, and its
+  highest value begins anew from that day.</li>
+<li><strong>A limit holds from the next plan on.</strong> A day that is already decided keeps the limits it was
+  decided under, and a judged past stays as it was judged: a scorecard says on how many of its days
+  each limit would have been met.</li>
+<li><strong>An agent may make a limit narrower by itself.</strong> Setting one, making it wider and removing it
+  with <code>--remove &lt;limit&gt;</code> need your yes.</li>
+</ul>
+<p><code>alphalattice strategy limits</code> shows the four with their last change, as <strong>Settings</strong> in the
+Workbench does. A day that met a limit says so beside its trades: which one, what it changed by
+company and share, and what goes on.</p>
 <h2 id="questions-the-person-can-answer-on-the-page">Questions the person can answer on the page<a class="headerlink" href="#questions-the-person-can-answer-on-the-page" title="Permanent link">#</a></h2>
 <p>An open Workbench shows each question an agent asked, with its choices as buttons, on Overview
 under Yours to decide. The agent points the person there instead of asking the same
@@ -592,7 +644,7 @@ changes the setting or raises it; relay a no given in the conversation with
 <code>alphalattice decision answer --decision &lt;id&gt; --answer decline --person-said "NO_AS_SAID" --asked "QUESTION_AS_ASKED"</code>.</p>
 <p>While the Workbench is open, the answer that asks also offers
 <code>alphalattice decision wait --decision &lt;id&gt;</code>. It returns at the person's answer from
-either place, or after two minutes. An agent whose turn has ended runs it again when the person
+either place, or after 110 seconds. An agent whose turn has ended runs it again when the person
 says to go on. With the Workbench closed it returns at once, and the question is asked in the
 conversation.</p>
 <h2 id="find-what-a-list-of-companies-says-in-its-filings">Find what a list of companies says in its filings<a class="headerlink" href="#find-what-a-list-of-companies-says-in-its-filings" title="Permanent link">#</a></h2>
@@ -691,7 +743,8 @@ date with <code>alphalattice committee open --update &lt;task&gt;</code>.
 <h2 id="how-a-reviews-analysts-are-read">How a review's Analysts are read<a class="headerlink" href="#how-a-reviews-analysts-are-read" title="Permanent link">#</a></h2>
 <p>Start <code>strategy-book review</code> with a new or empty bundle directory. A call for a book and update an open road already reviews joins that road instead: the road keeps its own Analyst bundle folder, whatever <code>--dir</code> names, while a joined call's <code>--cro-dir</code> still sets or changes the CRO folder until the road takes it at its analyses step. Follow the checkpoint's <code>analyst_packs</code> and <code>cro_bundle</code> paths. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing.</p>
 <p><code>strategy-book review</code> starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use on the Nasdaq-100 starts a strategy file, which has no historical book: its road starts on the date's update and briefs every holding. On the large list a first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (<code>road.subject_not_activated</code> otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At <code>JUDGEMENT</code>, follow <code>checkpoint.next_action</code>. For <code>DISPATCH_ANALYSTS</code>, start one fresh Analyst per pack in <code>checkpoint.analyst_packs</code>, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For <code>READ_EACH_BUNDLE_HERE</code>, read each whole bundle in this session and submit its answer by its route. For <code>DISPATCH_CRO</code>, start the CRO with <code>checkpoint.cro_bundle</code>. <code>PERSON_DECISION</code> gives the person a question. <code>ENDED</code> gives the published review with its <code>next_action</code> and <code>next_requests</code>, except an <code>ENDED</code> whose <code>outcome</code> is <code>REFUSED_AT_START</code>, which published nothing and offers only <code>replan</code> (below), or <code>REFUSED</code>, which published nothing and offers <code>review</code>, the start that goes on: the preparation it was given was made for a day that a later day of the same update replaced. An update that made several days' positions is reviewed on its newest, and the road's first answer names that day and those it replaced. When Evidence stops a book review, the command surfaces the owner's <code>status</code>, <code>failure_code</code> and any offered next step. The generic <code>road run</code> reports <code>REFUSED</code> and includes the owner's answer in <code>checkpoint</code>. A Task the road waits on that blocks, such as an Evidence install with no network, answers <code>REFUSED</code> at once with its <code>failure_code</code>; its <code>next_requests</code> name the step owed first, <code>network</code> to read how the person allows it, then the run, which tries the step once more. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (<code>research_update.binding_changed</code>), ends the road <code>REFUSED_AT_START</code> with that <code>failure_code</code>: its <code>next_requests</code> offer only <code>replan</code>, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a <code>JUDGEMENT</code> answer's <code>next_requests</code> name its run request, <code>alphalattice road run --road-id &lt;road&gt; --road-checkpoint &lt;n&gt;</code>, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers <code>REFUSED</code> <code>road.caller_step_owed</code> with only the steps owed, each answer still missing as <code>answer_&lt;n&gt;</code>, sent from its folder. <code>strategy-book review --cro-dir</code>, on the call that starts the road or one that joins it, names the CRO's bundle folder until the road takes it at its analyses step; otherwise it goes beside the road's own bundle folder, the <code>--dir</code> of the call that started it, and once taken the road refuses another folder (<code>road.input_used</code>, whose <code>checkpoint</code> names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, <code>--decision @&lt;file&gt;</code> records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to <code>--max-wait</code>, and answers <code>STILL_RUNNING</code> only there. <code>alphalattice road propose</code> lists a road's steps, and <code>alphalattice road cancel &lt;road&gt;</code> ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. <code>review continue</code> sends the answers still owed from a road's folder, then continues the road. For a standalone collection in the selected workspace, it submits and follows the answers to their next step. Its <code>remaining_bundles</code> field counts Analyst bundles still offered. Before opening an answer, the CLI checks the selected workspace's sealed bundle binding or asks its Host to confirm the folder.</p>
-<p>When you move or copy a workspace with an open review, select that workspace and use the review folder at its new location. Preparing the same bundle again keeps its original reference. If the Host has already received the answer from one copy, it refuses a later submission from another copy and directs you to the first receipt.</p>
+<p>If <code>review continue</code> says an accepted first-use answer never reached its review and is no longer in its folder, follow its <code>cancel</code> request before its <code>review</code> request. The new review uses the data already saved in the workspace.</p>
+<p>When you move or copy a workspace with an open review, select that workspace and use the review folder at its new location. Preparing the same bundle again keeps its original reference. For an Analyst or CRO bundle, once the Host has received the answer from one copy, it refuses a later submission from another copy (<code>agent_bundle.answer_settled</code>) and tells you to return your receipt to your lead.</p>
 <p>When an open road holds an update, <code>review continue</code> from an earlier review folder
 or a standalone bundle for that update offers the open road. With no holding road,
 it reads an ended road's terminal result. If that road published a review, the
@@ -703,8 +756,8 @@ In-session reading fits up to 300,000 combined bytes. If the person chose it and
 their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
 bundle size and estimated minutes in <code>ask_now</code> (code <code>review.analyst_reads</code>).
-Above 300,000 bytes, such a review offers subagents.
-Use the offered <code>alphalattice analyst-reads set</code> command with the chosen <code>--mode</code>, the shown <code>--bundles</code> count and question (<code>--asked</code>), and <code>--question-code review.analyst_reads</code>. In <code>--person-said</code>, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. Keep the offered <code>--question-id</code> and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use <code>alphalattice answer show --file "&lt;workspace&gt;/output/&lt;session&gt;/answer.json" --section checkpoint.analyst_packs</code>. Replace the quoted example path with the actual path in <code>full_answer.file</code>. For in-session reading or a full reply, follow the road?s offered <code>road run</code> command or use <code>review continue</code> in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. <code>alphalattice analyst-reads show</code> reads the standing setting.</p>
+Above 300,000 bytes, such a review offers subagents, except in an app that starts no helpers, where the same agent reads the bundles itself at any size.
+Use the offered <code>alphalattice analyst-reads set</code> command with the chosen <code>--mode</code>, the shown <code>--bundles</code> count and question (<code>--asked</code>), and <code>--question-code review.analyst_reads</code>. In <code>--person-said</code>, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. Keep the offered <code>--question-id</code> and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use <code>alphalattice answer show --file "&lt;workspace&gt;/output/&lt;session&gt;/answer.json" --section checkpoint.analyst_packs</code>. Replace the quoted example path with the actual path in <code>full_answer.file</code>. For in-session reading or a full reply, follow the road's offered <code>road run</code> command or use <code>review continue</code> in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. <code>alphalattice analyst-reads show</code> reads the standing setting.</p>
 <h2 id="waits-document-limits-and-units">Waits, document limits and units<a class="headerlink" href="#waits-document-limits-and-units" title="Permanent link">#</a></h2>
 <p><code>--wait</code> follows the named Task until completion, decision, deferral, incident or
 <code>--max-wait</code>, which leaves work running. Pending work exits <code>PENDING</code>;
@@ -735,13 +788,14 @@ workspace's network, gives the default SEC budget and starts the prices: a sente
 asks for the trial delegates those downloads to the agent, in that workspace alone, until the
 trial ends or a day has passed. What it opened then closes. If you turned that network off
 before, it stays off. Any other sentence, such as a
-question about the trial, opens nothing, and the agent asks you.
+question about the trial, opens no network and starts no download; the trial goal is still recorded, and the agent asks you.
 An unreadable rule answers <code>tryout.rule_unreadable</code>. If the prices are not there,
 <code>tryout.prices_not_ready</code> offers the preparation plan.
 The <code>evidence</code> request beside the ranking reviews its eight highest-ranked stocks. In a new
 trial it first answers <code>product_host.evidence_task_adapter_absent</code> with one <code>install</code>
 request that names those eight. Send it as it stands, then send <code>evidence</code> again.</p>
-<p><code>first-use prepare</code> starts on the Nasdaq-100; <code>--list large</code> starts on about 500 companies with two trained models, and a first use taken up again keeps its list.
+<p><code>first-use prepare</code> starts on the Nasdaq-100; <code>--list large</code> starts on the S&amp;P 500, the Nasdaq-100 and the Dow together, after a quality filter, with trained models, and a first use taken up again keeps its list.
+Without <code>--dir</code>, the road continues and prepares the review in <code>output/first-use/review</code>.
 On the large list nothing can be called better: its past days are read on <a href="../extending/#a-strategy-of-your-own">today's companies</a>, so a result that would have passed reads Undetermined. Model and factor studies read today's members on both lists.
 After the first positions on the Nasdaq-100, the Host reads the list's earlier prices as one Task,
 <code>years_behind</code>, whenever it has nothing else to do, and then judges the first strategy file on
@@ -772,8 +826,7 @@ If registration answers <code>local_client.codex_thread_not_found</code> or
 <code>local_client.codex_unreachable</code>, run <code>activity wait</code> in the foreground or start the
 Host from the thread's Codex home and register again. A delivery failure appears in
 Task activity and in <code>wake_delivery</code> on the thread's next request, with a Task read.
-Under an active Codex goal, wait inside the turn because the goal's next turn starts
-before a queued notice is taken.
+Under an active Codex goal, wait inside the turn rather than use <code>--notify codex-queue</code>. Codex can start the goal's next turn before a queued notice is taken; the Host cannot control that Codex behaviour.
 A <code>strategy build</code> continuation carries one <code>--study</code> for each study the build
 started. That field belongs to the continuation, never a choice to make. When the
 allowance ends after the build's result, the answer keeps the result and lists the
@@ -797,7 +850,7 @@ Host's local authentication token; keep them private and regenerate them after a
 Host restart. The endpoint accepts loopback exports only and removes prompt, tool
 and opt-in content before storage. <code>session bind --usage off</code> disables this
 Session's ingest and usage reading. Missing exports remain unmeasured.</p>
-<div class="nextcards"><a href="../agents/"><small>Previous</small>Work with research agents</a><a class="after" href="../getting-started/"><small>Next</small>Getting started</a></div>
+<div class="nextcards"><a href="../agents/"><small>Previous</small>Work with research agents</a><a class="after" href="../agent-apps/"><small>Next</small>Add your agent app</a></div>
 </main>
 <aside class="side"><strong>On this page</strong><a href="#ask-the-product-in-a-sentence">Ask the product in a sentence</a><a href="#the-example-workspace">The example workspace</a><a href="#background-host-residency">Background Host residency</a><a href="#open-the-workbench">Open the Workbench</a><a href="#mcp-over-stdio">MCP over stdio</a><a href="#answers-and-refusals">Answers and refusals</a><a href="#saved-answers-and-live-continuations">Saved answers and live continuations</a><a href="#goal-time-profiles">Goal time profiles</a><a href="#inspect-and-reclaim-storage">Inspect and reclaim storage</a><a href="#put-another-strategy-to-work">Put another strategy to work</a><a href="#questions-the-person-can-answer-on-the-page">Questions the person can answer on the page</a><a href="#find-what-a-list-of-companies-says-in-its-filings">Find what a list of companies says in its filings</a><a href="#dates-and-network-permission">Dates and network permission</a><a href="#the-daily-committee">The daily committee</a><a href="#installed-capabilities">Installed capabilities</a><a href="#how-a-reviews-analysts-are-read">How a review's Analysts are read</a><a href="#waits-document-limits-and-units">Waits, document limits and units</a></aside>
 </div>

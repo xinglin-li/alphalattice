@@ -2,22 +2,62 @@
 
 条件成立与不成立时，后续收益率有差异吗？
 
-## 在 AlphaLattice 中使用
+股票在某种情况之后会表现更好吗，例如创出新高之后？要回答这个问题，必须与同一天的其他股票比较，因为可能只是整个市场都在上涨。
 
-- [analyze table](../commands/analyze-table.md) — `found`（检验某一条件时）
+假设某个条件检验了五年。满足条件的股票之后一个月平均收益 1.4%，其余股票为 0.9%，差异的标准误为 0.3 个百分点。
+
+记平均差异为 $\bar d$，标准误为 $\widehat{\mathrm{se}}(\bar d)$。t 值为：
+
+$$
+T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)} \qquad T = \frac{1.4 - 0.9}{0.3} = 1.67
+$$
+
+临界值为 2.00，因此差异可能出于偶然。这项检验只有在差异达到 0.9 个百分点时，才能较可靠地识别出来。
+
+## 结果怎样判读
+
+不显著不等于没有影响，还要看检验能识别的最小差异是多少。结果显著时，也可能是因为满足条件的股票具有其他共同特征，例如规模。
 
 ## 计算方法
 
-在同一交易日，用满足条件的股票与其余股票比较后续平均收益率。若只有一只股票，就比较条件成立和不成立的交易日。用区块标准误和按全部检验次数调整的临界值检验均值差。能估计最小可识别差异时，同时报告该值。
+在每个交易日，比较满足条件的股票与其余股票之后的收益率。
 
-```python
-test(found: 'Table', when: 'str', outcome: 'str') -> 'Told'
-apart(some: 'Panel', others: 'Panel', spans: 'int') -> 'Mean | None'
-```
+**每日差异**
 
-## 返回值
+$\bar y_{1,t}$ 为第 $t$ 日满足条件的股票之后收益率的均值，$\bar y_{0,t}$ 为其余股票的均值。$d_t$ 为两者之差，$\bar d$ 为其 $n$ 个交易日的均值。只看一只股票时，比较条件成立与不成立的交易日。
 
-两组后续平均收益率之差及其显著性。
+$$
+d_t = \bar y_{1,t} - \bar y_{0,t}, \qquad \bar d = \frac{1}{n} \sum_{t=1}^{n} d_t \tag{1}
+$$
+
+**原假设与备择假设**
+
+原假设 $H_0$ 认为条件是否成立不影响期望收益，备择假设 $H_1$ 认为有影响，方向不限。
+
+$$
+H_0:\ \mathbb{E}[d_t] = 0, \qquad H_1:\ \mathbb{E}[d_t] \ne 0 \tag{2}
+$$
+
+**拒绝条件**
+
+$T$ 为检验统计量，$\widehat{\mathrm{se}}(\bar d)$ 为区块标准误。$|T|$ 大于临界值 $c_{2m}$ 时拒绝 $H_0$。$m$ 为检验次数，每次考虑正反两个方向。
+
+$$
+T = \frac{\bar d}{\widehat{\mathrm{se}}(\bar d)}, \qquad |T| > c_{2m} \tag{3}
+$$
+
+**最小可识别差异**
+
+真实差异为 $\delta_{\min}$ 时，这项检验有五分之四的机会识别出来。$\Phi^{-1}$ 为标准正态分布的分位数函数。结果不显著时，仍不能排除小于它的差异。
+
+$$
+\delta_{\min} = \left( c_{2m} + \Phi^{-1}(4/5) \right) \widehat{\mathrm{se}}(\bar d) \tag{4}
+$$
+
+### 用到的方法
+
+- [区块标准误](block-error.md)：日均值的抽样误差有多大？
+- [多重检验的临界值（Šidák 校正）](bar-for-tries.md)：检验多个版本后，最好的结果仍然显著吗？
 
 ## 说明与限制
 
@@ -25,30 +65,21 @@ apart(some: 'Panel', others: 'Panel', spans: 'int') -> 'Mean | None'
 
 至少需要 630 个交易日才给出判定。
 
-**均值的标准误**
-
-$$
-\mathrm{se} = \sqrt{\frac{b}{n} \cdot \frac{1}{n} \sum_{i=1}^{n} \left(\bar{x}_{i,b} - \bar{x}\right)^2}
-$$
-
-x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交易日的均值，超过样本末尾时接回首日。
-
-**t 分布临界值**
-
-$$
-c_m = F_{t_\nu}^{-1}\!\left((1 - \alpha)^{1/m}\right), \qquad \nu = \frac{n}{b} - 1
-$$
-
-m 为检验次数，n 为交易日数。区块长度 b 默认为 21 个交易日，模型预测期较长时会增加。α = 5% 表示目标误报率。F 为 t 分布函数，自由度为 ν。
-
-满足条件的交易日可能很少。
-
-最小可识别差异已超出合理的效应范围。
-
-注明现有数据无法判断。
+满足条件的交易日可能很少。最小可识别差异已超出合理的效应范围。注明现有数据无法判断。
 
 按实际交易日顺序计算两组均值之差。
 
-## 另见
+## 在 AlphaLattice 中使用
 
-[区块标准误](block-error.md) · [多重检验的临界值（Šidák 校正）](bar-for-tries.md)
+- [analyze table](../commands/analyze-table.md) — `found`（检验某一条件时）
+
+### 返回值
+
+两组后续平均收益率之差及其显著性。
+
+## 用 Python 计算
+
+```python
+test(found: Table, when: str, outcome: str) -> Told
+apart(some: Panel, others: Panel, spans: int) -> Mean | None
+```

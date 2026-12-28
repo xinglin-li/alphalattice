@@ -8,7 +8,7 @@
 | See which market views and columns the workspace offers. | [data show](data-show.md) |  |
 | Read a bounded result from a read-only SQL query. | [data ask](data-ask.md) |  |
 | Write a market-data query result to CSV or Parquet. | [data take](data-take.md) |  |
-| Run a sequence of analysis steps on dated rows. | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) |
+| Run a sequence of analysis steps on dated rows. | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) |
 
 ## Analyze and compare stocks
 
@@ -23,9 +23,9 @@
 
 | Question | Name | Library |
 | --- | --- | --- |
-| Create a strategy file to edit, optionally from a working starter. | [strategy new](strategy-new.md) |  |
-| Check that a strategy file can load and run on a small guarded sample. | [strategy check](strategy-check.md) |  |
-| Enter a checked strategy for judgement or read its existing judgement. | [strategy judge](strategy-judge.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) |
+| Create a strategy file to edit, from a working starter or from a kept table's column. | [strategy new](strategy-new.md) |  |
+| Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit. | [strategy check](strategy-check.md) |  |
+| Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID. | [strategy judge](strategy-judge.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) |
 | Read the state of strategies the workspace tracks. | [strategy watch](strategy-watch.md) |  |
 
 ## Portfolio risk

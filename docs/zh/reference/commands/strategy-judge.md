@@ -1,6 +1,6 @@
 # strategy judge
 
-提交已检查的策略进行评估，或读取现有评估。
+提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。
 
 ## 在 AlphaLattice 中使用
 
@@ -15,12 +15,14 @@ alphalattice strategy judge <strategy_file>
 | `changed-from` | string | 选填 |
 | `file-kind` | string | 选填 |
 | `sentence` | string | 选填 |
+| `search-overrun-reason` | string | 选填 |
 | `chance` | number | 选填 |
 | `change` | string | 选填 |
 | `considered` | array | 选填 |
-| `strategy_file` | string | 必填 |
+| `strategy_file` | array / string | 必填 |
 | `idea` | string | 选填 |
 | `label` | string | 选填 |
+| `vary` | array | 选填 |
 | `tried-in-scripts` | integer | 选填 |
 
 **`--idea`, `--label`, `--chance`**

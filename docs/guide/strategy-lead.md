@@ -1,27 +1,47 @@
-# Testing a strategy’s lead
+# Read the verdict
 
-Find out whether choosing and weighting holdings added value over equal-weight holdings in the same historical list.
+What each figure on a scorecard means, and what each of the five verdicts tells you.
 
-Write down your hypothesis before running the backtest. For example, does the strategy’s choice of stocks and weights beat an equal allocation to the same list after costs?
+```text
+Explain the verdict on this strategy.
+```
 
-Deduct costs from both portfolios. For each trading day, subtract the equally weighted portfolio’s return from the strategy’s return. Annualize the average daily difference to get the strategy’s [lead over holding the same list](../reference/methods/strategy-lead.md).
+![The start of a study's report: eight tests, none passed, and the best version's four figures.](../assets/first-study-report-dark.webp)
 
-## Run the test or read the latest scorecard
+| Figure | What it means | Example |
+| --- | --- | --- |
+| Annual excess | What it earned each year above the benchmark, after costs | +8.1% |
+| t value | How many standard errors fit into that lead; it must be above the threshold | 1.66, threshold 2.72 |
+| Sharpe | Return for each unit of volatility | 0.91, benchmark 0.87 |
+| Max drawdown | The deepest fall from a high | -38.0%, benchmark -36.2% |
 
-Check the strategy file in a workspace that has the data. Once the file passes the check, run [strategy judge](../reference/commands/strategy-judge.md).
+The benchmark holds every company on the same list equally. Read the verdict first, then the size of the lead, then whether you could live with the fall.
 
-To read the latest scorecard after the test, run the command again on the unchanged file. Omit the declaration arguments.
+## The five verdicts
 
-## Why the scorecard shows two verdicts
+| Verdict | What it tells you | What to do next |
+| --- | --- | --- |
+| **Passed** | The lead is large enough to rule out chance | Consider [putting it to work](../positions/own-strategy.md), and keep watching it |
+| **Failed** | The lead is too small, or it trailed | Keep the lesson and try another idea |
+| **Undetermined** | The lead is large enough, but the backtest used today's companies | Test again on the [Nasdaq-100 as it was each day](../research/lists.md) |
+| **Not beyond earlier files** | The lead is large enough, but earlier strategies already have it | Watch how it does once it runs, or try another idea |
+| **Too short to tell** | The backtest has fewer than 504 trading days | Use a longer history |
 
-The scorecard shows the backtest period and two verdicts. The first uses the number of tries recorded at the time of the test. The second uses the total so far. More tries give you more chances to find a positive lead by luck, so the cutoff rises.
+## Why there are two thresholds
 
-With the default 21-session blocks, the test needs at least 504 sessions with returns for both portfolios. To establish a lead, you also need the list as it was known on each date. Today’s list alone cannot establish that.
+The more versions you try, the more likely one of them leads by chance, so the threshold rises. The scorecard therefore shows two:
+
+- **The threshold when the test ran**, for the tests counted by then. It stays as it was.
+- **The threshold now**, for every test since as well. After more tries, a verdict that passed may no longer hold.
 
 ## Compare with earlier strategies
 
-Even if a strategy beats the equally weighted list, a fixed mix of earlier strategies may explain its lead. The [spanning test](spanning.md) measures how much of the lead remains.
+Joining the best of your earlier strategies easily makes a new one that seems to lead. So once a lead passes, the part that earlier strategies explain is taken out. See [What is left after earlier strategies](spanning.md).
 
-## A momentum example
+## Run the test
 
-The [momentum study](../examples/momentum-trials.md) covered 2,010 sessions. Even the highest t statistic fell below the cutoff for eight tries. Chance could still explain the lead.
+Tell your agent the rule you want to test. See [Test a strategy](../research/strategy.md).
+
+## See one from start to end
+
+[Your first study](../examples/momentum-trials.md) follows one test to its verdict, step by step. For the formulas, see [Lead over holding the same list](../reference/methods/strategy-lead.md).

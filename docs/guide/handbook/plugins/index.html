@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/plugins.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/plugins/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="Documentation sections">
 <a href="../../.." class="on" aria-current="true">Guides</a>
 
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../../../reference/methods/">Methods</a>
+
+<a href="../../../reference/commands/">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,18 +34,16 @@
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../.." class="on" aria-current="true">Guides</a>
 
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../../../reference/methods/">Methods</a>
-</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="./" class="now" aria-current="page">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+
+<a href="../../../reference/commands/">Reference</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a><a href="../../what-it-does/">What it does</a><a href="../install/">Install and start</a><a href="../getting-started/">Getting started</a><a href="../../../examples/momentum-trials/">Your first study</a></details><details open><summary>Ask a question<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../ask/which/">What you can ask</a><a href="../../../ask/performance/">How has it done?</a><a href="../../../ask/compare/">Which did better, and is it real?</a><a href="../../../ask/moves-with/">What does it move with?</a><a href="../../../ask/range/">How far may it move next?</a><a href="../../../ask/price-gap/">Does a gap between two prices close?</a><a href="../../../ask/company-figures/">What did the company earn?</a><a href="../../../ask/filings/">What do the filings say?</a><a href="../../../ask/sql/">Ask the data in SQL</a></details><details open><summary>Test an idea<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../research/which/">Which kind of study to use</a><a href="../../../research/signal/">Test a signal</a><a href="../../../research/strategy/">Test a strategy</a><a href="../../../research/versions/">Compare many versions at once</a><a href="../../../research/lists/">Choose the list of companies</a><a href="../../strategy-lead/">Read the verdict</a><a href="../../spanning/">What is left after earlier strategies</a><a href="../../../research/factors/">Test factors and train models</a><a href="../../../research/scripts/">Research with a script</a><a href="../../../research/mistakes/">Common mistakes</a></details><details open><summary>Positions each day<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../positions/first/">The first portfolio</a><a href="../../../positions/daily-update/">An update every trading day</a><a href="../../../positions/review/">Filing review and committee</a><a href="../../../positions/own-strategy/">Run your own strategy</a></details><details open><summary>Risk and limits<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../risk/analysis/">Risk analysis</a><a href="../../../risk/limits/">Limits you set</a></details><details open><summary>Records and lessons<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../record/log/">Research log</a><a href="../../../record/evaluation/">Adopt, redo or drop</a><a href="../../../record/lessons/">Lessons and directions</a><a href="../../../record/go-on/">Go on in another app</a><a href="../../../record/team/">Who does the research</a></details><details open><summary>Add your own<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../formula-factors/">Author a formula factor</a><a href="./" class="now" aria-current="page">Write and verify a plugin</a></details><details open><summary>Data, privacy and upgrades<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../data-sources/">Data sources</a><a href="../privacy/">Privacy and native usage reading</a><a href="../upgrading/">Upgrading AlphaLattice</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Extend AlphaLattice</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Add your own</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../plugins.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../plugins.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="write-and-verify-a-plugin">Write and verify a plugin<a class="headerlink" href="#write-and-verify-a-plugin" title="Permanent link">#</a></h1>
-<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p class="lede">Last checked: 2026-12-28 against 0.3.3 at develop <code>92931ecdad2b8684efcf76f305608dbb3f691273</code></p>
 <p>AlphaLattice supports workspace factor plugins, workspace sources of data and
 installed Evidence source plugins. A provider whose answers need code of your
 own to read is under <a href="#add-a-source-of-data">Add a source of data</a>. The first
@@ -385,14 +382,14 @@ ccxt the module names the exchange:</p>
 
 def fetch(ask, get):
     return candles(ask, get, "kraken", at_once=300)</code></pre>
-<p>An exchange may hold its latest days alone. A day it does not answer has no
-row.</p>
+<p>A pair the exchange does not have, or a day it does not answer, has no row.</p>
 <pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin library my-prices</code></pre>
 <p>This asks PyPI what the library takes and installs nothing. It answers with the
 question for the person: which packages, how large, and which hosts will be
-asked. After their yes, the same command with <code>--confirm</code> installs them at
-exactly those versions, into an environment under the data root and never into
-AlphaLattice's own. Sources that declare the same packages share it.</p>
+asked. After their yes, the same command with <code>--confirm PLAN</code> (the plan the
+command printed), <code>--person-said</code> and <code>--asked</code> installs them at exactly those
+versions, into an environment under the data root and never into AlphaLattice's
+own. Sources that declare the same packages share it.</p>
 <p>The library runs in a process of its own. That process reaches only the hosts
 in <code>reach</code>, through a gate that counts its connections, bytes and seconds
 against <code>limits</code>. The key goes to that process alone, by the setting that
@@ -460,7 +457,9 @@ data. Use these views to inspect or export the rows from a custom source.</p>
   differently, or stand in different currencies, the answer says which is which.</li>
 <li><strong>A row that a source corrects later</strong> stands once, with the newest figures, <code>corrected</code>, and
   <code>read_at</code>, the reading that brought them. So does a day whose split or dividend is corrected, or
-  told only after its price was. Judge it from <code>known_day</code>.</li>
+  told only after its price was. If a later reading covers that name and day and omits the
+  price, split, or dividend, its value is empty and <code>ended_at</code> gives the time of that reading.
+  Judge it from <code>known_day</code>.</li>
 <li><strong>One name on two markets</strong> is two things: <code>market</code> tells them apart.</li>
 <li><strong>A row the form does not take</strong> is left out, and the run's answer names it with its day, what
   it held and why. A day still open is one of them. <code>plugin verify</code> fails on a row that is the
@@ -528,7 +527,7 @@ worked out from the rows stays, and so do the source's declaration and code.</p>
 </tr>
 <tr>
 <td><code>unit</code>, <code>currency</code></td>
-<td>For a series: what its values count, where no column named <code>unit</code> or <code>currency</code> says so. One of <code>count</code>, <code>people</code>, <code>thousand_people</code>, <code>hours</code>, <code>percent</code>, <code>percentage_points</code>, <code>basis_points</code>, <code>ratio</code>, <code>index_points</code>, <code>currency</code>, <code>currency_thousands</code>, <code>currency_millions</code> or <code>currency_billions</code>. Money also names its currency. A series that says no unit is kept in its own columns.</td>
+<td>For a series: what its values count, where no column named <code>unit</code> or <code>currency</code> says so. <code>unit</code> is a name of 2 to 32 characters, in lower-case letters and underscores, such as <code>count</code>, <code>percent</code> or <code>index_points</code>; any name of that form is accepted. Money also names its currency. A series that says no unit is kept in its own columns.</td>
 </tr>
 <tr>
 <td><code>zone</code></td>
@@ -582,12 +581,12 @@ and <code>split</code> and <code>dividend</code> where they come with the price.
 <code>field</code>. Either may say its own <code>currency</code>, a series its <code>unit</code>, and a price its <code>bar</code>. The Host
 adds when each row was public.</p>
 <p>What a run brings is kept with the workspace, under the source's name and
-fingerprint, one table for each kind of row, and the answer shows its first rows
+fingerprint, one file for each kind of row, and the answer shows its first rows
 and the SELECT that reads them. When the source changes or goes, its rows stay.
 <code>plugin list</code> says that they are not kept up, the last day the source brought any
 and, where the change is on record, since which day. <strong>Data</strong> in the Workbench
-lists each kind with whose it is and the day it goes to. Rows kept by an earlier
-version stand in <code>source_row</code> until the source is run again. No factor, model or
+lists each kind with whose it is and the day it goes to. Rows kept before their
+kind was recorded stand in <code>source_row</code>. No factor, model or
 strategy reads any of them.</p>
 <h3 id="when-a-source-is-refused">When a source is refused<a class="headerlink" href="#when-a-source-is-refused" title="Permanent link">#</a></h3>
 <table>
@@ -640,7 +639,7 @@ strategy reads any of them.</p>
 </tr>
 <tr>
 <td><code>task_control.source_library_absent</code></td>
-<td>The library a source is read by is not installed here. Make its environment first.</td>
+<td>The library a source is read by is not installed here. Run <code>plugin library</code>: it says what the library takes from PyPI, and installs it on the person's yes.</td>
 </tr>
 <tr>
 <td><code>task_control.source_library_replanned</code></td>
@@ -656,7 +655,7 @@ strategy reads any of them.</p>
 </tr>
 <tr>
 <td><code>task_control.source_not_recorded</code></td>
-<td>Run <code>plugin record</code>, then verify. A <code>recorded.json</code> that is a link is removed first.</td>
+<td>Run <code>plugin record</code> again, then verify. Where <code>recorded.json</code> is a link, remove it yourself first.</td>
 </tr>
 <tr>
 <td><code>task_control.source_row_not_asked</code></td>
@@ -664,7 +663,7 @@ strategy reads any of them.</p>
 </tr>
 <tr>
 <td><code>task_control.source_rows_invalid</code></td>
-<td>Return each row with every column it must have, once a name and day, and correct what it says is wrong.</td>
+<td>Return each row with the columns it must have, once for each name and day. Correct what the answer names, or which column <code>columns</code> says is which.</td>
 </tr>
 <tr>
 <td><code>task_control.source_file_unread</code></td>
@@ -866,7 +865,7 @@ the plugin command binding. An unexpected file or value error can carry the
 shared <code>plugin_new.refused</code> incident prefix even on the Verify command.</p>
 <p>See <a href="../cli/#installed-capabilities">CLI</a> for listing and running built-in
 capabilities, and <a href="../extending/">Extending</a> for other extension options.</p>
-<div class="nextcards"><a href="../formula-factors/"><small>Previous</small>Author a formula factor</a><a class="after" href="../where-a-change-goes/"><small>Next</small>Where a change goes</a></div>
+<div class="nextcards"><a href="../formula-factors/"><small>Previous</small>Author a formula factor</a><a class="after" href="../data-and-care/"><small>Next</small>Maintain data and the workspace</a></div>
 </main>
 <aside class="side"><strong>On this page</strong><a href="#scaffold-and-verify">Scaffold and verify</a><a href="#the-custom-factor-slot">The custom-factor slot</a><a href="#manifest-contract-and-lease">Manifest, contract and lease</a><a href="#staging-commit-and-effects">Staging, commit and effects</a><a href="#enable-and-approve">Enable and approve</a><a href="#add-a-source-of-data">Add a source of data</a><a href="#installed-evidence-sources">Installed Evidence sources</a><a href="#imports-and-runtime-guards">Imports and runtime guards</a><a href="#verify-failures">Verify failures</a></aside>
 </div>

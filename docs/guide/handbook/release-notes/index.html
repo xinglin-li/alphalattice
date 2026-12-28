@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/release-notes.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/release-notes/">
 <link rel="stylesheet" href="../../../assets/site.css">
+
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -16,13 +17,11 @@
 <a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
 
 <nav class="leftlinks" aria-label="Documentation sections">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -33,66 +32,174 @@
 <div id="navmask"></div>
 <div class="shell">
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
-<a href="../../.." class="on" aria-current="true">Guides</a>
-
-<a href="../../../reference/commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
+<a href="../../..">Guides</a>
 
 <a href="../../../reference/methods/">Methods</a>
-</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="./" class="now" aria-current="page">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
+</div><details open><summary>Command index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">Command index</a><a href="../commands/">Command reference</a></details><details open><summary>For agents and engineers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../agent-apps/">Add your agent app</a><a href="../research-flows/">Research dependencies and results</a><a href="../extending/">Change and extend the workspace</a><a href="../where-a-change-goes/">Where a change goes</a><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../telemetry/">Telemetry conventions</a></details><details open><summary>Releases and earlier cases<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">AlphaLattice release notes</a><a href="../third-party-and-data/">Downloads, data sources and terms</a><a href="../../../examples/0.2.13/">Example reports from 0.2.13</a><a href="../../../examples/0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a><a href="../">All guides</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
-<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Setup and usage</span></div>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Releases and earlier cases</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../release-notes.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../release-notes.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="alphalattice-release-notes">AlphaLattice release notes<a class="headerlink" href="#alphalattice-release-notes" title="Permanent link">#</a></h1>
-<p class="lede">Last checked: 2026-12-28 against 0.3.2</p>
-<p>Latest released version: <a href="#032">0.3.2</a>. Earlier measurements describe their own versions.</p>
+<p class="lede">Last checked: 2026-12-28 against 0.3.3</p>
+<p>Latest released version: <a href="#033">0.3.3</a>. Earlier measurements describe their own versions.</p>
+<h2 id="033">0.3.3<a class="headerlink" href="#033" title="Permanent link">#</a></h2>
+<p><strong>AlphaLattice 0.3.3 tries thirty versions of an idea in one request, on the list you name, and holds every strategy's trades to limits you set once.</strong></p>
+<p>You name what should vary; the versions run one after another, also while your coding app is closed, and one table answers. Each version is judged as one of all that were tried, so the more there are, the more it takes to pass.</p>
+<p><strong>Many versions, one answer.</strong></p>
+<ul>
+<li>"Does it hold with 10 names as with 40, weekly as monthly?" One request writes and judges up to thirty versions. It goes on after a stop, in any app, and the table shows each finished one's lead with its error, its deepest fall, its trading cost and its cash, and the reason beside any that was refused or could not be judged.</li>
+<li>A research can say before its first look how many versions it will try, what lead would matter and what would end it. The end is then read beside the plan, and going past the number needs a reason.</li>
+<li>Before a file is judged, your agent sees the tries that came before it on the same list, the failures first.</li>
+</ul>
+<p><strong>A list of its own.</strong></p>
+<ul>
+<li>A strategy names its list in one line, out of the data your workspace holds: an index, an industry, 30 to 400 companies you write, or the most traded. It is judged against that list and goes to work on it, beside the strategies you already run. The scorecard says on which days the members were not yet known and what stood in for them.</li>
+<li>A question about prices now sees the companies that have left a list, as the judge does.</li>
+</ul>
+<p><strong>From a table to a strategy.</strong></p>
+<ul>
+<li>A column your agent worked out becomes a strategy by one command, with no code: how many names, when it trades, how long a name stays, the largest share. It is judged on the rows the table had. To work each day, the table must be one its own steps can make again: a table from a file or a script can be judged and not put to work.</li>
+<li>A table can say when a language model's knowledge ended. The steps sort and test and the judge of a strategy then read later days alone; regress does not split them.</li>
+<li>Three questions more: does the gap between two prices close, what is left of a signal once other things are held fixed, and how far the data of a question holds.</li>
+</ul>
+<p><strong>Your limits.</strong></p>
+<ul>
+<li>Say once how large one company or one sector may be, how much may change hands in a day and how deep a book may fall. Every strategy's trades are held to it, and a day that met a limit says which one and what it changed. What stands past a limit already, as after a price rose, is not added to and is not sold for it. Past the deepest fall a strategy only sells until you let it buy again.</li>
+<li>An agent may make a limit narrower by itself. Setting one, widening it or taking it away needs your yes.</li>
+</ul>
+<p><strong>Your word on finished work.</strong></p>
+<ul>
+<li>The new page <strong>Evaluation</strong> holds the research, factor tests and backtests that wait for you. Adopt one, ask for it again or drop it, with a sentence if you like. Your agent is told in your words, and a later research near a work you dropped begins with it.</li>
+</ul>
+<p><strong>What you see.</strong></p>
+<ul>
+<li><strong>Strategies</strong> answers first: the figures and the whole return curve beside the index on one screen, over the last three months, the last year or all of it.</li>
+<li><strong>Strategies</strong>, <strong>Models</strong>, <strong>Plugins</strong> and <strong>Risk analysis</strong> took in what four older pages showed; those pages are gone, and a saved address opens the one that took its place.</li>
+<li>Every page reads whole in the narrow pane beside a conversation, from 360 pixels up.</li>
+</ul>
+<p><strong>Your backup.</strong></p>
+<ul>
+<li>A backup holds the tables your strategies were made from. Restored on another computer, its verdict can be worked out again with no network, and it goes on to later days once their prices are there. A table that was gone, damaged or past the bound of 512 MB is named.</li>
+<li>A company you set aside over its price can be taken in again, from <strong>Data</strong> or with <code>issue reopen</code>.</li>
+</ul>
+<p><strong>Checked by another engine.</strong> Zipline worked two strategies again from the same prices and target weights, over 1,334 trading days. On no day were the two apart by more than 0.0083 of a basis point. The <a href="../methods/#zipline">method and its scripts</a> are public.</p>
+<p><strong>One page of every function.</strong> <a href="https://alphalattice.dev/docs/guide/what-it-does/">What AlphaLattice can do</a> lists each function, how to ask for it, how far it goes and what it cannot do yet, in English and Chinese. The Chinese guides are whole now, and every statement of the guides was read against the code.</p>
+<p><strong>After an upgrade.</strong> A first use that 0.3.1 or an earlier version stopped for good now names the two steps that begin its review again, on the data already there.</p>
+<p><strong>How long it takes and what it costs.</strong> One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type, beside other work on the same computer. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>0.3.3</th>
+<th>0.3.2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First use to the reviewed report, Claude Code with Haiku</td>
+<td>9.6 min, $0.48</td>
+<td>9.0 min, $0.49</td>
+</tr>
+<tr>
+<td>The next day, Claude Code with Haiku</td>
+<td>2.7 min, $0.26</td>
+<td>3.5 min, $0.30</td>
+</tr>
+<tr>
+<td>First use to the reviewed report, Codex with GPT-6 Luna</td>
+<td>17.0 min, $0.15</td>
+<td>14.5 min, $0.11</td>
+</tr>
+<tr>
+<td>The next day, Codex with GPT-6 Luna</td>
+<td>5.9 min, $0.07</td>
+<td>5.2 min, $0.06</td>
+</tr>
+<tr>
+<td>Disk after both days, Claude Code</td>
+<td>0.44 GB</td>
+<td>0.44 GB</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Known limits.</strong></p>
+<ul>
+<li>What a source of your own brings is kept with your workspace and can be asked about. Research, models and strategies do not read it yet.</li>
+<li>No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&amp;P 500 list.</li>
+<li>The versions of a set run one after another. A large set on a long list takes hours, and the table says when it should end.</li>
+<li>A filing larger than 20 MB is not read. The report names the company.</li>
+<li><code>analyze gap</code> needs three years of prices the two share. A company of your list is read from the two years and more the workspace prepared, so two of those are refused; a stock or fund outside the list comes with ten.</li>
+</ul>
+<p>Before you upgrade, make a backup and follow the <a href="../upgrading/">upgrade guide</a>. 0.3.3 opens a 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.</p>
+<p>For those who build on it: <code>strategy judge --vary</code>, <code>strategy new --from-table</code>, <code>strategy limits</code> and <code>strategy set-limit</code>, <code>analyze gap</code>, <code>regress</code> and <code>check</code> in <code>analyze table</code>, <code>issue reopen</code>, <code>tables</code> and <code>rows_within</code> in a strategy file, <code>search</code> in a goal's file.</p>
+<h3 id="corrected">Corrected<a class="headerlink" href="#corrected" title="Permanent link">#</a></h3>
+<ul>
+<li><code>answer:EXPERIENCE_RECORD.cost_usd</code>, <code>answer:EXPERIENCE_RECORD.input_tokens</code>, <code>answer:EXPERIENCE_RECORD.output_tokens</code>. Usage the run did not report is now null. Reported zero values stay zero.</li>
+</ul>
 <h2 id="032">0.3.2<a class="headerlink" href="#032" title="Permanent link">#</a></h2>
 <p><strong>AlphaLattice 0.3.2 answers a question about any US share, fund or index in an empty folder, and your agent can put questions of its own to the data.</strong></p>
 <p>No list has to be chosen first and nothing has to be prepared. You ask; after your yes to the network, the prices of what you asked about come in, once.</p>
-<p><strong>Ask first, set up later.</strong>
-- In a new folder, "How has Rocket Lab done this year?" opens a workspace, asks you once whether it may use the network, brings that company's prices and the S&amp;P 500 fund's beside them, and answers. What only a list can give, an industry, a ranking, a strategy at work, says so and names the first use, which you can begin in the same folder at any time.
-- A company or fund in none of your lists is fetched by its symbol as your agent asks about it. The answer says that no list holds it, since when it has prices, and what is not known of it.
-- Ask what a company earned, and the figures come as they were public on the day you ask about: twenty of them, from revenue to shares, a restated value beside the one it replaced.</p>
-<p><strong>Questions of your agent's own.</strong>
-- One command takes a table and gives one back: for one share, a few or the whole list. "Do last month's largest losers come back?" The answer says what came after, how sure that is after every look taken so far, and what in the data would mislead. A signal that only a later day could have known is refused.
-- A table can be kept under a name and read again the next day. It goes after seven days unless you want it to stay.
-- Your agent can write a Python script that uses AlphaLattice's commands together with any library installed here. The research's page shows each run and what it printed, and the versions a script compared are counted among the tries.
-- An answer says which companies are missing, whether it holds in calm and in wild markets, which industry stands behind a top group, and how many directions carry a portfolio's risk. Where a wrong conclusion is likely, it says so.
-- Your agent works all of AlphaLattice from fifteen tools, the same in every app, where it had twenty-nine and typed the rest. Each says what it gives back, and every next step in an answer is a call ready to make.</p>
-<p><strong>Your own data.</strong>
-- A provider's prices or figures become a source of your own with one declaration and one function. AlphaLattice keeps its addresses, its pace, its limits and your key, and each run needs your yes. Where OpenBB, akshare or ccxt reads the provider already, you write no code that asks.
-- <code>alphalattice source forget my-prices</code> deletes every row that source brought, from the workspace and from each backup.</p>
-<p><strong>Go on where you stopped, in any app.</strong>
-- Say "go on with yesterday's research" in another app or a new conversation. Your agent finds it, says what is done, what failed, what is left and what may have changed in the data since, and goes on. Nothing you allowed grows by it.
-- Every version of the instructions your agents work under is kept on your computer, and each work names the versions it ran under. The new page <strong>Team</strong> shows them, and what one version changed in another.
-- "Why was this one chosen?" Your agent knows which one you mean: it reads what is open in the Workbench, and can open a record there for you.
-- OpenCode was walked from the first question to the reviewed report with a script in the model's place.
-- In Codex, your agent takes AlphaLattice's own steps without an approval at each, as it runs the same commands in its terminal, so a review goes on while nobody is at the screen. What needs your own yes, such as the network or a strategy put to work, AlphaLattice still asks you.</p>
-<p><strong>What you see.</strong>
-- <strong>Overview</strong> opens on one answer: what your strategy came to beside its benchmark, over its whole line.
-- <strong>Research log</strong> shows each question beside what it taught, in two lines, each answer led by its verdict.
-- <strong>Plugins</strong> shows everything AlphaLattice is made of, your most used tools first, and what each may read, write or reach.
-- Every page shows its own figures at once in a workspace with a long history. The first figure of the strategies' page came after half a second where it had taken five and a half, measured on one computer.
-- Each number's method can be looked up: what it is, when it applies, its formula, the library behind it, and what it has been checked against. The guides, a page for every method and command, and worked examples stand at https://alphalattice.dev/docs/ in English and Chinese.</p>
-<p><strong>A verdict you can check again.</strong>
-- <code>alphalattice strategy reproduce</code> works a kept verdict out again, from a backup alone and with no network, and says that it is the same, or names each fact that differs.
-- A judged strategy says how much cash it held on average, and the mean loss of its worst days stands beside value at risk.</p>
-<p><strong>Your disk, and your backup.</strong>
-- What was worked out only to fit a model or for one day goes a week after its use; its recipe and hashes stay. On a list of 510 companies a trained model's second copy of what it was fitted on is gone, 0.7 GB, and a frozen research input takes 637 MB where it took 879.
-- A backup now holds the whole research record: questions, tries, lessons, comments and the days a strategy has run, each with its own id and day.
-- A backup restored into a new folder opens anywhere with every task it held: beside the original, after the original is gone, and on another computer. A folder that 0.3.1 or an earlier version restored without some of them is refused by name where it cannot stand alone, with the command that restores its backup again.
-- A stored array that was let go is told apart from one that is missing or damaged, and a backup no longer stops at it.</p>
-<p><strong>In the app you already use.</strong>
-- A finished research can open in MLflow, or in any tool that takes OpenTelemetry traces: name its address, and each research you end arrives there as one trace. Nothing is sent unless you name one, and what it took and gave only where you say so.
-- Chinese answers are printed as they are where a pipe can take them, so an agent that works in Chinese reads far less for the same answer.
-- A first use that is cut names the command that goes on. A busy workspace says who is writing and offers the same request again.
-- An index list that other work held back is published the same evening. Before, the daily update asked once, and the list then stood a trading day late.
-- A daily update goes on after one of its worker processes ends early, as when the computer runs out of memory: the day is planned again, and the positions already published stay. Before, such a stop could hold a running strategy from that day on. One that is held today goes on with its next daily update after you upgrade.
-- A review goes on where a reader wrote its answer to a file and then submitted other words. Before, a first use could stop there for good.
-- A script on Windows reads its table while a virus scanner still holds the new file. Before, it could end with an error.
-- AlphaLattice stops when it is asked to, also while a daily update makes its backup or a request still reads from the SEC.</p>
+<p><strong>Ask first, set up later.</strong></p>
+<ul>
+<li>In a new folder, "How has Rocket Lab done this year?" opens a workspace, asks you once whether it may use the network, brings that company's prices and the S&amp;P 500 fund's beside them, and answers. What only a list can give, an industry, a ranking, a strategy at work, says so and names the first use, which you can begin in the same folder at any time.</li>
+<li>A company or fund in none of your lists is fetched by its symbol as your agent asks about it. The answer says that no list holds it, since when it has prices, and what is not known of it.</li>
+<li>Ask what a company earned, and the figures come as they were public on the day you ask about: twenty of them, from revenue to shares, a restated value beside the one it replaced.</li>
+</ul>
+<p><strong>Questions of your agent's own.</strong></p>
+<ul>
+<li>One command takes a table and gives one back: for one share, a few or the whole list. "Do last month's largest losers come back?" The answer says what came after, how sure that is after every look taken so far, and what in the data would mislead. A signal that only a later day could have known is refused.</li>
+<li>A table can be kept under a name and read again the next day. It goes after seven days unless you want it to stay.</li>
+<li>Your agent can write a Python script that uses AlphaLattice's commands together with any library installed here. The research's page shows each run and what it printed, and the versions a script compared are counted among the tries.</li>
+<li>An answer says which companies are missing, whether it holds in calm and in wild markets, which industry stands behind a top group, and how many directions carry a portfolio's risk. Where a wrong conclusion is likely, it says so.</li>
+<li>Your agent works all of AlphaLattice from fifteen tools, the same in every app, where it had twenty-nine and typed the rest. Each says what it gives back, and every next step in an answer is a call ready to make.</li>
+</ul>
+<p><strong>Your own data.</strong></p>
+<ul>
+<li>A provider's prices or figures become a source of your own with one declaration and one function. AlphaLattice keeps its addresses, its pace, its limits and your key, and each run needs your yes. Where OpenBB, akshare or ccxt reads the provider already, you write no code that asks.</li>
+<li><code>alphalattice source forget my-prices</code> deletes every row that source brought, from the workspace and from each backup.</li>
+</ul>
+<p><strong>Go on where you stopped, in any app.</strong></p>
+<ul>
+<li>Say "go on with yesterday's research" in another app or a new conversation. Your agent finds it, says what is done, what failed, what is left and what may have changed in the data since, and goes on. Nothing you allowed grows by it.</li>
+<li>Every version of the instructions your agents work under is kept on your computer, and each work names the versions it ran under. The new page <strong>Team</strong> shows them, and what one version changed in another.</li>
+<li>"Why was this one chosen?" Your agent knows which one you mean: it reads what is open in the Workbench, and can open a record there for you.</li>
+<li>OpenCode was walked from the first question to the reviewed report with a script in the model's place.</li>
+<li>In Codex, your agent takes AlphaLattice's own steps without an approval at each, as it runs the same commands in its terminal, so a review goes on while nobody is at the screen. What needs your own yes, such as the network or a strategy put to work, AlphaLattice still asks you.</li>
+</ul>
+<p><strong>What you see.</strong></p>
+<ul>
+<li><strong>Overview</strong> opens on one answer: what your strategy came to beside its benchmark, over its whole line.</li>
+<li><strong>Research log</strong> shows each question beside what it taught, in two lines, each answer led by its verdict.</li>
+<li><strong>Plugins</strong> shows everything AlphaLattice is made of, your most used tools first, and what each may read, write or reach.</li>
+<li>Every page shows its own figures at once in a workspace with a long history. The first figure of the strategies' page came after half a second where it had taken five and a half, measured on one computer.</li>
+<li>Each number's method can be looked up: what it is, when it applies, its formula, the library behind it, and what it has been checked against. The guides, a page for every method and command, and worked examples stand at https://alphalattice.dev/docs/ in English and Chinese.</li>
+</ul>
+<p><strong>A verdict you can check again.</strong></p>
+<ul>
+<li><code>alphalattice strategy reproduce</code> works a kept verdict out again, from a backup alone and with no network, and says that it is the same, or names each fact that differs.</li>
+<li>A judged strategy says how much cash it held on average, and the mean loss of its worst days stands beside value at risk.</li>
+</ul>
+<p><strong>Your disk, and your backup.</strong></p>
+<ul>
+<li>What was worked out only to fit a model or for one day goes a week after its use; its recipe and hashes stay. On a list of 510 companies a trained model's second copy of what it was fitted on is gone, 0.7 GB, and a frozen research input takes 637 MB where it took 879.</li>
+<li>A backup now holds the whole research record: questions, tries, lessons, comments and the days a strategy has run, each with its own id and day.</li>
+<li>A backup restored into a new folder opens anywhere with every task it held: beside the original, after the original is gone, and on another computer. A folder that 0.3.1 or an earlier version restored without some of them is refused by name where it cannot stand alone, with the command that restores its backup again.</li>
+<li>A stored array that was let go is told apart from one that is missing or damaged, and a backup no longer stops at it.</li>
+</ul>
+<p><strong>In the app you already use.</strong></p>
+<ul>
+<li>A finished research can open in MLflow, or in any tool that takes OpenTelemetry traces: name its address, and each research you end arrives there as one trace. Nothing is sent unless you name one, and what it took and gave only where you say so.</li>
+<li>Chinese answers are printed as they are where a pipe can take them, so an agent that works in Chinese reads far less for the same answer.</li>
+<li>A first use that is cut names the command that goes on. A busy workspace says who is writing and offers the same request again.</li>
+<li>An index list that other work held back is published the same evening. Before, the daily update asked once, and the list then stood a trading day late.</li>
+<li>A daily update goes on after one of its worker processes ends early, as when the computer runs out of memory: the day is planned again, and the positions already published stay. Before, such a stop could hold a running strategy from that day on. One that is held today goes on with its next daily update after you upgrade.</li>
+<li>A review goes on where a reader wrote its answer to a file and then submitted other words. Before, a first use could stop there for good.</li>
+<li>A script on Windows reads its table while a virus scanner still holds the new file. Before, it could end with an error.</li>
+<li>AlphaLattice stops when it is asked to, also while a daily update makes its backup or a request still reads from the SEC.</li>
+</ul>
 <p><strong>How long it takes and what it costs.</strong> One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type, beside other work on the same computer. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next.</p>
 <table>
 <thead>
@@ -130,55 +237,71 @@
 </tr>
 </tbody>
 </table>
-<p><strong>Known limits.</strong>
-- What a source of your own brings is kept with your workspace and can be asked about. Research, models and strategies do not read it yet.
-- No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&amp;P 500 list.
-- A filing larger than 20 MB is not read. The report names the company.</p>
+<p><strong>Known limits.</strong></p>
+<ul>
+<li>What a source of your own brings is kept with your workspace and can be asked about. Research, models and strategies do not read it yet.</li>
+<li>No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&amp;P 500 list.</li>
+<li>A filing larger than 20 MB is not read. The report names the company.</li>
+</ul>
 <p>Before you upgrade, make a backup and follow the <a href="../upgrading/">upgrade guide</a>. 0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.</p>
 <p>For those who build on it: <code>strategy reproduce</code>, <code>analyze table</code> with <code>--save-as</code>, <code>script run</code>, <code>source forget</code>, <code>plugin new --kind data</code>, the SQL views <code>source_price</code> and <code>source_value</code>, the tools <code>read</code> and <code>run</code>, <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code>, <code>agent_apps/opencode.json</code>; the documents' site is built by <code>docs/generate_reference.py</code> and <code>docs/verify_reference.py</code>.</p>
 <h2 id="031">0.3.1<a class="headerlink" href="#031" title="Permanent link">#</a></h2>
 <p><strong>AlphaLattice 0.3.1 puts a strategy of your own to work, and gives your agent a tool for each small question.</strong></p>
 <p>The known problems of 0.3.0 are repaired: a strategy is no longer called better on a list that hides the companies that left, a backup now holds your prices, and a workspace restored on another computer opens there.</p>
-<p><strong>Your own strategy at work.</strong>
-- Your agent writes a strategy as one Python file and judges it over the past. One yes from you puts it to work. With the daily update switched on, it decides on the days it names, beside the strategies you already run.
-- <strong>Strategies</strong> opens on the ones at work: how many days each has run, the last month's lead beside the range its own past leads you to expect, and its fall beside its deepest. When one falls short of its past, it says since which day.
-- A strategy file can learn: it fits its own model each quarter, or every 21 to 252 trading days, with only what was known then. A model can also be a file of its own, judged by how its scores ranked what came after.
-- "Better" now needs the companies as they stood on each day. On today's large list read back over the past, one simple rule seemed to lead by 14 points a year; counted only on the companies already in the index, it led by 3. Such a result now reads "Undetermined" and says why. The Nasdaq-100's members are known for each day, so a strategy file that does not learn is judged there; a file that learns, a model and a study still read today's members on every list.
-- A strategy joined from the best of your earlier ones is no longer called better for the luck they were picked by. Its scorecard says how much of its lead is its own, and which earlier files had shown the rest.</p>
-<p><strong>A tool for each small question.</strong>
-- "How has Nvidia done since June?" "Did JPMorgan really do better than Bank of America?" "What moves with Exxon?" "How far may Apple move next week?" Your agent has a tool for each. The answer says which days it rests on and what they cannot tell, and it gives no verdict where the days are too few.
-- Prices, companies, lists and filings on your computer can be asked with one line of SQL, which only reads. The day each filing and each correction became known stands in its own column. An answer of up to five million rows is written to one CSV file.
-- Your agent finds the right command by a sentence, in English or Chinese.
-- 58 notes come with it, in English and Chinese: on factors, data, filings, models and the common traps of a backtest. Each names its source and what speaks against it.</p>
-<p><strong>What was learned is kept and handed on.</strong>
-- A research ends with up to three lessons and the tries they rest on, or says why it learned nothing new. The next one is shown up to three nearby earlier works, those that failed first.
-- Your agent can weigh an earlier lesson against what a later work found: one that was borne out is relied on, one shown wrong is left out.
-- Tell your agent once how you like research to go, such as "stay away from the very volatile ones". Your words are kept, and every later research begins with them, whichever agent does it. They stay on your computer.
-- A research shows the question you asked, in your own words, where the app passed them on.</p>
-<p><strong>Easier to begin.</strong>
-- A new first use starts on the Nasdaq-100 with one short strategy file you can open, ask about and change. It trains no model, so it is ready sooner and leaves 0.43 GB on your disk, where the large list of 0.3.0 left 12. A first use already begun keeps its list.
-- While you read your first portfolio, the earlier years come in by themselves and the file is judged on the companies the index held on each day.
-- Ask for the S&amp;P 500 and you get the large list with its two trained models, as before.
-- <code>alphalattice demo</code> opens an example workspace in your browser, with real companies, two reviewed days and one finished research. It needs no network, reads none of your folders and ends by itself.</p>
-<p><strong>Your day, and your risk.</strong>
-- <strong>Risk analysis</strong> is a page of its own: which companies and Sectors carry your holdings' risk, which move together, what each past fall would have cost today's holdings, and on which days the risk model was wrong.
-- A review stands for its day's positions until the next day's take their place. A Friday review is no longer called out of date over the weekend. A day on which nothing new was filed is reviewed too.
-- On a day of 114 holdings, the review's list opens in 2 seconds instead of 29, and the day's report in 6 instead of 11, measured on one computer just after a start.
-- With index changes included in your approval of the daily update, a change is taken on its day and named in the day's report. Before, the scheduled day stopped and waited. A case outside the rule still asks you.
-- When one of your strategies is started or stopped, a day another one was waiting for is planned again and no longer lost.
-- What you decide about a price in question holds for that price on the days after.
-- When a first use or a daily update stops, its answer names what happened and gives a next step that works. A daily update that stopped is closed by the one that did its day.
-- A new workspace that was asked for an update before its first data could refuse to open again, in 0.3.0 and before. It opens now, also one that was already locked out.
-- A page you left open keeps its service running while you read. When the service has ended, the page keeps what it showed and says in one line how to open it again.</p>
-<p><strong>Your data, and your own files.</strong>
-- A new backup holds your prices, each with the day it became known and what it was before a correction. Restored to an empty folder on another computer, your workspace has them back; prepare it once before you go on. In one full-scale measurement the prices added 97 MB.
-- A backup also holds the strategies and models you wrote, with the results they were judged with, and a restore puts them back where they stood.
-- A backup made by 0.3.0 does not hold the review package or an installed strategy's files, so a workspace that has either does not open when it is restored on another computer. A backup of 0.3.1 holds them. Restore an older one with 0.3.1: it names what to copy from the old workspace. On a new computer the retrieval models are downloaded once, some 130 MB.
-- A filing counts from the first close at which it was public (<code>known_day</code>). A report accepted after the close belongs to the next session, and a study that starts from the evening before would count a jump nobody could have had.
-- A study, and a trained model, is now called better than luck about as rarely as it says. Before, about one meaningless score in ten passed where one in twenty was meant. Studies recorded before keep their numbers and their words.</p>
-<p><strong>In the app you already use.</strong>
-- An agent app that can run a command joins by one small file, and a page says how to write it.
-- In Orca, Claude Code with Haiku went from the first sentence to the reviewed report in 9.8 minutes, for some $0.63 at list prices (one run on Windows, December 26); a page says how to begin there. DeepSeek Harness was walked from end to end with a script in the model's place. VS Code and Cursor are set up with one command; we have not yet run a whole first use there with a real model.</p>
+<p><strong>Your own strategy at work.</strong></p>
+<ul>
+<li>Your agent writes a strategy as one Python file and judges it over the past. One yes from you puts it to work. With the daily update switched on, it decides on the days it names, beside the strategies you already run.</li>
+<li><strong>Strategies</strong> opens on the ones at work: how many days each has run, the last month's lead beside the range its own past leads you to expect, and its fall beside its deepest. When one falls short of its past, it says since which day.</li>
+<li>A strategy file can learn: it fits its own model each quarter, or every 21 to 252 trading days, with only what was known then. A model can also be a file of its own, judged by how its scores ranked what came after.</li>
+<li>"Better" now needs the companies as they stood on each day. On today's large list read back over the past, one simple rule seemed to lead by 14 points a year; counted only on the companies already in the index, it led by 3. Such a result now reads "Undetermined" and says why. The Nasdaq-100's members are known for each day, so a strategy file that does not learn is judged there; a file that learns, a model and a study still read today's members on every list.</li>
+<li>A strategy joined from the best of your earlier ones is no longer called better for the luck they were picked by. Its scorecard says how much of its lead is its own, and which earlier files had shown the rest.</li>
+</ul>
+<p><strong>A tool for each small question.</strong></p>
+<ul>
+<li>"How has Nvidia done since June?" "Did JPMorgan really do better than Bank of America?" "What moves with Exxon?" "How far may Apple move next week?" Your agent has a tool for each. The answer says which days it rests on and what they cannot tell, and it gives no verdict where the days are too few.</li>
+<li>Prices, companies, lists and filings on your computer can be asked with one line of SQL, which only reads. The day each filing and each correction became known stands in its own column. An answer of up to five million rows is written to one CSV file.</li>
+<li>Your agent finds the right command by a sentence, in English or Chinese.</li>
+<li>58 notes come with it, in English and Chinese: on factors, data, filings, models and the common traps of a backtest. Each names its source and what speaks against it.</li>
+</ul>
+<p><strong>What was learned is kept and handed on.</strong></p>
+<ul>
+<li>A research ends with up to three lessons and the tries they rest on, or says why it learned nothing new. The next one is shown up to three nearby earlier works, those that failed first.</li>
+<li>Your agent can weigh an earlier lesson against what a later work found: one that was borne out is relied on, one shown wrong is left out.</li>
+<li>Tell your agent once how you like research to go, such as "stay away from the very volatile ones". Your words are kept, and every later research begins with them, whichever agent does it. They stay on your computer.</li>
+<li>A research shows the question you asked, in your own words, where the app passed them on.</li>
+</ul>
+<p><strong>Easier to begin.</strong></p>
+<ul>
+<li>A new first use starts on the Nasdaq-100 with one short strategy file you can open, ask about and change. It trains no model, so it is ready sooner and leaves 0.43 GB on your disk, where the large list of 0.3.0 left 12. A first use already begun keeps its list.</li>
+<li>While you read your first portfolio, the earlier years come in by themselves and the file is judged on the companies the index held on each day.</li>
+<li>Ask for the S&amp;P 500 and you get the large list with its two trained models, as before.</li>
+<li><code>alphalattice demo</code> opens an example workspace in your browser, with real companies, two reviewed days and one finished research. It needs no network, reads none of your folders and ends by itself.</li>
+</ul>
+<p><strong>Your day, and your risk.</strong></p>
+<ul>
+<li><strong>Risk analysis</strong> is a page of its own: which companies and Sectors carry your holdings' risk, which move together, what each past fall would have cost today's holdings, and on which days the risk model was wrong.</li>
+<li>A review stands for its day's positions until the next day's take their place. A Friday review is no longer called out of date over the weekend. A day on which nothing new was filed is reviewed too.</li>
+<li>On a day of 114 holdings, the review's list opens in 2 seconds instead of 29, and the day's report in 6 instead of 11, measured on one computer just after a start.</li>
+<li>With index changes included in your approval of the daily update, a change is taken on its day and named in the day's report. Before, the scheduled day stopped and waited. A case outside the rule still asks you.</li>
+<li>When one of your strategies is started or stopped, a day another one was waiting for is planned again and no longer lost.</li>
+<li>What you decide about a price in question holds for that price on the days after.</li>
+<li>When a first use or a daily update stops, its answer names what happened and gives a next step that works. A daily update that stopped is closed by the one that did its day.</li>
+<li>A new workspace that was asked for an update before its first data could refuse to open again, in 0.3.0 and before. It opens now, also one that was already locked out.</li>
+<li>A page you left open keeps its service running while you read. When the service has ended, the page keeps what it showed and says in one line how to open it again.</li>
+</ul>
+<p><strong>Your data, and your own files.</strong></p>
+<ul>
+<li>A new backup holds your prices, each with the day it became known and what it was before a correction. Restored to an empty folder on another computer, your workspace has them back; prepare it once before you go on. In one full-scale measurement the prices added 97 MB.</li>
+<li>A backup also holds the strategies and models you wrote, with the results they were judged with, and a restore puts them back where they stood.</li>
+<li>A backup made by 0.3.0 does not hold the review package or an installed strategy's files, so a workspace that has either does not open when it is restored on another computer. A backup of 0.3.1 holds them. Restore an older one with 0.3.1: it names what to copy from the old workspace. On a new computer the retrieval models are downloaded once, some 130 MB.</li>
+<li>A filing counts from the first close at which it was public (<code>known_day</code>). A report accepted after the close belongs to the next session, and a study that starts from the evening before would count a jump nobody could have had.</li>
+<li>A study, and a trained model, is now called better than luck about as rarely as it says. Before, about one meaningless score in ten passed where one in twenty was meant. Studies recorded before keep their numbers and their words.</li>
+</ul>
+<p><strong>In the app you already use.</strong></p>
+<ul>
+<li>An agent app that can run a command joins by one small file, and a page says how to write it.</li>
+<li>In Orca, Claude Code with Haiku went from the first sentence to the reviewed report in 9.8 minutes, for some $0.63 at list prices (one run on Windows, December 26); a page says how to begin there. DeepSeek Harness was walked from end to end with a script in the model's place. VS Code and Cursor are set up with one command; we have not yet run a whole first use there with a real model.</li>
+</ul>
 <p><strong>How long it takes and what it costs.</strong> One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type. Codex's first use on 0.3.1 was run to its end twice, in 27.6 minutes and then in 22.4; the row is the later one. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next. Both runs of 0.3.1 stood beside other heavy work on the same machine; 0.3.0's first uses ran with most of it paused. Costs are at each provider's published prices.</p>
 <table>
 <thead>
@@ -217,13 +340,15 @@
 </tbody>
 </table>
 <p>A first use now starts on the Nasdaq-100 with one short strategy file: a list a fifth as long as 0.3.0's, and no model to train. That is where most of the difference comes from. Eight versions of one idea took 11.4 minutes and $0.32 with Haiku on 0.3.0, and were not measured again.</p>
-<p><strong>Known limits.</strong>
-- No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&amp;P 500 list.
-- A workspace backup does not hold the research record yet: questions, tries, lessons and the days a strategy has run. They stand in the data root, and in the backup an upgrade makes of it.
-- A filing larger than 20 MB is not read. The report names the company.</p>
+<p><strong>Known limits.</strong></p>
+<ul>
+<li>No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&amp;P 500 list.</li>
+<li>A workspace backup does not hold the research record yet: questions, tries, lessons and the days a strategy has run. They stand in the data root, and in the backup an upgrade makes of it.</li>
+<li>A filing larger than 20 MB is not read. The report names the company.</li>
+</ul>
 <p>Before you upgrade, make a backup and follow the <a href="../upgrading/">upgrade guide</a>. 0.3.1 opens a 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.</p>
 <p>For those who build on it: <code>strategy new --like</code>, <code>model new|check|judge</code>, <code>strategy watch</code>, <code>analyze look|compare|relate|foretell</code>, <code>data ask</code>, <code>data take</code>, <code>lookup</code>, <code>experience weigh</code>, <code>portfolio risk</code>, <code>agent_apps/&lt;app&gt;.json</code> with <code>check-app</code> and <code>app_walk</code>; <code>where-a-change-goes.md</code>. A refused call keeps the reason's public code in the local log, never a typed word.</p>
-<h3 id="corrected">Corrected<a class="headerlink" href="#corrected" title="Permanent link">#</a></h3>
+<h3 id="corrected_1">Corrected<a class="headerlink" href="#corrected_1" title="Permanent link">#</a></h3>
 <ul>
 <li><code>answer:COMMITTEE_OPEN.pm_route</code> is a list and not an object: no release ever sent an object there: the Host has sent the PM's route as a list of its steps since the field was added. We read this in the project's history; no automatic check proves it.</li>
 </ul>
@@ -233,43 +358,53 @@
 <p><strong>AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.</strong></p>
 </blockquote>
 <p>You talk to Claude Code or Codex as before. What your agent finishes now stands beside the conversation, as a report: done, with its figures, its picture and its conclusion.</p>
-<p><strong>A new Workbench. Each page is one finished report.</strong>
-- <strong>Overview</strong> opens on your strategy beside the S&amp;P 500, what your agent finished each day, the day's rebalance and the companies its review watches.
-- <strong>Research log</strong> lists every piece of work your agent has done: a research, a backtest, a factor test or a day's update, each with its conclusion. Find one by its name or its ID. Each opens as a report with the question, the conclusion, the evidence, the limits, the lesson and the next step.
-- <strong>Steps</strong>, inside each work, shows how it was done: every step in order, what went in, what came out, how long it took and what was refused before it passed.
-- <strong>Backtests</strong> shows every strategy your agent tried and the threshold each had to pass, which rises with every test. <strong>Factor tests</strong> and <strong>Models</strong> show which signals hold and whether the forecasts came true.
-- <strong>Strategies</strong>, <strong>Holdings</strong> and <strong>Rebalance</strong> show how a strategy earned its result, where the money is, and what changed and why.
-- Open a company to see how it did beside the S&amp;P 500, why it is held or left, and what each time it was held came to.
-- <strong>Risks</strong> shows which companies need care, by kind and by weight, each with the filing behind it. <strong>Data</strong> says how fresh and complete your data is. <strong>Settings</strong> holds what runs by itself.
-- Light and dark, wide and narrow, English and Chinese. Press Ctrl K to find any other page, task or study by its name.
-- A result of less than a year is never turned into a yearly figure, and a strategy that was never judged says so.</p>
-<p><strong>Easier to begin.</strong>
-- A first use asks one question instead of three: whether to keep your workspace up to date each day. Its words name what is downloaded and that your agent reads the filings on your own plan. Say yes, and once that first use is over AlphaLattice updates the workspace by itself each trading day while it runs, until you say stop.
-- Say "Show me a five-minute trial." and your agent ranks the Nasdaq-100 and shows you a report, before you decide on a first use.
-- Codex installs AlphaLattice as a plugin with two commands, or when you ask it to run them. The tools answer as soon as a session opens; the download runs behind them.
-- After your first use, every later question is researched in that same workspace. Before, Codex could stop there and ask you first.
-- A Mac no longer needs Homebrew's libomp to train the models.
-- On Linux, building a strategy no longer stops because the index's returns were written two ways that differ in the last digit.</p>
-<p><strong>A strategy of your own, judged before you believe it.</strong>
-- Your agent writes a strategy as one Python file, and one command judges it: day by day over the past, beside simply holding every name of its list. It says in one word whether the difference can be told from luck. Every file tried raises that bar, and the most recent year stays shut.
-- Ask whether a way of picking stocks works, and how many versions to try. Your agent writes one strategy for each version, judges each, and says which of them beat the list and whether luck alone could give that lead.
-- A research reads back whole: its question and every strategy judged for it, in order, with its lead, the lead it needed and its deepest fall.
-- One yes puts another of your strategies to work, or brings the old one back.
-- A strategy file is judged in 0.3.0. It does not run every day yet.
-- <a href="../methods/">How we research and how we test</a> says what is computed at each step, which mistake it guards against and which code does it. Each factor now names the paper it comes from; twelve of the fifty-three named a wrong one before.</p>
-<p><strong>Ask the filings.</strong>
-- "Which companies on my list say they depend on one customer?" Your agent turns the question into the words a filing would print, asks the SEC's own full-text search over your list, opens up to 25 of the filings it finds and gives you each company once, with the filing's own sentence, its date and its link. It says which companies it could not speak for.</p>
-<p><strong>Your day keeps going.</strong>
-- The automatic daily update keeps running when you add, activate or retire another strategy. It stops only when you turn it off, or when a strategy it runs or the data it reads changes, and it names what changed.
-- When the daily update starts by itself just as your agent asks for the same day, both end in one update. Neither is done twice, and neither stops halfway.
-- A daily update that is stopped for a moment, by a file another program holds or by prices that have just changed, is tried again the same day. Before, that strategy could miss the day without a word.
-- It settles by your data rule what an agent's session would settle, up to 10 cases and 2% of the stocks a day, and the day's report lists each decision.
-- A stock whose newest price is in question is set aside for the day by name. It no longer stops the update.
-- After an evening start, the next update asks nothing about prices. Before, it could ask you to have hundreds of stocks checked again.
-- When a first use is stopped by a fault, such as a cut connection, its answer gives the one command to send again, and that command goes on from the work already done.
-- A filing of up to 20 MB is read, so the annual reports of the largest companies no longer stay unread.
-- Signal, risk and the final reviewer say in at most eight words why they object to a company.
-- A slow question to your records no longer holds up the rest of the work: a small write beside one took 60 seconds and now takes 0.04.</p>
+<p><strong>A new Workbench. Each page is one finished report.</strong></p>
+<ul>
+<li><strong>Overview</strong> opens on your strategy beside the S&amp;P 500, what your agent finished each day, the day's rebalance and the companies its review watches.</li>
+<li><strong>Research log</strong> lists every piece of work your agent has done: a research, a backtest, a factor test or a day's update, each with its conclusion. Find one by its name or its ID. Each opens as a report with the question, the conclusion, the evidence, the limits, the lesson and the next step.</li>
+<li><strong>Steps</strong>, inside each work, shows how it was done: every step in order, what went in, what came out, how long it took and what was refused before it passed.</li>
+<li><strong>Backtests</strong> shows every strategy your agent tried and the threshold each had to pass, which rises with every test. <strong>Factor tests</strong> and <strong>Models</strong> show which signals hold and whether the forecasts came true.</li>
+<li><strong>Strategies</strong>, <strong>Holdings</strong> and <strong>Rebalance</strong> show how a strategy earned its result, where the money is, and what changed and why.</li>
+<li>Open a company to see how it did beside the S&amp;P 500, why it is held or left, and what each time it was held came to.</li>
+<li><strong>Risks</strong> shows which companies need care, by kind and by weight, each with the filing behind it. <strong>Data</strong> says how fresh and complete your data is. <strong>Settings</strong> holds what runs by itself.</li>
+<li>Light and dark, wide and narrow, English and Chinese. Press Ctrl K to find any other page, task or study by its name.</li>
+<li>A result of less than a year is never turned into a yearly figure, and a strategy that was never judged says so.</li>
+</ul>
+<p><strong>Easier to begin.</strong></p>
+<ul>
+<li>A first use asks one question instead of three: whether to keep your workspace up to date each day. Its words name what is downloaded and that your agent reads the filings on your own plan. Say yes, and once that first use is over AlphaLattice updates the workspace by itself each trading day while it runs, until you say stop.</li>
+<li>Say "Show me a five-minute trial." and your agent ranks the Nasdaq-100 and shows you a report, before you decide on a first use.</li>
+<li>Codex installs AlphaLattice as a plugin with two commands, or when you ask it to run them. The tools answer as soon as a session opens; the download runs behind them.</li>
+<li>After your first use, every later question is researched in that same workspace. Before, Codex could stop there and ask you first.</li>
+<li>A Mac no longer needs Homebrew's libomp to train the models.</li>
+<li>On Linux, building a strategy no longer stops because the index's returns were written two ways that differ in the last digit.</li>
+</ul>
+<p><strong>A strategy of your own, judged before you believe it.</strong></p>
+<ul>
+<li>Your agent writes a strategy as one Python file, and one command judges it: day by day over the past, beside simply holding every name of its list. It says in one word whether the difference can be told from luck. Every file tried raises that bar, and the most recent year stays shut.</li>
+<li>Ask whether a way of picking stocks works, and how many versions to try. Your agent writes one strategy for each version, judges each, and says which of them beat the list and whether luck alone could give that lead.</li>
+<li>A research reads back whole: its question and every strategy judged for it, in order, with its lead, the lead it needed and its deepest fall.</li>
+<li>One yes puts another of your strategies to work, or brings the old one back.</li>
+<li>A strategy file is judged in 0.3.0. It does not run every day yet.</li>
+<li><a href="../methods/">How we research and how we test</a> says what is computed at each step, which mistake it guards against and which code does it. Each factor now names the paper it comes from; twelve of the fifty-three named a wrong one before.</li>
+</ul>
+<p><strong>Ask the filings.</strong></p>
+<ul>
+<li>"Which companies on my list say they depend on one customer?" Your agent turns the question into the words a filing would print, asks the SEC's own full-text search over your list, opens up to 25 of the filings it finds and gives you each company once, with the filing's own sentence, its date and its link. It says which companies it could not speak for.</li>
+</ul>
+<p><strong>Your day keeps going.</strong></p>
+<ul>
+<li>The automatic daily update keeps running when you add, activate or retire another strategy. It stops only when you turn it off, or when a strategy it runs or the data it reads changes, and it names what changed.</li>
+<li>When the daily update starts by itself just as your agent asks for the same day, both end in one update. Neither is done twice, and neither stops halfway.</li>
+<li>A daily update that is stopped for a moment, by a file another program holds or by prices that have just changed, is tried again the same day. Before, that strategy could miss the day without a word.</li>
+<li>It settles by your data rule what an agent's session would settle, up to 10 cases and 2% of the stocks a day, and the day's report lists each decision.</li>
+<li>A stock whose newest price is in question is set aside for the day by name. It no longer stops the update.</li>
+<li>After an evening start, the next update asks nothing about prices. Before, it could ask you to have hundreds of stocks checked again.</li>
+<li>When a first use is stopped by a fault, such as a cut connection, its answer gives the one command to send again, and that command goes on from the work already done.</li>
+<li>A filing of up to 20 MB is read, so the annual reports of the largest companies no longer stay unread.</li>
+<li>Signal, risk and the final reviewer say in at most eight words why they object to a company.</li>
+<li>A slow question to your records no longer holds up the rest of the work: a small write beside one took 60 seconds and now takes 0.04.</li>
+</ul>
 <p><strong>Measured on one Windows desktop.</strong></p>
 <table>
 <thead>
@@ -331,61 +466,78 @@
 <li>The first use's one question reached the person about a minute after the start, on either.</li>
 <li>Online, in a new folder and with no outside help, one run each. The two first uses and Claude Code's Daily ran with most other work on the machine paused; the rest ran beside other work. In the research Codex stopped after one version and was asked once to go on; its minutes hold both parts. Usage is priced at the provider's list prices.</li>
 </ul>
-<p><strong>Known limits.</strong>
-- When an index you follow changes its companies, the scheduled day stops and asks you to take the new list.
-- A review counts as out of date a day after it was made, sometimes sooner. Before its positions start, the Workbench can then ask for a new review although nothing new was filed.
-- A portfolio formed while the US market trades can differ from one formed that night, since the last day's volume is still an estimate. A portfolio already published stays as it is.
-- A filing larger than 20 MB is not read, and the report names the company.
-- The longer notes on a filing, which open under a headline, may still be in English in a Chinese report.</p>
+<p><strong>Known limits.</strong></p>
+<ul>
+<li>When an index you follow changes its companies, the scheduled day stops and asks you to take the new list.</li>
+<li>A review counts as out of date a day after it was made, sometimes sooner. Before its positions start, the Workbench can then ask for a new review although nothing new was filed.</li>
+<li>A portfolio formed while the US market trades can differ from one formed that night, since the last day's volume is still an estimate. A portfolio already published stays as it is.</li>
+<li>A filing larger than 20 MB is not read, and the report names the company.</li>
+<li>The longer notes on a filing, which open under a headline, may still be in English in a Chinese report.</li>
+</ul>
 <p>0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see <a href="../upgrading/#upgrade-from-0216">Upgrading</a>.</p>
-<details><summary>For those who build on it</summary>
-
-- `alphalattice strategy new my-idea` writes a strategy file that already works. `check` runs it on made-up days, `judge` over the past, and `days` exports the days it was given as Parquet, each as it was known at its close.
-- `alphalattice record list` and `record show <id>` read every finished work back, by its ID or the ID's last eight characters; `--export` writes its report as one page.
-- A command that would start a Host in a copied workspace folder is refused before anything is written, names the original folder and prints one command for each way on.
-- In a Codex session that may only read, a review's specialists hand their answers to AlphaLattice's server, which checks each one and writes it.
-- On Linux, a plugin's memory lease counts what the system moves to swap: a plugin that needs more than its lease is ended there as on Windows, and the refusal says how much it held and which line to raise.
-- The names announced earlier as leaving with 0.3.0 at the earliest all still answer.
+<details>
+<summary>For those who build on it</summary>
+<ul>
+<li><code>alphalattice strategy new my-idea</code> writes a strategy file that already works. <code>check</code> runs it on made-up days, <code>judge</code> over the past, and <code>days</code> exports the days it was given as Parquet, each as it was known at its close.</li>
+<li><code>alphalattice record list</code> and <code>record show &lt;id&gt;</code> read every finished work back, by its ID or the ID's last eight characters; <code>--export</code> writes its report as one page.</li>
+<li>A command that would start a Host in a copied workspace folder is refused before anything is written, names the original folder and prints one command for each way on.</li>
+<li>In a Codex session that may only read, a review's specialists hand their answers to AlphaLattice's server, which checks each one and writes it.</li>
+<li>On Linux, a plugin's memory lease counts what the system moves to swap: a plugin that needs more than its lease is ended there as on Windows, and the refusal says how much it held and which line to raise.</li>
+<li>The names announced earlier as leaving with 0.3.0 at the earliest all still answer.</li>
+</ul>
 </details>
-
 <h2 id="0216">0.2.16<a class="headerlink" href="#0216" title="Permanent link">#</a></h2>
 <p><strong>AlphaLattice 0.2.16 gives you the same portfolio for the same date, and keeps what is yours until you say otherwise. It is the last 0.2 release; 0.3 turns to the interface and the plugin.</strong></p>
-<p><strong>A report worth opening.</strong>
-- The report has a new page, light and dark, for a wide screen, a phone and paper. It opens on the verdict, then what to watch and who disagrees, each with its reason and a link to its filing, and then the holdings.
-- Your coding agent hands it to you as a page: one file in your workspace's <code>output</code> folder, named by its date, that opens in any browser. A daily update without a committee gets its report too. Before, you mostly got the report's data file.
-- The report's verdict, headlines and reasons are in the language you write in. Before, a person who wrote Chinese often got an English report. The longer notes on a filing, which open under a headline, may still be in English.
-- Chinese written right beside a code is read as it was written. Before, the committee could refuse a correct citation, and a report could show a bare code or lose the words after it.</p>
-<p><strong>The right closing price, at any hour.</strong>
-- A close is now the exchange's own, whenever you ask. Before, if you asked on the morning after a trading day, the newest close could be an after-hours trade: for 22 December 2026, NVIDIA's was 0.7% too high. A workspace that holds such a price puts it right at its next daily update, with no question to you.
-- While the US market trades, the last finished day's volume is an estimate, and the report says so. The next update corrects it.</p>
-<p><strong>The same date gives the same book.</strong>
-- Two first uses for one date now end with the same holdings and weights, once the price provider has settled that date's prices. Before, the price provider's own adjusted close changed in its last digits from one download to the next, and one to six names of about a hundred could differ. AlphaLattice now works out the adjusted close itself, from the provider's raw prices and dividends.
-- Two pairs of real first uses, repeated on their own prices, now match to the last byte in features, models, scores and weights. Before, one pair differed in five names and 5.4% of the weight.
-- This is for research you begin on 0.2.16. A workspace you already have opens as before: it keeps its method and asks nothing new.</p>
-<p><strong>What is yours stays.</strong>
-- A workspace folder that is away, on a drive you unplugged for instance, keeps its results and every backup until you say to remove them. Before, thirty days away removed them unasked.
-- A restore either stands whole or changes nothing.
-- A day's backup stores only the months that changed. Stopping the app or starting a task no longer waits for a whole backup.</p>
-<p><strong>Fewer days end early.</strong>
-- A stock whose prices stop or come late no longer stops your day. It is held at its last close, marked with that date, and picked up again when its prices return. Before, one held stock without a price stopped every later Daily with no explanation, and two late prices in a first use could stop the next day's.
-- After five trading days without a price, such a stock leaves the portfolio at its last close, and its share stays in cash until the next portfolio is formed. What you would really receive may differ, and the report says so.
-- A Daily asked for again, at any hour, answers with the latest finished positions. A stopped Daily goes on when you ask for it again.
-- The background Host no longer comes to wait on itself, now and then, until it is restarted. Since 0.2.13 this could stop a first use on Windows while it read your stocks' filings, and since 0.2.8 a question about its state asked at the very moment a step ended. Nothing was lost.
-- One failure inside the background Host no longer ends it. A task never waits past one limit for an earlier worker to close.
-- The commands AlphaLattice prints run as printed in every Windows shell, and each finished step names the next one.
-- A blocked update names its cause.
-- The plugin you install in Claude Code starts its own local server, also with the network away. When Codex finds no server, it tells you to open a new session.
-- On Windows, a command that has finished is no longer reported, now and then, as one that could not be stopped.</p>
-<p><strong>A report that says what it does not know.</strong>
-- The first line says so when the review left a serious objection open or could not read part of the filings, and "checked, nothing found" appears only where every filing was read.
-- A report for a past date says when its review was made and how many of its findings rest on filings that came later.
-- A committee member's view on a topic is no longer shown as advice on a stock the member did not speak of.
-- Ten Chinese messages that showed question marks have their words back.</p>
-<p><strong>Less work each day.</strong>
-- A batch of prices reads only its own stocks. On a day when one stock's data is refused, the batch is no longer written one by one: 31 seconds against 234 in our offline measurement of 480 stocks.
-- Starting AlphaLattice no longer looks into every workspace folder you ever had, which could wait up to 21 seconds for a drive that is not there.
-- A sector is asked for only when it is missing or thirty days old.
-- AlphaLattice's work runs below your own programs, so the computer stays yours while it works.</p>
+<p><strong>A report worth opening.</strong></p>
+<ul>
+<li>The report has a new page, light and dark, for a wide screen, a phone and paper. It opens on the verdict, then what to watch and who disagrees, each with its reason and a link to its filing, and then the holdings.</li>
+<li>Your coding agent hands it to you as a page: one file in your workspace's <code>output</code> folder, named by its date, that opens in any browser. A daily update without a committee gets its report too. Before, you mostly got the report's data file.</li>
+<li>The report's verdict, headlines and reasons are in the language you write in. Before, a person who wrote Chinese often got an English report. The longer notes on a filing, which open under a headline, may still be in English.</li>
+<li>Chinese written right beside a code is read as it was written. Before, the committee could refuse a correct citation, and a report could show a bare code or lose the words after it.</li>
+</ul>
+<p><strong>The right closing price, at any hour.</strong></p>
+<ul>
+<li>A close is now the exchange's own, whenever you ask. Before, if you asked on the morning after a trading day, the newest close could be an after-hours trade: for 22 December 2026, NVIDIA's was 0.7% too high. A workspace that holds such a price puts it right at its next daily update, with no question to you.</li>
+<li>While the US market trades, the last finished day's volume is an estimate, and the report says so. The next update corrects it.</li>
+</ul>
+<p><strong>The same date gives the same book.</strong></p>
+<ul>
+<li>Two first uses for one date now end with the same holdings and weights, once the price provider has settled that date's prices. Before, the price provider's own adjusted close changed in its last digits from one download to the next, and one to six names of about a hundred could differ. AlphaLattice now works out the adjusted close itself, from the provider's raw prices and dividends.</li>
+<li>Two pairs of real first uses, repeated on their own prices, now match to the last byte in features, models, scores and weights. Before, one pair differed in five names and 5.4% of the weight.</li>
+<li>This is for research you begin on 0.2.16. A workspace you already have opens as before: it keeps its method and asks nothing new.</li>
+</ul>
+<p><strong>What is yours stays.</strong></p>
+<ul>
+<li>A workspace folder that is away, on a drive you unplugged for instance, keeps its results and every backup until you say to remove them. Before, thirty days away removed them unasked.</li>
+<li>A restore either stands whole or changes nothing.</li>
+<li>A day's backup stores only the months that changed. Stopping the app or starting a task no longer waits for a whole backup.</li>
+</ul>
+<p><strong>Fewer days end early.</strong></p>
+<ul>
+<li>A stock whose prices stop or come late no longer stops your day. It is held at its last close, marked with that date, and picked up again when its prices return. Before, one held stock without a price stopped every later Daily with no explanation, and two late prices in a first use could stop the next day's.</li>
+<li>After five trading days without a price, such a stock leaves the portfolio at its last close, and its share stays in cash until the next portfolio is formed. What you would really receive may differ, and the report says so.</li>
+<li>A Daily asked for again, at any hour, answers with the latest finished positions. A stopped Daily goes on when you ask for it again.</li>
+<li>The background Host no longer comes to wait on itself, now and then, until it is restarted. Since 0.2.13 this could stop a first use on Windows while it read your stocks' filings, and since 0.2.8 a question about its state asked at the very moment a step ended. Nothing was lost.</li>
+<li>One failure inside the background Host no longer ends it. A task never waits past one limit for an earlier worker to close.</li>
+<li>The commands AlphaLattice prints run as printed in every Windows shell, and each finished step names the next one.</li>
+<li>A blocked update names its cause.</li>
+<li>The plugin you install in Claude Code starts its own local server, also with the network away. When Codex finds no server, it tells you to open a new session.</li>
+<li>On Windows, a command that has finished is no longer reported, now and then, as one that could not be stopped.</li>
+</ul>
+<p><strong>A report that says what it does not know.</strong></p>
+<ul>
+<li>The first line says so when the review left a serious objection open or could not read part of the filings, and "checked, nothing found" appears only where every filing was read.</li>
+<li>A report for a past date says when its review was made and how many of its findings rest on filings that came later.</li>
+<li>A committee member's view on a topic is no longer shown as advice on a stock the member did not speak of.</li>
+<li>Ten Chinese messages that showed question marks have their words back.</li>
+</ul>
+<p><strong>Less work each day.</strong></p>
+<ul>
+<li>A batch of prices reads only its own stocks. On a day when one stock's data is refused, the batch is no longer written one by one: 31 seconds against 234 in our offline measurement of 480 stocks.</li>
+<li>Starting AlphaLattice no longer looks into every workspace folder you ever had, which could wait up to 21 seconds for a drive that is not there.</li>
+<li>A sector is asked for only when it is missing or thirty days old.</li>
+<li>AlphaLattice's work runs below your own programs, so the computer stays yours while it works.</li>
+</ul>
 <p><strong>Measured on one Windows desktop.</strong></p>
 <table>
 <thead>
@@ -434,22 +586,25 @@
 <li>0.2.16's figures come from an earlier build of the version, one host at a time. The final build was then checked with a first use for 2026-12-23 on both hosts at once, beside other work on the same machine. Both reached the committee's report, in 44.9 minutes with Claude Code and 48.8 with Codex.</li>
 <li>Every run was online, in a new folder, with no outside help. These are single runs. Usage is priced at the provider's list prices.</li>
 </ul>
-<p><strong>Known limits.</strong>
-- If you turned on scheduled Daily updates, a day can stop and say that a data decision is needed, most often for a stock with one unusual price jump in its past. Updating the data clears the stop. 0.2.15.2 does the same.
-- A portfolio formed while the US market trades can differ from one formed that night, since the last day's volume is still an estimate. In our test for 22 December, 5 of about 130 names came in and 4 went out, 3.2% of the weight. A portfolio already published stays as it is.
-- A filing larger than 10 MB is not read, and the report names the company.
-- With Claude Code, first use's three questions reach you about nine minutes after you begin, because the agent waits for its first step before it speaks. Your data is being prepared in the meantime. Codex asks within about two minutes. 0.2.15.2 does the same.
-- If the background Host is stopped by force while a first use prepares, its answer may not name the next command. Ask your agent to go on, and the first use continues from what it has.</p>
+<p><strong>Known limits.</strong></p>
+<ul>
+<li>If you turned on scheduled Daily updates, a day can stop and say that a data decision is needed, most often for a stock with one unusual price jump in its past. Updating the data clears the stop. 0.2.15.2 does the same.</li>
+<li>A portfolio formed while the US market trades can differ from one formed that night, since the last day's volume is still an estimate. In our test for 22 December, 5 of about 130 names came in and 4 went out, 3.2% of the weight. A portfolio already published stays as it is.</li>
+<li>A filing larger than 10 MB is not read, and the report names the company.</li>
+<li>With Claude Code, first use's three questions reach you about nine minutes after you begin, because the agent waits for its first step before it speaks. Your data is being prepared in the meantime. Codex asks within about two minutes. 0.2.15.2 does the same.</li>
+<li>If the background Host is stopped by force while a first use prepares, its answer may not name the next command. Ask your agent to go on, and the first use continues from what it has.</li>
+</ul>
 <p><strong>Removing AlphaLattice</strong> is described in <a href="../install/#remove-alphalattice">Install and start</a>, with what stays on your computer.</p>
-<details><summary>For those who build on it</summary>
-
-- A workspace begun on 0.2.16 records its adjusted close under a method of its own; an older workspace keeps the provider's series and its recorded method.
-- A panel's seal depends on its rows alone, never on how its batches were cut.
-- The version flag answers without a workspace and before the client starts.
-- With `ALPHALATTICE_ROOTS_EXPLICIT=1`, a run that names no data folder of its own is refused instead of using the default one.
-- A change to the words an agent reads carries a receipt of the recorded steps replayed with it, and recorded refusals from real runs replay on Claude Code and Codex.
+<details>
+<summary>For those who build on it</summary>
+<ul>
+<li>A workspace begun on 0.2.16 records its adjusted close under a method of its own; an older workspace keeps the provider's series and its recorded method.</li>
+<li>A panel's seal depends on its rows alone, never on how its batches were cut.</li>
+<li>The version flag answers without a workspace and before the client starts.</li>
+<li>With <code>ALPHALATTICE_ROOTS_EXPLICIT=1</code>, a run that names no data folder of its own is refused instead of using the default one.</li>
+<li>A change to the words an agent reads carries a receipt of the recorded steps replayed with it, and recorded refusals from real runs replay on Claude Code and Codex.</li>
+</ul>
 </details>
-
 <h2 id="02152">0.2.15.2<a class="headerlink" href="#02152" title="Permanent link">#</a></h2>
 <p><strong>AlphaLattice 0.2.15.2 is for the person trying it for the first time. A first use you leave halfway is finished by your next session, and the report opens with what you need to know: did the portfolio pass, what to watch, who disagreed and how that was settled.</strong></p>
 <h3 id="measured-on-one-windows-desktop">Measured on one Windows desktop<a class="headerlink" href="#measured-on-one-windows-desktop" title="Permanent link">#</a></h3>
@@ -496,29 +651,39 @@
 </table>
 <p>Before this release, a new user's first use and its next day ran three times in a row on each host, online, in a new folder, with no outside help. All six reached reviewed positions, and none had to be rescued. The table gives each host's third run, on 2026-12-22 for the trade date 2026-12-17, with most of the machine's other work paused; the two hosts' runs overlapped. The two runs before it shared the machine with software builds, and a first use took 51 to 59 minutes there, a next day 15 to 17. The first run of each host was a build a few fixes earlier.</p>
 <p>This release is about reaching the end, and it is not faster than 0.2.15. The next-day Daily took about two minutes longer here, on a different trade date. With Claude Code, that day gave the agent about a third more filing text to read (250 KB against 184 KB), and AlphaLattice's own update took 4.0 minutes against 3.7. With Codex, the update ran beside other work and took 4.5 minutes against 3.1. These are single runs. Every time stops when the reviewed result is there. The 0.2.15 notes gave Codex's first use as 40.9 minutes because they also counted its answer to a follow-up question. Agent usage covers the whole day, at each provider's list price.</p>
-<p><strong>The first days hold together.</strong>
-- A first use you did not finish is found again. A new session in the same project goes back to that workspace, tells you what is left, and finishes it for its own date before any later one. Before, the agent could open a second, empty workspace and never reach your positions.
-- If you mistype a workspace folder, the answer names the folder it could not find and gives you your own command again with this project's workspace in it, or the folders to choose from.
-- On Codex, in a project you trust, your first message now waits up to three minutes for AlphaLattice's tools to load. Before, the first request could be lost while the server was still starting.</p>
-<p><strong>It goes on when something gets in the way.</strong> Trial runs as a new user on a busy machine, and a new test that breaks each step on purpose, met these before the release.
-- An experiment cut short, by a closed laptop or a crash, resumes and keeps the work it finished. Before, a few interruptions could use up its attempts and end first use with no positions.
-- One worker process that is slow to exit delays the next experiment. Before, every later experiment was refused.
-- Another program that Windows gave a used process number, such as a game launcher, is no longer mistaken for one of AlphaLattice's own workers. Before, that could refuse every later study.
-- A file that a virus scanner or a sync folder holds for a moment is tried again. Before, half a second at the wrong moment could stop first use until the workspace was restarted.
-- A first use interrupted between its finished portfolio and its activation goes on when you send the same request again. A strategy you have stopped stays stopped.
-- When the price provider limits your requests, the Daily resumes to its positions once the limit has passed. A first use waits for that time by itself when it can, and otherwise tells you the time and the command that goes on.
-- A step that a busy machine answers late is asked again. Before, the run could end without knowing whether the step had been done.
-- Your answer counts when the agent copies its question's id with a wrong digit or leaves its code out: the refusal names the command that is accepted.
-- The review a finished Daily offers starts with the command as printed.</p>
-<p><strong>A report you can read.</strong>
-- The report is written in one language, the one you write in, and gives a reason beside each objection.
-- The first screen says whether the portfolio passed, which holdings to watch and why, who disagreed and how each objection was settled, the largest holdings and changes, and how much was checked.
-- Committee members and risks can each give one short line in the language you write in, and the first screen shows them. Company names stand where codes stood, and each SEC filing the review recorded opens at sec.gov.
-- Everything the earlier report held is still there, closed at the end as the full record.</p>
-<p><strong>The daily review reads today's book.</strong>
-- A risk carried over from an earlier day now shows the holding's weight then and its weight now. Before, a review could reason from an old weight as if it were today's. A risk whose holdings have all left the portfolio is shown apart and asks for nothing.</p>
-<p><strong>Safer model files.</strong>
-- AlphaLattice checks the structure of a saved LightGBM model before loading it, and refuses one that is malformed. This guards against the published advisory GHSA-fhjh-xqqj-cjf5 until LightGBM releases a fix; our security check accepts that one advisory by name until then. Models AlphaLattice fitted load and predict exactly as before.</p>
+<p><strong>The first days hold together.</strong></p>
+<ul>
+<li>A first use you did not finish is found again. A new session in the same project goes back to that workspace, tells you what is left, and finishes it for its own date before any later one. Before, the agent could open a second, empty workspace and never reach your positions.</li>
+<li>If you mistype a workspace folder, the answer names the folder it could not find and gives you your own command again with this project's workspace in it, or the folders to choose from.</li>
+<li>On Codex, in a project you trust, your first message now waits up to three minutes for AlphaLattice's tools to load. Before, the first request could be lost while the server was still starting.</li>
+</ul>
+<p><strong>It goes on when something gets in the way.</strong> Trial runs as a new user on a busy machine, and a new test that breaks each step on purpose, met these before the release.</p>
+<ul>
+<li>An experiment cut short, by a closed laptop or a crash, resumes and keeps the work it finished. Before, a few interruptions could use up its attempts and end first use with no positions.</li>
+<li>One worker process that is slow to exit delays the next experiment. Before, every later experiment was refused.</li>
+<li>Another program that Windows gave a used process number, such as a game launcher, is no longer mistaken for one of AlphaLattice's own workers. Before, that could refuse every later study.</li>
+<li>A file that a virus scanner or a sync folder holds for a moment is tried again. Before, half a second at the wrong moment could stop first use until the workspace was restarted.</li>
+<li>A first use interrupted between its finished portfolio and its activation goes on when you send the same request again. A strategy you have stopped stays stopped.</li>
+<li>When the price provider limits your requests, the Daily resumes to its positions once the limit has passed. A first use waits for that time by itself when it can, and otherwise tells you the time and the command that goes on.</li>
+<li>A step that a busy machine answers late is asked again. Before, the run could end without knowing whether the step had been done.</li>
+<li>Your answer counts when the agent copies its question's id with a wrong digit or leaves its code out: the refusal names the command that is accepted.</li>
+<li>The review a finished Daily offers starts with the command as printed.</li>
+</ul>
+<p><strong>A report you can read.</strong></p>
+<ul>
+<li>The report is written in one language, the one you write in, and gives a reason beside each objection.</li>
+<li>The first screen says whether the portfolio passed, which holdings to watch and why, who disagreed and how each objection was settled, the largest holdings and changes, and how much was checked.</li>
+<li>Committee members and risks can each give one short line in the language you write in, and the first screen shows them. Company names stand where codes stood, and each SEC filing the review recorded opens at sec.gov.</li>
+<li>Everything the earlier report held is still there, closed at the end as the full record.</li>
+</ul>
+<p><strong>The daily review reads today's book.</strong></p>
+<ul>
+<li>A risk carried over from an earlier day now shows the holding's weight then and its weight now. Before, a review could reason from an old weight as if it were today's. A risk whose holdings have all left the portfolio is shown apart and asks for nothing.</li>
+</ul>
+<p><strong>Safer model files.</strong></p>
+<ul>
+<li>AlphaLattice checks the structure of a saved LightGBM model before loading it, and refuses one that is malformed. This guards against the published advisory GHSA-fhjh-xqqj-cjf5 until LightGBM releases a fix; our security check accepts that one advisory by name until then. Models AlphaLattice fitted load and predict exactly as before.</li>
+</ul>
 <p><strong>On PyPI,</strong> the project page now shows its pictures, and its links open the release you are looking at.</p>
 <p>0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see <a href="../upgrading/#upgrade-from-02151">Upgrading</a>.
 A finished 0.2.15 or 0.2.15.1 workspace opens in place, and its next daily update runs without replanning or retraining.</p>
@@ -571,40 +736,54 @@ A finished 0.2.15 or 0.2.15.1 workspace opens in place, and its next daily updat
 <p>AlphaLattice 0.2.15 opens a 0.2.14 or 0.2.13 data root and research workspace in place.
 See <a href="../upgrading/#upgrade-from-0214">Upgrading</a> for the steps.</p>
 <h3 id="what-changed-for-you">What changed for you<a class="headerlink" href="#what-changed-for-you" title="Permanent link">#</a></h3>
-<p><strong>First use and the Daily finish without you.</strong>
-- First use closes once its goal is answered: on both hosts the guide and the Skill say the goal's answers are the agent's to give, so the agent no longer loops asking you for a go-ahead.
-- A dated sentence on a workspace that has finished first use runs the Daily, and the Daily closes its own goal instead of stopping to ask.
-- A later Codex session finds the research workspace its first use completed: the Daily serves it when no workspace is named, and a request to start a different, empty workspace is refused with the recorded one named.
-- A Task runs one command at a time: a second request for a running Task waits for it, and a stopped Task resumes only through its confirmed recovery, so a repeated start no longer interrupts a running study.
-- First use stays within the Host's memory budget: a study starts only as many workers as fit beside what the Host already holds, and refuses by name when none fit, instead of the Host being stopped at its limit.
-- The SEC desk's wide dispatch no longer splits a Daily's plans into extra bundles.</p>
-<p><strong>Less repeated work in the Daily.</strong>
-- The measured Daily is not faster or cheaper than 0.2.14's: 12.3 minutes and $0.50 against 11.9 minutes and $0.42 with Claude Code. Its review now always reads its evidence before it publishes.
-- A Daily's score inputs frame only their declared history, universe maintenance runs in one transaction, an unchanged frozen observation is decoded once per read, and a recorded Evidence invocation key is hashed once.</p>
-<p><strong>Evidence and reviews.</strong>
-- SEC EDGAR is a guarded Evidence source: a review plans its evidence from filings, and current filings are committed before company facts.
-- A review joins the road already open for its book and update, a checkpoint reads the answers it accepted, and repeating a dated review resumes its open road in the same folder.
-- A review folder that moved is found again through its binding, and no answer file opens before that binding is proved.</p>
+<p><strong>First use and the Daily finish without you.</strong></p>
+<ul>
+<li>First use closes once its goal is answered: on both hosts the guide and the Skill say the goal's answers are the agent's to give, so the agent no longer loops asking you for a go-ahead.</li>
+<li>A dated sentence on a workspace that has finished first use runs the Daily, and the Daily closes its own goal instead of stopping to ask.</li>
+<li>A later Codex session finds the research workspace its first use completed: the Daily serves it when no workspace is named, and a request to start a different, empty workspace is refused with the recorded one named.</li>
+<li>A Task runs one command at a time: a second request for a running Task waits for it, and a stopped Task resumes only through its confirmed recovery, so a repeated start no longer interrupts a running study.</li>
+<li>First use stays within the Host's memory budget: a study starts only as many workers as fit beside what the Host already holds, and refuses by name when none fit, instead of the Host being stopped at its limit.</li>
+<li>The SEC desk's wide dispatch no longer splits a Daily's plans into extra bundles.</li>
+</ul>
+<p><strong>Less repeated work in the Daily.</strong></p>
+<ul>
+<li>The measured Daily is not faster or cheaper than 0.2.14's: 12.3 minutes and $0.50 against 11.9 minutes and $0.42 with Claude Code. Its review now always reads its evidence before it publishes.</li>
+<li>A Daily's score inputs frame only their declared history, universe maintenance runs in one transaction, an unchanged frozen observation is decoded once per read, and a recorded Evidence invocation key is hashed once.</li>
+</ul>
+<p><strong>Evidence and reviews.</strong></p>
+<ul>
+<li>SEC EDGAR is a guarded Evidence source: a review plans its evidence from filings, and current filings are committed before company facts.</li>
+<li>A review joins the road already open for its book and update, a checkpoint reads the answers it accepted, and repeating a dated review resumes its open road in the same folder.</li>
+<li>A review folder that moved is found again through its binding, and no answer file opens before that binding is proved.</li>
+</ul>
 <p><strong>Reflection.</strong> One read returns a closed question's digest to the agent, and the research Skill carries the reflection step.</p>
-<p><strong>Install and Windows.</strong>
-- Releases publish the verified wheel to PyPI as well as GitHub; the wheel carries the lock files of the exact dependency versions it was tested with.
-- When a save would replace an existing output file, the refusal offers the same command with a free path where it can.
-- On Windows, a guarded plugin starts past the 260-character path limit and cleans only its own labels.</p>
-<p><strong>Reviews you can trust.</strong>
-- An update's review publishes only through its review road, and the update's readback offers that road's start, so a Daily can no longer publish a review that read nothing.
-- A first use whose date has nothing new to read continues to its CRO review instead of stopping at a road it cannot complete.
-- Specialists start through the host's own subagent tool on both hosts, so a Codex Daily no longer stops at the Analyst step.
-- First use records the maintainer's lesson in the workspace's history and binds the agent session to its workspace, so the next day's Daily finds both.</p>
-<p><strong>Your answers, as you gave them.</strong>
-- A setting changes only on your words that answer its question; when you change your mind, the agent asks again and both answers stay recorded.
-- Under your standing daily yes, the Daily no longer asks again for SEC filings at the default budget.
-- The questions first use must ask you reach the agent whole, even in a long answer.</p>
-<p><strong>Answers the agent can act on.</strong>
-- Answers print whole ids and always carry their next step, and a first use that reaches its time cap prints how to continue.
-- Every command AlphaLattice offers runs as printed in Windows PowerShell.
-- A refused request names the field to fix.
-- A new workspace's data update reads as waiting for its first preparation, not as an error; the committee's role cards state the form of their submissions; and no committee is offered after you decline it.
-- On Claude Code, a goal's answer carries its usage note in the body rather than as a red error, and a sealed goal reads back the outcome it was sealed with.</p>
+<p><strong>Install and Windows.</strong></p>
+<ul>
+<li>Releases publish the verified wheel to PyPI as well as GitHub; the wheel carries the lock files of the exact dependency versions it was tested with.</li>
+<li>When a save would replace an existing output file, the refusal offers the same command with a free path where it can.</li>
+<li>On Windows, a guarded plugin starts past the 260-character path limit and cleans only its own labels.</li>
+</ul>
+<p><strong>Reviews you can trust.</strong></p>
+<ul>
+<li>An update's review publishes only through its review road, and the update's readback offers that road's start, so a Daily can no longer publish a review that read nothing.</li>
+<li>A first use whose date has nothing new to read continues to its CRO review instead of stopping at a road it cannot complete.</li>
+<li>Specialists start through the host's own subagent tool on both hosts, so a Codex Daily no longer stops at the Analyst step.</li>
+<li>First use records the maintainer's lesson in the workspace's history and binds the agent session to its workspace, so the next day's Daily finds both.</li>
+</ul>
+<p><strong>Your answers, as you gave them.</strong></p>
+<ul>
+<li>A setting changes only on your words that answer its question; when you change your mind, the agent asks again and both answers stay recorded.</li>
+<li>Under your standing daily yes, the Daily no longer asks again for SEC filings at the default budget.</li>
+<li>The questions first use must ask you reach the agent whole, even in a long answer.</li>
+</ul>
+<p><strong>Answers the agent can act on.</strong></p>
+<ul>
+<li>Answers print whole ids and always carry their next step, and a first use that reaches its time cap prints how to continue.</li>
+<li>Every command AlphaLattice offers runs as printed in Windows PowerShell.</li>
+<li>A refused request names the field to fix.</li>
+<li>A new workspace's data update reads as waiting for its first preparation, not as an error; the committee's role cards state the form of their submissions; and no committee is offered after you decline it.</li>
+<li>On Claude Code, a goal's answer carries its usage note in the body rather than as a red error, and a sealed goal reads back the outcome it was sealed with.</li>
+</ul>
 <h3 id="for-integrators">For integrators<a class="headerlink" href="#for-integrators" title="Permanent link">#</a></h3>
 <ul>
 <li>
@@ -667,34 +846,46 @@ See <a href="../upgrading/#upgrade-from-0214">Upgrading</a> for the steps.</p>
 <p>AlphaLattice 0.2.14 opens a 0.2.13 or 0.2.12 data root and research workspace in place.
 See <a href="../upgrading/#upgrade-from-0213">Upgrading</a> for the steps.</p>
 <h3 id="what-changed-for-you_1">What changed for you<a class="headerlink" href="#what-changed-for-you_1" title="Permanent link">#</a></h3>
-<p><strong>First use finishes what it starts.</strong>
-- First use waits until research is ready before it saves its inputs, keeps its questions open until you answer them, and completes once the committee it convened has closed.
-- A review road no longer stops when several Analyst answers arrive together: it files each accepted answer once and never asks again for an answer it already accepted. A road an earlier version left waiting goes on after the upgrade, or names the one accepted answer to put back.
-- First use opens from a release folder with its verified launcher, and keeps its progress and final answer within what an agent reads inline.
-- On Codex, first use waits in one session instead of polling.</p>
-<p><strong>Fewer calls and less waiting.</strong>
-- Each answer offers the next request whole, and three large reads print about half as much with the next step kept whole.
-- Evidence Analysts read a review in fewer, shorter packs, and their consent is reused within the bundles and time you approved.
-- The Daily reads your standing answers on network use and Analyst reading, reads stored prices per batch of listings, stores only new adjusted-return changes, and applies each batch of listings in one transaction.
-- Unchanged research inputs are verified once per request, decision records are hashed once per stage, and a market snapshot's bars are checked once, where they are made.
-- Data preparation no longer slows to a crawl beside busy Python work.</p>
-<p><strong>A Host you can stop and recover.</strong>
-- Stopping the Host ends its work within its bound, and interrupted tasks resume on the next start.
-- When the Host is not running, the answer offers to start it with the installed launcher and your data root, and recovery keeps both.
-- The stdio server speaks MCP 2 and keeps older clients working.</p>
-<p><strong>Research that remembers.</strong>
-- Ask what a workspace knew, tried and decided at a past date.
-- Each day's book, review and outcome is logged as it was known: a forward record.
-- Research lessons cite the facts they were learned from. Recall marks stale lessons, ranks by recency and importance, and answers from full text until its retrieval models are installed.
-- Alpha model files are shared across workspaces and restores.</p>
-<p><strong>The committee.</strong>
-- The PM reads the entered book's overnight delay cost, and liquidity is read from the book's declared capital.
-- The committee reads the evidence of the study a book came from, and each member gets its own bundle.
-- Evidence gaps for issuers that left the market are reported separately.</p>
-<p><strong>Safer inputs and folders.</strong>
-- A research input changed on disk is refused before any work, with the payload check's reason.
-- A review keeps its folders inside its workspace, even after the workspace moves, and Configure lets Claude Code edit a workspace on another drive.
-- In a downloaded release folder, the agent starts AlphaLattice by relative paths, so a folder path with a space works, and it writes nothing outside your project folder.</p>
+<p><strong>First use finishes what it starts.</strong></p>
+<ul>
+<li>First use waits until research is ready before it saves its inputs, keeps its questions open until you answer them, and completes once the committee it convened has closed.</li>
+<li>A review road no longer stops when several Analyst answers arrive together: it files each accepted answer once and never asks again for an answer it already accepted. A road an earlier version left waiting goes on after the upgrade, or names the one accepted answer to put back.</li>
+<li>First use opens from a release folder with its verified launcher, and keeps its progress and final answer within what an agent reads inline.</li>
+<li>On Codex, first use waits in one session instead of polling.</li>
+</ul>
+<p><strong>Fewer calls and less waiting.</strong></p>
+<ul>
+<li>Each answer offers the next request whole, and three large reads print about half as much with the next step kept whole.</li>
+<li>Evidence Analysts read a review in fewer, shorter packs, and their consent is reused within the bundles and time you approved.</li>
+<li>The Daily reads your standing answers on network use and Analyst reading, reads stored prices per batch of listings, stores only new adjusted-return changes, and applies each batch of listings in one transaction.</li>
+<li>Unchanged research inputs are verified once per request, decision records are hashed once per stage, and a market snapshot's bars are checked once, where they are made.</li>
+<li>Data preparation no longer slows to a crawl beside busy Python work.</li>
+</ul>
+<p><strong>A Host you can stop and recover.</strong></p>
+<ul>
+<li>Stopping the Host ends its work within its bound, and interrupted tasks resume on the next start.</li>
+<li>When the Host is not running, the answer offers to start it with the installed launcher and your data root, and recovery keeps both.</li>
+<li>The stdio server speaks MCP 2 and keeps older clients working.</li>
+</ul>
+<p><strong>Research that remembers.</strong></p>
+<ul>
+<li>Ask what a workspace knew, tried and decided at a past date.</li>
+<li>Each day's book, review and outcome is logged as it was known: a forward record.</li>
+<li>Research lessons cite the facts they were learned from. Recall marks stale lessons, ranks by recency and importance, and answers from full text until its retrieval models are installed.</li>
+<li>Alpha model files are shared across workspaces and restores.</li>
+</ul>
+<p><strong>The committee.</strong></p>
+<ul>
+<li>The PM reads the entered book's overnight delay cost, and liquidity is read from the book's declared capital.</li>
+<li>The committee reads the evidence of the study a book came from, and each member gets its own bundle.</li>
+<li>Evidence gaps for issuers that left the market are reported separately.</li>
+</ul>
+<p><strong>Safer inputs and folders.</strong></p>
+<ul>
+<li>A research input changed on disk is refused before any work, with the payload check's reason.</li>
+<li>A review keeps its folders inside its workspace, even after the workspace moves, and Configure lets Claude Code edit a workspace on another drive.</li>
+<li>In a downloaded release folder, the agent starts AlphaLattice by relative paths, so a folder path with a space works, and it writes nothing outside your project folder.</li>
+</ul>
 <p><strong>The Workbench.</strong> Filings reviewed are shown apart from weight read or checked, and preparation progress explains superseded training tasks.</p>
 <h3 id="for-integrators_1">For integrators<a class="headerlink" href="#for-integrators_1" title="Permanent link">#</a></h3>
 <ul>
@@ -755,27 +946,33 @@ See <a href="../upgrading/#upgrade-from-0213">Upgrading</a> for the steps.</p>
 <p>AlphaLattice 0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
 See <a href="../upgrading/#upgrade-from-0212">Upgrading</a> for the steps.</p>
 <h3 id="what-changed-for-you_2">What changed for you<a class="headerlink" href="#what-changed-for-you_2" title="Permanent link">#</a></h3>
-<p><strong>First use and the Daily do less waiting and less repeated work.</strong>
-- First use asks its setup questions together, remembers each answer, and goes on to the review in one command, so the agent waits on you once.
-- Every answer carries its next step, so the agent never reads a result twice, and each command's answer fits what an agent reads inline.
-- Evidence is packed into fewer Analyst bundles with the excerpts inline. Analysts read routine filing excerpts only when they need them, an oversized brief is split and its answers combined, and the Analysts' consent is asked once, after the bundles are final.
-- Evidence no longer rereads unchanged filings on a first use's date, and verified Risk and Evidence digests are reused within each task.
-- The Daily no longer rereads all held market prices after each write, records each listing audit in one read and one write, and runs on the processors a background task gives back. Strategy builds stop re-checking the same feature data at every step, and market data updates write each batch in fewer database statements.
-- The first answer no longer waits behind background start-up loads.</p>
+<p><strong>First use and the Daily do less waiting and less repeated work.</strong></p>
+<ul>
+<li>First use asks its setup questions together, remembers each answer, and goes on to the review in one command, so the agent waits on you once.</li>
+<li>Every answer carries its next step, so the agent never reads a result twice, and each command's answer fits what an agent reads inline.</li>
+<li>Evidence is packed into fewer Analyst bundles with the excerpts inline. Analysts read routine filing excerpts only when they need them, an oversized brief is split and its answers combined, and the Analysts' consent is asked once, after the bundles are final.</li>
+<li>Evidence no longer rereads unchanged filings on a first use's date, and verified Risk and Evidence digests are reused within each task.</li>
+<li>The Daily no longer rereads all held market prices after each write, records each listing audit in one read and one write, and runs on the processors a background task gives back. Strategy builds stop re-checking the same feature data at every step, and market data updates write each batch in fewer database statements.</li>
+<li>The first answer no longer waits behind background start-up loads.</li>
+</ul>
 <p><strong>Codex with GPT-6 Luna, end to end.</strong> One command now runs first use and the next Daily on Codex. Codex starts the Host from its MCP server outside the turn, binds with approved network access, waits for Tasks and review checkpoints in fewer calls, reads Analyst bundles whole, and loads the whole agent guide beside your own AGENTS.md. Bundle and committee commands run in both Bash and PowerShell.</p>
 <p><strong>Less memory.</strong> The Host frees parsed source trees when idle and decodes market observations per request. Research tasks running together share one copy of market data, numerical workers reserve only the memory they use, and a research study waits for memory instead of stopping the Host. The run's peak resident memory fell from 5.03 GB to 4.71 GB.</p>
-<p><strong>The Workbench.</strong>
-- <code>alphalattice workbench link</code> gives you a fresh link, and your agent gets one when the Host is already running.
-- Pages agree on a book's positions date and review state.
-- Pages show words instead of raw markup, bare codes or hash fragments, name upgrades, goals and workspaces in your words, and list every choice in full.</p>
-<p><strong>Steadier research.</strong>
-- A first use with no fitting strategy stops at its prepared data and says so.
-- The daily update continues whichever strategy you activated, and the Workbench can plan it without naming a strategy.
-- A daily update no longer offers the committee after you turn it off.
-- The committee gives the PM every fact it cites by alias.
-- Reopening a completed review refuses a stale CRO folder.
-- The monthly refit writes its outputs durably.</p>
-<h3 id="corrected_1">Corrected<a class="headerlink" href="#corrected_1" title="Permanent link">#</a></h3>
+<p><strong>The Workbench.</strong></p>
+<ul>
+<li><code>alphalattice workbench link</code> gives you a fresh link, and your agent gets one when the Host is already running.</li>
+<li>Pages agree on a book's positions date and review state.</li>
+<li>Pages show words instead of raw markup, bare codes or hash fragments, name upgrades, goals and workspaces in your words, and list every choice in full.</li>
+</ul>
+<p><strong>Steadier research.</strong></p>
+<ul>
+<li>A first use with no fitting strategy stops at its prepared data and says so.</li>
+<li>The daily update continues whichever strategy you activated, and the Workbench can plan it without naming a strategy.</li>
+<li>A daily update no longer offers the committee after you turn it off.</li>
+<li>The committee gives the PM every fact it cites by alias.</li>
+<li>Reopening a completed review refuses a stale CRO folder.</li>
+<li>The monthly refit writes its outputs durably.</li>
+</ul>
+<h3 id="corrected_2">Corrected<a class="headerlink" href="#corrected_2" title="Permanent link">#</a></h3>
 <ul>
 <li><code>answer:COMMITTEE_READ.discussion_closes_at</code> is a string or null, and <code>answer:COMMITTEE_READ.verdict</code> an object or null: their non-null declarations were never true on the wire: the Host sends null before the stances are revealed and before a verdict.</li>
 </ul>
@@ -1118,26 +1315,24 @@ launch, or set <code>ALPHALATTICE_HOST_RESIDENT=1</code> for future launches.</p
 </ul>
 <details>
 <summary>Retired settings and refusal codes, for integrators (earliest removal 0.3.0)</summary>
-
-### Deprecated
-
-- `answer:STORAGE_READBACK.inputs` and `answer:STORAGE_PLAN.bindings` are always empty, and `refusal:storage.input_binding_missing` is no longer raised; a version this machine does not hold is refused as `data_layer.input_missing`. Research inputs are kept once on this machine while a study names them; storage cleanup no longer holds or releases them. Earliest removal is 0.3.0.
-- `operation:STORAGE_EVIDENCE_REBUILD` (`storage rebuild`) and `refusal:storage.evidence_generation_record_misfiled`: The Host's retrieval store keeps no per-generation evidence index, so none is rebuilt, pinned or released; the operation has always refused since. Read the evidence bytes with `operation:STORAGE_READBACK`. Earliest removal is 0.3.0.
-- `view:full` full stdout is deprecated (`read.legacy_full_deprecated`); use `--view summary --output PATH` for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.
-- The data layer's rollback settings are retired: each family has one reader, the first 0.2.8 start upgrades a workspace's data, and its verified backup is the way back. The opt-in derived Feature and Panel reads went with them, so Feature values and Panel chunks are read from the workspace. Earliest removal of the refusals below is 0.3.0.
-- `refusal:causal_outcomes.outcome_store_invalid` is no longer raised; use `refusal:data_layer.outcome_missing`. The execution outcome rollback setting is retired; outcomes are read from the catalog.
-- `refusal:data_layer.derived_files_need_host` is no longer raised; use `refusal:data_layer.history_unavailable`. The opt-in derived Panel reads are retired; Panel chunks are read from the workspace.
-- `refusal:feature_panel.chunk_unserved` is no longer raised; use `refusal:feature_panel.logical_content_mismatch`. The opt-in derived Panel reads are retired; a missing chunk is refused as the stored reader refuses it.
-- `refusal:feature_panel.derived_reads_unserved` is no longer raised; use `refusal:feature_panel.logical_content_mismatch`. The opt-in derived Panel reads are retired; Panel chunks are read from the workspace.
-- `refusal:feature_panel.panel_reads_unknown` is no longer raised; use `refusal:feature_panel.logical_content_mismatch`. The Panel read setting is retired; Panel chunks are read from the workspace.
-- `refusal:market_data.market_reads_unknown` is no longer raised; use `refusal:data_layer.world_table_not_admitted`. The market read setting is retired; world serves market reads, with the workspace's tables before admission.
-- `refusal:portfolio_strategy_lab.array_store_invalid` is no longer raised; use `refusal:data_layer.array_missing`. The array store setting is retired; the Strategy Lab's lanes are read from the data root.
-- `refusal:risk_research.risk_store_invalid` is no longer raised; use `refusal:risk_research.covariance_chunk_incomplete`. The Risk store setting is retired; covariance is read from the catalog, with the packed file before admission.
-- `refusal:task_control.runtime_retirement_conflict` is no longer raised; use `refusal:task_control.heartbeat_import_unequal`. The upgrade no longer restores old Task runtime files; the pre-upgrade backup is the way back.
-- `refusal:workspace_database.derived_setup_absent` is no longer raised; use `refusal:data_layer.history_unavailable`. The opt-in derived Feature view is retired; Feature values are read from the workspace's table.
-
+<h3 id="deprecated_1">Deprecated<a class="headerlink" href="#deprecated_1" title="Permanent link">#</a></h3>
+<ul>
+<li><code>answer:STORAGE_READBACK.inputs</code> and <code>answer:STORAGE_PLAN.bindings</code> are always empty, and <code>refusal:storage.input_binding_missing</code> is no longer raised; a version this machine does not hold is refused as <code>data_layer.input_missing</code>. Research inputs are kept once on this machine while a study names them; storage cleanup no longer holds or releases them. Earliest removal is 0.3.0.</li>
+<li><code>operation:STORAGE_EVIDENCE_REBUILD</code> (<code>storage rebuild</code>) and <code>refusal:storage.evidence_generation_record_misfiled</code>: The Host's retrieval store keeps no per-generation evidence index, so none is rebuilt, pinned or released; the operation has always refused since. Read the evidence bytes with <code>operation:STORAGE_READBACK</code>. Earliest removal is 0.3.0.</li>
+<li><code>view:full</code> full stdout is deprecated (<code>read.legacy_full_deprecated</code>); use <code>--view summary --output PATH</code> for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.</li>
+<li>The data layer's rollback settings are retired: each family has one reader, the first 0.2.8 start upgrades a workspace's data, and its verified backup is the way back. The opt-in derived Feature and Panel reads went with them, so Feature values and Panel chunks are read from the workspace. Earliest removal of the refusals below is 0.3.0.</li>
+<li><code>refusal:causal_outcomes.outcome_store_invalid</code> is no longer raised; use <code>refusal:data_layer.outcome_missing</code>. The execution outcome rollback setting is retired; outcomes are read from the catalog.</li>
+<li><code>refusal:data_layer.derived_files_need_host</code> is no longer raised; use <code>refusal:data_layer.history_unavailable</code>. The opt-in derived Panel reads are retired; Panel chunks are read from the workspace.</li>
+<li><code>refusal:feature_panel.chunk_unserved</code> is no longer raised; use <code>refusal:feature_panel.logical_content_mismatch</code>. The opt-in derived Panel reads are retired; a missing chunk is refused as the stored reader refuses it.</li>
+<li><code>refusal:feature_panel.derived_reads_unserved</code> is no longer raised; use <code>refusal:feature_panel.logical_content_mismatch</code>. The opt-in derived Panel reads are retired; Panel chunks are read from the workspace.</li>
+<li><code>refusal:feature_panel.panel_reads_unknown</code> is no longer raised; use <code>refusal:feature_panel.logical_content_mismatch</code>. The Panel read setting is retired; Panel chunks are read from the workspace.</li>
+<li><code>refusal:market_data.market_reads_unknown</code> is no longer raised; use <code>refusal:data_layer.world_table_not_admitted</code>. The market read setting is retired; world serves market reads, with the workspace's tables before admission.</li>
+<li><code>refusal:portfolio_strategy_lab.array_store_invalid</code> is no longer raised; use <code>refusal:data_layer.array_missing</code>. The array store setting is retired; the Strategy Lab's lanes are read from the data root.</li>
+<li><code>refusal:risk_research.risk_store_invalid</code> is no longer raised; use <code>refusal:risk_research.covariance_chunk_incomplete</code>. The Risk store setting is retired; covariance is read from the catalog, with the packed file before admission.</li>
+<li><code>refusal:task_control.runtime_retirement_conflict</code> is no longer raised; use <code>refusal:task_control.heartbeat_import_unequal</code>. The upgrade no longer restores old Task runtime files; the pre-upgrade backup is the way back.</li>
+<li><code>refusal:workspace_database.derived_setup_absent</code> is no longer raised; use <code>refusal:data_layer.history_unavailable</code>. The opt-in derived Feature view is retired; Feature values are read from the workspace's table.</li>
+</ul>
 </details>
-
 <h2 id="027">0.2.7<a class="headerlink" href="#027" title="Permanent link">#</a></h2>
 <p>0.2.7 bounds every wait, guides a first Codex session through trusting the project, and fixes several Evidence, Host and retrieval cases. Its test, CI and verification work changes how the project is verified; it does not change how people use AlphaLattice.</p>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">#</a></h3>
@@ -1253,7 +1448,7 @@ launch, or set <code>ALPHALATTICE_HOST_RESIDENT=1</code> for future launches.</p
 <li>The Workbench names a stalled review in English and Chinese and gives Chinese recovery
   guidance when a saved Alpha record does not match its requested identity.</li>
 </ul>
-<h3 id="deprecated_1">Deprecated<a class="headerlink" href="#deprecated_1" title="Permanent link">#</a></h3>
+<h3 id="deprecated_2">Deprecated<a class="headerlink" href="#deprecated_2" title="Permanent link">#</a></h3>
 <ul>
 <li><code>view:full</code> full stdout is deprecated (<code>read.legacy_full_deprecated</code>); use <code>--view summary --output PATH</code> for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.</li>
 </ul>
@@ -1457,7 +1652,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 <ul>
 <li>The README shows one recorded research run in light and dark themes: historical performance, sector exposure and replay holdings, and the session conversation. The captions distinguish historical weights from the positions discussed; neither is a record of executed trades.</li>
 </ul>
-<h3 id="deprecated_2">Deprecated<a class="headerlink" href="#deprecated_2" title="Permanent link">#</a></h3>
+<h3 id="deprecated_3">Deprecated<a class="headerlink" href="#deprecated_3" title="Permanent link">#</a></h3>
 <ul>
 <li>None.</li>
 </ul>
@@ -1485,7 +1680,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 <li>The README begins with what you can ask your agent to do, explains the workflow and its limits, and shows an earlier worked example. The committee image and example-report link remain reserved for the final 0.2.0 run.</li>
 <li>The light-theme historical performance and holdings images and both Conversation images are sharper, captured at twice their displayed width. The dark performance and holdings images are unchanged.</li>
 </ul>
-<h3 id="deprecated_3">Deprecated<a class="headerlink" href="#deprecated_3" title="Permanent link">#</a></h3>
+<h3 id="deprecated_4">Deprecated<a class="headerlink" href="#deprecated_4" title="Permanent link">#</a></h3>
 <ul>
 <li>None. The current deprecation list is empty.</li>
 </ul>
@@ -1518,7 +1713,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 <ul>
 <li>The guide and research Skill describe how a past date is read. A past date's positions are decided only with information through that date's close, and earlier forward sessions are shown as a causal replay.</li>
 </ul>
-<h3 id="deprecated_4">Deprecated<a class="headerlink" href="#deprecated_4" title="Permanent link">#</a></h3>
+<h3 id="deprecated_5">Deprecated<a class="headerlink" href="#deprecated_5" title="Permanent link">#</a></h3>
 <ul>
 <li>None.</li>
 </ul>
@@ -1583,7 +1778,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 <li>Each Session keeps its own usage reading. Participants that cannot be verified are shown as a bounded sample with their total count.</li>
 <li>Operational commands such as <code>host stop</code> and <code>cpu-budget set</code> are recorded but never open or join a research goal. A committee member's request counts toward its committee's goal instead of opening its own.</li>
 </ul>
-<h3 id="deprecated_5">Deprecated<a class="headerlink" href="#deprecated_5" title="Permanent link">#</a></h3>
+<h3 id="deprecated_6">Deprecated<a class="headerlink" href="#deprecated_6" title="Permanent link">#</a></h3>
 <ul>
 <li>None.</li>
 </ul>
@@ -1697,7 +1892,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 </tbody>
 </table>
 <p>In the release-tree native observation, the first-use workspace occupied about 8.69 GB, with about 10.38 GB across managed installation, workspace, cache and model folders, excluding backup. After the person granted the daily network question, the recovery grew the workspace by about 181 MB, including the first day's database step; its first backup added about 4.26 GB of retained objects once, and later backups add changed objects. The 472-listing walk measured data and Feature maintenance only; book publication, book history, review and their backup growth are additional and unmeasured at that scale. A full-year footprint against the 50 GB ceiling has not been measured. Split-day work, refits and additional explicit captures also add to the footprint.</p>
-<h3 id="deprecated_6">Deprecated<a class="headerlink" href="#deprecated_6" title="Permanent link">#</a></h3>
+<h3 id="deprecated_7">Deprecated<a class="headerlink" href="#deprecated_7" title="Permanent link">#</a></h3>
 <ul>
 <li>None.</li>
 </ul>
@@ -1802,7 +1997,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 <p>Memory peaks are sampled private commit for identified Host processes, with ownership checked against the listening Host. Unidentified transient processes are excluded. Recorded Host time combines request and retained Task-stage intervals without counting overlaps twice. It includes validation and locking waits, omits unrecorded work and is a lower bound, rather than CPU time. One first-use experiment was interrupted when the agent's background hosting command reached its time limit, then resumed as the same Task. No operator intervention or numerical rerun was used to improve the reported figures.</p>
 <p><strong>Controlled first-use comparison.</strong> The first-use release criterion uses the same generated 120-listing workspace, attached references, fixed clock and Goal submission across fresh Hosts. Peak Host private commit was 1.170 GiB on 0.2.1 and 1.175 GiB on the 0.2.2 candidate, an increase of 0.41%, within the 5% bound. Each submission completed. This isolates source changes under one locked environment; the driver, client and child processes are excluded. It measures reference verification, not the whole first-use peak. No valid preparation-peak comparison was obtained. The separate native observations of 9.32 GB and 0.2.1's 8.37 GB used different leads and have no matched earlier peak stage, so their difference is not attributed to this release's code.</p>
 <p>The upgrade checks reopened a workspace made by released 0.2.1, continued on 0.2.2 and retained equal published values. The managed first-use footprint was at least 9.88 GB, excluding semantic-model aliases; a complete installation footprint and a full-year footprint against the 50 GB ceiling remain unmeasured. The native browser comparison was not established; deterministic Workbench checks passed.</p>
-<h3 id="deprecated_7">Deprecated<a class="headerlink" href="#deprecated_7" title="Permanent link">#</a></h3>
+<h3 id="deprecated_8">Deprecated<a class="headerlink" href="#deprecated_8" title="Permanent link">#</a></h3>
 <ul>
 <li>None.</li>
 </ul>
@@ -1870,7 +2065,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 </table>
 <p>Host memory is sampled private committed memory; it excludes the agent's own process. Some stage observations were missing or had unmatched clocks, so the run does not establish a complete split between Host and agent time. A separate upgrade check retained equal values across all eight phases.</p>
 <p>The incomplete daily increased retained workspace files by 144.27 MB net. New or changed files totaled 1.05 GB; that is not a measurement of physical disk I/O. This run did not establish backup growth. MB and GB use decimal units, and the incomplete daily establishes neither its final elapsed time nor its final memory or storage footprint.</p>
-<h3 id="deprecated_8">Deprecated<a class="headerlink" href="#deprecated_8" title="Permanent link">#</a></h3>
+<h3 id="deprecated_9">Deprecated<a class="headerlink" href="#deprecated_9" title="Permanent link">#</a></h3>
 <ul>
 <li>None.</li>
 </ul>
@@ -1896,9 +2091,9 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 <li>An update with no end date, including an activation's first update or an undated daily update, can be refused when it resumes if its data step re-admitted quarantined candidates before waiting: that step changed the update's own inputs. The answer offers to cancel the update and plan it again; this route completes the update. A fix is planned for 0.2.4. The same limit applies to 0.2.2.</li>
 <li>The other limits recorded in <a href="#022">0.2.2</a>, including explicit input captures, split-day writes and unproven native browser parity, still apply. Idle shutdown and authenticated reuse of an existing local Host are also later work.</li>
 </ul>
-<div class="nextcards"><a href="../upgrading/"><small>Previous</small>Upgrading AlphaLattice</a><a class="after" href="../data-and-care/"><small>Next</small>Maintain data and the workspace</a></div>
+<div class="nextcards"><a href="../telemetry/"><small>Previous</small>Telemetry conventions</a><a class="after" href="../third-party-and-data/"><small>Next</small>Downloads, data sources and terms</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#032">0.3.2</a><a href="#031">0.3.1</a><a href="#030">0.3.0</a><a href="#0216">0.2.16</a><a href="#02152">0.2.15.2</a><a href="#02151">0.2.15.1</a><a href="#0215">0.2.15</a><a href="#0214">0.2.14</a><a href="#0213">0.2.13</a><a href="#0212">0.2.12</a><a href="#0211">0.2.11</a><a href="#0210">0.2.10</a><a href="#029">0.2.9</a><a href="#028">0.2.8</a><a href="#027">0.2.7</a><a href="#026">0.2.6</a><a href="#025">0.2.5</a><a href="#024">0.2.4</a><a href="#010">0.1.0</a><a href="#011">0.1.1</a><a href="#012">0.1.2</a><a href="#013">0.1.3</a><a href="#014">0.1.4</a><a href="#015">0.1.5</a><a href="#016">0.1.6</a><a href="#017">0.1.7</a><a href="#018">0.1.8</a><a href="#019">0.1.9</a><a href="#020">0.2.0</a><a href="#021">0.2.1</a><a href="#022">0.2.2</a><a href="#023">0.2.3</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#033">0.3.3</a><a href="#032">0.3.2</a><a href="#031">0.3.1</a><a href="#030">0.3.0</a><a href="#0216">0.2.16</a><a href="#02152">0.2.15.2</a><a href="#02151">0.2.15.1</a><a href="#0215">0.2.15</a><a href="#0214">0.2.14</a><a href="#0213">0.2.13</a><a href="#0212">0.2.12</a><a href="#0211">0.2.11</a><a href="#0210">0.2.10</a><a href="#029">0.2.9</a><a href="#028">0.2.8</a><a href="#027">0.2.7</a><a href="#026">0.2.6</a><a href="#025">0.2.5</a><a href="#024">0.2.4</a><a href="#010">0.1.0</a><a href="#011">0.1.1</a><a href="#012">0.1.2</a><a href="#013">0.1.3</a><a href="#014">0.1.4</a><a href="#015">0.1.5</a><a href="#016">0.1.6</a><a href="#017">0.1.7</a><a href="#018">0.1.8</a><a href="#019">0.1.9</a><a href="#020">0.2.0</a><a href="#021">0.2.1</a><a href="#022">0.2.2</a><a href="#023">0.2.3</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

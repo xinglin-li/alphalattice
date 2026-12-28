@@ -8,6 +8,7 @@
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/reference/methods/rank-correlation.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/reference/methods/rank-correlation/">
 <link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
 <script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
 </head>
 <body data-base="../../.." data-zh="0">
@@ -18,11 +19,9 @@
 <nav class="leftlinks" aria-label="Documentation sections">
 <a href="../../..">Guides</a>
 
-<a href="../../commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../" class="on" aria-current="true">Methods</a>
+
+<a href="../../commands/">Reference</a>
 </nav>
 <div class="utility">
 <button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
@@ -35,18 +34,40 @@
 <nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
 <a href="../../..">Guides</a>
 
-<a href="../../commands/">Command reference</a>
-
-<a href="../../../examples/momentum-trials/">Examples</a>
-
 <a href="../" class="on" aria-current="true">Methods</a>
-</div><details open><summary>Method index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Šidák cutoff for multiple tries</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="../diversification-ratio/">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="../range-over-a-longer-span/">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
+
+<a href="../../commands/">Reference</a>
+</div><details open><summary>Method index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a><a href="../../../methods/notation/">Notation</a><a href="../../../methods/glossary/">Glossary</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Threshold for multiple tests (Šidák)</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../fama-macbeth-regression/">Daily cross-sectional regression (Fama–MacBeth)</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="../diversification-ratio/">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a><a href="../engle-granger/">Engle–Granger price gap</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="../range-over-a-longer-span/">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Factor analysis</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../rank-correlation.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../rank-correlation.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="rank-information-coefficient-rank-ic">Rank information coefficient (rank IC)<a class="headerlink" href="#rank-information-coefficient-rank-ic" title="Permanent link">#</a></h1>
 <p class="lede">Do higher scores tend to precede higher returns?</p>
+<p>Rank correlation tells you how well one ordering matches another, here the order by score and the order by the return that followed. It runs from -1 to 1, and zero means no relation.</p>
+<p>Take five stocks ranked 1, 2, 3, 4 and 5 by score. By the return that followed, they ranked 2, 1, 3, 5 and 4. The ranks differ by 1, 1, 0, 1 and 1.</p>
+<p>Let <span class="tex">D&#95;i</span> be the difference in rank of stock <span class="tex">i</span> and <span class="tex">N</span> the number of stocks. Without equal values, the correlation is:</p>
+<div class="math"><div><div class="tex">\rho = 1 - \frac{6 \sum_i D_i^2}{N (N^2 - 1)}</div><div class="tex">\rho = 1 - \frac{6 \times 4}{120} = 0.8</div></div></div>
+
+<p>Real scores are far weaker. A mean of a few hundredths, kept up over many days, is already useful.</p>
+<h2 id="verdicts">How to read the result<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
+<p>Judge the mean over many days together with its t value, never a single day. A high figure misleads if the relation holds only at one end of the ranking, or among stocks too small to trade.</p>
+<h2 id="examples">In the English example<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>In the example workspace, the strongest factor for the next month's return had a mean rank correlation of 0.020.</p>
+<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>The stocks are ranked by score and by the return that follows, and the two rankings are correlated. This is done each day, and the days are averaged.</p>
+<p><strong>Rank correlation on one day</strong></p>
+<p>On day <span class="keep"><span class="tex">t</span>,</span> <span class="tex">u&#95;{i,t}</span> is the rank of stock <span class="tex">i</span> by score and <span class="tex">v&#95;{i,t}</span> its rank by the return that follows. Equal values share their mean rank. <span class="tex">&#92;bar u&#95;t</span> and <span class="tex">&#92;bar v&#95;t</span> are the mean ranks of the day, and <span class="tex">&#92;rho&#95;t</span> is the correlation of the two rankings. Source: <a href="https://doi.org/10.2307/1412159">Spearman (1904)</a>.</p>
+<div class="math"><div><div class="tex">\rho_t = \frac{\sum_{i} (u_{i,t} - \bar u_t)(v_{i,t} - \bar v_t)}{\sqrt{\sum_{i} (u_{i,t} - \bar u_t)^2 \sum_{i} (v_{i,t} - \bar v_t)^2}}</div></div><span class="number">(1)</span></div>
+
+<p><strong>Mean over days</strong></p>
+<p><span class="keep"><span class="tex">&#92;mathrm{IC}</span>,</span> the information coefficient, is the mean of <span class="tex">&#92;rho&#95;t</span> over <span class="tex">n</span> days.</p>
+<div class="math"><div><div class="tex">\mathrm{IC} = \frac{1}{n} \sum_{t=1}^{n} \rho_t</div></div><span class="number">(2)</span></div>
+
+<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>The ordering of returns is what matters.</p>
+<p>The factor test requires at least 100 stocks per session.</p>
+<p>The signal may work only at one end of the ranking. Average returns do not increase consistently from one group to the next. Compare returns across groups sorted by score.</p>
 <h2 id="in-alphalattice">In AlphaLattice<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
 <ul>
 <li><code>study summary</code> — <code>result</code></li>
@@ -56,21 +77,11 @@
 <li><a href="../../commands/strategy-judge/">strategy judge</a> — <code>ranking</code>, <code>lately</code>, <code>months</code> (For a model, in place of a strategy's lead.)</li>
 <li><a href="../../commands/analyze-table/">analyze table</a> — <code>found</code> (In a sort of a whole list.)</li>
 </ul>
-<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
-<p>On each trading day, rank stocks by score and separately by subsequent return. Assign tied values their average rank. Compute the correlation between the two rankings, then average the daily correlations.</p>
-<pre class="highlight"><code class="language-python">spearman_rank_correlation(left: 'FloatArray', right: 'FloatArray') -&gt; 'float | None'</code></pre>
-<h2 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h2>
+<h3 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
 <p>The strength and direction of the association between scores and subsequent returns.</p>
-<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
-<p>The ordering of returns is what matters.</p>
-<p>The factor test requires at least 100 stocks per session.</p>
-<p>The signal may work only at one end of the ranking.</p>
-<p>Average returns do not increase consistently from one group to the next.</p>
-<p>Compare returns across groups sorted by score.</p>
-<p><a href="https://doi.org/10.2307/1412159">Spearman (1904). The Proof and Measurement of Association between Two Things. The American Journal of Psychology.</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html">scipy.stats.spearmanr</a> · <a href="https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_spearmanr.html#spearman-correlation-coefficient">Spearman correlation coefficient</a></p>
-<h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="python">In Python<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
 <p>Compare five stocks’ scores with their subsequent returns.</p>
 <pre class="highlight"><code class="language-python">from scipy.stats import spearmanr
 
@@ -78,10 +89,15 @@ score = [5, 4, 3, 2, 1]
 earned = [0.02, 0.30, 0.01, -0.02, -0.01]
 print(f"{spearmanr(score, earned).statistic:.1f}")</code></pre>
 <pre class="highlight"><code class="language-text">0.8</code></pre>
+<pre class="highlight"><code class="language-python">spearman_rank_correlation(left: FloatArray, right: FloatArray) -&gt; float | None</code></pre>
 <p>The rank correlation is 0.8. The extreme return of 0.30 counts only as the highest rank.</p>
+<h2 id="sources">Sources<a class="headerlink" href="#sources" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="https://doi.org/10.2307/1412159">Spearman (1904). The Proof and Measurement of Association between Two Things. The American Journal of Psychology.</a></li>
+</ul>
 <div class="nextcards"><a href="../walk-forward/"><small>Previous</small>Walk-forward validation with a gap and a holdout</a><a class="after" href="../sorted-groups/"><small>Next</small>Return spreads by score group</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#in-alphalattice">In AlphaLattice</a><a href="#calculation">The calculation</a><a href="#returns">Returns</a><a href="#notes">Notes and limits</a><a href="#see-also">See also</a><a href="#examples">Examples</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#verdicts">How to read the result</a><a href="#examples">In the English example</a><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#see-also">See also</a><a href="#python">In Python</a><a href="#sources">Sources</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

@@ -1,0 +1,100 @@
+# What it does
+
+Everything AlphaLattice can do, and how far each part goes.
+
+You ask in Claude Code, Codex or another agent app. Your agent does the research, and the result opens in the Workbench beside the conversation. Each name below leads to a page on how to ask and how to read the result.
+
+For a first look, tell your agent: "Show me a five-minute trial."
+
+![The Workbench: a strategy beside the S&P 500, and the day's work.](../assets/overview-dark.webp)
+
+## Ask a question
+
+| Function | What it does | Since |
+| --- | --- | --- |
+| [Performance](../ask/performance.md) | Return, volatility, drawdown | 0.3.1 |
+| [Comparison](../ask/compare.md) | Tests a lead for chance | 0.3.1 |
+| [Moves with](../ask/moves-with.md) | The market or its sector | 0.3.1 |
+| [Likely range](../ask/range.md) | Prices up to a month ahead | 0.3.1 |
+| [Price gap](../ask/price-gap.md) | Whether two prices converge | 0.3.3 |
+| [Figures](../ask/company-figures.md) | Reported numbers, as known then | 0.3.2 |
+| [Filings](../ask/filings.md) | Quotes from SEC filings | 0.3.0 |
+| [SQL](../ask/sql.md) | Queries and exports | 0.3.1 |
+
+## Test an idea
+
+| Function | What it does | Since |
+| --- | --- | --- |
+| [Signals](../research/signal.md) | What follows an event | 0.3.2 |
+| [Strategies](../research/strategy.md) | Backtests of [versions](../research/versions.md) on [any list](../research/lists.md) | 0.3.0 |
+| [Factors](../research/factors.md) | Measures that predict returns | 0.1.0 |
+| [Scripts](../research/scripts.md) | Python for the rest | 0.3.2 |
+
+## Positions each day
+
+| Function | What it does | Since |
+| --- | --- | --- |
+| [First portfolio](../positions/first.md) | From data to a reviewed report | 0.1.0 |
+| [Daily update](../positions/daily-update.md) | Prices, positions and changes | 0.2.0 |
+| [Filing review](../positions/review.md) | Risks found in what you hold | 0.2.0 |
+| [Your strategy](../positions/own-strategy.md) | Runs a tested strategy each day | 0.3.1 |
+
+## Risk and limits
+
+| Function | What it does | Since |
+| --- | --- | --- |
+| [Risk analysis](../risk/analysis.md) | Its sources, and past falls | 0.3.1 |
+| [Limits](../risk/limits.md) | Caps on weight, turnover, loss | 0.3.3 |
+
+## Records and lessons
+
+| Function | What it does | Since |
+| --- | --- | --- |
+| [Research log](../record/log.md) | Conclusion, evidence, steps | 0.3.0 |
+| [Evaluation](../record/evaluation.md) | Your word on finished work | 0.3.3 |
+| [Lessons](../record/lessons.md) | What the next study reads first | 0.3.1 |
+| [Go on](../record/go-on.md) | In another app or conversation | 0.3.2 |
+| [Team](../record/team.md) | Who worked, on what instructions | 0.3.2 |
+
+## Add your own
+
+| Part | What it is |
+| --- | --- |
+| [Strategy](handbook/extending.md) | One Python file, run each day |
+| [Factor](handbook/formula-factors.md) | Your formula, sample and test |
+| [Model](handbook/extending.md) | A file that scores every stock |
+| [Data](handbook/data-sources.md) | Prices or figures from elsewhere |
+
+## What it does not do
+
+- It connects to no broker and places no order. Nothing here is investment advice.
+- It has daily data of the US market only, and holds long positions only.
+- Factors, models and strategies do not read a data source of your own yet.
+- Factor and model studies do not run on the Nasdaq-100 yet.
+- A filing larger than 20 MB is not read, and the report names the company.
+
+## Apps and systems
+
+| App | Tested |
+| --- | --- |
+| Claude Code, Codex | With a real model, before each release |
+| Orca | Once with a real model |
+| DeepSeek Harness, OpenCode | With a script in the model's place |
+| VS Code, Cursor | Can be set up; not tested whole |
+
+Windows is supported. On macOS and Linux, installation and an offline first run are tested. AlphaLattice is free. Your agent app charges for its model under your own account.
+
+## Time and cost
+
+| Measured once on 0.3.3 | Time | Cost |
+| --- | ---: | ---: |
+| First use, Claude Code with Haiku | 9.6 min | $0.48 |
+| First use, Codex with GPT-6 Luna | 17.0 min | $0.15 |
+| Next day, Claude Code with Haiku | 2.7 min | $0.26 |
+| Next day, Codex with GPT-6 Luna | 5.9 min | $0.07 |
+
+The list was the Nasdaq-100.
+
+## Where your data stays
+
+The workspace, prices, research and backups are on your computer. Your questions, and what your agent reads, go to that app's model. See [Data and care](handbook/data-and-care.md) and [Privacy](handbook/privacy.md).
