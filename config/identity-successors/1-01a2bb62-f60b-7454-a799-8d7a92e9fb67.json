@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:7faf59e5e1e11c6e2d9b507e2551ac834f797b2f354d6e4d00469c1cf864cba1",
+   "successor": "blake3:541587eb02fe38d7d6ad41ae4aa10f963a1fd87944adf655351896335746cf8b",
+   "change": "A day planned again asks for a kept score anew",
+   "reason": "a score kept for an owed day held a day whose worker died"
+  }
+ ]
+}

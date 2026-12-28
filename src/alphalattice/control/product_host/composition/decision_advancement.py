@@ -1139,7 +1139,14 @@ class DecisionAdvancementApplication:
         observations = self.scoring.store.load_frozen_observation_snapshots(
             digest for _, _, digest in observation_checks
         )
-        current_source = self._source_now() if observation_checks else None
+        try:
+            current_source = self._source_now() if observation_checks else None
+        except ValueError as error:
+            if str(error) != "workspace_data_update.panel_binding_mismatch":
+                raise
+            # Features a dead worker left half built name no source: no score kept for an owed day
+            # can be compared with them, and each is asked for again with the day's own update.
+            current_source = None
         requests.extend(
             (index, day)
             for index, day, digest in observation_checks
@@ -1623,10 +1630,12 @@ class DecisionAdvancementApplication:
             )
         )
         if retained is not None:
-            # Its data stage's stop a rerun resumes reopens it, as the data update's own does.
+            # Its data stage's stop a rerun resumes reopens it, as the data update's own does; a day
+            # that is planned again is answered as it stands.
             found = retained
             try:
-                retained = self.data.resume_stopped(retained, plan.data_plan)
+                if retained.failure_code not in PLANNED_ANEW:
+                    retained = self.data.resume_stopped(retained, plan.data_plan)
             except ValueError as error:
                 if str(error) != retained.failure_code:
                     raise

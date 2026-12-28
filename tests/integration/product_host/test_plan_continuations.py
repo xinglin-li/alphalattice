@@ -597,29 +597,23 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
 
 @pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
 @pytest.mark.parametrize("scored", [False, True], ids=["no-score-yet", "scored-before"])
-def test_a_models_day_asks_for_the_source_only_to_compare_a_score_it_keeps(
-    tmp_path, monkeypatch, scored
-):
-    """Features a dead worker left half built name no source: a day without a score is planned
-    all the same, and one whose kept score must be compared is refused as before."""
+def test_a_models_day_is_planned_though_no_source_can_be_read(tmp_path, monkeypatch, scored):
+    """Features a dead worker left half built name no source: the day is planned all the same, and
+    a score kept for it, which nothing can be compared with, is asked for again."""
     app, plan, *_ = _planned_update(tmp_path, monkeypatch)
-    half_built = "workspace_data_update.panel_binding_mismatch"
 
     def refused(_workspace):
-        raise ValueError(half_built)
+        raise ValueError("workspace_data_update.panel_binding_mismatch")
 
     monkeypatch.setattr(decision_advancement, "workspace_input_status", refused)
     score = SimpleNamespace(observation_snapshot_hash="kept", snapshot_hash="kept")
     app._historical_scores = lambda *_: {plan.target: score} if scored else {}
-
-    if scored:
-        app.scoring.store.load_frozen_observation_snapshots = lambda _: {
-            "kept": SimpleNamespace(source_binding_hash="before")
-        }
-        with pytest.raises(ValueError, match=half_built):
-            app.plan(plan.package_id, plan.target)
-    else:
-        assert app.plan(plan.package_id, plan.target)["status"] == "PLANNED"
+    app.scoring.store.load_frozen_observation_snapshots = lambda _: {
+        "kept": SimpleNamespace(source_binding_hash="before")
+    }
+    anew = app.plan(plan.package_id, plan.target)
+    assert anew["status"] == "PLANNED"
+    assert anew["score_sessions"] == [plan.target.isoformat()]
 
 
 @pytest.mark.proves("product_host.an_undated_daily_answers_the_latest_settled_session")
@@ -953,6 +947,10 @@ def test_a_day_no_rerun_can_finish_is_planned_anew(tmp_path, monkeypatch, state,
     )
     assert PortfolioOperationsRecovery._resume_offer(host, day.task_id) == {}
     stopped = day.task()
+    # The run its own plan printed answers the Task as it stands, and opens nothing again.
+    day.data.resume_stopped = None
+    assert day.app.admit(day.plan).lifecycle == TaskLifecycle.BLOCKED.value
+    assert day.task() == stopped
     if raced:
         end = day.registry.end_waiting
 
