@@ -606,6 +606,14 @@ def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_p
     assert sum(map(len, flags)) < 2_000
     default = json.loads(real.claude_flags(journey, None)[5])["permissions"]["deny"]
     assert f"Write({(Path.home() / '.claude').as_posix()}/**)" in default
+    research = real.claude_flags(journey, home, research=True)
+    restricted = json.loads(research[5])
+    assert restricted["disableAllHooks"]
+    assert {"WebFetch", "WebSearch", "PowerShell", "Bash", "Agent"} <= set(
+        restricted["permissions"]["deny"]
+    )
+    assert research[research.index("--tools") + 1] == "Read,Grep,Glob"
+    assert research[research.index("--mcp-config") + 1] == flags[flags.index("--mcp-config") + 1]
 
 
 def test_the_confined_roots_are_the_isolation_owners_and_a_sample_counts_the_journey():

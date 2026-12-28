@@ -3948,6 +3948,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_research_answer_has_three_independent_marks": {
+      "description": "Distinguish a research answer's conclusion, supporting evidence and route so a warranted refusal earns credit and an unnecessary refusal is counted.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_research_sitting_blocks_external_tool_access": {
+      "description": "Keep the agent session connected to its model while withholding network access from tools that could fetch outside the frozen evidence.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_research_sitting_uses_its_bound_inputs_and_keys": {
+      "description": "Reject changes to the frozen data payload or answer key before a question can be asked or graded.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_scripted_day_closes_after_its_update_backup_settles": {
       "description": "A scripted day's closure reads the update's automatic backup again while it is pending, goes on once it settles, and refuses by name past its bound.",
       "owner": "devtools.evaluation",
@@ -5454,12 +5472,6 @@
     },
     "local_application.a_named_source_reads_its_declared_coverage": {
       "description": "Lookup and the public reference use the same complete bilingual source declarations and show the newest recorded check with its age.",
-      "owner": "alphalattice.interface.local_application",
-      "layer": "unit",
-      "seconds": 1
-    },
-    "local_application.a_next_step_is_the_call_that_takes_it": {
-      "description": "An agent whose answer names a line where a call would do types that line, and the app asks the person about each.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

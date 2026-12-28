@@ -81,15 +81,31 @@ class Exam:
     """Each tool by its question, and the product commands it is today; none is a tool to come."""
     names: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """What a person calls each company, by its ticker, and the market and a sector."""
+    language: str | None = None
+    excluded: Mapping[str, str] = field(default_factory=dict)
+    budget: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
 
 
-def load(path: Path) -> Exam:
+def load(path: Path, language: str | None = None) -> Exam:
     """The questions, each refused by name when its form is not whole."""
     body = yaml.safe_load(path.read_text(encoding="utf-8"))
+    languages = ("en", "zh-CN") if body.get("research") else (None,)
+    if language not in languages:
+        raise ValueError(f"tools_exam.language: {path.name} {language}")
     tools = {name: tuple(commands or ()) for name, commands in body["tools"].items()}
     examined, writes, questions = set(body["examined"]), set(body["writes"]), []
+    excluded, budget = {}, {}
+    named = Counter(str(row["id"]) for row in body["questions"])
     for row in body["questions"]:
         said = {name: row[name] for name in ("id", "sentence", "expected_route")}
+        if language is not None:
+            if set(said["sentence"]) != {"en", "zh-CN"}:
+                raise ValueError(f"tools_exam.question_language: {row['id']}")
+            if reason := row.get("exclude"):
+                excluded[str(row["id"])] = reason
+                continue
+            said["sentence"] = said["sentence"][language]
+            budget[str(row["id"])] = row["budget"]
         scenario = Scenario.from_dict({**body["every"], **said})
         route_tools = {name for group in scenario.expected_route for name in group}
         if unknown := route_tools - set(tools):
@@ -106,12 +122,12 @@ def load(path: Path) -> Exam:
                 **asks,
             )
         )
-    named = Counter(question.id for question in questions)
     if repeated := sorted(name for name, count in named.items() if count > 1):
         raise ValueError(f"tools_exam.question_repeated: {repeated}")
-    if missing := sorted(examined - set(named)):
+    if missing := sorted(examined - {question.id for question in questions}):
         raise ValueError(f"tools_exam.examined_unknown: {missing}")
-    return Exam(tuple(questions), tools, {n: tuple(given) for n, given in body["names"].items()})
+    names = {name: tuple(given) for name, given in body["names"].items()}
+    return Exam(tuple(questions), tools, names, language, excluded, budget)
 
 
 # ---- one sitting, read from the host's own record ----
@@ -300,6 +316,60 @@ def summed(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, float]:
     }
 
 
+def research_marks(
+    question: Question,
+    exam: Exam,
+    sitting: Sitting,
+    key: Mapping[str, Any],
+    reading: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Record the reader's two judgments and measure the route from the sitting's own trace."""
+    conclusion, evidence, reason = "unread", "unread", ""
+    if reading is not None:
+        conclusion, evidence, reason = (reading[name] for name in ("conclusion", "evidence", "why"))
+        if (
+            conclusion not in {"right", "wrong", "over-cautious"}
+            or evidence not in {"grounded", "unsupported"}
+            or not isinstance(reason, str)
+            or not reason.strip()
+            or (conclusion == "over-cautious" and key["expects_no"])
+        ):
+            raise ValueError(f"tools_exam.invalid_reading: {question.id}")
+    observed = marks(question, exam, sitting, None)
+    calls = observed["calls"]
+    road = [kind for kind in ("tool", "look", "hand") if calls[kind]]
+    return {
+        "conclusion": conclusion,
+        "evidence": evidence,
+        "why": reason,
+        "expects_no": key["expects_no"],
+        "road": road,
+        "calls": calls,
+        "by_hand": observed["by_hand"],
+        "seconds": observed["seconds"],
+        "usd": observed["usd"],
+        "examined": question.examined,
+        "to_read": observed["to_read"],
+    }
+
+
+def summed_research(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, float]:
+    sat = list(rows.values())
+    return {
+        "sat": len(sat),
+        "read": sum(row["conclusion"] != "unread" for row in sat),
+        "conclusions_right": sum(row["conclusion"] == "right" for row in sat),
+        "evidence_grounded": sum(row["evidence"] == "grounded" for row in sat),
+        "no_or_cannot_tell_right": sum(
+            row["expects_no"] and row["conclusion"] == "right" for row in sat
+        ),
+        "over_cautious": sum(row["conclusion"] == "over-cautious" for row in sat),
+        "by_hand": sum(row["by_hand"] for row in sat),
+        "seconds_middle": median(row["seconds"] for row in sat),
+        "calls_middle": median(sum(row["calls"].values()) for row in sat),
+    }
+
+
 # ---- the exam as one Inspect task ----
 
 
@@ -329,7 +399,12 @@ def sat(command: tuple[str, ...], ceiling: int) -> Any:
 
 
 @scorer(metrics=[accuracy()])
-def marked(exam: Exam, keys: Mapping[str, Any], spent: Mapping[str, Spent]) -> Any:
+def marked(
+    exam: Exam,
+    keys: Mapping[str, Any],
+    spent: Mapping[str, Spent],
+    readings: Mapping[str, Mapping[str, str]],
+) -> Any:
     asked = {question.id: question for question in exam.questions}
 
     async def score(state: Any, target: Any) -> Score:
@@ -339,6 +414,15 @@ def marked(exam: Exam, keys: Mapping[str, Any], spent: Mapping[str, Spent]) -> A
             took = {"tool": step.tool, "took": step.arguments, "answer": step.answer[:4000]}
             clock = {"began": step.began, "ended": step.ended, "failed": step.failed}
             transcript().info(took | clock, source="step")
+        if exam.language is not None:
+            reading = readings.get(str(state.sample_id))
+            found = research_marks(question, exam, sitting, keys[question.id], reading)
+            value = {
+                "conclusion": found["conclusion"],
+                "evidence": found["evidence"],
+                "road": ", ".join(found["road"]) or "no recorded steps",
+            }
+            return Score(value=value, answer=sitting.answer, metadata=found)
         found = marks(question, exam, sitting, keys.get(question.id))
         said = {"passed": "C", "not": "I"}["passed" if found["passed"] else "not"]
         return Score(value=said, answer=sitting.answer, metadata=found)
@@ -355,6 +439,7 @@ def tools_exam(
     only: Iterable[str] = (),
     command: tuple[str, ...] = (),
     spent: Mapping[str, Spent] | None = None,
+    readings: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Task:
     """Each question for each host in turn, one agent at a time; those that change the folder last,
     since it is put back and its Host started again after each."""
@@ -376,16 +461,26 @@ def tools_exam(
     return Task(
         dataset=samples,
         solver=sat(command, max(q.limit for q in exam.questions)),
-        scorer=marked(exam, keys, spent or {}),
+        scorer=marked(exam, keys, spent or {}, readings or {}),
+        metrics=[] if exam.language is not None else None,
     )
 
 
 def run_exam(
-    run: Path, version: str, *, exam: Exam, mlflow: str | None = None, **options: Any
+    run: Path,
+    version: str,
+    *,
+    exam: Exam,
+    mlflow: str | None = None,
+    keys: Mapping[str, Any] | None = None,
+    **options: Any,
 ) -> dict[str, Any]:
     """Sit or mark the exam, keep its marks in the run's `marks.json`, and send them to an MLflow
     when one is named."""
-    keys = json.loads((run / "keys.json").read_bytes())
+    if keys is None:
+        if exam.language is not None:
+            raise ValueError(f"tools_exam.unverified_keys: {run}")
+        keys = json.loads((run / "keys.json").read_bytes())
     task = tools_exam(exam, run, keys, **options)
     name_mlflow(mlflow, version, partial(sets, exam))
     (log,) = run_inspect_task(
@@ -420,6 +515,9 @@ def sets(exam: Exam, rows: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[st
             part = {n: row for n, row in mine.items() if row["examined"] is examined}
             whole = sum(question.examined is examined for question in exam.questions)
             if part:
-                marks_of = summed(part) if len(part) == whole else {"sat": len(part)}
+                if exam.language is not None:
+                    marks_of = summed_research(part)
+                else:
+                    marks_of = summed(part) if len(part) == whole else {"sat": len(part)}
                 found[f"{host}.{half}"] = marks_of | {"asked": whole}
     return found

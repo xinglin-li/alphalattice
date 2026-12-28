@@ -75,7 +75,7 @@ const LiveWatch = (() => {
     if (v.reason) return html`${refused ? said(refused) : ''}${notRead(say('unknown'), {body: v.reason})}`;
     if (v.state !== 'TOO_FEW_DAYS') return refused ? said(refused) : '';
     return said(say('since'), came && html`${say('excess')} <b class="num">${share(came.excess)}</b> ${against(v)}`, came && fall && html`${say('fall')} <b class="num">${share(fall.now)}</b>`,
-      days.counted ? pluralText(days.counted, 'workbench.page.watch_few_days_one', 'workbench.page.watch_few_days', {n: count(days.counted), needed: count(days.needed)}) : say('no_days', {needed: count(days.needed)}),
+      days.counted ? t('workbench.page.watch_few_days', {n: count(days.counted), needed: count(days.needed)}) : say('no_days', {needed: count(days.needed)}),
       listed || !fall ? '' : say('deepest_fall', {value: share(fall.deepest_of_history)}), uncounted(days), refused);
   }
   const against = (v) => say('against_' + v.benchmark.toLowerCase());

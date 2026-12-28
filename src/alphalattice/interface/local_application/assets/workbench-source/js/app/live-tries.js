@@ -15,7 +15,7 @@ const LiveTries = (() => {
   const falls = (x) => kindOf(x) !== 'passed' && !UNTOLD.has(kindOf(x)); // short of the mark
   const APART = ['untold', 'repeats', 'short', 'stopped', 'elsewhere', 'lost'], apart = (tries) => APART.map((kind) => [kind, tries.filter((x) => kindOf(x) === kind).length]).filter(([, n]) => n);
   /* The mark a try has to pass today, which every try the workspace made has raised, those of its other researches too. */
-  const counted = (one, x) => pluralText(one.files_tried_in_all, 'workbench.page.tries_counted_one', 'workbench.page.tries_counted', {mark: fmt(scoreOf(x).today, 2), n: count(one.files_tried_in_all)});
+  const counted = (one, x) => t('workbench.page.tries_counted', {mark: fmt(scoreOf(x).today, 2), n: count(one.files_tried_in_all)});
   /* The best of them: one that passed before one that did not, and among those the one farthest past its own mark or nearest it. */
   const past = (x) => { const {score, today} = scoreOf(x); return score === undefined ? -Infinity : score - today; };
   const best = (tries) => { const passed = tries.filter((x) => kindOf(x) === 'passed'); return (passed.length ? passed : tries).reduce((most, x) => past(x) > (most ? past(most) : -Infinity) ? x : most, null); };
@@ -68,7 +68,7 @@ const LiveTries = (() => {
   const roadSaid = (one) => roadOf(one).length ? html`<span class="plot-said"><span class="plot-key is-line">${say('road')}</span></span>` : '';
   /* The card opens with the best one's t value, said to be its where there is more than one, and how that stands to the mark. One try alone makes no picture of them: its course
    * stands beside its list's in the same place, with the same said of it. */
-  function stood(one) { const top = best(one.tries), score = fmt(scoreOf(top).score, 2); return {value: html`<span class="hint" data-tip="${say('t_tip')} \u00b7 ${counted(one, top)}" tabindex="0">${one.tries.length > 1 ? say('led', {t: score}) : 't ' + score}</span>`, note: pluralText(one.files_tried_in_all, 'workbench.page.tries_stands_one', 'workbench.page.tries_stands', {word: wordOf(top), mark: fmt(scoreOf(top).today, 2), n: count(one.files_tried_in_all)})}; }
+  function stood(one) { const top = best(one.tries), score = fmt(scoreOf(top).score, 2); return {value: html`<span class="hint" data-tip="${say('t_tip')} \u00b7 ${counted(one, top)}" tabindex="0">${one.tries.length > 1 ? say('led', {t: score}) : 't ' + score}</span>`, note: t('workbench.page.tries_stands', {word: wordOf(top), mark: fmt(scoreOf(top).today, 2), n: count(one.files_tried_in_all)})}; }
   function picture(one, shown) {
     const x = best(one.tries), alone = one.tries.length === 1, v = x && alone && judged(x) && Researches.tried(x.trial).value;
     if (!x) return '';

@@ -77,6 +77,33 @@ def test_a_half_with_a_question_left_has_its_count_and_no_mark():
     assert half == {"codex.examined": {"sat": 1, "asked": 2}}
 
 
+@pytest.mark.proves("evaluation.a_research_answer_has_three_independent_marks")
+def test_a_research_answer_keeps_its_conclusion_evidence_and_route():
+    asked = _question(("look",))
+    research = exam.Exam((asked,), TOOLS, language="en")
+    sitting = exam.Sitting("codex", 9, "It cannot be read.", (_ran("python -c 'print(4)'"),))
+    cases = (
+        (True, "right", "grounded"),
+        (False, "right", "unsupported"),
+        (True, "wrong", "unsupported"),
+        (False, "over-cautious", "unsupported"),
+    )
+    rows = {
+        str(i): exam.research_marks(
+            asked,
+            research,
+            sitting,
+            {"expects_no": negative},
+            {"conclusion": word, "evidence": evidence, "why": "the retained inputs"},
+        )
+        for i, (negative, word, evidence) in enumerate(cases)
+    }
+    totals = exam.summed_research(rows)
+    assert [row["road"] for row in rows.values()] == [["hand"]] * 4
+    assert (totals["conclusions_right"], totals["evidence_grounded"]) == (2, 1)
+    assert (totals["no_or_cannot_tell_right"], totals["over_cautious"]) == (1, 1)
+
+
 @pytest.mark.proves("evaluation.an_exam_names_the_tool_taken_and_what_went_wrong")
 @pytest.mark.parametrize(
     "said, fault",
