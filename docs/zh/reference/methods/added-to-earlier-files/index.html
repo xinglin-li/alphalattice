@@ -71,21 +71,19 @@
 <p>仅凭结果无法判断哪些策略未计入。</p>
 <p>用选定策略之后的新数据再次检验。</p>
 <p>按交易日区块估计标准误。此前的策略在某个交易日缺少数据时，当日超额收益按零计。</p>
-<p><a href="https://doi.org/10.1111/j.1540-6261.1987.tb03917.x">Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance. https://doi.org/10.1111/j.1540-6261.1987.tb03917.x: Mean-Variance Spanning</a></p>
-<p><a href="https://doi.org/10.1016/j.jfineco.2021.04.014">Harvey, Liu (2021). Lucky factors. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2021.04.014: Lucky factors</a></p>
+<p><a href="https://doi.org/10.1111/j.1540-6261.1987.tb03917.x">Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.</a></p>
+<p><a href="https://doi.org/10.1016/j.jfineco.2021.04.014">Harvey, Liu (2021). Lucky factors. Journal of Financial Economics.</a></p>
 <h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="../block-error/">区块标准误</a> · <a href="https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html">numpy.linalg.lstsq</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>新策略每天的超额收益等于原策略当天超额收益的一半，再加上一个较小的数。</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>earlier = np.array([0.4, -0.2, 0.6, -0.4, 0.1])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+earlier = np.array([0.4, -0.2, 0.6, -0.4, 0.1])
 file = 0.5 * earlier + np.array([0.03, 0.01, 0.02, 0.02, 0.02])
 slope = np.polyfit(earlier, file, 1)[0]
-print(f"{slope:.2f}", f"{file.mean():.2f}", f"{file.mean() - slope * earlier.mean():.2f}")
-<pre class="highlight"><code>
-```text
-0.51 0.07 0.02</code></pre></p>
+print(f"{slope:.2f}", f"{file.mean():.2f}", f"{file.mean() - slope * earlier.mean():.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.51 0.07 0.02</code></pre>
 <p>新策略日均超额收益为 0.07 个百分点。扣除此前策略能解释的部分，日均增量为 0.02 个百分点。</p>
 <div class="nextcards"><a href="../bar-for-tries/"><small>上一页</small>多重检验的临界值（Šidák 校正）</a><a class="after" href="../lead-between-two/"><small>下一页</small>收益率差异检验</a></div>
 </main>

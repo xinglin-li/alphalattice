@@ -38,13 +38,13 @@ r̄ 为日收益率均值，s 为日收益率的样本标准差，N 为全年交
 
 同时查看相对原股票池的超额收益和标准误。
 
-[Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management. https://doi.org/10.3905/jpm.1994.409501: The Sharpe Ratio](https://doi.org/10.3905/jpm.1994.409501)
+[Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.1994.409501)
 
 ## 示例
 
 某策略的日均收益率为 0.05%，日波动率为 1%，全年按 252 个交易日计。
 
-```python docs-example
+```python
 import math
 
 mean, spread = 0.0005, 0.01

@@ -41,7 +41,7 @@ Check the estimate for the more recent half.
 
 AlphaLattice uses the inverse sum of squared shares. Later studies use entropy instead.
 
-[Pearson (1901). On lines and planes of closest fit to systems of points in space. The London, Edinburgh, and Dublin Philosophical Magazine. https://doi.org/10.1080/14786440109462720: On lines and planes of closest fit to systems of points in space](https://doi.org/10.1080/14786440109462720)
+[Pearson (1901). On lines and planes of closest fit to systems of points in space. The London, Edinburgh, and Dublin Philosophical Magazine.](https://doi.org/10.1080/14786440109462720)
 
 ## See also
 
@@ -51,7 +51,7 @@ AlphaLattice uses the inverse sum of squared shares. Later studies use entropy i
 
 Four holdings each have a weight of 25%. Three move together perfectly and the fourth moves independently.
 
-```python docs-example
+```python
 import numpy as np
 
 alike = np.array([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0], [0, 0, 0, 1.0]])

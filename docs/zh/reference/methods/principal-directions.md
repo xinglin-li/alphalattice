@@ -41,7 +41,7 @@ S 为持仓日收益率的协方差矩阵，λₖ 和 vₖ 分别为特征值和
 
 AlphaLattice 以占比平方和的倒数计数。后续文献采用熵来度量。
 
-[Pearson (1901). On lines and planes of closest fit to systems of points in space. The London, Edinburgh, and Dublin Philosophical Magazine. https://doi.org/10.1080/14786440109462720: On lines and planes of closest fit to systems of points in space](https://doi.org/10.1080/14786440109462720)
+[Pearson (1901). On lines and planes of closest fit to systems of points in space. The London, Edinburgh, and Dublin Philosophical Magazine.](https://doi.org/10.1080/14786440109462720)
 
 ## 另见
 
@@ -51,7 +51,7 @@ AlphaLattice 以占比平方和的倒数计数。后续文献采用熵来度量�
 
 四只股票各占 25%。三只完全同步，另一只独立波动。
 
-```python docs-example
+```python
 import numpy as np
 
 alike = np.array([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0], [0, 0, 0, 1.0]])

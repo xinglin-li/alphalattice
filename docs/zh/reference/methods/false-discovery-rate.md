@@ -41,7 +41,7 @@ p 值按升序排列，m 为因子总数，α = 5%。找出满足条件的最大
 
 查看结果前，先选定较少的因子再检验。
 
-[Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics. https://doi.org/10.1214/aos/1013699998: The Control of the False Discovery Rate in Multiple Testing Under Dependency](https://doi.org/10.1214/aos/1013699998)
+[Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics.](https://doi.org/10.1214/aos/1013699998)
 
 ## 另见
 
@@ -51,7 +51,7 @@ p 值按升序排列，m 为因子总数，α = 5%。找出满足条件的最大
 
 四个因子的 p 值分别为 0.001、0.020、0.030 和 0.500。
 
-```python docs-example
+```python
 from statsmodels.stats.multitest import multipletests
 
 alpha = 0.05

@@ -67,17 +67,15 @@ _ewma_clock(returns: 'FloatArray', *, decay: 'float', initialization_sessions: '
 <p>长期平稳后首次出现剧烈涨跌时，估计值可能偏低。</p>
 <p>连续多个交易日的收盘价落在预测区间之外。</p>
 <p>查看预测区间的历史命中率。</p>
-<p><a href="https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document">J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition. https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document: RiskMetrics Technical Document, fourth edition</a></p>
+<p><a href="https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document">J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition.</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>初始日波动率为 1.00%，随后一个交易日的对数收益率为 -4%。</p>
-<p>```python docs-example
-import math</p>
-<p>decay, before, fall = 0.94, 0.0100, -0.04
-variance = decay * before<strong>2 + (1 - decay) * fall</strong>2
-print(f"{math.sqrt(variance):.2%}")
-<pre class="highlight"><code>
-```text
-1.38%</code></pre></p>
+<pre class="highlight"><code class="language-python">import math
+
+decay, before, fall = 0.94, 0.0100, -0.04
+variance = decay * before**2 + (1 - decay) * fall**2
+print(f"{math.sqrt(variance):.2%}")</code></pre>
+<pre class="highlight"><code class="language-text">1.38%</code></pre>
 <p>更新后的日波动率为 1.38%。</p>
 <div class="nextcards"><a href="../range-over-a-longer-span/"><small>上一页</small>多日收益率区间</a><a class="after" href="../coverage-of-past-ranges/"><small>下一页</small>预测区间的历史命中率</a></div>
 </main>

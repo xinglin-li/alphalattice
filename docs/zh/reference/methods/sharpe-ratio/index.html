@@ -66,16 +66,14 @@
 <p>策略若偶尔出现大额亏损，亏损发生前的夏普比率可能偏高。</p>
 <p>查看最大回撤相对波动率是否偏大。</p>
 <p>同时查看相对原股票池的超额收益和标准误。</p>
-<p><a href="https://doi.org/10.3905/jpm.1994.409501">Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management. https://doi.org/10.3905/jpm.1994.409501: The Sharpe Ratio</a></p>
+<p><a href="https://doi.org/10.3905/jpm.1994.409501">Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management.</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>某策略的日均收益率为 0.05%，日波动率为 1%，全年按 252 个交易日计。</p>
-<p>```python docs-example
-import math</p>
-<p>mean, spread = 0.0005, 0.01
-print(f"{mean / spread * math.sqrt(252):.2f}")
-<pre class="highlight"><code>
-```text
-0.79</code></pre></p>
+<pre class="highlight"><code class="language-python">import math
+
+mean, spread = 0.0005, 0.01
+print(f"{mean / spread * math.sqrt(252):.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.79</code></pre>
 <p>年化夏普比率为 0.79。</p>
 <div class="nextcards"><a href="../total-return/"><small>上一页</small>总收益率</a><a class="after" href="../annualized-volatility/"><small>下一页</small>年化波动率</a></div>
 </main>

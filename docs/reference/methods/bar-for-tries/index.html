@@ -66,21 +66,19 @@
 <p>The count may omit tries from other studies or systems.</p>
 <p>The reported figures alone cannot reveal missing tries.</p>
 <p>Test the chosen version on fresh data from after the selection date.</p>
-<p><a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association. https://doi.org/10.1080/01621459.1967.10482935: Rectangular Confidence Regions for the Means of Multivariate Normal Distributions</a></p>
+<p><a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association.</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html">scipy.special.stdtrit</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>The sample covers nine years, or 2268 trading sessions. Compare the cutoffs for one, ten and a hundred tries.</p>
-<p>```python docs-example
-from scipy.special import stdtrit</p>
-<p>sessions, together, luck = 2268, 21, 0.05
+<pre class="highlight"><code class="language-python">from scipy.special import stdtrit
+
+sessions, together, luck = 2268, 21, 0.05
 for files in (1, 10, 100):
-    print(files, f"{stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)):.2f}")
-<pre class="highlight"><code>
-```text
-1 1.66
+    print(files, f"{stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)):.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">1 1.66
 10 2.61
-100 3.38</code></pre></p>
+100 3.38</code></pre>
 <p>The critical t value rises from 1.66 for one try to 2.61 for ten tries and 3.38 for a hundred.</p>
 <div class="nextcards"><a href="../block-error/"><small>Previous</small>Block standard error of the mean</a><a class="after" href="../added-to-earlier-files/"><small>Next</small>Incremental lead (spanning test)</a></div>
 </main>

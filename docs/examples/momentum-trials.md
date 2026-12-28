@@ -37,7 +37,7 @@ Each bar shows one version’s t statistic. Select **At each test** to see the c
 
 Use 2,010 sessions and eight tries in the [cutoff formula](../reference/methods/strategy-lead.md#notes). Then compare the highest t statistic, 1.66, with the final cutoff.
 
-```python docs-example
+```python
 from scipy.special import stdtrit
 
 cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))

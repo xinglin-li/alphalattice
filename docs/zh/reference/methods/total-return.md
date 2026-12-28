@@ -39,7 +39,7 @@ _own(one: 'Course', at: 'int', days: 'Together', lacks: 'list[Lack]') -> 'dict[s
 
 某只股票的价格从 100 涨到 104，期间每股分红 1。
 
-```python docs-example
+```python
 price, dividend = [100, 102, 104], [0, 1, 0]
 worth = 1.0
 for before, now, paid in zip(price, price[1:], dividend[1:]):

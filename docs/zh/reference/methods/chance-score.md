@@ -38,7 +38,7 @@ p 为事前记录的概率。事件发生时 o 为一，否则为零。
 
 结合多次检验的评分判断。
 
-[Brier (1950). Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review. https://doi.org/10.1175/1520-0493(1950)078<0001:vofeit>2.0.co;2: Verification of Forecasts Expressed in Terms of Probability](https://doi.org/10.1175/1520-0493(1950)078<0001:vofeit>2.0.co;2)
+[Brier (1950). Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review.](https://doi.org/10.1175/1520-0493(1950)078<0001:vofeit>2.0.co;2)
 
 ## 另见
 
@@ -48,7 +48,7 @@ p 为事前记录的概率。事件发生时 o 为一，否则为零。
 
 检验前估计策略领先的概率为 0.7，结果策略领先。
 
-```python docs-example
+```python
 for given in (0.7, 0.5):
     for came in (1, 0):
         print(given, came, f"{(given - came) ** 2:.2f}")

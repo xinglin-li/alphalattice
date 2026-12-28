@@ -39,13 +39,13 @@ $$
 
 查看预测区间的历史命中率。
 
-[J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition. https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document: RiskMetrics Technical Document, fourth edition](https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document)
+[J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition.](https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document)
 
 ## 示例
 
 初始日波动率为 1.00%，随后一个交易日的对数收益率为 -4%。
 
-```python docs-example
+```python
 import math
 
 decay, before, fall = 0.94, 0.0100, -0.04

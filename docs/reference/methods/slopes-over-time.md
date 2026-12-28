@@ -31,9 +31,9 @@ The average return on the market’s worst days differs markedly from the regres
 
 Examine the market’s worst days separately.
 
-[Newey, West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance Matrix. Econometrica. https://doi.org/10.2307/1913610: A Simple, Positive Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610)
+[Newey, West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance Matrix. Econometrica.](https://doi.org/10.2307/1913610)
 
-[Newey, West (1994). Automatic Lag Selection in Covariance Matrix Estimation. The Review of Economic Studies. https://doi.org/10.2307/2297912: Automatic Lag Selection in Covariance Matrix Estimation](https://doi.org/10.2307/2297912)
+[Newey, West (1994). Automatic Lag Selection in Covariance Matrix Estimation. The Review of Economic Studies.](https://doi.org/10.2307/2297912)
 
 ## See also
 

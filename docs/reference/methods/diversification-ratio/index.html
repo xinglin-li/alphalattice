@@ -70,22 +70,20 @@
 <p>Correlations can rise sharply in a market crash.</p>
 <p>Check whether holdings moved together more closely during historical stress periods.</p>
 <p>Compare the estimate with historical decline scenarios.</p>
-<p><a href="https://doi.org/10.3905/jpm.2008.35.1.40">Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management. https://doi.org/10.3905/jpm.2008.35.1.40: Toward Maximum Diversification</a></p>
+<p><a href="https://doi.org/10.3905/jpm.2008.35.1.40">Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="../sector-factor-risk/">Sector factor risk model</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>Two holdings each have a weight of 50% and annualized volatility of 20%. Their correlation is 0.5.</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>weights, swings = np.array([0.5, 0.5]), np.array([0.20, 0.20])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+weights, swings = np.array([0.5, 0.5]), np.array([0.20, 0.20])
 alike = np.array([[1.0, 0.5], [0.5, 1.0]])
 book = np.sqrt((weights * swings) @ alike @ (weights * swings))
 print(f"{book:.1%}")
-print(f"{(weights @ swings / book) ** 2:.2f}")
-<pre class="highlight"><code>
-```text
-17.3%
-1.33</code></pre></p>
+print(f"{(weights @ swings / book) ** 2:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">17.3%
+1.33</code></pre>
 <p>Portfolio volatility is 17.3%. The diversification is equivalent to 1.33 independent holdings.</p>
 <div class="nextcards"><a href="../risk-model-check/"><small>Previous</small>Risk model backtest</a><a class="after" href="../daily-correlation/"><small>Next</small>Correlation of daily returns</a></div>
 </main>

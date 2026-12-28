@@ -70,21 +70,19 @@
 <p>市场急跌时，实际亏损可能远超该值。</p>
 <p>实际亏损超过该值的天数占比明显高于二十分之一。</p>
 <p>同时查看本页的历史下跌情景。</p>
-<p><a href="https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document">J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition. https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document: RiskMetrics Technical Document, fourth edition</a></p>
+<p><a href="https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document">J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition.</a></p>
 <h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="../sector-factor-risk/">行业因子风险模型</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>某组合的预计单日波动率为 1.3244%。</p>
-<p>```python docs-example
-from scipy.special import ndtri</p>
-<p>volatility = 0.013244
+<pre class="highlight"><code class="language-python">from scipy.special import ndtri
+
+volatility = 0.013244
 quantile = ndtri(0.95)
 print(f"{quantile:.4f}")
-print(f"{quantile * volatility:.2%}")
-<pre class="highlight"><code>
-```text
-1.6449
-2.18%</code></pre></p>
+print(f"{quantile * volatility:.2%}")</code></pre>
+<pre class="highlight"><code class="language-text">1.6449
+2.18%</code></pre>
 <p>单日 95% 风险价值为组合价值的 2.18%，即单日波动率的 1.6449 倍。</p>
 <div class="nextcards"><a href="../maximum-drawdown/"><small>上一页</small>最大回撤</a><a class="after" href="../expected-shortfall/"><small>下一页</small>单日预期尾部损失（95% ES）</a></div>
 </main>

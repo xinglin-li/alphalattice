@@ -38,13 +38,13 @@ Check whether the maximum drawdown is large relative to volatility.
 
 Check the lead over the same list and its standard error.
 
-[Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management. https://doi.org/10.3905/jpm.1994.409501: The Sharpe Ratio](https://doi.org/10.3905/jpm.1994.409501)
+[Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.1994.409501)
 
 ## Examples
 
 The strategy’s mean daily return is 0.05% and its daily volatility is 1%. Assume 252 trading sessions per year.
 
-```python docs-example
+```python
 import math
 
 mean, spread = 0.0005, 0.01

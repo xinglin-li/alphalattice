@@ -37,7 +37,7 @@ Grouping by decile is standard practice. No specific paper is cited.
 
 Rank twenty stocks by factor value. Returns increase slightly with each step in rank.
 
-```python docs-example
+```python
 import numpy as np
 
 earned = np.linspace(-0.010, 0.028, 20)

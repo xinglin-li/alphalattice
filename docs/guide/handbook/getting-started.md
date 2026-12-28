@@ -1,8 +1,9 @@
 # Getting started
+
 Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
 For the versioned wheel command and Claude Code plugin, see
-[Install and start](install.md) / [安装并启动](install.md).
+[Install and start](install.md).
 
 Give your agent the repository link and one research intent. It sets AlphaLattice up
 in your folder, following [For AI agents](https://github.com/xinglin-li/alphalattice/blob/main/README.md#for-ai-agents), and asks you to

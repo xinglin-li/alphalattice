@@ -40,7 +40,7 @@ $$
 
 原方法模拟完整路径。这里仅取单日分布的两个分位数。
 
-[Barone-Adesi, Giannopoulos, Vosper (1999). VaR without correlations for portfolios of derivative securities. Journal of Futures Markets. https://doi.org/10.1002/(sici)1096-9934(199908)19:5<583::aid-fut5>3.0.co;2-s: VaR without correlations for portfolios of derivative securities](https://doi.org/10.1002/(sici)1096-9934(199908)19:5<583::aid-fut5>3.0.co;2-s)
+[Barone-Adesi, Giannopoulos, Vosper (1999). VaR without correlations for portfolios of derivative securities. Journal of Futures Markets.](https://doi.org/10.1002/(sici)1096-9934(199908)19:5<583::aid-fut5>3.0.co;2-s)
 
 ## 另见
 

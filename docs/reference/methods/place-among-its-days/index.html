@@ -67,13 +67,11 @@
 <p><a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.percentileofscore.html">scipy.stats.percentileofscore</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>A stock fell 3% today. Compare its return with the last eight trading days, including today.</p>
-<p>```python docs-example
-from scipy.stats import percentileofscore</p>
-<p>days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]
-print(percentileofscore(days, -3, "mean"))
-<pre class="highlight"><code>
-```text
-18.75</code></pre></p>
+<pre class="highlight"><code class="language-python">from scipy.stats import percentileofscore
+
+days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]
+print(percentileofscore(days, -3, "mean"))</code></pre>
+<pre class="highlight"><code class="language-text">18.75</code></pre>
 <p>The return ranks at 18.75 out of 100. One day had a lower return, and today counts as half a day.</p>
 <div class="nextcards"><a href="../usual-volatility/"><small>Previous</small>Recent volatility relative to its history</a><a class="after" href="../average-traded-value/"><small>Next</small>Average daily traded value</a></div>
 </main>

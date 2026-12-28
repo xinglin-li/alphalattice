@@ -175,14 +175,12 @@
 </table>
 <h2 id="case-code">复算最终临界值<a class="headerlink" href="#case-code" title="Permanent link">#</a></h2>
 <p>将 2,010 个交易日和八次检验代入<a href="../../reference/methods/strategy-lead/#notes">多重检验公式</a>，再比较最高 t 值 1.66 与最终临界值。</p>
-<p>```python docs-example
-from scipy.special import stdtrit</p>
-<p>cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))
+<pre class="highlight"><code class="language-python">from scipy.special import stdtrit
+
+cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))
 assert 1.66 &lt;= cutoff
-print(round(cutoff, 5), bool(1.66 &gt; cutoff))
-<pre class="highlight"><code>
-```text
-2.53795 False</code></pre></p>
+print(round(cutoff, 5), bool(1.66 &gt; cutoff))</code></pre>
+<pre class="highlight"><code class="language-text">2.53795 False</code></pre>
 <h2 id="case-limit">可以得出什么结论<a class="headerlink" href="#case-limit" title="Permanent link">#</a></h2>
 <p>最高 t 值低于最终临界值，八个版本均未通过检验。</p>
 <p>这次回测用当前股票池回溯历史，未纳入已退出的公司。即使某个版本的 t 值超过临界值，仍需核对当时的股票池成分和交易成本。</p>

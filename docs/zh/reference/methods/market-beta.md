@@ -39,13 +39,13 @@ $$
 
 同时查看风险模型中的行业贡献。
 
-[Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance. https://doi.org/10.1111/j.1540-6261.1964.tb02865.x: Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk](https://doi.org/10.1111/j.1540-6261.1964.tb02865.x)
+[Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1964.tb02865.x)
 
 ## 示例
 
 比较指数与现金占一半的组合在四个交易日的收益率。
 
-```python docs-example
+```python
 import numpy as np
 
 index = np.array([1.0, -2.0, 1.5, -0.5])

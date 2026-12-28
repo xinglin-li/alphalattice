@@ -46,7 +46,7 @@ G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差�
 
 同时查看本页的历史下跌情景。
 
-[J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition. https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document: RiskMetrics Technical Document, fourth edition](https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document)
+[J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition.](https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document)
 
 ## 另见
 
@@ -56,7 +56,7 @@ G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差�
 
 某组合的预计单日波动率为 1.3244%。
 
-```python docs-example
+```python
 from scipy.special import ndtri
 
 volatility = 0.013244

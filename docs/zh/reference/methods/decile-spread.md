@@ -37,7 +37,7 @@ decile_spread_from_ranks(ranks: 'FloatArray', finite_targets: 'FloatArray') -> '
 
 将二十只股票按因子值排序，收益率随因子值逐只上升。
 
-```python docs-example
+```python
 import numpy as np
 
 earned = np.linspace(-0.010, 0.028, 20)

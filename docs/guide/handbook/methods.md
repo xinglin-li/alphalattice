@@ -1,8 +1,6 @@
 # How we research, and how we test
 Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
-[中文](https://alphalattice.dev/docs/zh/guide/handbook/methods/)
-
 A number is worth what its making is worth. This page says what AlphaLattice does at each step and which way of fooling yourself it guards against. Every line links to the code that does it.
 
 In five lines:

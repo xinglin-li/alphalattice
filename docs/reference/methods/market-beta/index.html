@@ -67,18 +67,16 @@ beta(returns: 'FloatArray', benchmark: 'FloatArray') -&gt; 'float | None'</code>
 <p>A recent change in investment style can limit the comparison.</p>
 <p>Check for large shifts in sector weights.</p>
 <p>Check sector contributions in the risk model.</p>
-<p><a href="https://doi.org/10.1111/j.1540-6261.1964.tb02865.x">Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance. https://doi.org/10.1111/j.1540-6261.1964.tb02865.x: Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk</a></p>
+<p><a href="https://doi.org/10.1111/j.1540-6261.1964.tb02865.x">Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance.</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>Compare four days of index returns with returns on a portfolio that holds half its value in cash.</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>index = np.array([1.0, -2.0, 1.5, -0.5])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+index = np.array([1.0, -2.0, 1.5, -0.5])
 book = np.array([0.6, -1.1, 0.8, -0.2])
 both = np.cov(book, index)
-print(f"{both[0, 1] / both[1, 1]:.2f}")
-<pre class="highlight"><code>
-```text
-0.55</code></pre></p>
+print(f"{both[0, 1] / both[1, 1]:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.55</code></pre>
 <p>The estimated beta is 0.55. A 1% move in the index corresponds to a move of about 0.55% in the portfolio.</p>
 <div class="nextcards"><a href="../daily-correlation/"><small>Previous</small>Correlation of daily returns</a><a class="after" href="../slopes-over-time/"><small>Next</small>Return regression with Newey–West standard errors</a></div>
 </main>

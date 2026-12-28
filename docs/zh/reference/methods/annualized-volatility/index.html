@@ -79,16 +79,14 @@ swings_error(swing: 'float', came: 'Array') -&gt; 'float | None'</code></pre>
 <p><a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html">scipy.stats.kurtosis</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>五个交易日的收益率依次为 1%、-2%、1.5%、-0.5% 和 0.8%。</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>daily = np.array([1, -2, 1.5, -0.5, 0.8]) / 100
+<pre class="highlight"><code class="language-python">import numpy as np
+
+daily = np.array([1, -2, 1.5, -0.5, 0.8]) / 100
 year = 252
 print(f"{daily.std(ddof=1):.2%}")
-print(f"{daily.std(ddof=1) * np.sqrt(year):.1%}")
-<pre class="highlight"><code>
-```text
-1.42%
-22.5%</code></pre></p>
+print(f"{daily.std(ddof=1) * np.sqrt(year):.1%}")</code></pre>
+<pre class="highlight"><code class="language-text">1.42%
+22.5%</code></pre>
 <p>日波动率为 1.42%，年化后为 22.5%。仅凭五个交易日的数据不足以作出判断。</p>
 <div class="nextcards"><a href="../sharpe-ratio/"><small>上一页</small>夏普比率</a><a class="after" href="../usual-volatility/"><small>下一页</small>近月波动率的历史分位</a></div>
 </main>

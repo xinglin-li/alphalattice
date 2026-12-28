@@ -37,7 +37,7 @@
 
 将 2,010 个交易日和八次检验代入[多重检验公式](../reference/methods/strategy-lead.md#notes)，再比较最高 t 值 1.66 与最终临界值。
 
-```python docs-example
+```python
 from scipy.special import stdtrit
 
 cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))

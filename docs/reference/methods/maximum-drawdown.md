@@ -47,7 +47,7 @@ This is a standard measure. No specific paper is cited.
 
 A dollar invested at the start takes successive values of 1.00, 1.20, 0.90, 1.10 and 1.30.
 
-```python docs-example
+```python
 import numpy as np
 
 worth = np.array([1.00, 1.20, 0.90, 1.10, 1.30])

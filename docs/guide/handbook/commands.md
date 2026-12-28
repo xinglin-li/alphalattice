@@ -1,4 +1,5 @@
 <!-- Generated from the command registry. -->
+
 # Command reference
 
 Use each command with the `alphalattice` prefix. The
@@ -9,12 +10,12 @@ Example answers show selected fields from one offline workspace with synthetic i
 
 ## Find a command
 
-- Inspect, query and export market data / 查看、查询和导出市场数据 — [data show](#data-show) → [data ask](#data-ask) → [data take](#data-take)
-- Examine prices, relationships and possible outcomes / 分析价格、相关性与可能的结果 — [analyze look](#analyze-look) → [analyze compare](#analyze-compare) → [analyze relate](#analyze-relate) → [analyze foretell](#analyze-foretell) → [analyze table](#analyze-table)
-- Write, judge and watch a strategy / 编写、评估和跟踪策略 — [strategy new](#strategy-new) → [strategy check](#strategy-check) → [strategy judge](#strategy-judge) → [strategy watch](#strategy-watch)
-- Read a book’s risk / 查看组合风险 — [portfolio risk](#portfolio-risk)
-- Find a saved research record / 查找已保存的研究记录 — [record list](#record-list) → [record show](#record-show)
-- Check the active workspace / 确认当前工作区 — [workspace show](#workspace-show)
+- Inspect, query and export market data — [data show](#data-show) → [data ask](#data-ask) → [data take](#data-take)
+- Examine prices, relationships and possible outcomes — [analyze look](#analyze-look) → [analyze compare](#analyze-compare) → [analyze relate](#analyze-relate) → [analyze foretell](#analyze-foretell) → [analyze table](#analyze-table)
+- Write, judge and watch a strategy — [strategy new](#strategy-new) → [strategy check](#strategy-check) → [strategy judge](#strategy-judge) → [strategy watch](#strategy-watch)
+- Read a book’s risk — [portfolio risk](#portfolio-risk)
+- Find a saved research record — [record list](#record-list) → [record show](#record-show)
+- Check the active workspace — [workspace show](#workspace-show)
 
 ## All commands
 
@@ -56,20 +57,13 @@ Answers one read-only SELECT over the views `data show` lists, at most 1,000 row
 - Other cases — Use data take when you need the whole result in a file.
 - Next — Use data take to export the same query.
 
-**中文说明**
-
-- 适用情形 — 通过只读 SQL 获取有限行数的查询结果。
-- 其他情形 — 若需将完整结果写入文件，请用 data take。
-- 后续步骤 — 用 data take 导出同一查询的结果。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -110,20 +104,13 @@ This command has no command-specific arguments.
 - Other cases — Use data ask when you already know the view and want rows.
 - Next — Use data ask with a view named in the answer.
 
-**中文说明**
-
-- 适用情形 — 查看工作区提供的市场数据视图与字段。
-- 其他情形 — 若已确定视图并需要查询记录，请用 data ask。
-- 后续步骤 — 选定返回结果中的视图后，用 data ask 查询。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice data show
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -152,22 +139,13 @@ Writes a whole table of prices, companies, lists or filings to one CSV file, or 
 - Other cases — Use data ask to inspect a small result before exporting.
 - Next — Open the file reported by the command.
 
-**中文说明**
-
-- 适用情形 — 将市场数据查询结果写入 CSV 或 Parquet。
-- 其他情形 — 导出前可用 data ask 检查少量结果。
-- 后续步骤 — 打开命令返回的文件。
-- `--fields`, `--first-day`, `--last-day`. 这些选项仅适用于按公司或名单导出。
-- `<statement>`, `--names`, `--list`. 请从 SELECT 语句、公司名称或名单中任选一种输入。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA' ORDER BY day LIMIT 3"
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -367,20 +345,13 @@ This command has no command-specific arguments.
 - Other cases — Use data show for the market views and their columns.
 - Next — Run data show to choose a view to query.
 
-**中文说明**
-
-- 适用情形 — 开始研究前，确认当前工作区及其已有内容。
-- 其他情形 — 若需查看市场数据视图及字段，请用 data show。
-- 后续步骤 — 用 data show 选定要查询的视图。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice workspace show
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -696,20 +667,13 @@ Which did better, and is the difference real?
 - Other cases — Use analyze look to examine one share’s recent movement.
 - Next — Use analyze relate to check co-movement.
 
-**中文说明**
-
-- 适用情形 — 在同一时间区间比较多个标的的收益与风险。
-- 其他情形 — 若需细看一只股票的近期走势，请用 analyze look。
-- 后续步骤 — 用 analyze relate 查看各标的之间的联动。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice analyze compare EXA EXB
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -734,20 +698,13 @@ How far may it move next, and how sure is that?
 - Other cases — Use analyze look to review observed performance.
 - Next — Read the reported coverage before drawing a conclusion.
 
-**中文说明**
-
-- 适用情形 — 基于工作区证据，评估指定标的的未来收益。
-- 其他情形 — 若需查看已发生的收益，请用 analyze look。
-- 后续步骤 — 先检查返回结果中的样本覆盖情况，再作判断。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice analyze foretell EXA --ahead week
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -772,20 +729,13 @@ How has it done, and how does it move?
 - Other cases — Use analyze compare to compare several shares on common dates.
 - Next — Use analyze relate to check what moves with it.
 
-**中文说明**
-
-- 适用情形 — 查看个股收益和近期价格波动。
-- 其他情形 — 若需按相同日期比较多只股票，请用 analyze compare。
-- 后续步骤 — 用 analyze relate 查看与该股同向或反向变动的标的。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice analyze look EXA
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -814,20 +764,13 @@ What does it move with, and has that changed?
 - Other cases — Use analyze compare for returns and risk side by side.
 - Next — Use analyze table to construct a further test from dated rows.
 
-**中文说明**
-
-- 适用情形 — 查看标的日收益的联动关系。
-- 其他情形 — 若需并列查看收益与风险，请用 analyze compare。
-- 后续步骤 — 如需用逐日记录做进一步检验，请用 analyze table。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice analyze relate EXA EXB
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -858,20 +801,13 @@ Answers a question over one share, a few or the whole list in steps: describes a
 - Other cases — Use data ask if a read-only query answers the question.
 - Next — Use --save-as to keep the table for a later analysis.
 
-**中文说明**
-
-- 适用情形 — 对带日期的记录依次执行分析步骤。
-- 其他情形 — 若只读查询即可回答问题，请用 data ask。
-- 后续步骤 — 若后续分析需要复用结果，请用 --save-as 保存表格。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol, day LIMIT 10' --steps '[{"do":"describe","columns":["close"]}]'
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -909,20 +845,13 @@ Shows how a dated book could lose, and how much: what carries its risk, what pas
 - Other cases — Use analyze relate to compare the underlying names’ returns.
 - Next — Read the Task’s record for the inputs and decisions behind the result.
 
-**中文说明**
-
-- 适用情形 — 使用组合更新的任务 ID 查看对应日期的组合风险。
-- 其他情形 — 若需比较成分标的的收益联动，请用 analyze relate。
-- 后续步骤 — 查看任务记录，了解结果依据的输入和决策。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice portfolio risk a1fa0001-000
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -1013,20 +942,13 @@ Run a strategy's file on a few made-up days in its own guarded process: it passe
 - Other cases — Use strategy judge to submit a checked file for evaluation.
 - Next — Run strategy judge on the checked file.
 
-**中文说明**
-
-- 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行。
-- 其他情形 — 检查通过后，如需正式评估，请用 strategy judge。
-- 后续步骤 — 用 strategy judge 评估检查通过的文件。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice strategy check example
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -1088,21 +1010,13 @@ Judges a checked strategy or model file, reads the latest scorecard on a bare re
 - Other cases — Use strategy check to validate the file before entering it.
 - Next — Follow the Task if the answer starts one.
 
-**中文说明**
-
-- 适用情形 — 提交已检查的策略进行评估，或读取现有评估。
-- 其他情形 — 提交前请先用 strategy check 验证文件。
-- 后续步骤 — 若返回结果启动了任务，请跟进该任务。
-- `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -1122,20 +1036,13 @@ Write a strategy's file that runs as it stands into the workspace's strategies f
 - Other cases — Use strategy check if the file already exists.
 - Next — Run strategy check after editing the file.
 
-**中文说明**
-
-- 适用情形 — 新建可编辑的策略文件，也可从现有模板开始。
-- 其他情形 — 若策略文件已存在，请用 strategy check 检查。
-- 后续步骤 — 编辑后用 strategy check 检查文件。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice strategy new example --like hold-the-list
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -1181,20 +1088,13 @@ Compares settled results with each running strategy's historical range to show w
 - Other cases — Use strategy judge to evaluate an authored file before installation.
 - Next — Open the record for the strategy you want to investigate.
 
-**中文说明**
-
-- 适用情形 — 查看工作区所跟踪策略的当前状态。
-- 其他情形 — 若需在安装前评估策略文件，请用 strategy judge。
-- 后续步骤 — 打开待查策略对应的记录。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice strategy watch
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -1673,20 +1573,13 @@ Lists everything done in the workspace, the last moved first and a page at a tim
 - Other cases — Use record show when you already have a record ID.
 - Next — Pass a listed ID to record show.
 
-**中文说明**
-
-- 适用情形 — 在打开具体记录前，先检索已保存的研究条目。
-- 其他情形 — 若已掌握记录 ID，请用 record show。
-- 后续步骤 — 将列表中的 ID 交给 record show。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice record list
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {
@@ -1709,20 +1602,13 @@ Shows one entry whole by its id, or the id's last eight characters: what it rest
 - Other cases — Use record list when you need to find its ID.
 - Next — Follow the related records the answer names.
 
-**中文说明**
-
-- 适用情形 — 按 ID 查看一条已保存的记录。
-- 其他情形 — 若需查找该记录的 ID，请用 record list。
-- 后续步骤 — 按返回结果提供的链接查看相关记录。
-
-
-**Example / 示例**
+**Example**
 
 ```sh
 alphalattice record show 00000102
 ```
 
-**Answer excerpt / 结果节选**
+**Answer excerpt**
 
 ```json
 {

@@ -39,7 +39,7 @@ m 为检验次数，n 为交易日数。区块长度 b 默认为 21 个交易日
 
 剔除该股后重新检验。
 
-[White (1980). A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity. Econometrica. https://doi.org/10.2307/1912934: A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity](https://doi.org/10.2307/1912934)
+[White (1980). A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity. Econometrica.](https://doi.org/10.2307/1912934)
 
 ## 另见
 

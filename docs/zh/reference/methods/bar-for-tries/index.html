@@ -66,21 +66,19 @@
 <p>在其他地方做过的检验可能未计入总次数。</p>
 <p>仅凭已记录的结果无法判断检验次数是否完整。</p>
 <p>选定版本后，用后续的新数据再次检验。</p>
-<p><a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association. https://doi.org/10.1080/01621459.1967.10482935: Rectangular Confidence Regions for the Means of Multivariate Normal Distributions</a></p>
+<p><a href="https://doi.org/10.1080/01621459.1967.10482935">Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association.</a></p>
 <h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html">scipy.special.stdtrit</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>样本覆盖九年，共 2268 个交易日。比较检验 1 次、10 次和 100 次时的临界值。</p>
-<p>```python docs-example
-from scipy.special import stdtrit</p>
-<p>sessions, together, luck = 2268, 21, 0.05
+<pre class="highlight"><code class="language-python">from scipy.special import stdtrit
+
+sessions, together, luck = 2268, 21, 0.05
 for files in (1, 10, 100):
-    print(files, f"{stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)):.2f}")
-<pre class="highlight"><code>
-```text
-1 1.66
+    print(files, f"{stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)):.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">1 1.66
 10 2.61
-100 3.38</code></pre></p>
+100 3.38</code></pre>
 <p>检验 1 次时，临界值为 1.66。检验 10 次时升至 2.61，检验 100 次时升至 3.38。</p>
 <div class="nextcards"><a href="../block-error/"><small>上一页</small>区块标准误</a><a class="after" href="../added-to-earlier-files/"><small>下一页</small>策略增量（张成检验）</a></div>
 </main>

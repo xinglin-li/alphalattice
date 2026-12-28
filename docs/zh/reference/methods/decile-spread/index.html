@@ -66,14 +66,12 @@
 <p>按十分位分组是通行做法，未引用特定论文。</p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>将二十只股票按因子值排序，收益率随因子值逐只上升。</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>earned = np.linspace(-0.010, 0.028, 20)
+<pre class="highlight"><code class="language-python">import numpy as np
+
+earned = np.linspace(-0.010, 0.028, 20)
 tenth = len(earned) // 10
-print(f"{earned[-tenth:].mean() - earned[:tenth].mean():.2%}")
-<pre class="highlight"><code>
-```text
-3.60%</code></pre></p>
+print(f"{earned[-tenth:].mean() - earned[:tenth].mean():.2%}")</code></pre>
+<pre class="highlight"><code class="language-text">3.60%</code></pre>
 <p>排名最高的两只股票与最低的两只股票之间，平均收益率之差为 3.60%。</p>
 <div class="nextcards"><a href="../sorted-groups/"><small>上一页</small>按得分分组检验收益差</a><a class="after" href="../beyond-known-factors/"><small>下一页</small>剔除已知因子后的增量</a></div>
 </main>

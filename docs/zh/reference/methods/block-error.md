@@ -41,4 +41,4 @@ x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交�
 
 区块首尾相接，使每个交易日权重相同。区块长度由 AlphaLattice 设定。
 
-[Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics. https://doi.org/10.1214/aos/1176347265: The Jackknife and the Bootstrap for General Stationary Observations](https://doi.org/10.1214/aos/1176347265)
+[Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics.](https://doi.org/10.1214/aos/1176347265)

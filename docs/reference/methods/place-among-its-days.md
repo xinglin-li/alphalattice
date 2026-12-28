@@ -40,7 +40,7 @@ This is a rank statistic. No specific paper is cited.
 
 A stock fell 3% today. Compare its return with the last eight trading days, including today.
 
-```python docs-example
+```python
 from scipy.stats import percentileofscore
 
 days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]

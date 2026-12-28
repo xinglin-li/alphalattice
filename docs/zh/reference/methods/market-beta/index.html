@@ -67,18 +67,16 @@ beta(returns: 'FloatArray', benchmark: 'FloatArray') -&gt; 'float | None'</code>
 <p>组合风格近期发生变化时，历史比较的参考价值有限。</p>
 <p>查看行业权重是否明显变化。</p>
 <p>同时查看风险模型中的行业贡献。</p>
-<p><a href="https://doi.org/10.1111/j.1540-6261.1964.tb02865.x">Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance. https://doi.org/10.1111/j.1540-6261.1964.tb02865.x: Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk</a></p>
+<p><a href="https://doi.org/10.1111/j.1540-6261.1964.tb02865.x">Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance.</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>比较指数与现金占一半的组合在四个交易日的收益率。</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>index = np.array([1.0, -2.0, 1.5, -0.5])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+index = np.array([1.0, -2.0, 1.5, -0.5])
 book = np.array([0.6, -1.1, 0.8, -0.2])
 both = np.cov(book, index)
-print(f"{both[0, 1] / both[1, 1]:.2f}")
-<pre class="highlight"><code>
-```text
-0.55</code></pre></p>
+print(f"{both[0, 1] / both[1, 1]:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.55</code></pre>
 <p>贝塔系数为 0.55。指数变动 1% 时，组合平均变动约 0.55%。</p>
 <div class="nextcards"><a href="../daily-correlation/"><small>上一页</small>日收益率相关系数</a><a class="after" href="../slopes-over-time/"><small>下一页</small>采用 Newey–West 稳健标准误的收益率回归</a></div>
 </main>

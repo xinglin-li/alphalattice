@@ -116,25 +116,23 @@ word(found: 'Lead | None', files: 'int', sessions: 'int', *, adds: 'Lead | None'
 <p>这种情况下，领先与否的结论为“无法判断”。</p>
 <p>改用逐日成分已知的股票池重新检验。</p>
 <p>文献讨论了自行选择指数带来的偏差。AlphaLattice 选用策略自身的股票池作对照，检验增量时取较大的标准误。只用增量自身的标准误，微小而稳定的交易成本节省也可能通过检验。</p>
-<p><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2008.02.011: Performance evaluation and self-designated benchmark indexes in the mutual fund industry</a></p>
+<p><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.</a></p>
 <h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="../block-error/">区块标准误</a> · <a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a> · <a href="../added-to-earlier-files/">策略增量（张成检验）</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>在 504 个交易日内，策略的年化超额收益为 2.71 个百分点，标准误为 1.58 个百分点。此前没有检验过其他版本。</p>
-<p>```python docs-example
-from scipy.special import stdtrit</p>
-<p>lead, error, sessions = 2.71, 1.58, 504
+<pre class="highlight"><code class="language-python">from scipy.special import stdtrit
+
+lead, error, sessions = 2.71, 1.58, 504
 together, luck = 21, 0.05
 statistic = lead / error
 cutoffs = [stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)) for files in (1, 2)]
 assert statistic &gt; cutoffs[0]
 assert statistic &lt;= cutoffs[1]
 for files, cutoff in enumerate(cutoffs, start=1):
-    print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")
-<pre class="highlight"><code>
-```text
-1 1.71387 1.71519 2.71
-2 2.06240 1.71519 3.26</code></pre></p>
+    print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">1 1.71387 1.71519 2.71
+2 2.06240 1.71519 3.26</code></pre>
 <p>只检验 1 次时，临界值为 1.71387 倍标准误，结果刚好通过。检验 2 次时，超额收益须达到 3.26 个百分点，同样的结果未通过。</p>
 <div class="nextcards"><a href="../../../guide/handbook/research-flows/"><small>上一页</small>从研究问题到可复核的结果</a><a class="after" href="../block-error/"><small>下一页</small>区块标准误</a></div>
 </main>

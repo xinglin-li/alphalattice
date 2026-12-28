@@ -39,7 +39,7 @@ The calculation uses basic arithmetic. No specific paper is cited.
 
 A stock rises from 100 to 104 and pays a dividend of 1 during the period.
 
-```python docs-example
+```python
 price, dividend = [100, 102, 104], [0, 1, 0]
 worth = 1.0
 for before, now, paid in zip(price, price[1:], dividend[1:]):

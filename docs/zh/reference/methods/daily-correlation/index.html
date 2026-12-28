@@ -69,14 +69,12 @@ _ties(worth: 'Array') -&gt; 'tuple[NDArray[np.intp], Array]'</code></pre>
 <p><a href="https://numpy.org/doc/stable/reference/generated/numpy.corrcoef.html">numpy.corrcoef</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>在五个交易日中，第二只股票的涨跌幅约为第一只的一半，个别交易日略有偏离。</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])
 second = first / 2 + np.array([0.2, 0.1, -0.2, 0.1, -0.2])
-print(f"{np.corrcoef(first, second)[0, 1]:.2f}")
-<pre class="highlight"><code>
-```text
-0.97</code></pre></p>
+print(f"{np.corrcoef(first, second)[0, 1]:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.97</code></pre>
 <p>相关系数为 0.97，说明走势接近。仅凭相关系数看不出第二只股票的涨跌幅约为第一只的一半。</p>
 <div class="nextcards"><a href="../diversification-ratio/"><small>上一页</small>等效独立持仓数</a><a class="after" href="../market-beta/"><small>下一页</small>组合贝塔系数</a></div>
 </main>

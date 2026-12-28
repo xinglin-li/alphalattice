@@ -72,14 +72,12 @@ _deepest(path: 'Array') -&gt; 'tuple[int, int]'</code></pre>
 <p>This is a standard measure. No specific paper is cited.</p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>A dollar invested at the start takes successive values of 1.00, 1.20, 0.90, 1.10 and 1.30.</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>worth = np.array([1.00, 1.20, 0.90, 1.10, 1.30])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+worth = np.array([1.00, 1.20, 0.90, 1.10, 1.30])
 fall = worth / np.maximum.accumulate(worth) - 1
-print(f"{fall.min():.1%}")
-<pre class="highlight"><code>
-```text
--25.0%</code></pre></p>
+print(f"{fall.min():.1%}")</code></pre>
+<pre class="highlight"><code class="language-text">-25.0%</code></pre>
 <p>The decline from 1.20 to 0.90 gives a maximum drawdown of -25.0%. The final value still reaches a new high.</p>
 <div class="nextcards"><a href="../average-traded-value/"><small>Previous</small>Average daily traded value</a><a class="after" href="../value-at-risk/"><small>Next</small>One-day value at risk (95%)</a></div>
 </main>

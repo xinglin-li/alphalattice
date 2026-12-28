@@ -35,7 +35,7 @@ Average returns do not increase consistently from one group to the next.
 
 Compare returns across groups sorted by score.
 
-[Spearman (1904). The Proof and Measurement of Association between Two Things. The American Journal of Psychology. https://doi.org/10.2307/1412159: The Proof and Measurement of Association between Two Things](https://doi.org/10.2307/1412159)
+[Spearman (1904). The Proof and Measurement of Association between Two Things. The American Journal of Psychology.](https://doi.org/10.2307/1412159)
 
 ## See also
 
@@ -45,7 +45,7 @@ Compare returns across groups sorted by score.
 
 Compare five stocks’ scores with their subsequent returns.
 
-```python docs-example
+```python
 from scipy.stats import spearmanr
 
 score = [5, 4, 3, 2, 1]

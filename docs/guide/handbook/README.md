@@ -19,7 +19,7 @@ claims and limits. AlphaLattice executes no trades and promises no future return
 | [Getting started](getting-started.md) | Installation, first use, measured capacity |
 | [CLI](cli.md) | Answers, files, continuations, refusals |
 | [Research flows](research-flows.md) | Studies, books, forward research, review |
-| [Methods](methods.md) ([中文](https://alphalattice.dev/docs/zh/guide/handbook/methods/)) | How each kind of result is tested |
+| [Methods](methods.md) | How each kind of result is tested |
 | [Agents](agents.md) | Specialists, Goals, Team |
 | [Where a change goes](where-a-change-goes.md) | The place, the example and the check for each kind of change |
 | [Extending](extending.md) | Extension choices and trials |

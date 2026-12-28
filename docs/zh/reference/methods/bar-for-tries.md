@@ -38,7 +38,7 @@ m 为检验次数，n 为交易日数。区块长度 b 默认为 21 个交易日
 
 选定版本后，用后续的新数据再次检验。
 
-[Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association. https://doi.org/10.1080/01621459.1967.10482935: Rectangular Confidence Regions for the Means of Multivariate Normal Distributions](https://doi.org/10.1080/01621459.1967.10482935)
+[Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association.](https://doi.org/10.1080/01621459.1967.10482935)
 
 ## 另见
 
@@ -48,7 +48,7 @@ m 为检验次数，n 为交易日数。区块长度 b 默认为 21 个交易日
 
 样本覆盖九年，共 2268 个交易日。比较检验 1 次、10 次和 100 次时的临界值。
 
-```python docs-example
+```python
 from scipy.special import stdtrit
 
 sessions, together, luck = 2268, 21, 0.05

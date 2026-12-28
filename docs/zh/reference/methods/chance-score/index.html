@@ -66,21 +66,18 @@
 <p>单次评分不足以判断预测质量。</p>
 <p>查看评分是否只来自一次检验。</p>
 <p>结合多次检验的评分判断。</p>
-<p><a href="https://doi.org/10.1175/1520-0493(1950)078&lt;0001:vofeit&gt;2.0.co;2">Brier (1950). Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review. https://doi.org/10.1175/1520-0493(1950)078&lt;0001:vofeit&gt;2.0.co;2: Verification of Forecasts Expressed in Terms of Probability</a></p>
+<p><a href="https://doi.org/10.1175/1520-0493(1950)078&lt;0001:vofeit&gt;2.0.co;2">Brier (1950). Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review.</a></p>
 <h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="https://scikit-learn.org/stable/modules/model_evaluation.html#brier-score-loss">Brier score loss</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>检验前估计策略领先的概率为 0.7，结果策略领先。</p>
-<p>```python docs-example
-for given in (0.7, 0.5):
+<pre class="highlight"><code class="language-python">for given in (0.7, 0.5):
     for came in (1, 0):
-        print(given, came, f"{(given - came) ** 2:.2f}")
-<pre class="highlight"><code>
-```text
-0.7 1 0.09
+        print(given, came, f"{(given - came) ** 2:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.7 1 0.09
 0.7 0 0.49
 0.5 1 0.25
-0.5 0 0.25</code></pre></p>
+0.5 0 0.25</code></pre>
 <p>本次得分为 0.09。若策略未领先，得分为 0.49。若事前概率为一半，两种结果的得分均为 0.25。</p>
 <div class="nextcards"><a href="../traded-value-range/"><small>上一页</small>日均成交额预测区间</a><a class="after" href="../condition-against-its-like/"><small>下一页</small>条件收益差检验</a></div>
 </main>

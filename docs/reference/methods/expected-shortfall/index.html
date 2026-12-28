@@ -72,24 +72,22 @@ _historical_tail(daily: 'Array', complete: 'NDArray[np.bool_]', weights: 'Array'
 <p>Check the number of tail observations, holdings with missing prices and the gap between the two estimates.</p>
 <p>Review historical stress tests and compare estimates across market conditions.</p>
 <p>Historical losses follow the skfolio cvar convention for equally weighted observations. Cash earns zero. A holding with a missing price receives the weighted average return of the priced holdings that day.</p>
-<p><a href="https://doi.org/10.21314/JOR.2000.038">Rockafellar, Uryasev (2000). Optimization of Conditional Value-at-Risk. The Journal of Risk. https://doi.org/10.21314/JOR.2000.038: Optimization of Conditional Value-at-Risk</a></p>
-<p><a href="https://doi.org/10.1016/S0378-4266(02)00283-2">Acerbi, Tasche (2002). On the Coherence of Expected Shortfall. Journal of Banking &amp; Finance. https://doi.org/10.1016/S0378-4266(02)00283-2: On the Coherence of Expected Shortfall</a></p>
-<p><a href="https://skfolio.org/generated/skfolio.measures.cvar.html">skfolio (2026). skfolio.measures.cvar. https://skfolio.org/generated/skfolio.measures.cvar.html: skfolio.measures.cvar</a></p>
+<p><a href="https://doi.org/10.21314/JOR.2000.038">Rockafellar, Uryasev (2000). Optimization of Conditional Value-at-Risk. The Journal of Risk.</a></p>
+<p><a href="https://doi.org/10.1016/S0378-4266(02)00283-2">Acerbi, Tasche (2002). On the Coherence of Expected Shortfall. Journal of Banking &amp; Finance.</a></p>
+<p><a href="https://skfolio.org/generated/skfolio.measures.cvar.html">skfolio (2026). skfolio.measures.cvar.</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="../value-at-risk/">One-day value at risk (95%)</a> · <a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html">scipy.stats.norm</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>A portfolio has daily volatility of 1%. Its losses over twenty trading days range from 0.05% to 1.00%.</p>
-<p>```python docs-example
-from scipy.stats import norm</p>
-<p>print(f"{0.01 * norm.pdf(norm.isf(0.05)) / 0.05:.2%}")
+<pre class="highlight"><code class="language-python">from scipy.stats import norm
+
+print(f"{0.01 * norm.pdf(norm.isf(0.05)) / 0.05:.2%}")
 losses = [day / 2000 for day in range(1, 21)]
 print(f"{losses[-2]:.2%}")
-print(f"{losses[-1]:.2%}")
-<pre class="highlight"><code>
-```text
-2.06%
+print(f"{losses[-1]:.2%}")</code></pre>
+<pre class="highlight"><code class="language-text">2.06%
 0.95%
-1.00%</code></pre></p>
+1.00%</code></pre>
 <p>The normal model gives an expected shortfall of 2.06%. The historical threshold is 0.95%. Only the worst day enters the historical average, so expected shortfall is 1.00%.</p>
 <div class="nextcards"><a href="../value-at-risk/"><small>Previous</small>One-day value at risk (95%)</a><a class="after" href="../worst-days-and-months/"><small>Next</small>Worst days and months</a></div>
 </main>

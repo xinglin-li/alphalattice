@@ -41,7 +41,7 @@ A factor can have a positive rank correlation and still fail the test.
 
 Specify a smaller set of factors before examining results.
 
-[Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics. https://doi.org/10.1214/aos/1013699998: The Control of the False Discovery Rate in Multiple Testing Under Dependency](https://doi.org/10.1214/aos/1013699998)
+[Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics.](https://doi.org/10.1214/aos/1013699998)
 
 ## See also
 
@@ -51,7 +51,7 @@ Specify a smaller set of factors before examining results.
 
 The four factors have p-values of 0.001, 0.020, 0.030 and 0.500.
 
-```python docs-example
+```python
 from statsmodels.stats.multitest import multipletests
 
 alpha = 0.05

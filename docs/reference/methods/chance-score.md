@@ -38,7 +38,7 @@ Check whether the score covers only one try.
 
 Compare scores across multiple tries.
 
-[Brier (1950). Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review. https://doi.org/10.1175/1520-0493(1950)078<0001:vofeit>2.0.co;2: Verification of Forecasts Expressed in Terms of Probability](https://doi.org/10.1175/1520-0493(1950)078<0001:vofeit>2.0.co;2)
+[Brier (1950). Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review.](https://doi.org/10.1175/1520-0493(1950)078<0001:vofeit>2.0.co;2)
 
 ## See also
 
@@ -48,7 +48,7 @@ Compare scores across multiple tries.
 
 The forecast assigned a probability of 0.7 to a positive lead. The strategy finished ahead.
 
-```python docs-example
+```python
 for given in (0.7, 0.5):
     for came in (1, 0):
         print(given, came, f"{(given - came) ** 2:.2f}")

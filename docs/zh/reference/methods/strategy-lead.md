@@ -84,7 +84,7 @@ d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收�
 
 文献讨论了自行选择指数带来的偏差。AlphaLattice 选用策略自身的股票池作对照，检验增量时取较大的标准误。只用增量自身的标准误，微小而稳定的交易成本节省也可能通过检验。
 
-[Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2008.02.011: Performance evaluation and self-designated benchmark indexes in the mutual fund industry](https://doi.org/10.1016/j.jfineco.2008.02.011)
+[Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2008.02.011)
 
 ## 另见
 
@@ -94,7 +94,7 @@ d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收�
 
 在 504 个交易日内，策略的年化超额收益为 2.71 个百分点，标准误为 1.58 个百分点。此前没有检验过其他版本。
 
-```python docs-example
+```python
 from scipy.special import stdtrit
 
 lead, error, sessions = 2.71, 1.58, 504

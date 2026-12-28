@@ -46,7 +46,7 @@ G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差�
 
 结合历史下跌情景判断风险。
 
-[Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management. https://doi.org/10.3905/jpm.2008.35.1.40: Toward Maximum Diversification](https://doi.org/10.3905/jpm.2008.35.1.40)
+[Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.2008.35.1.40)
 
 ## 另见
 
@@ -56,7 +56,7 @@ G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差�
 
 两只股票各占 50%，年化波动率均为 20%，相关系数为 0.5。
 
-```python docs-example
+```python
 import numpy as np
 
 weights, swings = np.array([0.5, 0.5]), np.array([0.20, 0.20])

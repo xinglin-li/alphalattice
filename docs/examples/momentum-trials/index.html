@@ -175,14 +175,12 @@
 </table>
 <h2 id="case-code">Reproduce the final cutoff<a class="headerlink" href="#case-code" title="Permanent link">#</a></h2>
 <p>Use 2,010 sessions and eight tries in the <a href="../../reference/methods/strategy-lead/#notes">cutoff formula</a>. Then compare the highest t statistic, 1.66, with the final cutoff.</p>
-<p>```python docs-example
-from scipy.special import stdtrit</p>
-<p>cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))
+<pre class="highlight"><code class="language-python">from scipy.special import stdtrit
+
+cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))
 assert 1.66 &lt;= cutoff
-print(round(cutoff, 5), bool(1.66 &gt; cutoff))
-<pre class="highlight"><code>
-```text
-2.53795 False</code></pre></p>
+print(round(cutoff, 5), bool(1.66 &gt; cutoff))</code></pre>
+<pre class="highlight"><code class="language-text">2.53795 False</code></pre>
 <h2 id="case-limit">What the study shows<a class="headerlink" href="#case-limit" title="Permanent link">#</a></h2>
 <p>The highest t statistic fell below the final cutoff. None of the eight versions passed.</p>
 <p>The backtest used today’s list, omitting companies that had left it. Even if a version cleared the cutoff, you would still need to check the list’s historical membership and trading costs.</p>

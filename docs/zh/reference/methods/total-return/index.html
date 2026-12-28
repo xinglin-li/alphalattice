@@ -68,17 +68,14 @@ _own(one: 'Course', at: 'int', days: 'Together', lacks: 'list[Lack]') -&gt; 'dic
 <p>采用基本算术公式，未引用特定论文。</p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>某只股票的价格从 100 涨到 104，期间每股分红 1。</p>
-<p>```python docs-example
-price, dividend = [100, 102, 104], [0, 1, 0]
+<pre class="highlight"><code class="language-python">price, dividend = [100, 102, 104], [0, 1, 0]
 worth = 1.0
 for before, now, paid in zip(price, price[1:], dividend[1:]):
     worth *= (now + paid) / before
 print(f"{worth - 1:.2%}")
-print(f"{price[-1] / price[0] - 1:.2%}")
-<pre class="highlight"><code>
-```text
-5.02%
-4.00%</code></pre></p>
+print(f"{price[-1] / price[0] - 1:.2%}")</code></pre>
+<pre class="highlight"><code class="language-text">5.02%
+4.00%</code></pre>
 <p>分红再投资后的总收益率为 5.02%，价格收益率为 4.00%。</p>
 <div class="nextcards"><a href="../regime-difference/"><small>上一页</small>市场状态差异检验</a><a class="after" href="../sharpe-ratio/"><small>下一页</small>夏普比率</a></div>
 </main>

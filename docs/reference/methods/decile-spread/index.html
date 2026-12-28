@@ -66,14 +66,12 @@
 <p>Grouping by decile is standard practice. No specific paper is cited.</p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>Rank twenty stocks by factor value. Returns increase slightly with each step in rank.</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>earned = np.linspace(-0.010, 0.028, 20)
+<pre class="highlight"><code class="language-python">import numpy as np
+
+earned = np.linspace(-0.010, 0.028, 20)
 tenth = len(earned) // 10
-print(f"{earned[-tenth:].mean() - earned[:tenth].mean():.2%}")
-<pre class="highlight"><code>
-```text
-3.60%</code></pre></p>
+print(f"{earned[-tenth:].mean() - earned[:tenth].mean():.2%}")</code></pre>
+<pre class="highlight"><code class="language-text">3.60%</code></pre>
 <p>The average return spread between the two highest and two lowest stocks is 3.60%.</p>
 <div class="nextcards"><a href="../sorted-groups/"><small>Previous</small>Return spreads by score group</a><a class="after" href="../beyond-known-factors/"><small>Next</small>What a signal adds beyond known factors</a></div>
 </main>

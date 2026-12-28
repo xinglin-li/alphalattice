@@ -22,7 +22,7 @@ If the overall lead passes but the incremental lead falls short, the evidence ca
 
 This example combines two simulated series at fixed weights over 504 sessions. The earlier series fully explain the new one, so its average daily contribution is zero.
 
-```python docs-example
+```python
 import numpy as np
 from alphalattice.capabilities.validation.spanning import added
 

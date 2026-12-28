@@ -39,13 +39,13 @@ Check for large shifts in sector weights.
 
 Check sector contributions in the risk model.
 
-[Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance. https://doi.org/10.1111/j.1540-6261.1964.tb02865.x: Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk](https://doi.org/10.1111/j.1540-6261.1964.tb02865.x)
+[Sharpe (1964). Capital Asset Prices: A Theory of Market Equilibrium under Conditions of Risk. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1964.tb02865.x)
 
 ## Examples
 
 Compare four days of index returns with returns on a portfolio that holds half its value in cash.
 
-```python docs-example
+```python
 import numpy as np
 
 index = np.array([1.0, -2.0, 1.5, -0.5])

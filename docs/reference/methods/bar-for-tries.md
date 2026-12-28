@@ -38,7 +38,7 @@ The reported figures alone cannot reveal missing tries.
 
 Test the chosen version on fresh data from after the selection date.
 
-[Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association. https://doi.org/10.1080/01621459.1967.10482935: Rectangular Confidence Regions for the Means of Multivariate Normal Distributions](https://doi.org/10.1080/01621459.1967.10482935)
+[Šidák (1967). Rectangular Confidence Regions for the Means of Multivariate Normal Distributions. Journal of the American Statistical Association.](https://doi.org/10.1080/01621459.1967.10482935)
 
 ## See also
 
@@ -48,7 +48,7 @@ Test the chosen version on fresh data from after the selection date.
 
 The sample covers nine years, or 2268 trading sessions. Compare the cutoffs for one, ten and a hundred tries.
 
-```python docs-example
+```python
 from scipy.special import stdtrit
 
 sessions, together, luck = 2268, 21, 0.05

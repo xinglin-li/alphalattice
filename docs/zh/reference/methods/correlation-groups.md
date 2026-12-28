@@ -32,7 +32,7 @@ groups(known: 'NDArray[np.intp]', tie: 'Array', held: 'Held', shares: 'Array') -
 
 文献按相关性对股票分层。平均连接法和合并界限由 AlphaLattice 选定。
 
-[Mantegna (1999). Hierarchical structure in financial markets. The European Physical Journal B. https://doi.org/10.1007/s100510050929: Hierarchical structure in financial markets](https://doi.org/10.1007/s100510050929)
+[Mantegna (1999). Hierarchical structure in financial markets. The European Physical Journal B.](https://doi.org/10.1007/s100510050929)
 
 ## 另见
 

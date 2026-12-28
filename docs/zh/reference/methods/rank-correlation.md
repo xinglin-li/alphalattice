@@ -35,7 +35,7 @@ spearman_rank_correlation(left: 'FloatArray', right: 'FloatArray') -> 'float | N
 
 按得分分组，比较各组收益率。
 
-[Spearman (1904). The Proof and Measurement of Association between Two Things. The American Journal of Psychology. https://doi.org/10.2307/1412159: The Proof and Measurement of Association between Two Things](https://doi.org/10.2307/1412159)
+[Spearman (1904). The Proof and Measurement of Association between Two Things. The American Journal of Psychology.](https://doi.org/10.2307/1412159)
 
 ## 另见
 
@@ -45,7 +45,7 @@ spearman_rank_correlation(left: 'FloatArray', right: 'FloatArray') -> 'float | N
 
 比较五只股票的得分和后续收益率。
 
-```python docs-example
+```python
 from scipy.stats import spearmanr
 
 score = [5, 4, 3, 2, 1]

@@ -70,21 +70,19 @@
 <p>Actual losses can far exceed this threshold in a market crash.</p>
 <p>Losses exceed the threshold much more often than one day in twenty.</p>
 <p>Check the historical decline scenarios on the same page.</p>
-<p><a href="https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document">J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition. https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document: RiskMetrics Technical Document, fourth edition</a></p>
+<p><a href="https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document">J.P. Morgan and Reuters (1996). RiskMetrics Technical Document, fourth edition.</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="../sector-factor-risk/">Sector factor risk model</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>The portfolio’s estimated daily volatility is 1.3244%.</p>
-<p>```python docs-example
-from scipy.special import ndtri</p>
-<p>volatility = 0.013244
+<pre class="highlight"><code class="language-python">from scipy.special import ndtri
+
+volatility = 0.013244
 quantile = ndtri(0.95)
 print(f"{quantile:.4f}")
-print(f"{quantile * volatility:.2%}")
-<pre class="highlight"><code>
-```text
-1.6449
-2.18%</code></pre></p>
+print(f"{quantile * volatility:.2%}")</code></pre>
+<pre class="highlight"><code class="language-text">1.6449
+2.18%</code></pre>
 <p>One-day 95% value at risk is 2.18% of portfolio value, or 1.6449 times daily volatility.</p>
 <div class="nextcards"><a href="../maximum-drawdown/"><small>Previous</small>Maximum drawdown</a><a class="after" href="../expected-shortfall/"><small>Next</small>One-day expected shortfall (95%)</a></div>
 </main>

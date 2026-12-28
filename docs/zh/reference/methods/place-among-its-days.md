@@ -40,7 +40,7 @@ _moves(one: 'Course') -> 'tuple[dict[str, Figure], list[Lack]]'
 
 某只股票今天下跌 3%。比较含今天在内的最近八个交易日的收益率。
 
-```python docs-example
+```python
 from scipy.stats import percentileofscore
 
 days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]

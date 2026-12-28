@@ -41,4 +41,4 @@ Compare results year by year.
 
 Wrapping the blocks gives each day equal weight. AlphaLattice sets the block length.
 
-[Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics. https://doi.org/10.1214/aos/1176347265: The Jackknife and the Bootstrap for General Stationary Observations](https://doi.org/10.1214/aos/1176347265)
+[Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics.](https://doi.org/10.1214/aos/1176347265)

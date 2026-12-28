@@ -69,14 +69,12 @@ _ties(worth: 'Array') -&gt; 'tuple[NDArray[np.intp], Array]'</code></pre>
 <p><a href="https://numpy.org/doc/stable/reference/generated/numpy.corrcoef.html">numpy.corrcoef</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>Over five sessions, the second stock moves roughly half as much as the first, with small deviations.</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])
 second = first / 2 + np.array([0.2, 0.1, -0.2, 0.1, -0.2])
-print(f"{np.corrcoef(first, second)[0, 1]:.2f}")
-<pre class="highlight"><code>
-```text
-0.97</code></pre></p>
+print(f"{np.corrcoef(first, second)[0, 1]:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.97</code></pre>
 <p>A correlation of 0.97 indicates close co-movement. It does not tell you that the second stock moved about half as much.</p>
 <div class="nextcards"><a href="../diversification-ratio/"><small>Previous</small>Effective number of independent holdings</a><a class="after" href="../market-beta/"><small>Next</small>Portfolio beta relative to the index</a></div>
 </main>

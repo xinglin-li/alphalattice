@@ -68,24 +68,22 @@ _direction_shares(daily: 'Array', weights: 'Array') -&gt; 'dict[str, float | int
 <p>The estimates for the two halves of the sample differ substantially.</p>
 <p>Check the estimate for the more recent half.</p>
 <p>AlphaLattice uses the inverse sum of squared shares. Later studies use entropy instead.</p>
-<p><a href="https://doi.org/10.1080/14786440109462720">Pearson (1901). On lines and planes of closest fit to systems of points in space. The London, Edinburgh, and Dublin Philosophical Magazine. https://doi.org/10.1080/14786440109462720: On lines and planes of closest fit to systems of points in space</a></p>
+<p><a href="https://doi.org/10.1080/14786440109462720">Pearson (1901). On lines and planes of closest fit to systems of points in space. The London, Edinburgh, and Dublin Philosophical Magazine.</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html">sklearn.decomposition.PCA</a> · <a href="https://scikit-learn.org/stable/modules/decomposition.html#exact-pca-and-probabilistic-interpretation">Exact PCA and probabilistic interpretation</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>Four holdings each have a weight of 25%. Three move together perfectly and the fourth moves independently.</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>alike = np.array([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0], [0, 0, 0, 1.0]])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+alike = np.array([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0], [0, 0, 0, 1.0]])
 weights = np.full(4, 0.25)
 roots, ways = np.linalg.eigh(alike)
 part = roots * (ways.T @ weights) ** 2
 part /= part.sum()
 print(f"{part.max():.0%}")
-print(f"{1 / (part @ part):.2f}")
-<pre class="highlight"><code>
-```text
-90%
-1.22</code></pre></p>
+print(f"{1 / (part @ part):.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">90%
+1.22</code></pre>
 <p>The three correlated holdings account for 90% of portfolio variance. The four holdings represent 1.22 effective risk directions.</p>
 <div class="nextcards"><a href="../factor-tilts/"><small>Previous</small>Portfolio factor tilts</a><a class="after" href="../correlation-groups/"><small>Next</small>Clustering holdings by correlation (average linkage)</a></div>
 </main>

@@ -49,11 +49,11 @@ Review historical stress tests and compare estimates across market conditions.
 
 Historical losses follow the skfolio cvar convention for equally weighted observations. Cash earns zero. A holding with a missing price receives the weighted average return of the priced holdings that day.
 
-[Rockafellar, Uryasev (2000). Optimization of Conditional Value-at-Risk. The Journal of Risk. https://doi.org/10.21314/JOR.2000.038: Optimization of Conditional Value-at-Risk](https://doi.org/10.21314/JOR.2000.038)
+[Rockafellar, Uryasev (2000). Optimization of Conditional Value-at-Risk. The Journal of Risk.](https://doi.org/10.21314/JOR.2000.038)
 
-[Acerbi, Tasche (2002). On the Coherence of Expected Shortfall. Journal of Banking & Finance. https://doi.org/10.1016/S0378-4266(02)00283-2: On the Coherence of Expected Shortfall](https://doi.org/10.1016/S0378-4266(02)00283-2)
+[Acerbi, Tasche (2002). On the Coherence of Expected Shortfall. Journal of Banking & Finance.](https://doi.org/10.1016/S0378-4266(02)00283-2)
 
-[skfolio (2026). skfolio.measures.cvar. https://skfolio.org/generated/skfolio.measures.cvar.html: skfolio.measures.cvar](https://skfolio.org/generated/skfolio.measures.cvar.html)
+[skfolio (2026). skfolio.measures.cvar.](https://skfolio.org/generated/skfolio.measures.cvar.html)
 
 ## See also
 
@@ -63,7 +63,7 @@ Historical losses follow the skfolio cvar convention for equally weighted observ
 
 A portfolio has daily volatility of 1%. Its losses over twenty trading days range from 0.05% to 1.00%.
 
-```python docs-example
+```python
 from scipy.stats import norm
 
 print(f"{0.01 * norm.pdf(norm.isf(0.05)) / 0.05:.2%}")

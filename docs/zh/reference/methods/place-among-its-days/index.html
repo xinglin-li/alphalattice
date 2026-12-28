@@ -67,13 +67,11 @@
 <p><a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.percentileofscore.html">scipy.stats.percentileofscore</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>某只股票今天下跌 3%。比较含今天在内的最近八个交易日的收益率。</p>
-<p>```python docs-example
-from scipy.stats import percentileofscore</p>
-<p>days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]
-print(percentileofscore(days, -3, "mean"))
-<pre class="highlight"><code>
-```text
-18.75</code></pre></p>
+<pre class="highlight"><code class="language-python">from scipy.stats import percentileofscore
+
+days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]
+print(percentileofscore(days, -3, "mean"))</code></pre>
+<pre class="highlight"><code class="language-text">18.75</code></pre>
 <p>今天的收益率处于第 18.75 百分位（以 100 为上限）。只有一天的收益率更低，今天按半天计。</p>
 <div class="nextcards"><a href="../usual-volatility/"><small>上一页</small>近月波动率的历史分位</a><a class="after" href="../average-traded-value/"><small>下一页</small>日均成交额</a></div>
 </main>

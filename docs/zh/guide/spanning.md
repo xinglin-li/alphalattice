@@ -22,7 +22,7 @@
 
 用 504 个交易日的模拟数据，将两条已有序列按固定权重组合。新序列完全由这两条序列构成，日均增量为零。
 
-```python docs-example
+```python
 import numpy as np
 from alphalattice.capabilities.validation.spanning import added
 

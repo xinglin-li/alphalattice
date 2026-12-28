@@ -72,14 +72,12 @@ _deepest(path: 'Array') -&gt; 'tuple[int, int]'</code></pre>
 <p>采用通用指标，未引用特定论文。</p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>期初投入一元，价值依次为 1.00、1.20、0.90、1.10 和 1.30。</p>
-<p>```python docs-example
-import numpy as np</p>
-<p>worth = np.array([1.00, 1.20, 0.90, 1.10, 1.30])
+<pre class="highlight"><code class="language-python">import numpy as np
+
+worth = np.array([1.00, 1.20, 0.90, 1.10, 1.30])
 fall = worth / np.maximum.accumulate(worth) - 1
-print(f"{fall.min():.1%}")
-<pre class="highlight"><code>
-```text
--25.0%</code></pre></p>
+print(f"{fall.min():.1%}")</code></pre>
+<pre class="highlight"><code class="language-text">-25.0%</code></pre>
 <p>从 1.20 跌至 0.90，最大回撤为 -25.0%。期末价值仍创出新高。</p>
 <div class="nextcards"><a href="../average-traded-value/"><small>上一页</small>日均成交额</a><a class="after" href="../value-at-risk/"><small>下一页</small>单日风险价值（95% VaR）</a></div>
 </main>

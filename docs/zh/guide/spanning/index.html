@@ -57,18 +57,16 @@
 <p>如果整体超额收益通过检验，但增量未通过，现有证据还不足以区分新策略与此前的策略。可以用开发时留出的一年或策略启用后的交易日继续检验。</p>
 <h2 id="example">复算固定权重组合的增量<a class="headerlink" href="#example" title="Permanent link">#</a></h2>
 <p>用 504 个交易日的模拟数据，将两条已有序列按固定权重组合。新序列完全由这两条序列构成，日均增量为零。</p>
-<p>```python docs-example
-import numpy as np
-from alphalattice.capabilities.validation.spanning import added</p>
-<p>day = np.arange(504)
+<pre class="highlight"><code class="language-python">import numpy as np
+from alphalattice.capabilities.validation.spanning import added
+
+day = np.arange(504)
 earlier = np.column_stack((np.sin(day / 5) / 100, np.cos(day / 9) / 100))
 result = added(earlier @ np.array([0.6, 0.4]), earlier)
 assert result.against == 2
 assert result.mean == 0.0
-print(result.against, result.mean)
-<pre class="highlight"><code>
-```text
-2 0.0</code></pre></p>
+print(result.against, result.mean)</code></pre>
+<pre class="highlight"><code class="language-text">2 0.0</code></pre>
 <p>这一问题见 Huberman 和 Kandel 的《Mean-Variance Spanning》（1987）。取较大的标准误和按样本长度限制序列数，都是 AlphaLattice 的实现选择。</p>
 <div class="nextcards"><a href="../strategy-lead/"><small>上一页</small>检验策略是否领先</a><a class="after" href="../../examples/momentum-trials/"><small>下一页</small>动量策略的八次检验</a></div>
 </main>

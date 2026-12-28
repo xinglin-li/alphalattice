@@ -46,6 +46,7 @@
 <div class="pagecopy"><button id="copyMd" data-md="../commands.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../commands.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <!-- Generated from the command registry. -->
+
 <h1 id="command-reference">Command reference<a class="headerlink" href="#command-reference" title="Permanent link">#</a></h1>
 <p class="lede">Use each command with the <code>alphalattice</code> prefix. The
 <a href="../cli/">CLI guide</a> covers common options and saved answers. Run the command
@@ -53,12 +54,12 @@ with <code>--help</code> for argument types and limits.</p>
 <p>Example answers show selected fields from one offline workspace with synthetic inputs.</p>
 <h2 id="find-a-command">Find a command<a class="headerlink" href="#find-a-command" title="Permanent link">#</a></h2>
 <ul>
-<li>Inspect, query and export market data / 查看、查询和导出市场数据 — <a href="#data-show">data show</a> → <a href="#data-ask">data ask</a> → <a href="#data-take">data take</a></li>
-<li>Examine prices, relationships and possible outcomes / 分析价格、相关性与可能的结果 — <a href="#analyze-look">analyze look</a> → <a href="#analyze-compare">analyze compare</a> → <a href="#analyze-relate">analyze relate</a> → <a href="#analyze-foretell">analyze foretell</a> → <a href="#analyze-table">analyze table</a></li>
-<li>Write, judge and watch a strategy / 编写、评估和跟踪策略 — <a href="#strategy-new">strategy new</a> → <a href="#strategy-check">strategy check</a> → <a href="#strategy-judge">strategy judge</a> → <a href="#strategy-watch">strategy watch</a></li>
-<li>Read a book’s risk / 查看组合风险 — <a href="#portfolio-risk">portfolio risk</a></li>
-<li>Find a saved research record / 查找已保存的研究记录 — <a href="#record-list">record list</a> → <a href="#record-show">record show</a></li>
-<li>Check the active workspace / 确认当前工作区 — <a href="#workspace-show">workspace show</a></li>
+<li>Inspect, query and export market data — <a href="#data-show">data show</a> → <a href="#data-ask">data ask</a> → <a href="#data-take">data take</a></li>
+<li>Examine prices, relationships and possible outcomes — <a href="#analyze-look">analyze look</a> → <a href="#analyze-compare">analyze compare</a> → <a href="#analyze-relate">analyze relate</a> → <a href="#analyze-foretell">analyze foretell</a> → <a href="#analyze-table">analyze table</a></li>
+<li>Write, judge and watch a strategy — <a href="#strategy-new">strategy new</a> → <a href="#strategy-check">strategy check</a> → <a href="#strategy-judge">strategy judge</a> → <a href="#strategy-watch">strategy watch</a></li>
+<li>Read a book’s risk — <a href="#portfolio-risk">portfolio risk</a></li>
+<li>Find a saved research record — <a href="#record-list">record list</a> → <a href="#record-show">record show</a></li>
+<li>Check the active workspace — <a href="#workspace-show">workspace show</a></li>
 </ul>
 <h2 id="all-commands">All commands<a class="headerlink" href="#all-commands" title="Permanent link">#</a></h2>
 <h2 id="start-and-follow-the-work">Start and follow the work<a class="headerlink" href="#start-and-follow-the-work" title="Permanent link">#</a></h2>
@@ -96,18 +97,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use data take when you need the whole result in a file.</li>
 <li>Next — Use data take to export the same query.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 通过只读 SQL 获取有限行数的查询结果。
-- 其他情形 — 若需将完整结果写入文件，请用 data take。
-- 后续步骤 — 用 data take 导出同一查询的结果。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "columns": [
     "symbol",
@@ -141,18 +133,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use data ask when you already know the view and want rows.</li>
 <li>Next — Use data ask with a view named in the answer.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 查看工作区提供的市场数据视图与字段。
-- 其他情形 — 若已确定视图并需要查询记录，请用 data ask。
-- 后续步骤 — 选定返回结果中的视图后，用 data ask 查询。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice data show</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "market.price.columns.close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
   "market.price.columns.day": "The trading day.",
@@ -179,20 +162,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use data ask to inspect a small result before exporting.</li>
 <li>Next — Open the file reported by the command.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 将市场数据查询结果写入 CSV 或 Parquet。
-- 其他情形 — 导出前可用 data ask 检查少量结果。
-- 后续步骤 — 打开命令返回的文件。
-- `--fields`, `--first-day`, `--last-day`. 这些选项仅适用于按公司或名单导出。
-- `<statement>`, `--names`, `--list`. 请从 SELECT 语句、公司名称或名单中任选一种输入。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA' ORDER BY day LIMIT 3"</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "first_day": "2023-06-16",
   "last_day": "2023-06-21",
@@ -352,18 +324,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use data show for the market views and their columns.</li>
 <li>Next — Run data show to choose a view to query.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 开始研究前，确认当前工作区及其已有内容。
-- 其他情形 — 若需查看市场数据视图及字段，请用 data show。
-- 后续步骤 — 用 data show 选定要查询的视图。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice workspace show</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "execution_mode": "RESEARCH_PREPARATION",
   "installed_strategies": []
@@ -621,18 +584,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use analyze look to examine one share’s recent movement.</li>
 <li>Next — Use analyze relate to check co-movement.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 在同一时间区间比较多个标的的收益与风险。
-- 其他情形 — 若需细看一只股票的近期走势，请用 analyze look。
-- 后续步骤 — 用 analyze relate 查看各标的之间的联动。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice analyze compare EXA EXB</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "subjects.0.figures.return.value": 0.035874,
   "subjects.0.name": "EXA",
@@ -655,18 +609,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use analyze look to review observed performance.</li>
 <li>Next — Read the reported coverage before drawing a conclusion.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 基于工作区证据，评估指定标的的未来收益。
-- 其他情形 — 若需查看已发生的收益，请用 analyze look。
-- 后续步骤 — 先检查返回结果中的样本覆盖情况，再作判断。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice analyze foretell EXA --ahead week</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "subjects.0.figures.high_price.value": 120.71,
   "subjects.0.figures.low_price.value": 113.11,
@@ -689,18 +634,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use analyze compare to compare several shares on common dates.</li>
 <li>Next — Use analyze relate to check what moves with it.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 查看个股收益和近期价格波动。
-- 其他情形 — 若需按相同日期比较多只股票，请用 analyze compare。
-- 后续步骤 — 用 analyze relate 查看与该股同向或反向变动的标的。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice analyze look EXA</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "status": "ANALYZE_LOOK",
   "subjects.0.figures.return": {
@@ -727,18 +663,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use analyze compare for returns and risk side by side.</li>
 <li>Next — Use analyze table to construct a further test from dated rows.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 查看标的日收益的联动关系。
-- 其他情形 — 若需并列查看收益与风险，请用 analyze compare。
-- 后续步骤 — 如需用逐日记录做进一步检验，请用 analyze table。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice analyze relate EXA EXB</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "subjects.0.name": "EXA",
   "subjects.2.figures.correlation": {
@@ -767,18 +694,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use data ask if a read-only query answers the question.</li>
 <li>Next — Use --save-as to keep the table for a later analysis.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 对带日期的记录依次执行分析步骤。
-- 其他情形 — 若只读查询即可回答问题，请用 data ask。
-- 后续步骤 — 若后续分析需要复用结果，请用 --save-as 保存表格。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol, day LIMIT 10' --steps '[{"do":"describe","columns":["close"]}]'</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "found.0.columns.close.mean": 101.376,
   "found.0.do": "describe",
@@ -811,18 +729,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use analyze relate to compare the underlying names’ returns.</li>
 <li>Next — Read the Task’s record for the inputs and decisions behind the result.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 使用组合更新的任务 ID 查看对应日期的组合风险。
-- 其他情形 — 若需比较成分标的的收益联动，请用 analyze relate。
-- 后续步骤 — 查看任务记录，了解结果依据的输入和决策。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice portfolio risk a1fa0001-000</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "companies": 2,
   "covered_weight": 1.0,
@@ -900,18 +809,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use strategy judge to submit a checked file for evaluation.</li>
 <li>Next — Run strategy judge on the checked file.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行。
-- 其他情形 — 检查通过后，如需正式评估，请用 strategy judge。
-- 后续步骤 — 用 strategy judge 评估检查通过的文件。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice strategy check example</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "sample.days": 12,
   "status": "PASSED",
@@ -964,19 +864,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use strategy check to validate the file before entering it.</li>
 <li>Next — Follow the Task if the answer starts one.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 提交已检查的策略进行评估，或读取现有评估。
-- 其他情形 — 提交前请先用 strategy check 验证文件。
-- 后续步骤 — 若返回结果启动了任务，请跟进该任务。
-- `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "next_requests.status.operation": "STATUS",
   "status": "ADMITTED"
@@ -994,18 +884,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use strategy check if the file already exists.</li>
 <li>Next — Run strategy check after editing the file.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 新建可编辑的策略文件，也可从现有模板开始。
-- 其他情形 — 若策略文件已存在，请用 strategy check 检查。
-- 后续步骤 — 编辑后用 strategy check 检查文件。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice strategy new example --like hold-the-list</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "file": "strategies/example.py",
   "status": "WRITTEN"
@@ -1045,18 +926,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use strategy judge to evaluate an authored file before installation.</li>
 <li>Next — Open the record for the strategy you want to investigate.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 查看工作区所跟踪策略的当前状态。
-- 其他情形 — 若需在安装前评估策略文件，请用 strategy judge。
-- 后续步骤 — 打开待查策略对应的记录。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice strategy watch</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "status": "WATCHED",
   "strategies": []
@@ -1451,18 +1323,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use record show when you already have a record ID.</li>
 <li>Next — Pass a listed ID to record show.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 在打开具体记录前，先检索已保存的研究条目。
-- 其他情形 — 若已掌握记录 ID，请用 record show。
-- 后续步骤 — 将列表中的 ID 交给 record show。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice record list</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "entries.0.title": "Compare two sample shares",
   "status": "RECORD",
@@ -1483,18 +1346,9 @@ with <code>--help</code> for argument types and limits.</p>
 <li>Other cases — Use record list when you need to find its ID.</li>
 <li>Next — Follow the related records the answer names.</li>
 </ul>
-<details>
-<summary>中文说明</summary>
-
-- 适用情形 — 按 ID 查看一条已保存的记录。
-- 其他情形 — 若需查找该记录的 ID，请用 record list。
-- 后续步骤 — 按返回结果提供的链接查看相关记录。
-
-</details>
-
-<p><strong>Example / 示例</strong></p>
+<p><strong>Example</strong></p>
 <pre class="highlight"><code class="language-sh">alphalattice record show 00000102</code></pre>
-<p><strong>Answer excerpt / 结果节选</strong></p>
+<p><strong>Answer excerpt</strong></p>
 <pre class="highlight"><code class="language-json">{
   "state": "running",
   "status": "RECORD_ENTRY",

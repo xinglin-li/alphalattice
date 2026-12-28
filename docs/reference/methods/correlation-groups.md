@@ -32,7 +32,7 @@ Recheck pairwise correlations over a longer period.
 
 The paper groups stocks by correlation. AlphaLattice uses average linkage and sets the cutoff.
 
-[Mantegna (1999). Hierarchical structure in financial markets. The European Physical Journal B. https://doi.org/10.1007/s100510050929: Hierarchical structure in financial markets](https://doi.org/10.1007/s100510050929)
+[Mantegna (1999). Hierarchical structure in financial markets. The European Physical Journal B.](https://doi.org/10.1007/s100510050929)
 
 ## See also
 

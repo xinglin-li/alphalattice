@@ -48,9 +48,9 @@ Test the strategy on data collected after you chose it.
 
 AlphaLattice estimates the standard error in blocks of trading days. If an earlier strategy has no data for a day, its lead for that day counts as zero.
 
-[Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance. https://doi.org/10.1111/j.1540-6261.1987.tb03917.x: Mean-Variance Spanning](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
+[Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
 
-[Harvey, Liu (2021). Lucky factors. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2021.04.014: Lucky factors](https://doi.org/10.1016/j.jfineco.2021.04.014)
+[Harvey, Liu (2021). Lucky factors. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2021.04.014)
 
 ## See also
 
@@ -60,7 +60,7 @@ AlphaLattice estimates the standard error in blocks of trading days. If an earli
 
 The new strategy’s daily lead equals half the daily lead of an earlier strategy plus a small additional amount.
 
-```python docs-example
+```python
 import numpy as np
 
 earlier = np.array([0.4, -0.2, 0.6, -0.4, 0.1])

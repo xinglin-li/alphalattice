@@ -48,9 +48,9 @@ x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交�
 
 按交易日区块估计标准误。此前的策略在某个交易日缺少数据时，当日超额收益按零计。
 
-[Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance. https://doi.org/10.1111/j.1540-6261.1987.tb03917.x: Mean-Variance Spanning](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
+[Huberman, Kandel (1987). Mean-Variance Spanning. The Journal of Finance.](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x)
 
-[Harvey, Liu (2021). Lucky factors. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2021.04.014: Lucky factors](https://doi.org/10.1016/j.jfineco.2021.04.014)
+[Harvey, Liu (2021). Lucky factors. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2021.04.014)
 
 ## 另见
 
@@ -60,7 +60,7 @@ x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交�
 
 新策略每天的超额收益等于原策略当天超额收益的一半，再加上一个较小的数。
 
-```python docs-example
+```python
 import numpy as np
 
 earlier = np.array([0.4, -0.2, 0.6, -0.4, 0.1])

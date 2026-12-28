@@ -60,7 +60,7 @@ $$
 
 五个交易日的收益率依次为 1%、-2%、1.5%、-0.5% 和 0.8%。
 
-```python docs-example
+```python
 import numpy as np
 
 daily = np.array([1, -2, 1.5, -0.5, 0.8]) / 100

@@ -47,7 +47,7 @@ Vₜ 为期初投入一元在第 t 日的价值。
 
 期初投入一元，价值依次为 1.00、1.20、0.90、1.10 和 1.30。
 
-```python docs-example
+```python
 import numpy as np
 
 worth = np.array([1.00, 1.20, 0.90, 1.10, 1.30])

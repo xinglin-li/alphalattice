@@ -42,7 +42,7 @@ _ties(worth: 'Array') -> 'tuple[NDArray[np.intp], Array]'
 
 在五个交易日中，第二只股票的涨跌幅约为第一只的一半，个别交易日略有偏离。
 
-```python docs-example
+```python
 import numpy as np
 
 first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])

@@ -69,21 +69,19 @@
 <p>临界值较严格，较弱的真实信号可能未通过检验。</p>
 <p>秩相关为正，校正后仍可能未通过检验。</p>
 <p>查看结果前，先选定较少的因子再检验。</p>
-<p><a href="https://doi.org/10.1214/aos/1013699998">Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics. https://doi.org/10.1214/aos/1013699998: The Control of the False Discovery Rate in Multiple Testing Under Dependency</a></p>
+<p><a href="https://doi.org/10.1214/aos/1013699998">Benjamini, Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics.</a></p>
 <h2 id="see-also">另见<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html">statsmodels.stats.multitest.multipletests</a> · <a href="https://www.statsmodels.org/stable/stats.html#multiple-tests-and-multiple-comparison-procedures">Multiple Tests and Multiple Comparison Procedures</a></p>
 <h2 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>四个因子的 p 值分别为 0.001、0.020、0.030 和 0.500。</p>
-<p>```python docs-example
-from statsmodels.stats.multitest import multipletests</p>
-<p>alpha = 0.05
+<pre class="highlight"><code class="language-python">from statsmodels.stats.multitest import multipletests
+
+alpha = 0.05
 passed, adjusted, *_ = multipletests([0.001, 0.020, 0.030, 0.500], alpha, "fdr_by")
 print(passed.tolist())
-print([round(float(one), 3) for one in adjusted])
-<pre class="highlight"><code>
-```text
-[True, False, False, False]
-[0.008, 0.083, 0.083, 1.0]</code></pre></p>
+print([round(float(one), 3) for one in adjusted])</code></pre>
+<pre class="highlight"><code class="language-text">[True, False, False, False]
+[0.008, 0.083, 0.083, 1.0]</code></pre>
 <p>仅第一个因子通过，校正后的 p 值为 0.008。原始 p 值为 0.020 的因子单独检验时能通过，四个因子同时检验时，校正后的 p 值升至 0.083。</p>
 <div class="nextcards"><a href="../mean-over-overlapping-days/"><small>上一页</small>重叠收益的均值检验（Newey–West）</a><a class="after" href="../walk-forward/"><small>下一页</small>滚动样本外检验（含隔离期和预留样本）</a></div>
 </main>

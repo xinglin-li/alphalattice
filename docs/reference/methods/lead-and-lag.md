@@ -39,7 +39,7 @@ The same stock appears to lag every other stock.
 
 Exclude that stock and rerun the test.
 
-[White (1980). A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity. Econometrica. https://doi.org/10.2307/1912934: A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity](https://doi.org/10.2307/1912934)
+[White (1980). A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity. Econometrica.](https://doi.org/10.2307/1912934)
 
 ## See also
 

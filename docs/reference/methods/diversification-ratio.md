@@ -46,7 +46,7 @@ Check whether holdings moved together more closely during historical stress peri
 
 Compare the estimate with historical decline scenarios.
 
-[Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management. https://doi.org/10.3905/jpm.2008.35.1.40: Toward Maximum Diversification](https://doi.org/10.3905/jpm.2008.35.1.40)
+[Choueifaty, Coignard (2008). Toward Maximum Diversification. The Journal of Portfolio Management.](https://doi.org/10.3905/jpm.2008.35.1.40)
 
 ## See also
 
@@ -56,7 +56,7 @@ Compare the estimate with historical decline scenarios.
 
 Two holdings each have a weight of 50% and annualized volatility of 20%. Their correlation is 0.5.
 
-```python docs-example
+```python
 import numpy as np
 
 weights, swings = np.array([0.5, 0.5]), np.array([0.20, 0.20])

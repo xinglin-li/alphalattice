@@ -116,25 +116,23 @@ word(found: 'Lead | None', files: 'int', sessions: 'int', *, adds: 'Lead | None'
 <p>In that case the result cannot establish a lead.</p>
 <p>Repeat the test with the list as it was known on each date.</p>
 <p>The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass.</p>
-<p><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2008.02.011: Performance evaluation and self-designated benchmark indexes in the mutual fund industry</a></p>
+<p><a href="https://doi.org/10.1016/j.jfineco.2008.02.011">Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
 <p><a href="../block-error/">Block standard error of the mean</a> · <a href="../bar-for-tries/">Šidák cutoff for multiple tries</a> · <a href="../added-to-earlier-files/">Incremental lead (spanning test)</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tries.</p>
-<p>```python docs-example
-from scipy.special import stdtrit</p>
-<p>lead, error, sessions = 2.71, 1.58, 504
+<pre class="highlight"><code class="language-python">from scipy.special import stdtrit
+
+lead, error, sessions = 2.71, 1.58, 504
 together, luck = 21, 0.05
 statistic = lead / error
 cutoffs = [stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)) for files in (1, 2)]
 assert statistic &gt; cutoffs[0]
 assert statistic &lt;= cutoffs[1]
 for files, cutoff in enumerate(cutoffs, start=1):
-    print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")
-<pre class="highlight"><code>
-```text
-1 1.71387 1.71519 2.71
-2 2.06240 1.71519 3.26</code></pre></p>
+    print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">1 1.71387 1.71519 2.71
+2 2.06240 1.71519 3.26</code></pre>
 <p>With one try, the cutoff is 1.71387 standard errors. The lead of 2.71 percentage points just clears it. With 2 tries, the required lead would rise to 3.26 percentage points and the same result would fall short.</p>
 <div class="nextcards"><a href="../../../guide/handbook/research-flows/"><small>Previous</small>Research dependencies and results</a><a class="after" href="../block-error/"><small>Next</small>Block standard error of the mean</a></div>
 </main>

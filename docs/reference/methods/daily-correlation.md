@@ -42,7 +42,7 @@ This is a standard statistic. No specific paper is cited.
 
 Over five sessions, the second stock moves roughly half as much as the first, with small deviations.
 
-```python docs-example
+```python
 import numpy as np
 
 first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])

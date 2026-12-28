@@ -84,7 +84,7 @@ Repeat the test with the list as it was known on each date.
 
 The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass.
 
-[Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2008.02.011: Performance evaluation and self-designated benchmark indexes in the mutual fund industry](https://doi.org/10.1016/j.jfineco.2008.02.011)
+[Sensoy (2009). Performance evaluation and self-designated benchmark indexes in the mutual fund industry. Journal of Financial Economics.](https://doi.org/10.1016/j.jfineco.2008.02.011)
 
 ## See also
 
@@ -94,7 +94,7 @@ The cited study describes bias from choosing an index. AlphaLattice uses the str
 
 Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tries.
 
-```python docs-example
+```python
 from scipy.special import stdtrit
 
 lead, error, sessions = 2.71, 1.58, 504

@@ -11,7 +11,7 @@
 - [Work with research agents](https://alphalattice.dev/docs/guide/handbook/agents.md)
 - [Use the CLI](https://alphalattice.dev/docs/guide/handbook/cli.md)
 - [Getting started](https://alphalattice.dev/docs/guide/handbook/getting-started.md)
-- [Install and start / 安装并启动](https://alphalattice.dev/docs/guide/handbook/install.md)
+- [Install and start](https://alphalattice.dev/docs/guide/handbook/install.md)
 - [Upgrading AlphaLattice](https://alphalattice.dev/docs/guide/handbook/upgrading.md)
 - [AlphaLattice release notes](https://alphalattice.dev/docs/guide/handbook/release-notes.md)
 - [Maintain data and the workspace](https://alphalattice.dev/docs/guide/handbook/data-and-care.md)

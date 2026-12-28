@@ -60,7 +60,7 @@ This is the textbook measure with its large-sample standard error. No specific p
 
 The five daily returns are 1%, -2%, 1.5%, -0.5% and 0.8%.
 
-```python docs-example
+```python
 import numpy as np
 
 daily = np.array([1, -2, 1.5, -0.5, 0.8]) / 100

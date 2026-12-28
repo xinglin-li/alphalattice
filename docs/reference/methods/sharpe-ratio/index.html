@@ -66,16 +66,14 @@
 <p>A strategy exposed to rare, severe losses may have a high ratio until a loss occurs.</p>
 <p>Check whether the maximum drawdown is large relative to volatility.</p>
 <p>Check the lead over the same list and its standard error.</p>
-<p><a href="https://doi.org/10.3905/jpm.1994.409501">Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management. https://doi.org/10.3905/jpm.1994.409501: The Sharpe Ratio</a></p>
+<p><a href="https://doi.org/10.3905/jpm.1994.409501">Sharpe (1994). The Sharpe Ratio. The Journal of Portfolio Management.</a></p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>The strategy’s mean daily return is 0.05% and its daily volatility is 1%. Assume 252 trading sessions per year.</p>
-<p>```python docs-example
-import math</p>
-<p>mean, spread = 0.0005, 0.01
-print(f"{mean / spread * math.sqrt(252):.2f}")
-<pre class="highlight"><code>
-```text
-0.79</code></pre></p>
+<pre class="highlight"><code class="language-python">import math
+
+mean, spread = 0.0005, 0.01
+print(f"{mean / spread * math.sqrt(252):.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">0.79</code></pre>
 <p>The annualized Sharpe ratio is 0.79.</p>
 <div class="nextcards"><a href="../total-return/"><small>Previous</small>Total return</a><a class="after" href="../annualized-volatility/"><small>Next</small>Annualized volatility</a></div>
 </main>
