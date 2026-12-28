@@ -161,7 +161,7 @@ def check_file[F: AuthoredFile](
     """
     try:
         file = kind.read(source_of(workspace, kind, name))
-        found = exam(file)
+        found = passed(workspace, kind, file, exam)
     except StrategyRefused as refused:
         return {
             "status": "FAILED",
@@ -169,7 +169,6 @@ def check_file[F: AuthoredFile](
             "failed": refusal_words(refused, kind.shown(name), kind),
             "next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN",
         }
-    keep(make_confined_parents(workspace, f"{kind.checked}/any").parent, file)
     return {
         "status": "PASSED",
         kind.noun: name,
@@ -183,6 +182,19 @@ def check_file[F: AuthoredFile](
         f"`{kind.noun} judge --help` names what to write down first. An edit makes another "
         f"{kind.noun}, which is checked again",
     }
+
+
+def passed[F: AuthoredFile](
+    workspace: Path, kind: Kind[F], file: F, exam: Callable[[F], dict[str, Any]]
+) -> dict[str, Any]:
+    """What `exam` finds of a file that passes it, whose bytes are kept as checked.
+
+    Raises:
+        StrategyRefused: The file's first fault, or why this computer cannot run its check.
+    """
+    found = exam(file)
+    keep(make_confined_parents(workspace, f"{kind.checked}/any").parent, file)
+    return found
 
 
 def source_of(workspace: Path, kind: Kind[Any], name: str) -> bytes:

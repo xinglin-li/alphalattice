@@ -2223,6 +2223,45 @@
       "seconds": 2,
       "lower_layer": "The run, its calls and the try that settles them are rows of a real log."
     },
+    "data_layer.a_set_counts_whole_from_its_first_run": {
+      "description": "If the first version of a set were held to a lower bar than the last, or one that never ran counted for ever, luck among thirty would pass for skill in one.",
+      "lower_layer": "What a bar counts is a query over the starts, the sets and their ends a real log holds, in their order.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "data_layer.a_set_is_entered_whole_before_it_runs": {
+      "description": "If a set of versions were entered one by one, or a refused one left out, a reader could not tell what was named before the first result from what was added after it.",
+      "lower_layer": "The set and the tries of its versions are one transaction of the log, which only a real log commits and rolls back.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "data_layer.a_set_is_known_by_its_versions": {
+      "description": "If the order of its versions told a set apart, or another goal's or another version's did not, the same work would run twice or be answered with a table nobody asked for.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_set_is_one_entry_of_the_record": {
+      "description": "If each version of a set stood in the record beside the others, thirty rows would bury the week's work and none would say what was asked.",
+      "lower_layer": "What an entry is, is one statement over the log's own tables, which only a written log holds.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "data_layer.a_set_out_of_form_is_refused": {
+      "description": "If a set of too many versions, or one with an entry the log cannot keep, reached the log, part of it would stand entered and the bar would count what never ran.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_sets_end_is_told_by_its_own_pace": {
+      "description": "If a version judged before the set, or one of another set, counted in its pace, the end a person is told would be wrong by hours.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_source_supersedes_only_with_a_later_write": {
       "description": "StorePort writes a closed interval's two versions and supersedes a held bar only with a source write after its value's last write, which a same-value write moves without a version.",
       "lower_layer": "The versions are written to and read as of from a real DuckLake catalog.",
@@ -2371,6 +2410,12 @@
     },
     "data_layer.a_try_stands_as_its_events_had_left_it": {
       "description": "If a try were shown with a state or a count of files that came after the moment asked for, the bar it had to pass then could not be told.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_version_is_known_by_its_file_and_its_rows": {
+      "description": "If the order of a file's tables made another version of it, or newer rows did not, a research's number of versions would be used up by one version or passed by two.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -5739,6 +5784,12 @@
     },
     "local_application.a_session_without_our_roles_starts_plain_agents": {
       "description": "The Codex session that installs the plugin lists none of our roles, so its first review would stop before the first reader; a session that lists them must be answered exactly as before.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_sets_words_say_what_came_of_it": {
+      "description": "If the sentences over a set's table named the wrong version, counted a refused one or gave an end from another set's pace, a person would act on what the table does not say.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -9330,6 +9381,34 @@
       "lower_layer": "Only a served Host opens a goal by itself for a session's request, and only its Task list shows that nothing ran.",
       "seconds": 20
     },
+    "product_host.a_set_answers_with_one_table_in_the_order_named": {
+      "description": "If a set's versions were sorted by what came out, held to different bars or left out when refused, the luckiest would read as the answer to the question.",
+      "lower_layer": "The request, its Task and the ledger make the table together over a workspace's own prices.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30
+    },
+    "product_host.a_set_can_be_ended_and_asked_again": {
+      "description": "If a set could not be ended, or its versions were lost when it was, an agent that saw enough would wait the night or pay twice.",
+      "lower_layer": "A cancel reaches a running version through the Task registry, the runner and the ledger together.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30
+    },
+    "product_host.a_set_is_held_to_the_number_its_research_declared": {
+      "description": "If a set could be sent past the number of versions its research declared, thirty tries would pass where three were promised, and nobody would have said why.",
+      "lower_layer": "What a set waits to enter is a Task of the running Host, and what the research holds is its log.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30
+    },
+    "product_host.a_set_that_cannot_be_judged_starts_nothing": {
+      "description": "If a set that names a file, a line or a number it cannot have were begun, some of its versions would be judged and the rest never named.",
+      "lower_layer": "What was not written or sent is seen only in the workspace and the Tasks of a running Host.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10
+    },
     "product_host.a_short_line_stays_with_its_first_admitted_stance": {
       "description": "A stance's optional short line for the person is blind like its stance, asked for in the person's own words' language, and stays as first admitted when the same stance is sent again with another line or none.",
       "owner": "alphalattice.control.product_host",
@@ -9372,6 +9451,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "One transaction of Task Control ends the one and admits the other; only its own registry shows that."
+    },
+    "product_host.a_stopped_set_goes_on_where_it_stood": {
+      "description": "If a stop between two versions or inside one began the set anew or changed a result, a night's work would be lost or its scorecards would not be those of its files.",
+      "lower_layer": "Only a Host that ends and one that begins resume a Task from its receipts and kept answers.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30
     },
     "product_host.a_stopped_update_holding_the_list_offers_its_cancel": {
       "description": "If a stopped update still held the stock list and no answer named it, the next day's plan would send the person to a new workspace, though its cancel gives the list back.",
@@ -10237,6 +10323,13 @@
       "seconds": 30,
       "lower_layer": "The case needs real guarded acquisition, a verified analysis Task and the Host's committee admission together."
     },
+    "product_host.two_sets_that_share_a_version_judge_it_once": {
+      "description": "If two sets judged one version at the same moment, each would write over the other's kept answers, or the file would have two results.",
+      "lower_layer": "Two Tasks of one Host reach one try only through the dispatcher and the machine's ledger.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30
+    },
     "product_host.what_is_made_ready_ahead_gives_way_to_a_request": {
       "description": "What a first page would be the first to import is loaded at the Host's start, one by one, and it and a book read ahead stand back while a request is answered, whose processor they would take.",
       "owner": "alphalattice.control.product_host",
@@ -10960,6 +11053,12 @@
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
       "seconds": 20
+    },
+    "task_control.each_version_is_a_file_that_says_what_it_varies": {
+      "description": "If a version written for a set held another value than its name and its change say, its result would be read as that of a file nobody ran.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.every_refusal_of_a_strategy_says_what_to_change": {
       "description": "If a refusal of a strategy named no line and no change, an agent could not repair the file from the answer.",

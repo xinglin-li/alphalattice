@@ -30,6 +30,7 @@ from alphalattice.foundation.data_layer import (
     owner_limits,
     work_words,
 )
+from alphalattice.foundation.data_layer import history_file_sets as sets
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer import log as host_log
 from alphalattice.foundation.data_layer.history_file_results import file_result, record_result
@@ -162,6 +163,46 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
     assert same.trial_id == judged
     assert elsewhere == [True, False]
     assert recipes[0] == recipes[1] != json.loads(was["attrs"])["recipe_key"]
+
+
+def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
+    """Its table and its result are read by the whole set there as here, whatever the other log
+    has tried, and the version that runs after it was brought back is held to the same."""
+    old, new, set_id = tmp_path / "old" / "data", tmp_path / "new" / "data", uuid7()
+    old.parent.mkdir()
+    named = [replace(ENTRY, file=f"blake3:{name}", label=name) for name in ("ten", "twenty")]
+
+    def run(log: HostLog, at: int) -> str:
+        held = sets.read_set(log, "w1", set_id)
+        assert held is not None
+        entry, trial = named[at], held.tries[at]
+        bound = {"judge": entry.judge, "costs": entry.costs, "of_set": set_id, "actor": AGENT}
+        tries.start(log, "w1", trial, entry.file, **bound)
+        record_result(log, "w1", trial, RESULT, actor=AGENT)
+        return trial
+
+    with host(old) as log:
+        begun(log, "before")
+        versions = [sets.Version(one.label, one.file, {}, one) for one in named]
+        asked = {"goal": None, "label": "how many", "idea": "Fewer lead.", "chance": 0.3}
+        sets.enter_set(log, "w1", set_id, versions, **asked, valid_to="2025-12-19", actor=AGENT)
+        first = run(log, 0)
+        log.flush()
+        found = carried_record.read(old, "w1")
+    assert found is not None
+    folder = left(new.parent / "w1", found[1])
+    with host(new, "w2") as log:
+        for name in ("one", "two", "three", "four"):
+            begun(log, name, "w2")
+
+    with host(new) as log:
+        carried_record.admit(folder)
+        second, one = run(log, 1), sets.read_set(log, "w1", set_id)
+        results = [file_result(log, trial) for trial in (first, second)]
+        assert one is not None
+        ran = sets.ran(log, [one])[set_id]
+    assert [(r.files_then, r.files_from_backup) for r in results if r] == [(3, 3), (3, None)]
+    assert [(ran[t].files_then, ran[t].files_now) for t in (first, second)] == [(3, 3), (3, 7)]
 
 
 @pytest.mark.parametrize("at", ["restore", "open"])

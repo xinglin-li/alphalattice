@@ -75,6 +75,7 @@ def search_reading(
         return None if then is None else then.declaration.search
 
     keys = version_keys(log, [one.trial_id for one in tries])
+    tries = [one for one in tries if one.trial_id in keys]
     return planned_search(plan, tries, declared_at, file_name, keys)
 
 

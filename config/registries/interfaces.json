@@ -5828,14 +5828,14 @@
       "consumers": [
         "cli:strategy judge"
       ],
-      "description": "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.",
+      "description": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
       "implementations": [
         "alphalattice.control.product_host.composition.strategy_judge_task:route"
       ],
       "kind": "operation",
       "owner": "alphalattice.control.product_host.composition.strategy_judge_task",
       "schema": {
-        "answer": "alphalattice.interface.local_application.answers.StrategyJudgeAnswer",
+        "answer": "alphalattice.interface.local_application.answers.StrategyJudgeForms",
         "request": {
           "allowed": [
             "changed_from",
@@ -5848,6 +5848,7 @@
             "strategy_file",
             "strategy_idea",
             "strategy_label",
+            "strategy_vary",
             "tried_in_scripts"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",

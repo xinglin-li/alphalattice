@@ -20,7 +20,7 @@ const ALL=[FILE,CUT,GOING,MANY,LEFT,STALE,HELD,BROKE,FIRST],COUNTS={research:3,b
 const listing=(entries,more)=>({status:'RECORD',total:entries.length,counts:COUNTS,next:null,entries,...more});
 const trial=(key,t,yearly,more)=>({trial:key,label:'momentum',name:key,state:'completed',word_today:t>2.8?'better':'cannot be told from luck',t,mark_today:2.8,from:'2017-12-22',to:'2025-12-18',lead:{yearly,error:yearly/t},deepest_fall:-0.3,todays_members:true,...more});
 const DID_NOT_RUN={word:'did not run',word_today:'did not run',t:undefined,mark_today:undefined,lead:undefined,deepest_fall:undefined,failed:{code:'task_control.strategy_failed',what:"line 15: KeyError: 2017",change:'x'}};
-const whole=(row,more)=>({...row,status:'RECORD_ENTRY',rests_on:[],not_done:[],found:[],taught:[],next:[],to_test:[],stopped:null,by:null,lists:[],span:null,best:null,process:null,tries_list:[],next_requests:{},...more});
+const whole=(row,more)=>({...row,status:'RECORD_ENTRY',rests_on:[],not_done:[],found:[],taught:[],next:[],to_test:[],stopped:null,by:null,lists:[],span:null,best:null,process:null,sets:[],tries_list:[],next_requests:{},...more});
 /* A try opened, as its own read answers it. */
 const BOOKS=({yearly=0.25,last=[0,4.4]}={})=>({days:['2017-12-22','2025-12-18'],came_to:{strategy:last,list:[0,2.1]},ahead:last[1]-2.1,strategy:{yearly_return:yearly,sharpe:1.19,deepest_fall:-0.3},list:{yearly_return:0.16,sharpe:0.86,deepest_fall:-0.36},years:[{year:2025,sessions:250,strategy:0.3,list:0.1}],months:[{month:'2025-12',strategy:0.01,list:0}],basis_points_a_side:5,last_book:{session:'2025-12-18',cash:0,names:[{listing_id:'a',ticker:'AAA',weight:1}]},says:null,said_before:null});
 

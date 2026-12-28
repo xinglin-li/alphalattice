@@ -123,11 +123,12 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
             # Another workspace's try is not known here, whatever the machine's log has of it.
             unknown = code == "data_layer.file_try_not_ended"
             return refused("strategy_reproduce.no_verdict" if unknown else code)
-        return sent_to_its_task(self.host.dispatcher, self.for_try(trial, file), trial)
+        return sent_to_its_task(self.host.dispatcher, self.for_try(trial, file), trial=trial)
 
-    def _judge(self, judge: Judge, trial: str, file: str) -> str:
+    def _came_to(self, payload: Mapping[str, Any], _stage: str) -> str:
         """Run the bytes again and keep what the comparison came to; a stop leaves the answers for
         the next start."""
+        judge, trial, file = judge_of(payload), str(payload["trial"]), str(payload["file"])
         log, _ = ledger()
         standing = file_result(log, trial)
         assert standing is not None  # only an ended try is asked for, and it stays one

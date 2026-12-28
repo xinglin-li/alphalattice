@@ -22,6 +22,7 @@ from alphalattice.foundation.data_layer import project
 from alphalattice.foundation.data_layer.history_file_results import TryResult, try_result
 from alphalattice.foundation.data_layer.history_file_tries import (
     BACKUP_FILE_COUNT,
+    HELD_TO,
     METHOD,
     STARTS,
     require_goal,
@@ -37,7 +38,7 @@ _QUESTION: Final = (
     " LEFT JOIN event_text x ON x.seq = e.seq WHERE g.goal_id = ?"
 )
 """A goal's title and question as they stood at an event, and when it was opened."""
-_BEGUN: Final = f"SELECT json_group_array(json_array(seq, files)) FROM ({STARTS})"
+BEGUN: Final = f"SELECT json_group_array(json_array(seq, files)) FROM ({STARTS})"
 _TRIES: Final = (
     "SELECT json_group_array(json_object("
     "'trial_id', t.trial_id, 'file', json_extract(r.params, '$.file'),"
@@ -51,7 +52,8 @@ _TRIES: Final = (
     " 'search_overrun_reason', json_extract(e.attrs, '$.search_overrun_reason'),"
     f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id')},"
     " 'started_seq', (SELECT min(b.seq) FROM event b WHERE b.type = 'trial'"
-    " AND b.subject_id = t.trial_id AND b.phase = 'started')))"
+    " AND b.subject_id = t.trial_id AND b.phase = 'started'),"
+    f" 'held_to', {HELD_TO}))"
     " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq JOIN event_text x ON x.seq = e.seq"
     " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
     " JOIN trial t ON t.trial_id = coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id'))"
@@ -176,7 +178,7 @@ def research(
             if closed is not None:
                 until = min(until, closed)
         method = project.lineage(con, "method", METHOD)
-        begun = begun_by(json.loads(con.execute(_BEGUN, (method,)).fetchone()[0]))
+        begun = begun_by(json.loads(con.execute(BEGUN, (method,)).fetchone()[0]))
         asked = json.loads(con.execute(_TRIES, (goal, workspace, method, until)).fetchone()[0])
         known = (as_known(row, begun, until) for row in sorted(asked, key=itemgetter("asked_seq")))
         tries = tuple(
@@ -256,7 +258,7 @@ def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) ->
         joined=bool(row["joined"]),
         asked_us=row["asked_us"],
         state=row["state"] if ended else "running" if started else "registered",
-        files_then=origin if origin is not None else begun(row["started_seq"]) if started else None,
+        files_then=origin or row.get("held_to") or begun(row["started_seq"]) if started else None,
         result=None,
         ended_us=row.get("ended_us") if ended else None,
         asked_seq=row.get("asked_seq", 0),
@@ -269,6 +271,7 @@ def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) ->
 
 
 __all__ = [
+    "BEGUN",
     "Idea",
     "Research",
     "ResearchTry",

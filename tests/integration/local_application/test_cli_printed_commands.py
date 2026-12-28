@@ -737,6 +737,11 @@ def _offered_shapes() -> Iterator[dict[str, Any]]:
         for option in spec.get("anyOf", [spec])
         if "const" in option
     }
+    never_empty = {
+        name
+        for name, spec in properties.items()
+        if any(option.get("minItems") for option in spec.get("anyOf", [spec]))
+    }
     plain = {"string": "plain", "integer": 2, "number": 1.5, "boolean": True}
     plain |= {"object": {"a": 1}, "array": ["a"]}
     for operation in sorted({op for ops in table["commands"].values() for op in ops}):
@@ -752,6 +757,8 @@ def _offered_shapes() -> Iterator[dict[str, Any]]:
                 kinds = table["types"][name]
                 values = [fixed] if fixed is not None else [v for k in kinds for v in _SAMPLES[k]]
                 for value in values:
+                    if value == [] and name in never_empty:
+                        continue
                     request = {**base, name: value}
                     given = [
                         g for g in groups if all(request.get(field) is not None for field in g)
@@ -761,9 +768,17 @@ def _offered_shapes() -> Iterator[dict[str, Any]]:
 
 
 def _same(value: Any) -> Any:
-    """Numbers and optional null fields compare as their JSON requests do."""
+    """Numbers and optional null fields compare as their JSON requests do, and a list of one as
+    that one where a field takes both."""
     if isinstance(value, dict):
-        return {key: _same(inner) for key, inner in value.items() if inner is not None}
+        either = {
+            key for key in value if {"array", "string"} <= {*command_table()["types"].get(key, ())}
+        }
+        return {
+            key: _same(inner[0] if key in either and len(inner) == 1 else inner)
+            for key, inner in value.items()
+            if inner is not None
+        }
     if isinstance(value, list):
         return [_same(inner) for inner in value]
     if isinstance(value, int) and not isinstance(value, bool):

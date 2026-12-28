@@ -28,6 +28,7 @@ from pydantic import (
     model_validator,
     with_config,
 )
+from pydantic.fields import FieldInfo
 from pydantic.main import BaseModel as _SchemaModel
 
 from alphalattice.protocols.plugin_contract.tool import AnswerWarning
@@ -108,6 +109,44 @@ class TaskStorageStatus(_SchemaModel):
     """Named reasons for usage or reclaim estimates that could not be measured."""
 
 
+class VersionsJudged(_Answer):
+    """A set of versions as it stands, in the order they were named."""
+
+    model_config = ConfigDict(extra="forbid")
+    set: str
+    """The set, by its id."""
+    label: str
+    """What the set was called when it was named."""
+    idea: str
+    """The one idea it tries."""
+    chance: float
+    """The chance its agent gave each version to beat holding the list."""
+    of: int
+    """How many versions are tried: one its check refused is none, since no price was read for
+    it."""
+    done: int
+    """How many of them have come to an end."""
+    passed: int
+    """How many are better than the list by more than luck gives, held to the bar of the whole
+    set."""
+    ends_at: str | None = None
+    """When the last one ends by the pace so far; null before one of them has ended or while the
+    set stands stopped, and absent once all have."""
+    in_words: list[str]
+    """What came of it, for the person who asked: how many passed and which stands first among
+    them, and how far it is."""
+    notes: list[str]
+    """What to read the table with: which versions were refused, had begun before the set or were
+    judged by other prices."""
+    rows: list[dict[str, Any]]
+    """Each version: its `number`, the `name` of its file, what it `varies`, its `trial` and its
+    `state` (`waiting`, `running`, `judged`, `failed`, `refused` by its check, `never_ran` or
+    `cut_short` in a set that was ended, or `unread`); of a judged one its `word`, its `lead` a
+    year over holding the list with its error and the lead it needed, its deepest fall, its costs
+    a year, its average cash, and when its prices were known. `files_counted` is the bar it is held
+    to, and `judged_before` marks one that had begun before the set and was not run again."""
+
+
 class TaskStatusAnswer(_Answer):
     """One Task as Task Control projects it: its kind, lifecycle and verified stages."""
 
@@ -163,6 +202,8 @@ class TaskStatusAnswer(_Answer):
     scorecard: dict[str, Any] | None = None
     """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
     it."""
+    versions: VersionsJudged | None = None
+    """The table of a set of versions so far, as `strategy judge` answers with it."""
     reproduced: dict[str, Any] | None = None
     """What a kept verdict came to when it was worked out again. `reproduced` is `SAME`, with its
     `word`; `DIFFERENT`, with each fact that `differs`, as it was `kept` and as it is `again`, in
@@ -724,8 +765,8 @@ class RecordRow(_Answer):
 
     model_config = ConfigDict(extra="forbid")
     id: str
-    """Its goal's, its day's Task's or its try's uuid. A person sees its last eight characters, and
-    `record show` takes either."""
+    """Its goal's, its day's Task's, its set's or its try's uuid. A person sees its
+    last eight characters, and `record show` takes either."""
     kind: str
     """`research`, `backtest`, `factor` or `day`."""
     title: str | None
@@ -887,6 +928,9 @@ class RecordEntryAnswer(RecordRow):
     (`change`), and the lines that differ (`difference`), null where one of the two files is no
     longer kept; and why it was `left` in one sentence, null for the best one and for one that has
     no result."""
+    sets: list[VersionsJudged] = Field(default_factory=list)
+    """Each set of versions it named, the last first, as `strategy judge` answers with it; their
+    tries stand in `tries_list` too."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The reads that open the entry's own record, and the one that writes its report."""
     html: str | None = None
@@ -1223,6 +1267,36 @@ class StrategyReproduceAnswer(_Answer):
     """That Task's state."""
     next_requests: dict[str, Any] | None = None
     """The read that follows it."""
+
+
+class StrategySetAnswer(_Answer):
+    """A set of versions named together, with its table so far and the Task that judges it."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`JUDGED` once every version has run, else how the Task was admitted."""
+    set: str
+    """The set, by its id."""
+    versions: VersionsJudged | None = None
+    """Its table; absent until its versions are checked and entered."""
+    detail: str | None = None
+    """What the open question the versions are of asks next."""
+    next_action: str | None = None
+    """`JUDGE_THE_NEXT_VERSION_OR_CLOSE` while that question is open."""
+    next_commands: dict[str, str] | None = None
+    """The commands that end that question: `close` writes its end to fill in, `send` sends it."""
+    question_missing: str | None = None
+    """That the person's own question is not kept with this work, and how to hand it over."""
+    attributed_goal_id: str | None = None
+    """The open goal whose research the versions are tries of."""
+    search: dict[str, Any] | None = None
+    """The declared search, its remaining versions, and the reason for an overrun."""
+    task_id: str | None = None
+    """The Task to follow while they are judged; `task cancel` ends the set where it stands."""
+    lifecycle: str | None = None
+    """That Task's state."""
+    next_requests: dict[str, Any] | None = None
+    """The read that follows it, with the table so far."""
 
 
 class StrategyJudgeAnswer(_Answer):
@@ -1690,6 +1764,12 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
         __doc__="The goal bound and where its work stands, or, named none, the works to take.",
         root=(models["GOAL_TAKE"] | GoalsToTakeAnswer, ...),
     )
+    models["STRATEGY_JUDGE"] = create_model(
+        "StrategyJudgeForms",
+        __base__=RootModel,
+        __doc__="A judged file's scorecard or its Task, or, of several versions, their table.",
+        root=(StrategyJudgeAnswer | StrategySetAnswer, ...),
+    )
     return models
 
 
@@ -1752,7 +1832,6 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "STRATEGY_DAYS": StrategyDaysAnswer,
     "EVIDENCE_SEARCH": FilingSearchAnswer,
     "EVIDENCE_QUOTE": FilingSentencesAnswer,
-    "STRATEGY_JUDGE": StrategyJudgeAnswer,
     "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
     "STRATEGY_WATCH": StrategyWatchAnswer,
     "STRATEGY_LIMITS": StrategyLimitsAnswer,
@@ -1763,6 +1842,18 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
 """Each operation and the model of its answer: every operation the Host answers."""
 
 
+def answer_fields(operation: str) -> dict[str, FieldInfo]:
+    """The fields of an operation's answer: of each form it has, where it has several."""
+    model = ANSWERS.get(operation)
+    if model is None:
+        return {}
+    fields = model.model_fields
+    if "root" not in fields:
+        return dict(fields)
+    forms = get_args(fields["root"].annotation)
+    return {name: field for form in forms for name, field in form.model_fields.items()}
+
+
 def collection_answer_fields(operation: str) -> tuple[str, ...]:
     """The declared record arrays or keyed Task map of a collection read (OP4, TE12).
 
@@ -1771,18 +1862,10 @@ def collection_answer_fields(operation: str) -> tuple[str, ...]:
     record map. Detail/readback arrays and ordinary object fields are excluded.
     """
     table = command_table()
-    model = ANSWERS.get(operation)
-    if operation not in table["reads"] or operation not in table["collections"] or model is None:
+    if operation not in table["reads"] or operation not in table["collections"]:
         return ()
     arrays = []
-    fields = model.model_fields
-    if "root" in fields:
-        fields = {
-            name: field
-            for variant in get_args(fields["root"].annotation)
-            for name, field in variant.model_fields.items()
-        }
-    for name, field in fields.items():
+    for name, field in answer_fields(operation).items():
         annotation = field.annotation
         if get_origin(annotation) is not list:
             candidates = [value for value in get_args(annotation) if value is not type(None)]

@@ -67,6 +67,10 @@ version's own name, and two versions never share one. Write the next version fro
 `strategy new <name> --like my-idea`: the copy knows the try it was changed from, and
 `--change` says the one thing changed, what it is now and what it was before:
 a change in another version's words is refused. `--considered` says what you weighed and left out.
+Several values of one idea are named at once, before the first runs, never one after another:
+`strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3` (up to thirty, each written as a
+file), or `strategy judge one two three`. One Task judges them with the app closed; the same command
+gives the table so far, and `in_words` is the sentence to say.
 When a table you kept scores each name a day, as `Ranks` in its column `rise`, write no code for it:
 `alphalattice strategy new my-ranks --from-table Ranks --score rise --names 20 --days weekly`
 writes the file that holds the highest, and its scorecard says that rule in one sentence.

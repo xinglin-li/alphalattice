@@ -286,6 +286,8 @@ def bench(recording_history: str, tmp_path: Path) -> Iterator[Bench]:
     host = SimpleNamespace(
         goals=SimpleNamespace(store=store, read=read, exported=exported, record=recorded),
         goal_ends=GoalEnds(store),
+        # `test_strategy_set` reads a real one
+        set_task=SimpleNamespace(tables=lambda *_: [], judging=dict),
         judge_task=SimpleNamespace(
             under_way=lambda *_: None,  # no Task judges a try here
             answer=lambda _trial, standing, **_: (

@@ -1,6 +1,6 @@
 """Portfolio request fields and their public descriptions."""
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field
@@ -8,6 +8,9 @@ from pydantic import ConfigDict, Field
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 from .contracts import ProductName, RequestFieldModel
+
+type FileName = Annotated[ProductName, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+type FileNames = FileName | Annotated[tuple[FileName, ...], Field(min_length=1, max_length=30)]
 
 
 class ConsideredIdea(RequestFieldModel):
@@ -84,10 +87,16 @@ class RequestFields(RequestFieldModel):
     last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     """The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the
     last session held."""
-    strategy_file: ProductName | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
-    """The file to judge: its name in the workspace's folder of its kind, without .py. Where the
-    person asked for several versions, judge each in this same turn: each answer counts them and
-    gives the command that closes the question with its conclusion and its lesson."""
+    strategy_file: FileNames | None = None
+    """The file to judge: its name in the workspace's folder of its kind, without .py. Several
+    strategies, up to thirty, are one set: each is checked first, all are held to the bar of the
+    whole set, and one table answers. Where the person asked for several versions, name them
+    together, or judge each in this same turn: the answer counts them and gives the command that
+    closes the question with its conclusion and its lesson."""
+    strategy_vary: tuple[str, ...] | None = Field(default=None, min_length=1, max_length=8)
+    """A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.
+    Given again for another line, every combination is a version of one set, up to thirty, each
+    written as a file of its own."""
     file_kind: Literal["model"] | None = None
     """`model` for a model's file, in models/; without it, a strategy's, in strategies/."""
     strategy_idea: str | None = Field(default=None, min_length=1, max_length=300)

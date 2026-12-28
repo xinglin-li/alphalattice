@@ -83,6 +83,7 @@ APP_FILES = [
     "js/app/reader.js",
     "js/app/researches.js",
     "js/app/live-tries.js",
+    "js/app/live-versions.js",
     "js/app/live-beside.js",
     "js/app/live-factors.js",
     "js/app/live-today.js",

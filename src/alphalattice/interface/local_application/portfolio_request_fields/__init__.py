@@ -188,6 +188,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "first_day": "portfolio",
     "last_day": "portfolio",
     "strategy_file": "portfolio",
+    "strategy_vary": "portfolio",
     "file_kind": "portfolio",
     "strategy_idea": "portfolio",
     "strategy_label": "portfolio",

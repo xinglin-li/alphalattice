@@ -205,6 +205,28 @@ The scorecard opens with one word for the difference between the two, after cost
 
 A scorecard describes the past on one list. It is no promise, and nothing stops you from running a file whatever its word.
 
+### Judge several versions at once
+
+Does the idea hold with 10 names as with 40, weekly as monthly? Name every version before the first one runs, up to thirty, and one table answers.
+
+```powershell
+alphalattice --workspace "<dir>" strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3 --idea "Fewer names lead by more." --label "how many names" --chance 0.3
+```
+
+`--vary` takes a line at the top of the file and the values to try in it. Each combination is written as a file of its own in `strategies/`, which you can read, edit and judge like any other. Versions you wrote by hand are named together: `strategy judge calm calmer calmest`.
+
+- **The table** has a row for each version, in the order you named them: what it varies, its lead a year with the error, its deepest fall, what trading cost and how much stayed in cash. A sentence above it says how many passed. Ask for it at any time, from any coding app; until the last one has ended it says how far it is and when it should end.
+- **The bar counts them all from the first run.** Eight versions raise it by eight, for every one of them, whichever ran first. So trying many values costs what it should, and none of them is picked afterwards.
+- **It runs with your coding app closed,** one version after another. A version takes as long as it would alone. If the computer stops, it goes on inside the version it had reached.
+- **A version you judged before** is not run again: its row shows the scorecard it has, with the bar it was held to then.
+- **A version its check refuses** stands in the table with the reason. It saw no price, so it raises no bar. One that stops on a later day ends alone, and the next goes on.
+- **You can end it early.** Those that ran keep their results and their bar; those that never began count for nothing in what you judge later. Ask for the same versions again and it goes on with the rest.
+- **Each version runs on the list its own file names,** and is measured against that list. `--vary "universe=index: SP500,industry: Energy"` tries one rule on several lists. The table then has a column for the list and names no leader, since leads over different lists are not one contest. A list whose prices are not here is that version's own refusal; the others go on. Names written by hand go in a file of their own.
+- **A research that said how many versions it will try holds a set to it.** A set that would pass the number is refused whole, with how many are left; leave some out, or say why with `--search-overrun-reason`.
+- **The same versions are one set,** in whatever order you name them. One more version makes another set.
+
+In the Workbench, the Research log shows the set as one entry, which opens on its table.
+
 ### Put it to work
 
 `strategy deploy` asks you one question about a judged file: when it starts, what it takes the place of, and its scorecard's one line. Nothing starts before your yes.

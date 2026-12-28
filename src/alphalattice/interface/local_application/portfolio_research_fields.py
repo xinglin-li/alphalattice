@@ -546,6 +546,7 @@ requirements = {
         frozenset(
             {
                 "strategy_file",
+                "strategy_vary",
                 "file_kind",
                 *STRATEGY_JUDGE_ENTRY_FIELDS,
                 "changed_from",

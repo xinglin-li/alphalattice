@@ -70,6 +70,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.verification_sweep.StudyVerificationSweep.admission",
         "control.product_host.composition.workspace_activity.WorkspaceActivity._keeping",
         "control.product_host.publication.goals.GoalStore.lock",
+        "control.product_host.verdicts.strategy_set._ASKING",
         "control.workspace_runtime.mutation_gate.WorkspaceMutationGate._lock",
         "evidence.alternative_evidence.sources.campaign.SecCampaignLedger._turn",
         "interface.local_application.web.LocalWebApplication._offers",

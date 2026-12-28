@@ -981,6 +981,7 @@
   "strategy_package_id": "The installed strategy package, by its id.",
   "strategy_replaced": "The strategy that goes, by its name, where the question asks which.",
   "strategy_trial": "The judged try whose verdict is worked out again, by the id its scorecard shows.",
+  "strategy_vary": "A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.",
   "table_fields": "The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.",
   "table_format": "`csv`, which any Python and any spreadsheet opens, when absent; or `parquet`.",
   "table_list": "The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.",
@@ -2916,6 +2917,7 @@
     "strategy_file",
     "strategy_idea",
     "strategy_label",
+    "strategy_vary",
     "tried_in_scripts"
    ],
    "required": [
@@ -3324,6 +3326,7 @@
   "strategy_package_id": "package",
   "strategy_replaced": "in-place-of",
   "strategy_trial": "trial",
+  "strategy_vary": "vary",
   "table_fields": "fields",
   "table_format": "as",
   "table_list": "list",
@@ -4092,7 +4095,7 @@
   "STRATEGY_DAYS": "Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.",
   "STRATEGY_DEACTIVATE": "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
   "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.",
-  "STRATEGY_JUDGE": "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.",
+  "STRATEGY_JUDGE": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
   "STRATEGY_LIMITS": "Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.",
   "STRATEGY_LIMITS_SET": "Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.",
   "STRATEGY_REPRODUCE": "Works a kept verdict out again from the prices known when it was judged and says whether it comes out the same; it enters no try and changes no result.",
@@ -5334,11 +5337,6 @@
     "kind": "number"
    }
   ],
-  "strategy_file": [
-   {
-    "kind": "name"
-   }
-  ],
   "strategy_name": [
    {
     "kind": "name"
@@ -5671,6 +5669,8 @@
   "strategy_considered[]",
   "strategy_considered[].idea",
   "strategy_considered[].why",
+  "strategy_file[]",
+  "strategy_vary[]",
   "watch[]"
  ],
  "request_roots": [
@@ -6307,6 +6307,7 @@
    "array"
   ],
   "strategy_file": [
+   "array",
    "string"
   ],
   "strategy_idea": [
@@ -6326,6 +6327,9 @@
   ],
   "strategy_trial": [
    "string"
+  ],
+  "strategy_vary": [
+   "array"
   ],
   "table_fields": [
    "string"

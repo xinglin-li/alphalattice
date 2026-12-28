@@ -30,7 +30,13 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import project, scripts
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
-from alphalattice.foundation.data_layer.history_file_tries import BACKUP_FILE_COUNT, METHOD, STARTS
+from alphalattice.foundation.data_layer.history_file_tries import (
+    BACKUP_FILE_COUNT,
+    METHOD,
+    SET_ENDED,
+    SET_ENTERED,
+    STARTS,
+)
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
 from alphalattice.foundation.data_layer.history_runtime import held, holding
 from alphalattice.foundation.data_layer.log import (
@@ -90,6 +96,8 @@ CARRIED: Final[Mapping[str, str]] = {
     "pair.looked": _HERE,
     YEAR_OPENED: _HERE,
     YEAR_SHOWN: _HERE,
+    SET_ENTERED: _HERE,
+    SET_ENDED: _HERE,
     "strategy_days.exported": _HERE,
     "protected_validation.claimed": _HERE,
     "conclusion.drawn": _HERE,
@@ -294,6 +302,7 @@ SELECT e.*, x.text, b.body, c.event_id AS cause, (SELECT u.name FROM definition_
     SELECT 1 FROM tried t JOIN recipe r USING (recipe_key)
     WHERE t.trial_id = e.subject_id AND r.method_id = {_FILE_METHOD}
   ) THEN coalesce({BACKUP_FILE_COUNT.format(trial="e.subject_id")},
+    json_extract(e.attrs, '$.files'),
     CASE WHEN NOT EXISTS (
       SELECT 1 FROM event restored WHERE restored.type = '{BROUGHT}'
       AND e.seq BETWEEN json_extract(restored.attrs, '$.first_seq') AND restored.seq

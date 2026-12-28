@@ -35,7 +35,6 @@ import yaml
 from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.control.product_host.composition import (
     data_question,
     strategy_documents,
@@ -61,7 +60,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
-from alphalattice.foundation.data_layer import history, scripts, tables
+from alphalattice.foundation.data_layer import history, tables
 from alphalattice.foundation.data_layer.history_file_results import (
     StrategyEntry,
     StrategySource,
@@ -98,6 +97,7 @@ from tests._support.judged_strategies import (
     began,
     finished,
     judge,
+    script_asked_for_prices,
     stopped,
     written,
     written_model,
@@ -495,17 +495,6 @@ class TestOnOneHost:
         client = asking(live, None)
         written(live, "chosen", f"    # by a script\n{EQUAL}")
 
-        def script_asked_for_prices() -> None:
-            """What a script's run and its one call leave (`test_script_run` runs such a file)."""
-            log, workspace = ledger()
-            run, trace = uuid4().hex[:16], uuid4().hex
-            whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
-            text = {"name": "search.py", "text": "script.data_ask(...)"}
-            scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
-            call = {"phase": "started", "trace": trace, "parent_span": run, "workspace": workspace}
-            asked = {telemetry.COMMAND: "data ask"}
-            log.record(telemetry.SPAN_CLI_CALL, ("cli", None), asked, **call)
-
         def judged(**more: object) -> Mapping[str, Any]:
             asked = {"operation": "STRATEGY_JUDGE", "strategy_file": "chosen"} | ENTRY
             return client.request(asked | more)
@@ -514,7 +503,7 @@ class TestOnOneHost:
             return counted(ledger()[0]).files
 
         before, owed = tried(), "strategy_judge.script_tries_needed"
-        script_asked_for_prices()
+        script_asked_for_prices(session)
         assert judged()["failure_code"] == owed and tried() == before
         # an entry that is wrong for another reason has got past the question
         wrong = {"strategy_label": "a label\nof two lines"}

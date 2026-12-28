@@ -107,15 +107,15 @@ def text(rule: Rule, *, file: str, within: int) -> str:
         file: The file's name, without `.py`.
         within: How many sessions old a row of the table may be.
     """
-    column = _literal(rule.score)[1:-1]
+    column = literal(rule.score)[1:-1]
     head = _TEXT.format(
         title=f"Hold the {rule.names} names with the highest {column} in the table {rule.table}.",
         title_said=f"The {rule.names} highest by {column}",
         file=file,
         table=rule.table,
-        tables=_literal({rule.table: [rule.score]}),
+        tables=literal({rule.table: [rule.score]}),
         within=within,
-        rule=_literal(asdict(rule)),
+        rule=literal(asdict(rule)),
     )
     return head + _CODE
 
@@ -144,15 +144,15 @@ def rule_of(file: StrategyFile) -> Rule | None:
     return rule if ours and dict(file.tables) == {rule.table: (rule.score,)} else None
 
 
-def _literal(value: Any) -> str:
+def literal(value: Any) -> str:
     """A plain value as Python writes it, its words in double quotes."""
     if isinstance(value, dict):
-        return "{" + ", ".join(f"{_literal(k)}: {_literal(v)}" for k, v in value.items()) + "}"
+        return "{" + ", ".join(f"{literal(k)}: {literal(v)}" for k, v in value.items()) + "}"
     if isinstance(value, list):
-        return "[" + ", ".join(map(_literal, value)) + "]"
+        return "[" + ", ".join(map(literal, value)) + "]"
     if isinstance(value, str):
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return repr(value)
 
 
-__all__ = ["DAYS", "Rule", "rule_of", "text"]
+__all__ = ["DAYS", "Rule", "literal", "rule_of", "text"]

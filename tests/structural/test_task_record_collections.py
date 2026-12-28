@@ -115,6 +115,8 @@ STRICT_READERS = {
         "_approved_plans _unfinished _admit_change.approve receipt_task "
         "_latest_task reusable prepare admit _step _planned _supplemented",
     ),
+    # Whether a set of these versions goes on already, before another is sent.
+    "control/product_host/verdicts/strategy_set.py": ("StrategySetCommand", "_tasks"),
     "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
     "control/task_control/registry.py": ("DuckDbTaskControlRegistry", "active_task"),
     "evidence/alternative_evidence/runtime/task_adapter.py": (

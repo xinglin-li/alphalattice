@@ -302,6 +302,7 @@ class StandingResult(NamedTuple):
     files_then: int
     """How many files had been tried when this one started, itself among them."""
     files_now: int
+    """How many its bar counts today: never fewer, though a set was ended before all of it ran."""
     counted_since_us: int
     """When this store counted its first file."""
     chance: Chance
@@ -675,13 +676,14 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
         then, origin = counted_in(con, trial)
         now, _ = counted_in(con)
     assert now.first_us is not None  # this try started
+    files = origin if origin is not None else then.files
     chance = Chance(given, None if came_true is None else bool(came_true), score, unscored)
     return StandingResult(
         found.scorecard,
         found.lead,
         found.error,
-        origin if origin is not None else then.files,
-        now.files,
+        files,
+        max(files, now.files),
         now.first_us,
         chance,
         origin,

@@ -28,7 +28,7 @@ from alphalattice.capabilities.knowledge.methods import (
     missing_library_objects,
     numbers_of,
 )
-from alphalattice.interface.local_application.answers import ANSWERS
+from alphalattice.interface.local_application.answers import answer_fields
 from alphalattice.interface.local_application.operations import COMMANDS
 from alphalattice.protocols.plugin_contract.tool_declaration import NOTHING_WORKED_OUT
 
@@ -184,7 +184,7 @@ def _fields(tool: Mapping[str, Any]) -> tuple[set[str], set[str]]:
         name
         for command in tool["commands"]
         for operation in COMMANDS.get(tuple(command.split()), ())
-        for name in getattr(ANSWERS.get(operation), "model_fields", {})
+        for name in answer_fields(operation)
     }
     return fields, set()
 
@@ -219,10 +219,7 @@ def _misgiven(tool: Mapping[str, Any], joined: set[str]) -> list[str]:
         have = [
             command
             for command in tool["commands"]
-            if any(
-                field in getattr(ANSWERS.get(one), "model_fields", {})
-                for one in COMMANDS.get(tuple(command.split()), ())
-            )
+            if any(field in answer_fields(one) for one in COMMANDS.get(tuple(command.split()), ()))
         ]
         if have != [*said.get(field, (first,))]:
             found.append(f"{field} is given by {have}")

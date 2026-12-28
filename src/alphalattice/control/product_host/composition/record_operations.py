@@ -207,6 +207,10 @@ class _Judged(Protocol):
     ) -> dict[str, Any]: ...
 
 
+class _Sets(Protocol):
+    def tables(self, goal: str | None, set_id: str | None = None, /) -> list[dict[str, Any]]: ...
+
+
 class _Experiments(Protocol):
     def readback(self, task_id: UUID, /) -> dict[str, Any]: ...
 
@@ -220,6 +224,8 @@ class _Host(Protocol):
     def experiments(self) -> _Experiments: ...
     @property
     def judge_task(self) -> _Judged: ...
+    @property
+    def set_task(self) -> _Sets: ...
     @property
     def workspace_session(self) -> Any: ...
     def review_page(self, publication: str, language: Language) -> dict[str, Any]: ...
@@ -588,6 +594,10 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
         (row,) = _faced([(entry, row)], page)
     body = row | _rest(log, entry, goal, row, page, language, host.workspace_session.workspace)
     body |= _about(log, entry, goal, body["rests_on"], host)
+    if entry.source in {"goal", "set"}:
+        of_a_goal = entry.source == "goal"
+        asked = (entry.subject, None) if of_a_goal else (None, entry.subject)
+        body["sets"] = host.set_task.tables(*asked)
     body |= (
         {"best": None}
         if owed
@@ -906,12 +916,12 @@ def _by_itself(
 
 def _came(one: EntryTry, files: int) -> FileCame:
     """What a file's test came to now that `files` were tried, by the word its result has."""
-    files = one.files_from_backup or files
     judged = _try_word(one, files)
     tells = one.error is not None and judged not in {None, Word.TOO_SHORT, Word.DID_NOT_RUN}
     needed = None
     if tells and one.sessions and one.error:
-        needed = bar(files, one.sessions, together=one.together or TOGETHER) * one.error
+        held_to = _files_of(one, files)
+        needed = bar(held_to, one.sessions, together=one.together or TOGETHER) * one.error
     name, ranks = one.label or short(one.trial), one.together is not None
     return FileCame(name, WORDS[judged], one.lead, one.error, needed, ranks)
 
@@ -959,6 +969,10 @@ def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> li
             row
             | {
                 "source": entry.source,
+                # A set stands here whole from its first run: how many of its tries have a verdict.
+                "tries_judged": sum(
+                    _try_word(one, page.files_now) is not None for one in entry.tries
+                ),
                 **_led(next((one for one in entry.tries if one.trial == best), None)),
                 "strategy": named,
                 "session": _positions_day(day, page),
@@ -1047,6 +1061,8 @@ def _conclusion(
     later = any(day > (session or day) for day, concluded in page.reviews.items() if concluded)
     if later and entry.state == "completed" and session not in page.reviews:
         return entry_word("not_reviewed", language)
+    if entry.source == "set" and any(judged):
+        return files_said([_came(one, page.files_now) for one in entry.tries], language)
     return str(judged[0]) if entry.source == "file" and judged and judged[0] else None
 
 
@@ -1064,6 +1080,12 @@ def _taught(entry: Entry, came: GoalSubmission | None, language: Language) -> li
     return [entry_word("nothing_new", language, why=came.taught.nothing_new)]
 
 
+def _files_of(one: EntryTry, files: int) -> int:
+    """How many files a try's bar counts now that `files` were tried: a restored one's stays as
+    it was."""
+    return one.files_from_backup or max(files, one.held_to or 0)
+
+
 def _try_word(one: EntryTry, files: int) -> Word | None:
     """What a try's result means now that `files` were tried; None until it has ended, and where
     nothing says how many days it was judged on: a missing number is no verdict."""
@@ -1073,7 +1095,7 @@ def _try_word(one: EntryTry, files: int) -> Word | None:
         return None
     return word(
         Lead(one.lead, one.error),
-        one.files_from_backup or files,
+        _files_of(one, files),
         one.sessions,
         adds=None if one.adds is None else Lead(*one.adds),
         todays_members=one.todays_members,
@@ -1228,8 +1250,8 @@ def _weighed(
             if (one.lead or 0) <= 0:
                 return entry_word("left.behind", language, **said)
             together = one.together or TOGETHER
-            files = one.files_from_backup or page.files_now
-            said["mark"] = f"{bar(files, one.sessions or 0, together=together):.2f}"
+            held_to = _files_of(one, page.files_now)
+            said["mark"] = f"{bar(held_to, one.sessions or 0, together=together):.2f}"
         return entry_word(f"left.{_LEFT[found]}", language, **said)
 
     why = {one.trial: left(one) for one in entry.tries}
@@ -1438,6 +1460,9 @@ def _onward(entry: Entry) -> dict[str, dict[str, Any]]:
         of_a_book = entry.task is not None and entry.task.kind == PORTFOLIO_UPDATE_TASK_KIND
         read = "PORTFOLIO_UPDATE_READBACK" if of_a_book else "RESEARCH_UPDATE_READBACK"
         onward["positions"] = {"operation": read, **task}
+    elif entry.source == "set" and entry.task is not None:
+        onward["status"] = {"operation": "STATUS", "task_id": entry.task.task_id}
+        onward["tries"] = {"operation": "EXPERIENCE_RESEARCH"}
     else:
         onward["tries"] = {"operation": "EXPERIENCE_RESEARCH"}
     return onward

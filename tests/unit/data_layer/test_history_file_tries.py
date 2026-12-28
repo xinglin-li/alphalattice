@@ -22,6 +22,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     require_room,
     stated,
     still_stands,
+    version_key,
 )
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
 
@@ -258,3 +259,18 @@ def test_an_entry_is_written_the_same_whatever_research_asks_it() -> None:
     asked = registration(replace(ENTRY, goal="g"), renews=None, **parts)
 
     assert asked == registration(ENTRY, renews=None, **parts)
+
+
+@pytest.mark.proves("data_layer.a_version_is_known_by_its_file_and_its_rows")
+def test_a_file_on_the_same_rows_is_one_version() -> None:
+    """Whatever the order its tables stand in, and whether it says that it names none."""
+    held = {"Ranks": "blake3:1", "Sectors": "blake3:2"}
+    assert version_key("f", held) == version_key("f", dict(reversed(held.items())))
+    assert version_key("f", None) == version_key("f", {})
+
+
+@pytest.mark.proves("data_layer.a_version_is_known_by_its_file_and_its_rows")
+def test_a_file_on_other_rows_is_another_version() -> None:
+    """A table brought up to date gives the same file another place in a search."""
+    now = version_key("f", {"Ranks": "blake3:2"})
+    assert len({version_key("f", {"Ranks": "blake3:1"}), now, version_key("f", None)}) == 3

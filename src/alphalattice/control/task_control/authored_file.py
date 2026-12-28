@@ -302,6 +302,11 @@ def keep(folder: Path, file: AuthoredFile) -> Path:
     return _written(_kept_path(folder, file.hash), file.source)
 
 
+def keep_named(folder: Path, source: bytes) -> None:
+    """Keep in `folder` the bytes a request named, whatever a check will say of them (`kept`)."""
+    _written(_kept_path(folder, identity(source)), source)
+
+
 def _written(path: Path, body: bytes) -> Path:
     if not path.is_file() or path.read_bytes() != body:
         path.parent.mkdir(parents=True, exist_ok=True)

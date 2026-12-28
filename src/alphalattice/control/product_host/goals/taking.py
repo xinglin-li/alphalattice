@@ -29,6 +29,7 @@ from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_JUDGE_TASK_KIND,
+    STRATEGY_SET_TASK_KIND,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_entries import began_on
@@ -98,7 +99,9 @@ _SENT: Final = ("next_requests", "next_commands")
 _ASKED: Final = 100
 _LINE: Final = 160
 _SAID: Final = 80
-_OF_THE_RESEARCH: Final = frozenset({STRATEGY_JUDGE_TASK_KIND, RESEARCH_EXPERIMENT_TASK_KIND})
+_OF_THE_RESEARCH: Final = frozenset(
+    {STRATEGY_JUDGE_TASK_KIND, STRATEGY_SET_TASK_KIND, RESEARCH_EXPERIMENT_TASK_KIND}
+)
 """The Tasks whose results stand as the research's own tries."""
 _STAND: Final = frozenset(
     {"NETWORK_ACCESS_SET", "EVIDENCE_CONSENT_SET", "ANALYST_READS_SET", "COMMITTEE_DAILY_SET"}
@@ -296,11 +299,14 @@ def _left(
 ) -> Iterator[Line]:
     """What is under way, what waits for somebody and the next steps the record holds."""
     language, begun = spoken(), []
+    sets = {str(one["task_id"]) for one in record["tasks"] if one["kind"] == STRATEGY_SET_TASK_KIND}
     for one in record["tasks"]:
         if one["state"] in MOVING and one["kind"] != STRATEGY_JUDGE_TASK_KIND:
             name = step_word(one["kind"], language)
             yield Line("left.running", f"{name}, Task {short(str(one['task_id']))}")
     for one in found.get("tries", ()):
+        if one.get("judged_by") in sets:
+            continue  # its set's Task stands above, once for them all
         if "judged_by" in one:
             said = str(worded("goal.take.judged_now")).format(name=_try_name(one))
             yield Line("left.running", said)

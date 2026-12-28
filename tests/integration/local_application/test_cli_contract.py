@@ -1986,7 +1986,7 @@ def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:
     assert parse(["committee", "verdict", "--update", "u"]).operations == ("COMMITTEE_SUBMIT",)
     for kind, said in (("model", "model"), ("strategy", None)):  # and keeps the kind it named
         judged = parse([kind, "judge", "slow-ridge"])
-        assert (judged.operations, judged.strategy_file) == (("STRATEGY_JUDGE",), "slow-ridge")
+        assert (judged.operations, judged.strategy_file) == (("STRATEGY_JUDGE",), ["slow-ridge"])
         assert getattr(judged, "file_kind", None) == said
         for option in ("--kind", "--file-kind"):
             with pytest.raises(SystemExit):

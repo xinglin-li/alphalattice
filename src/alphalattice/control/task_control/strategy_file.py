@@ -148,6 +148,11 @@ STRATEGY: Final = Kind(
         "strategy.table_starts_late": "make the table from an earlier day, then run `{noun} check`",
         "strategy.table_misses_members": "give the table its rows of those names on the days they "
         "were on the list, then run `{noun} check`",
+        "strategy_set.line_unknown": "vary a line it has, or write each version as a file",
+        "strategy_set.value_invalid": "give each line once, its values with commas between: "
+        "`names=10,20,30`",
+        "strategy_set.file_exists": "rename that file or remove it, then ask again",
+        "strategy_judge.list_not_held": "name the list this workspace holds",
         "strategy.table_has_no_recipe": "make the table from a SELECT over the market's views, or "
         "bring what is in the file as a source of data (`plugin new --kind data`)",
     },

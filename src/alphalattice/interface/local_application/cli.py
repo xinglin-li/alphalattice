@@ -63,6 +63,7 @@ from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
     EXIT_CODES,
+    GIVEN_AGAIN,
     LINE_AGAIN,
     PERSON_WORDS,
     READ_VIEW,
@@ -207,6 +208,11 @@ def _value(field: str, text: str) -> object:
             raise LocalResearchClientError("local_client.boolean_invalid")
         return text.lower() == "true"
     return text
+
+
+def _names(field: str, given: list[str]) -> str | list[str]:
+    """What a line gave one by one: a single name as itself, where a field takes that too."""
+    return given[0] if len(given) == 1 and "string" in _types(field) else given
 
 
 _VERSION_HELP = "Run alphalattice --version or -V to show the installed version."
@@ -1119,7 +1125,9 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         for name in others:
             # A read's yes-or-no option given alone is the yes; a setting is always said whole.
             asks = _types(name) == {"boolean"} and set(operations) <= set(table["reads"])
-            alone = {"nargs": "?", "const": "true"} if asks else {}
+            alone: dict[str, Any] = {"nargs": "?", "const": "true"} if asks else {}
+            if name in GIVEN_AGAIN:
+                alone = {"action": "append"}
             child.add_argument(
                 *_flags(noun, name), dest=name, help=_field_help(name, required), **alone
             )
@@ -1376,7 +1384,10 @@ def _field_help(name: str, required: set[str] | frozenset[str]) -> str | None:
         table["descriptions"].get(name, ""),
         f"({table['limits'][name]})" if name in table["limits"] else "",
         "A list: JSON, or @<file>."
-        if "array" in kinds and "object" not in kinds and name not in table["positional"].values()
+        if "array" in kinds
+        and "object" not in kinds
+        and name not in table["positional"].values()
+        and name not in GIVEN_AGAIN
         else "",
     ]
     return " ".join(part for part in parts if part) or None
@@ -3459,7 +3470,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         if sum(value == "-" or value == Path("-") for value in [*stdin, *given.values()]) > 1:
             raise LocalResearchClientError("local_client.document_multiple_stdin_sources")
         fields = {
-            name: text if isinstance(text, list) else _value(name, text)
+            name: _names(name, text) if isinstance(text, list) else _value(name, text)
             for name, text in given.items()
         }
         if documents and args.primary_file is not None:

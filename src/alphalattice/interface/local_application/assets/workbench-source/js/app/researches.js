@@ -81,7 +81,7 @@ const Researches = (() => {
     }
     return came;
   }
-  const TRYING = new Set(['research_experiment', 'strategy_judge']); // no study and no try changes what a day came to
+  const TRYING = new Set(['research_experiment', 'strategy_judge', 'strategy_set']); // no study and no try changes what a day came to
   const days = (updates) => ask('/api/workbench/history?' + new URLSearchParams(updates.map((update) => ['day', update])), moment((x) => !TRYING.has(x.task_kind)));
   /* What the days of these works came to, by the update each came from: each day once, a few at a time from the first. */
   const FEW = 10;

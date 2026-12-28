@@ -52,6 +52,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_REPRODUCE_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
+    STRATEGY_SET_TASK_KIND,
     YEARS_BEHIND_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
@@ -214,6 +215,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.verdicts.strategy_reproduce import (
         StrategyReproduceCommand,
     )
+    from alphalattice.control.product_host.verdicts.strategy_set import StrategySetCommand
     from alphalattice.control.task_control.plugin_staging import PluginStaging
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,
@@ -536,6 +538,9 @@ class _PortfolioOperationsCore:
     )
     _reproduce_task: StrategyReproduceCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "reproduce_task"}
+    )
+    _set_task: StrategySetCommand | None = field(
+        init=False, default=None, repr=False, metadata={"owner": "set_task"}
     )
     _years_behind: YearsBehind | None = field(
         init=False, default=None, repr=False, metadata={"owner": "years_behind"}
@@ -1169,6 +1174,7 @@ class _PortfolioOperationsCore:
         return {
             STRATEGY_JUDGE_TASK_KIND: lambda: self.judge_task,
             STRATEGY_REPRODUCE_TASK_KIND: lambda: self.reproduce_task,
+            STRATEGY_SET_TASK_KIND: lambda: self.set_task,
             YEARS_BEHIND_TASK_KIND: lambda: self.years_behind.command,
             REPORTED_FIGURES_TASK_KIND: lambda: self.reported_figures.command,
         }
@@ -1243,6 +1249,19 @@ class _PortfolioOperationsCore:
 
                     self._reproduce_task = strategy_reproduce.StrategyReproduceCommand(self)
         return self._reproduce_task
+
+    @property
+    def set_task(self) -> StrategySetCommand:
+        """Bind the owner of a set of versions when a request, a status or a recovery needs it."""
+        if self._set_task is None:
+            with self._owner_lock:
+                if self._set_task is None:
+                    from alphalattice.control.product_host.verdicts import (  # lazy: only on a call
+                        strategy_set,
+                    )
+
+                    self._set_task = strategy_set.StrategySetCommand(self)
+        return self._set_task
 
     @property
     def evidence_install(self) -> EvidenceInstall:

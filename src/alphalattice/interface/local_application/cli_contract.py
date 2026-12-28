@@ -2702,6 +2702,8 @@ def operation_schema(
     }
 
 
+GIVEN_AGAIN: Final = frozenset({"strategy_vary"})
+"""The lists whose option is given once for each of their parts, as it is written."""
 SAID_BY_ITS_WORDS: Final[Mapping[tuple[str, str], Mapping[str, str]]] = {
     ("model", "judge"): {"file_kind": "model"}
 }
@@ -3056,9 +3058,11 @@ def command(
     last: list[str] = []
     about = request.get(shown)
     if isinstance(about, (str, list, tuple)) and shown not in left:
-        # One positional may be a file's path; of several, each is a name as it stands. One the
-        # parser would read as an option comes last, after `--`.
-        named = [_given(about)] if isinstance(about, str) else [str(one) for one in about]
+        # One positional may be a file's path; where several can stand, each is a name as it is.
+        # One the parser would read as an option comes last, after `--`.
+        one_alone = isinstance(about, str) and "array" not in table["types"][shown]
+        named = [about] if isinstance(about, str) else [str(one) for one in about]
+        named = [_given(named[0])] if one_alone else named
         if any(one.startswith("-") for one in named) and not left:
             last = ["--", *named]
         else:
@@ -3072,9 +3076,13 @@ def command(
         if key == "person_confirmation":
             parts.extend(_relayed(value))
             continue
-        given = _given(value) if isinstance(value, str) else _json(value)
-        # A value the parser would read as an option is joined to its flag.
-        parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
+        if key in GIVEN_AGAIN and isinstance(value, list | tuple):
+            each = [str(one) for one in value]
+        else:
+            each = [_given(value) if isinstance(value, str) else _json(value)]
+        for given in each:
+            # A value the parser would read as an option is joined to its flag.
+            parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
     parts += last
     chosen = quoting or shell()
     for name in left:

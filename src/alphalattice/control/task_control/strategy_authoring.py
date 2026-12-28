@@ -212,7 +212,7 @@ def new_strategy(
         raise ValueError(f"strategy_new.start_unknown:{start}") from error
     else:
         try:
-            text = _copy(STRATEGY.read(source), start, name)
+            text = copied(STRATEGY.read(source), start, name)
             STRATEGY.read(text.encode())
         except StrategyRefused as error:
             raise ValueError(f"strategy_new.start_unknown:{start}") from error
@@ -221,12 +221,12 @@ def new_strategy(
 
 def came_from(file: AuthoredFile) -> str | None:
     """The hash of the workspace's file this one was copied from, as its top says it."""
-    said = _said(file.source).get(_FROM)
-    value = said.value if said is not None else None
+    line = said(file.source).get(_FROM)
+    value = line.value if line is not None else None
     return value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else None
 
 
-def _said(source: bytes) -> dict[str, ast.Assign | ast.AnnAssign]:
+def said(source: bytes) -> dict[str, ast.Assign | ast.AnnAssign]:
     """Each name a file's top sets, with the statement that sets it."""
     return {
         target.id: node
@@ -237,13 +237,13 @@ def _said(source: bytes) -> dict[str, ast.Assign | ast.AnnAssign]:
     }
 
 
-def _copy(file: StrategyFile, start: str, name: str) -> str:
+def copied(file: StrategyFile, start: str, name: str) -> str:
     """Copy the strategy with its new check command and the exact source revision."""
-    said = _said(file.source)
+    top = said(file.source)
     lines = StringIO(file.source.decode("utf-8-sig"), newline=None).readlines()
     parent = f'{_FROM} = "{file.hash}"'
-    if (older := said.get(_FROM)) is None:
-        lines.insert(said["name"].lineno - 1, f"{parent}  # {STRATEGY.shown(start)} as it stood\n")
+    if (older := top.get(_FROM)) is None:
+        lines.insert(top["name"].lineno - 1, f"{parent}  # {STRATEGY.shown(start)} as it stood\n")
     else:
         first, last = older.lineno - 1, older.end_lineno
         assert last is not None and older.end_col_offset is not None
@@ -308,6 +308,17 @@ def check_strategy(
         child: Runs the file; its own guarded child when omitted.
     """
 
+    return check_file(workspace, STRATEGY, name, examined(workspace, factors, bind, child))
+
+
+def examined(
+    workspace: Path,
+    factors: Collection[str],
+    bind: Callable[[StrategyFile], Mapping[str, str]],
+    child: Callable[[bytes, Path], Asked] = StrategyChild,
+) -> Callable[[StrategyFile], dict[str, Any]]:
+    """A strategy's exam (`file_exam.passed`), which keeps the rows a file was checked on."""
+
     def exam(file: StrategyFile) -> dict[str, Any]:
         if not file.tables:
             return _exam(file, factors, child)
@@ -317,7 +328,7 @@ def check_strategy(
         keep_beside(checked, file, json.dumps(bound).encode())
         return found | {"tables": bound}
 
-    return check_file(workspace, STRATEGY, name, exam)
+    return exam
 
 
 def _exam(
@@ -385,5 +396,8 @@ __all__ = [
     "answer",
     "came_from",
     "check_strategy",
+    "copied",
+    "examined",
     "new_strategy",
+    "said",
 ]

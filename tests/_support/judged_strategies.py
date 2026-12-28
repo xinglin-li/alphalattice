@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts import waits
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -21,6 +22,8 @@ from alphalattice.control.product_host.maintenance.data_update import bind_exist
 from alphalattice.control.task_control.authored_file import keep
 from alphalattice.control.task_control.model_file import MODEL, read_model
 from alphalattice.control.task_control.strategy_file import STRATEGY, read_strategy
+from alphalattice.foundation.data_layer import history, scripts
+from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from tests.portfolio_strategy_lab.host_requests import _json
@@ -128,3 +131,14 @@ def stopped(status: dict[str, Any]) -> Any:
 
 EQUAL = "    return dict.fromkeys(day.names, 1 / len(day.names))\n"
 SLOWLY = "    time.sleep(0.02)\n" + EQUAL
+
+
+def script_asked_for_prices(session: str) -> None:
+    """What a session's script and its one call leave (`test_script_run` runs such a file)."""
+    log, workspace = ledger()
+    run, trace = uuid4().hex[:16], uuid4().hex
+    whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
+    text = {"name": "search.py", "text": "script.data_ask(...)"}
+    scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
+    call = {"phase": "started", "trace": trace, "parent_span": run, "workspace": workspace}
+    log.record(telemetry.SPAN_CLI_CALL, ("cli", None), {telemetry.COMMAND: "data ask"}, **call)

@@ -1097,10 +1097,10 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 
 ### strategy judge
 
-Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.
+Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
 
 - Required `<strategy-file>`.
-- Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--considered`, `--tried-in-scripts`.
+- Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--considered`, `--vary`, `--tried-in-scripts`.
 - `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
   - `--changed-from` — Use the earlier try ID, or a strategy file name for the bytes it holds now.
   - `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
@@ -1111,6 +1111,7 @@ Judges a checked strategy or model file, reads the latest scorecard on a bare re
   - `<strategy-file>` — The file to judge: its name in the workspace's folder of its kind, without .py.
   - `--idea` — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.
   - `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
+  - `--vary` — A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.
   - `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000
 
 - Use it — Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.

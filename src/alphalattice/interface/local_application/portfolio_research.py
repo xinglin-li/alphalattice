@@ -473,7 +473,8 @@ class PortfolioResearchOperationRequest(ToolInputs):
     formation_session: str | None = None
     first_day: str | None = None
     last_day: str | None = None
-    strategy_file: str | None = None
+    strategy_file: str | tuple[str, ...] | None = None
+    strategy_vary: tuple[str, ...] | None = None
     file_kind: Literal["model"] | None = None
     strategy_idea: str | None = None
     strategy_label: str | None = None
