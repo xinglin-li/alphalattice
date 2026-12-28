@@ -44,6 +44,7 @@ from functools import lru_cache
 from itertools import chain, pairwise
 from pathlib import Path, PureWindowsPath
 from stat import S_ISDIR
+from time import monotonic
 from typing import Any, BinaryIO, Final, Literal, NamedTuple, Self, cast
 
 import duckdb
@@ -133,6 +134,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import backup_root
 from alphalattice.kernel.door import DECISIONS_DATABASE
+from alphalattice.kernel.execution import ExecutionStopped, stop_reason
 from alphalattice.kernel.files import (
     DURABLE_REPLACE_DELAYS,
     ReplaceBlocked,
@@ -1117,6 +1119,7 @@ class WorkspaceBackups:
                 entries.append(BackupEntry(kind="FILE", path=name, digest=digest, size=size))
             carried.clear()
 
+        ask()  # as it begins, so who gives way by turns knows how long its first file took
         with staging_directory(self.root, ".export-") as staging_name:
             staging = Path(staging_name)
             # A 0.2.7 store not yet moved onto the log is still its Tasks' authority: it is
@@ -2272,8 +2275,9 @@ def settle_automatic_backup(
 
     A waiting backup gets its one retry here; a failed one has had its first attempt in the
     Host's idle time. The copy gives way between files to each who waits for the gate, then goes
-    on with what it stored: the update waits for its end. After a turn that stored nothing it
-    gives way only once it has stored a file, so it ends however many ask.
+    on with what it stored: the update waits for its end. Each turn reads the tables again before
+    its first new file, so it gives way only once it has copied for as long as that took: however
+    many ask, the whole costs about twice what it costs when nobody does.
 
     Args:
         workspace: The workspace directory.
@@ -2285,19 +2289,29 @@ def settle_automatic_backup(
 
     Raises:
         HostStopping: The Host stops; the backup is left at its next file and still waits.
+        ExecutionStopped: The update is cancelled; the backup is left as at a stop.
     """
     status = (last_automatic_attempt(workspace) or {}).get("status")
     if status not in {"PENDING", "FAILED"}:
         return None
     stored: Stored = {}
-    before, moved, tries = 0, True, 2 if status == "PENDING" else 1
+    before, tries = 0, 2 if status == "PENDING" else 1
+    began: float | None = None
+    first: float | None = None  # when this turn's first new file was stored
 
     def gives_way() -> bool:
-        return stop_requested() or (gate.has_waiters() and (moved or len(stored) > before))
+        nonlocal began, first
+        if stop_requested() or stop_reason() is not None:
+            return True
+        now = monotonic()
+        began = now if began is None else began
+        if first is None and len(stored) > before:
+            first = now
+        return first is not None and now - first >= first - began and gate.has_waiters()
 
     failure = None
     while tries:
-        before = len(stored)
+        before, began, first = len(stored), None, None
         failure = _take(
             workspace,
             clock=clock,
@@ -2312,8 +2326,9 @@ def settle_automatic_backup(
         if failure is not _YIELDED:
             tries -= 1
             continue
+        if (reason := stop_reason()) is not None:
+            raise ExecutionStopped(reason)
         checkpoint()
-        moved = len(stored) > before
         gate.let_in(1.0)  # who waited takes the free gate before this asks for it again
     return failure
 
