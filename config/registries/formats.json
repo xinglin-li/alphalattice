@@ -295,6 +295,18 @@
 "strategy-reproduce"
 ]
 },
+"task_kind:strategy_set": {
+"owner": "task_kind:strategy_set",
+"description": "The set of versions a Task enters and judges: its goal, its idea and each version's bytes.",
+"readers": [
+"src/alphalattice/control/product_host/composition/local_web_session.py",
+"src/alphalattice/control/product_host/verdicts/strategy_set.py"
+],
+"upgraders": [],
+"version": [
+"strategy-set"
+]
+},
 "task_kind:strategy_score_preparation": {
 "owner": "task_kind:strategy_score_preparation",
 "readers": [

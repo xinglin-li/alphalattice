@@ -13,21 +13,26 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self, cast
+from unittest.mock import Mock
 from uuid import UUID
 
 import numpy as np
 import pytest
 
 from alphalattice.control.product_host.composition import (
-    committee_materials as materials,
-)
-from alphalattice.control.product_host.composition import (
+    agent_tables,
+    data_question,
     decision_advancement,
     strategy_documents,
     strategy_file_daily,
+    tool_calls,
+)
+from alphalattice.control.product_host.composition import (
+    committee_materials as materials,
 )
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -51,6 +56,7 @@ from alphalattice.control.product_host.composition.strategy_file_daily import (
     keep_learned,
     running_file,
 )
+from alphalattice.control.product_host.limits.owner_limits import moved_since
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
@@ -59,19 +65,34 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
-from alphalattice.control.task_control import strategy_file
-from alphalattice.control.task_control.authored_file import keep
+from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.product_host.strategies import kept_tables
+from alphalattice.control.task_control import file_list, strategy_file
+from alphalattice.control.task_control.authored_file import keep, kept
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import FAILED, StrategyRefused
-from alphalattice.foundation.data_layer import history, history_runtime, log, project
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
+from alphalattice.foundation.data_layer import history, history_runtime, log, project, tables
+from alphalattice.foundation.data_layer.owner_limits import (
+    OwnerLimits,
+    change,
+    open_again,
+    standing,
+)
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
 )
+from alphalattice.foundation.feature_engine.runtime import file_lists, strategy_training
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
-from alphalattice.foundation.feature_engine.runtime.strategy_days import closed_sessions
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    closed_sessions,
+    named_list,
+    strategy_days,
+)
 from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
 from alphalattice.foundation.market_data_ops.sources.membership import (
     membership_events_for_transition,
@@ -81,6 +102,9 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.investment.portfolio_strategy_lab.application import (
     decision_updates,
     strategy_trial,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import (
@@ -92,7 +116,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
     PortfolioLedgerStore,
 )
 from alphalattice.kernel.clock import utc_now, wall_time_ns
-from alphalattice.kernel.identity import blake3_digest
+from alphalattice.kernel.identity import blake3_digest, identity_blake3, tagged_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewInputs,
@@ -100,6 +124,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.started_files import identities_read_no_source
+from tests.integration.composition.test_strategy_judge_task import InThisProcess
 from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
 from tests.pytest_environment import closure_on_log
 from tests.researcher_methodology_surface.real_workspace import SYMBOLS
@@ -162,7 +187,8 @@ class Daily:
         self.strategy = read_strategy(source)
         self.keep()
         self.opened_on = None if learned_on is None else self.fitted(learned_on)
-        self.store = PortfolioLedgerStore(workspace / "artifacts")
+        self.store = PortfolioLedgerStore(workspace / "runtime" / "artifacts")
+        self.file_days = StrategyFileDays(workspace, _machine)
         publish_research_workspace_manifest(
             workspace, manifest.with_bindings(decision_updates=(self._row(STRATEGY),))
         )
@@ -187,6 +213,7 @@ class Daily:
             source_hash=self.listed.revision_sha256,
             now=self.now,
             learned=learned,
+            ranks_across=read_list(self.strategy.universe) is not None,
         )
         self.store.publish_decision_checkpoint(self.running)
         return ResearchWorkspaceDecisionUpdate(
@@ -194,6 +221,17 @@ class Daily:
             strategy_package_hash=self.strategy.hash,
             checkpoint_hash=self.running.content_hash,
             runs="STRATEGY_FILE",
+        )
+
+    def beside(self, runs_as: str, source: bytes) -> None:
+        """Another file runs beside the one that runs, on the names of its own list ranked over
+        the whole of it."""
+        self.strategy = read_strategy(source)
+        self.keep()
+        manifest = read_research_workspace_manifest(self.workspace)
+        rows = (*(manifest.decision_updates or ()), self._row(runs_as))
+        publish_research_workspace_manifest(
+            self.workspace, manifest.with_bindings(decision_updates=rows)
         )
 
     def replaced_by(self, runs_as: str, source: bytes) -> None:
@@ -259,7 +297,7 @@ class Daily:
         )
         # The store dates what it learned by the machine's own clock, so a file is asked by it.
         return decision_advancement.DecisionAdvancementApplication(
-            updates, data, file_days=StrategyFileDays(self.workspace, _machine)
+            updates, data, file_days=self.file_days
         )
 
 
@@ -389,19 +427,28 @@ def test_a_file_holds_what_it_asks_for_over_two_dailies(daily: Callable[[bytes],
 def test_a_day_whose_features_a_dead_worker_left_half_built_goes_on_to_its_positions(
     quick: Callable[[bytes], Daily], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Friday's decision stands when Monday's update stops in its features: Monday is planned
-    again, by a Host that found it so, and ends in its positions."""
+    """Friday's decision stands when Monday's update stops in its features before it bound a
+    list: Monday is planned again a second later, by a Host that found it so, and ends in its
+    positions. The stopped update ends, names the one in its place and keeps its reason."""
     here = quick(SOURCE)
     with _host(here) as session:
         friday = _published(here.open(session))
     here.now = MONDAY_EVENING
     with pytest.MonkeyPatch.context() as dying, _host(here) as session:
         dying.setattr(FeatureFoundationService, "build", _worker_died)
-        stopped = _run(here.open(session))
+        app = here.open(session)
+        stopped = _run(app)
+        assert not app.data.bound_the_list(stopped, app._cycle_owner)
+    here.now += timedelta(seconds=1)
     with _host(here) as session:
-        monday = _published(here.open(session))
+        app = here.open(session)
+        monday = _published(app)
+        ended, registry = _task(app, stopped.task_id), session.task_control_registry
+        [did] = {v.successor_task_id for v in registry.recovery_links(ended.task_id)} - {None}
 
     assert (stopped.lifecycle, stopped.failure_code) == (TaskLifecycle.BLOCKED, BUILD_FAILED)
+    assert (ended.lifecycle, ended.failure_code) == (TaskLifecycle.CANCELLED, BUILD_FAILED)
+    assert registry.task(did).lifecycle is TaskLifecycle.SUCCEEDED
     assert monday["parent_hash"] == friday["content_hash"]
     assert monday["observed_through"] == MONDAY.isoformat()
     assert monday["pending_proposal"]["input"]["asked"]
@@ -555,13 +602,18 @@ def asking(
         SimpleNamespace(**of) for of in ({"pending": None, "book": None}, {"through": FRIDAY})
     )
     monkeypatch.setattr(
-        strategy_file_daily, "strategy_days", lambda _, factors, *__, **___: [factors]
+        *(strategy_file_daily, "read_day"),
+        lambda _, factors, *__, **___: SimpleNamespace(
+            own=(), listings=(), holds=set, on=lambda _own: factors
+        ),
     )
     monkeypatch.setattr(
         strategy_file_daily, "ask_for_day", lambda _, day, *__, learned, **___: (day, learned)
     )
     ask = StrategyFileDays(workspace, utc_now).ask
-    return lambda factors: ask(running, line, observed, known_us=1, factors=factors, last=None)
+    return lambda factors: ask(
+        *(running, line, observed), known_us=1, source="held", factors=factors, last=None
+    )
 
 
 @pytest.mark.proves("product_host.a_running_file_goes_on_learning")
@@ -699,6 +751,294 @@ def test_a_stopped_day_goes_on_with_one_answer(
     assert len(columns) == len(asked) and len(set(columns)) == 1 and turned_on not in columns[0]
     on_now = workspace_feature_catalog(here.workspace).factor_ids
     assert turned_on is None or turned_on in on_now
+
+
+LARGEST = SOURCE.replace(b"us-current-index-research", b"largest: 4")
+
+
+def _answers_of(app: Any, strategy: str) -> list[dict[str, Any]]:
+    """What a file's update sealed for each day, oldest first."""
+    task = _run(app, strategy)
+    assert task.lifecycle is TaskLifecycle.SUCCEEDED, task.failure_code
+    days = app.readback(task.task_id)["history"]
+    return [day["pending_proposal"]["input"] for day in days]
+
+
+@pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
+def test_two_files_on_two_lists_are_asked_from_one_read_of_a_day(
+    quick: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Thursday, which no update decided in time, and Friday are asked of a file on the
+    workspace's list and of one on the four largest. Each day is read once for both, and each file
+    is given the very table its judge would give it."""
+    for rule in (file_list, file_lists):
+        monkeypatch.setattr(rule, "LEAST_NAMES", 3)
+    here, read = quick(SOURCE), []
+    here.beside("the-largest", LARGEST)
+    read_day = strategy_file_daily.read_day
+
+    def counted(*of: Any, **more: Any) -> Any:
+        read.append(of[2])
+        return read_day(*of, **more)
+
+    monkeypatch.setattr(strategy_file_daily, "read_day", counted)
+    with _host(here) as session:
+        app = here.open(session)
+        own, largest = (_answers_of(app, name) for name in (STRATEGY, "the-largest"))
+        assert read == [THURSDAY, FRIDAY]
+        of, catalog = read_list("largest: 4"), workspace_feature_catalog(here.workspace)
+        assert of is not None
+        for answer, day in zip(largest, (THURSDAY, FRIDAY), strict=True):
+            now_us = answer["known_us"]
+            as_judged = named_list(
+                *(here.workspace, of, (day,)), now_us=now_us, lived={}, across=True
+            )
+            (table,) = strategy_days(
+                *(here.workspace, catalog, (day,)), now_us=now_us, lived={}, on=as_judged
+            )
+            assert answer["day_hash"] == tagged_blake3(identity_blake3(table.table.message(0, {})))
+            assert {name for name, _ in answer["asked"]} <= set(as_judged.members[day])
+            assert (answer["judged_on"]["line"], answer["judged_on"]["held"]) == ("largest: 4", 4)
+    assert not [answer for answer in own if "judged_on" in answer]
+    assert [answer["known_us"] for answer in own] == [answer["known_us"] for answer in largest]
+    assert own[-1]["day_hash"] != largest[-1]["day_hash"]
+
+
+@pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
+def test_a_company_that_leaves_the_list_is_sold_on_the_day_it_left(
+    quick: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Friday's list is without the company the file asked for on Thursday and buys at Friday's
+    open. The book is asked on Friday's list alone, which says that it is another one, and no new
+    verdict is asked for."""
+    for rule in (file_list, file_lists):
+        monkeypatch.setattr(rule, "LEAST_NAMES", 3)
+    here = quick(SOURCE, left_on_friday=1)
+    everyone = SOURCE.replace(b"us-current-index-research", b"largest: 30")
+    here.beside("everyone", everyone)
+    monkeypatch.setattr(
+        MarketDataRepository,
+        "current_quality_filtered_research_manifest",
+        lambda *_, **__: here.listed,
+    )
+    with _host(here) as session:
+        app = here.open(session)
+        thursday, friday = _answers_of(app, "everyone")
+        book = _read(app, "everyone")["publication"]["book"]
+        names = app.updates.running("everyone").ordered_listing_ids
+    (gone,) = {name for name, _ in thursday["asked"]} - here.listings.keys()
+    assert friday["asked"] and gone not in {name for name, _ in friday["asked"]}
+    assert dict(zip(names, book["weights"], strict=True))[gone] > 0, "it was bought at the open"
+    held = [day["judged_on"]["held"] for day in (thursday, friday)]
+    assert held == [len(here.listings) + 1, len(here.listings)]
+    assert thursday["judged_on"]["members"] != friday["judged_on"]["members"]
+
+
+@pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
+def test_a_backup_brings_a_file_back_on_the_list_it_runs_on(
+    quick: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Restored on another folder, its book, how its list is ranked, its bytes and the days it was
+    asked for with their lists are what they were."""
+    for rule in (file_list, file_lists):
+        monkeypatch.setattr(rule, "LEAST_NAMES", 3)
+    here, restored = quick(SOURCE), tmp_path / "elsewhere" / "restored"
+    here.beside("the-largest", LARGEST)
+    workspace_id = read_research_workspace_manifest(here.workspace).workspace_id
+    backups = WorkspaceBackups(here.workspace, workspace_id=workspace_id, root=tmp_path / "backups")
+    with _host(here) as session:
+        app = here.open(session)
+        asked = _answers_of(app, "the-largest")
+        backups.create(reason="REQUEST")
+    assert backups.restore(restored)["status"] == "RESTORED"
+
+    rows = read_research_workspace_manifest(restored).decision_updates or ()
+    (row,) = (one for one in rows if one.strategy_package_id == "the-largest")
+    store = PortfolioLedgerStore(restored / "runtime" / "artifacts")
+    book = store.load_running_book(row.checkpoint_hash)
+    assert book == here.running and book.ranks_across
+    checked = restored / strategy_file.STRATEGY.checked
+    assert kept(checked, book.file_hash, strategy_file.STRATEGY) == read_strategy(LARGEST)
+    days = [day.pending_proposal for day in store.decision_history(book.content_hash)]
+    told = [day.input.model_dump(mode="json") for day in days if day is not None]
+    assert told == asked and {day["judged_on"]["line"] for day in told} == {"largest: 4"}
+
+
+@pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
+def test_a_file_that_learns_is_fitted_on_the_list_it_is_asked_on(
+    quick: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fit due on Friday reads the past days of the four largest, ranked over the whole list,
+    as the judge's own did."""
+    for rule in (file_list, file_lists):
+        monkeypatch.setattr(rule, "LEAST_NAMES", 3)
+    read, over = [], strategy_training.named_list
+
+    def seen(*of: Any, **more: Any) -> Any:
+        found = over(*of, **more)
+        read.append((of[1].line, more["across"], {len(day) for day in found.members.values()}))
+        return found
+
+    monkeypatch.setattr(strategy_training, "named_list", seen)
+    sessions = closed_sessions(date(2026, 6, 1), FRIDAY, known_us=world_reads.cutoff(_machine()))
+    learns = LEARNS.replace(b"us-current-index-research", b"largest: 4")
+    here = quick(learns, sessions[-22])
+    with _host(here) as session:
+        answer = _published(here.open(session))["pending_proposal"]["input"]
+    assert answer["learned"]["fitted"] == FRIDAY.isoformat() and answer["asked"]
+    assert answer["judged_on"]["held"] == 4
+    assert read == [("largest: 4", True, {4})]
+
+
+@pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
+@pytest.mark.parametrize(
+    ("line", "source", "came", "through", "again"),
+    [
+        pytest.param("us-current-index-research", "held", None, FRIDAY, True, id="own-list"),
+        pytest.param("index: SP500", "held", None, FRIDAY, True, id="the-same-index-list"),
+        pytest.param("index: SP500", "held", FRIDAY, FRIDAY, False, id="a-newer-index-list"),
+        pytest.param("largest: 40", "held", FRIDAY, FRIDAY, True, id="no-index"),
+        pytest.param("largest: 40", "moved", None, FRIDAY, False, id="other-inputs"),
+        pytest.param("largest: 40", "held", None, MONDAY, False, id="a-day-not-read-yet"),
+    ],
+)
+def test_a_day_read_for_one_file_serves_the_next_while_nothing_it_is_read_from_moved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    line: str,
+    source: str,
+    came: date | None,
+    through: date,
+    again: bool,
+) -> None:
+    """A file is asked at the moment the day was read at for the one before it. An index list that
+    came since is known from its own moment: the store is told of it first."""
+    told: list[str] = []
+    days = StrategyFileDays(tmp_path, _machine, tell_lists=lambda: told.append("told"))
+    earlier = world_reads.cutoff(_machine())
+    held: Any = SimpleNamespace(holds=lambda _: True, listings=())
+    days._sealed = strategy_file_daily._Sealed("held", "factors", earlier, {FRIDAY: held})
+    monkeypatch.setattr(
+        strategy_file_daily,
+        "list_told_on",
+        lambda _, known_us: came if known_us > earlier else THURSDAY,
+    )
+    if came is None:
+        monkeypatch.setattr(strategy_file_daily, "list_told_on", lambda *_: THURSDAY)
+    running = Mock(spec=PortfolioFileCheckpoint, universe=line)
+
+    known_us = days.known_us(running, source, through)
+
+    assert (known_us == earlier) is again and known_us >= earlier
+    assert told == ["told"] * line.startswith("index")
+
+
+@pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
+@pytest.mark.parametrize(
+    ("line", "least", "code"),
+    [
+        pytest.param("largest: 4", 5, "list_too_short", id="under-the-floor"),
+        pytest.param("names: {}, {}, {}, GONE", 3, "list_not_prepared", id="a-name-delisted"),
+        pytest.param("industry: Nowhere", 3, "list_not_held", id="nobody-in-the-industry"),
+    ],
+)
+def test_a_list_that_falls_short_keeps_the_book_and_is_never_filled(
+    quick: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch, line: str, least: int, code: str
+) -> None:
+    """The file is not asked, what it holds stays, and the answer names what the list lacks."""
+    monkeypatch.setattr(file_list, "LEAST_NAMES", 3)  # what a line may name at all
+    monkeypatch.setattr(file_lists, "LEAST_NAMES", least)
+    line = line.format(*sorted(SYMBOLS)[:3])
+    here = quick(SOURCE)
+    here.beside("its-own", SOURCE.replace(b"us-current-index-research", line.encode()))
+    asked = Mock(side_effect=AssertionError("the file was asked"))
+    monkeypatch.setattr(strategy_file_daily, "StrategyChild", asked)
+    with _host(here) as session:
+        app = here.open(session)
+        read = _read(app, "its-own")
+    friday = read["publication"]["pending_proposal"]
+    answer = friday["input"]
+    assert answer["no_answer"]["code"] == f"strategy_judge.{code}", answer["no_answer"]
+    assert answer["asked"] is None and answer["judged_on"]["line"] == line
+    assert "GONE" not in line or answer["judged_on"]["not_held"] == ["GONE"]
+    held, kept = read["publication"]["book"]["weights"], friday["estimated_weights"]
+    assert [weight > 0 for weight in held] == [weight > 0 for weight in kept] and any(kept)
+    assert "was not asked" in read["html"] and "gave no answer" not in read["html"]
+
+
+def _limited(**changes: float | None) -> None:
+    """The person sets these limits on every strategy, whatever stands."""
+    opened = _log()
+    now, _ = standing(*opened)
+    change(*opened, changes, agreed=now, by=("person", "workbench"), shown="Set it?")
+
+
+def _log() -> tuple[log.HostLog, str]:
+    opened = history_runtime.opened_log()
+    assert opened is not None
+    return opened
+
+
+@pytest.mark.proves("product_host.a_day_is_held_to_the_limits_its_plan_bound")
+def test_a_limit_set_while_a_day_is_planned_makes_it_planned_again(
+    quick: Callable[[bytes], Daily],
+) -> None:
+    """The plan made before it is refused, and the next one is another; so it is when the person
+    lets the strategy buy again after a fall, and the next one binds that day."""
+    here = quick(SOURCE)
+    here.now = datetime.combine(THURSDAY, here.now.timetz())
+    with _host(here) as session:
+        app = here.open(session)
+        before = app.plan(STRATEGY)
+        _limited(largest_name=0.1)
+        with pytest.raises(ValueError, match=r"research_update\.binding_changed"):
+            app.admit(app.prepare(before["update_plan_hash"]))
+        _limited(deepest_fall=0.2)
+        after = app.plan(STRATEGY)
+        began = THURSDAY - timedelta(days=9)
+        yes = {"who": "workbench", "shown": "May it buy again?"}
+        open_again(*_log(), STRATEGY, through=THURSDAY, fall=0.3, since=began, **yes)
+        with pytest.raises(ValueError, match=r"research_update\.binding_changed"):
+            app.admit(app.prepare(after["update_plan_hash"]))
+        last = app.plan(STRATEGY)
+        bound = app.prepare(last["update_plan_hash"])
+    assert bound.limits == OwnerLimits(largest_name=0.1, deepest_fall=0.2)
+    assert bound.opened_again == THURSDAY
+    assert {one["status"] for one in (before, after, last)} == {"PLANNED"}
+    assert len({one["update_plan_hash"] for one in (before, after, last)}) == 3
+
+
+@pytest.mark.proves("product_host.a_day_is_held_to_the_limits_its_plan_bound")
+def test_a_day_stopped_before_its_seal_goes_on_under_its_own_limits(
+    quick: Callable[[bytes], Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed once its inputs were captured, the day is held to what its plan bound, though
+    others were set before the Host came back, and says so while they differ. What is past it
+    already is not sold for it."""
+    here = quick(SOURCE)
+    here.now = datetime.combine(THURSDAY, here.now.timetz())
+    with monkeypatch.context() as dying:
+        dying.setattr(StrategyFileDays, "ask", Mock(side_effect=Killed))
+        with _host(here) as session:
+            _limited(largest_name=0.1)
+            app = here.open(session)
+            task = _admitted(app)
+            with pytest.raises(Killed):
+                app.execute(task)
+    with _host(here) as session:
+        _limited(largest_name=None, traded_a_day=0.02)
+        app = here.open(session)
+        app.execute(task)
+        sealed = app.readback(task)["publication"]["pending_proposal"]
+        assert "from the next plan" in moved_since(sealed, "en")
+        _limited(largest_name=0.1, traded_a_day=None)
+        assert moved_since(sealed, "en") == ""
+    day = sealed["limits"]
+    assert (day["limits"]["largest_name"], day["limits"]["traded_a_day"]) == (0.1, None)
+    assert {one["limit"] for one in day["changed"]} == {"largest_name"}
+    held = {one["name"]: one["share"] for one in day["past"]}
+    for one in day["changed"]:
+        assert one["given"] <= max(0.1, held.get(one["listing_id"], 0.0)) + 1e-9 < one["asked"]
 
 
 @pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")
@@ -922,3 +1262,86 @@ def test_a_replaced_file_settles_what_it_decided_while_the_new_one_is_asked(
     entered = [e["proposal_hash"] for e in old["events"] if e["phase"] == "ENTRY_SETTLED"]
     assert entered == [published["pending_proposal"]["content_hash"]]
     assert new["pending_proposal"]["schedule"]["formation_session"] == FRIDAY.isoformat()
+
+
+READS = b"""name = "The day's best"
+universe = "us-current-index-research"
+parts = 2
+largest_name = 0.3
+tables = {"Moves": ["move"]}
+rows_within = 0
+
+
+def positions(day):
+    return dict.fromkeys(day.tables["Moves"]["move"].nlargest(2).index, 0.25)
+"""
+MOVES = "SELECT day, symbol, total_return AS move FROM price"
+
+
+@pytest.mark.proves("product_host.a_file_reads_its_tables_as_made_for_its_day")
+def test_a_file_is_asked_with_its_table_made_for_each_day(
+    daily: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The update asks for Thursday and for Friday, and each day the file reads the table as its
+    own steps make it for that day. A file beside it, whose table ends before them, waits by
+    name, and the first one's day goes on."""
+    monkeypatch.setattr(strategy_file_daily, "StrategyChild", InThisProcess)
+    here, contents = daily(READS), {}
+    here.beside("stands-still", READS.replace(b"Moves", b"Halted").replace(b"best", b"last"))
+    host = SimpleNamespace(
+        workspace_session=SimpleNamespace(workspace=here.workspace),
+        goals=SimpleNamespace(attributed_goal=lambda _: None, clock=_machine),
+        review=None,
+    )
+    host.remake_table = partial(tool_calls.remake_table, host)
+    here.file_days = StrategyFileDays(
+        here.workspace, _machine, partial(kept_tables.of_the_day, host)
+    )
+    window = {"first": "2023-01-03", "last": "2026-07-29"}
+    judged = SimpleNamespace(params={"tables": contents}, **window)
+    monkeypatch.setattr(kept_tables, "entry_of", lambda *_: judged)
+    said = {"tables": {name: {"without": {}} for name in ("Moves", "Halted")}}
+    verdict = SimpleNamespace(scorecard=strategy_documents.publish(here.workspace, said))
+    monkeypatch.setattr(kept_tables, "file_result", lambda *_: verdict)
+    admit = data_question.admit_companies
+
+    def without_lists(*of: Any) -> Any:  # the fixture's name no day they are of
+        with monkeypatch.context() as listless:
+            listless.setattr(WorkspaceReadinessRepository, "load", lambda *_: None)
+            return admit(*of)
+
+    monkeypatch.setattr(data_question, "admit_companies", without_lists)
+    with _host(here) as session:
+        for name, of in (("Moves", ""), ("Halted", f" WHERE day < DATE '{THURSDAY}'")):
+            rows = agent_tables.rows_of(host, MOVES + of)
+            kept = agent_tables.keep_table(host, name, rows.columns, rows.steps, rows.through)
+            assert kept.kept
+            made = tables.held(*_where(), name)
+            assert made is not None and made.content is not None
+            contents[name] = made.content
+        app = here.open(session)
+        stopped = _run(app, "stands-still")
+        friday = _published(app)
+        for day in (THURSDAY, FRIDAY):
+            log_, root, workspace = _where()
+            made = "SELECT json_extract(attrs, '$.known_us') FROM event WHERE type = 'table.made'"
+            its = " AND subject_id = 'moves' AND json_extract(attrs, '$.day') = ?"
+            ((known_us,),) = log_.read(made + its, (day.isoformat(),))
+            sealed = (day.isoformat(), known_us)
+            of_day = tables.found(log_.read, root, workspace, "Moves", sealed=sealed)
+            assert of_day is not None and of_day.body is not None
+        read = tables.read_rows(of_day.body, of_day.card)
+
+    assert stopped.failure_code == "strategy.table_not_of_the_day"
+    assert stopped.lifecycle is TaskLifecycle.BLOCKED
+    listed = np.isin(read["symbol"].values.astype(str), list(here.listings.values()))
+    today = listed & (read["day"].values == np.datetime64(FRIDAY))
+    order = np.argsort(-read["move"].values[today])[:2]
+    asked = {here.listings[listing] for listing, _ in friday["pending_proposal"]["input"]["asked"]}
+    assert asked == set(read["symbol"].values[today][order])
+
+
+def _where() -> tuple[Any, Path, str]:
+    opened = history.opened_log()
+    assert opened is not None
+    return opened[0], history.data_root(), opened[1]

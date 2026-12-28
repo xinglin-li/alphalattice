@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import source_tables, sql_known, sql_slips
+from alphalattice.foundation.data_layer import past_members, source_tables, sql_known, sql_slips
 from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.world_tables import MARKS, SURFACE, VIEWS, declared_views
 from alphalattice.kernel import storage
@@ -247,13 +247,21 @@ def take_with_tree(
 
 
 def table(
-    con: Any, *, statement: str, file: Path, at_most: int, waits: str | None = None
+    con: Any,
+    *,
+    statement: str,
+    file: Path,
+    at_most: int,
+    waits: str | None = None,
+    exact: bool = True,
 ) -> dict[str, Any]:
     """`take`'s table as Parquet for an agent's blocks to begin from, refused as `table.too_large`
     past `at_most` bytes. Told of it: each column with what `sql_known` says of it, 0 where it was
     known at its row's close and None where its form does not show it, and what misleads in it; and
     the newest day a price is held of."""
-    told, tree = take_with_tree(con, statement=statement, file=file, parquet=True, waits=waits)
+    told, tree = take_with_tree(
+        con, statement=statement, file=file, parquet=True, waits=waits, exact=exact
+    )
     if (size := file.stat().st_size) > at_most:
         raise DataError(
             f"it takes {size / 1e6:,.0f} MB, more than the {at_most / 1e6:.0f} MB a table may:"
@@ -485,13 +493,15 @@ def _notes(con: Any, tree: dict[str, Any], named: Iterable[str], waits: str | No
     return [
         *waiting,
         f"The lists are known from {since}. For an earlier day this answer holds the companies in"
-        " them then, not that day's: the ones that had left are missing.",
+        " them then, not that day's: the ones that had left are missing, which flatters whatever"
+        " buys what has fallen.",
     ]
 
 
 def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]:
-    """Which symbols a statement over the market compares with that no company here has, and the
-    command that brings them: a statement reads what stands here and fetches nothing."""
+    """Which symbols a statement over the market compares with that another company bore before,
+    and which no company here has, with the command that brings them: a statement reads what stands
+    here and fetches nothing."""
     if SURFACE["market"].keys().isdisjoint(named):
         return []
     asked = dict.fromkeys(
@@ -499,15 +509,14 @@ def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]
     )
     if not asked:
         return []
-    held = con.execute(
-        "SELECT symbol FROM company WHERE symbol IN (SELECT unnest(?))", [[*asked]]
-    ).fetchnumpy()["symbol"]
-    if not (left := [one for one in asked if one not in {*held.tolist()}]):
-        return []
+    held, said = past_members.bore_before(con, asked)
+    if not (left := [one for one in asked if one not in held]):
+        return said
     return [
+        *said,
         f"No company here has the symbol {', '.join(left)}, so this answer holds nothing of it:"
         f" `alphalattice data fetch {' '.join(map(shlex.quote, left))}` brings its"
-        " prices, then ask again."
+        " prices, then ask again.",
     ]
 
 
@@ -539,14 +548,18 @@ def described(con: Any, *, waits: str | None = None) -> dict[str, Any]:
     its questions, how many rows it holds and the first and last day they are of; each view of the
     history with its line and the names of its columns."""
     here = SURFACE["sources"] | (SURFACE["market"] if _has_market(con) else {})
+    # One script whose statements the engine works one after another: every view in one statement
+    # passes the session's memory.
+    first, *others = (
+        f"SELECT '{name}' AS name, count(*) AS held, min({view['days'][0]})::VARCHAR AS first_day,"
+        f" max({view['days'][1]})::VARCHAR AS last_day FROM {name}"
+        for name, view in here.items()
+    )
+    counted = [f"CREATE OR REPLACE TEMP TABLE view_span AS {first}"]
+    counted += [f"INSERT INTO view_span {one}" for one in others]
     with storage.transaction(con):
-        read = con.sql(
-            " UNION ALL ".join(
-                f"SELECT '{name}', count(*), min({view['days'][0]})::VARCHAR,"
-                f" max({view['days'][1]})::VARCHAR FROM {name}"
-                for name, view in here.items()
-            )
-        ).to_arrow_table()
+        con.execute(";\n".join(counted)).complete()
+        read = con.sql("FROM view_span").to_arrow_table()
     names, *held = (column.to_numpy(zero_copy_only=False) for column in read.columns)
     spans = dict.fromkeys(SURFACE["market"], (0, None, None))
     spans |= dict(zip(names, zip(*held, strict=True), strict=True))

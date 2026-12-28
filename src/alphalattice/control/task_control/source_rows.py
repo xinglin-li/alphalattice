@@ -142,6 +142,8 @@ class Brought:
     guarded: GuardedRun
     staged: bytes
     """The file its child staged, as it wrote it."""
+    market: str | None
+    """The calendar of the forms filled by these rows."""
 
 
 def bring(
@@ -220,7 +222,9 @@ def bring(
     asked = pa.array(ask.names)
     there = pc.is_in(asked, value_set=pc.unique(table.column("name")))
     absent = tuple(asked.filter(pc.invert(there)).to_numpy(zero_copy_only=False))
-    return Brought(table, found, absent, run, guarded, staged)
+    return Brought(
+        table, found, absent, run, guarded, staged, None if calendar is None else str(calendar.name)
+    )
 
 
 def _library(
@@ -401,9 +405,10 @@ def run_source(
         the first few rows by column, the rows no form took and why, the names it held none of,
         the source and its fingerprint, and, for prices with no splits told, what that means.
     """
-    import pyarrow.compute as pc  # lazy: a source's run
+    import pyarrow as pa  # lazy: a source's run
+    import pyarrow.compute as pc  # lazy: as above
 
-    from alphalattice.foundation.data_layer import arrays, history  # lazy: a source's run
+    from alphalattice.foundation.data_layer import arrays, history  # lazy: as above
 
     source, name, now = declaration(verified), verified.spec.plugin_id, utc_now()
     if source.library is not None:
@@ -418,9 +423,30 @@ def run_source(
     about = told | {"asked": _params(invocation), "declared": source.model_dump(mode="json")}
     tables = brought.filled.tables if fills_a_form(source) else {"": brought.table}
     folder, kept, bodies = f"{KEPT}/{name}/{blake3_hex(fingerprint)}", [], {}
-    for form, table in tables.items():
+    unfilled = ()
+    if source.serves == "prices":
+        forms = (PRICE,) if source.actions == "none" else (PRICE, SPLIT, DIVIDEND)
+        unfilled = tuple(form for form in forms if form not in tables)
+        about |= {
+            "market": brought.market,
+            "refused": sorted({f"{one['name']}/{one['day']}" for one in brought.filled.refused}),
+        }
+        if not tables:
+            file = f"{folder}/{now:%Y-%m-%d}.{uuid7()}.{PRICE}.none.parquet"
+            empty = pa.table({"source_id": pa.array([], pa.string())})
+            account = about | {
+                "form": PRICE,
+                "whose": source.whose,
+                "empty": True,
+                "unfilled": unfilled,
+            }
+            bodies[file] = arrays.parquet_bytes(
+                empty.replace_schema_metadata({META: json.dumps(account)})
+            )
+    for index, (form, table) in enumerate(tables.items()):
         last = str(pc.max(table.column("date" if form else "day")))
-        meta = json.dumps(about | {"form": form, "whose": source.whose})
+        reading: dict[str, Any] = {"unfilled": unfilled} if unfilled and index == 0 else {}
+        meta = json.dumps(about | {"form": form, "whose": source.whose} | reading)
         file = f"{folder}/{now:%Y-%m-%d}.{uuid7()}.{form or _OWN}.{last}.parquet"
         bodies[file] = arrays.parquet_bytes(table.replace_schema_metadata({META: meta}))
         read = f"SELECT * FROM {READ_BY[form]} WHERE source = '{name}'"

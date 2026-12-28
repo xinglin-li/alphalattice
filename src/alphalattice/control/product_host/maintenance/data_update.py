@@ -199,6 +199,15 @@ _RECOVERABLE_BLOCKS = {
     "task_control.strategy_no_room",
     "task_control.strategy_memory_unheld",
     "strategy_file.not_checked",
+    # A table a strategy file reads could not be made for its day, or was made with another past.
+    # That strategy waits; its day is asked once the table is right.
+    "strategy.table_not_built",
+    "strategy.table_not_of_the_day",
+    "strategy.table_changed_its_past",
+    "strategy.table_has_no_recipe",
+    "strategy.table_let_go",
+    "strategy.table_rows_twice",
+    "strategy.table_column_unknown",
 }
 """The stops a rerun of the same plan resumes, once a person has cleared their cause."""
 
@@ -1197,13 +1206,19 @@ class WorkspaceDataUpdateApplication:
         """A cancelled Task's orphaned membership, back to its Panel's own.
 
         A plan proves an unnamed bind's owner by `derived`; a cancel restores named ones only.
+        One that is owed is written under the workspace's writer, read again there: two plans
+        that find it owed return it once.
         """
         from ...data_platform.maintenance.orphaned_bind import (  # lazy: not at start
             restore_orphaned_membership,
+            restore_owed,
         )
 
-        tasks = self.session.task_control_registry
-        return restore_orphaned_membership(self._registry(), tasks, self.clock(), derived)
+        tasks, registry = self.session.task_control_registry, self._registry()
+        if not restore_owed(registry, tasks, derived):
+            return {}
+        with self.session.mutation_gate.hold():
+            return restore_orphaned_membership(registry, tasks, self.clock(), derived)
 
     def _planned(self, fresh: bool, recovery_task_id: UUID | None) -> dict[str, object]:
 

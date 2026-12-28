@@ -22,6 +22,9 @@ from alphalattice.control.product_host.composition.workbench_models import read_
 from alphalattice.control.task_control.model_file import read_model
 from alphalattice.foundation.data_layer.history_file_results import JudgedTry
 from alphalattice.interface.local_application.web import LocalWebError
+from alphalattice.investment.alpha_research.experiments.contracts import (
+    AlphaExperimentCandidateResult,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.model_trial import DayRead, facts
 from tests._support.identity_fixtures import fixture_digest
 
@@ -33,6 +36,7 @@ MODEL = read_model(
     b'name = "one"\nuniverse = "sp-500"\nahead = 5\n\n\ndef scores(day):\n    return {}\n'
 )
 NAMES = tuple(f"n{at:03}" for at in range(120))
+RULE = {"months": 3, "purge": 5, "weights": [4, 3, 2, 1]}
 VIEWS = ("OWN::rev_5::current", "RANKED::rev_5::current", "ALPHA_DEVELOPMENT_CANDIDATE::FAST::clv")
 
 
@@ -79,6 +83,37 @@ def _study(task, component, state="SUCCEEDED", kind=None):
     }
 
 
+def _summary(task):
+    """What a study recorded of itself: the trend's is trained by the calendar, the rebound's
+    compares two candidates over two folds, of which the second failed, and another weighs the
+    candidates of others."""
+    calendar = {"month_interval": 3, "purge_sessions": 5, "vintage_weights": (4, 3, 2, 1)}
+    alpha = {"lifecycle": calendar} if task == TREND else {}
+    study = {"document": {"alpha": alpha}, "program": {"program_hash": "program"}}
+    if task == FAILED:
+        return study | {"qualification_family": {}}
+    days = ("train_start", "train_end", "validation_start", "validation_end")
+    measured = {"mean_rank_ic": 0.03, "mean_gross_decile_spread": 0.001, "fold_coverage_mean": 0.98}
+    rows = [
+        {"candidate_id": "one", **measured},
+        {"candidate_id": "two", **dict.fromkeys(measured)},
+    ]
+    assert rows[0].keys() <= AlphaExperimentCandidateResult.model_fields.keys()
+    return study | {
+        "execution_preview": {"folds": [{"fold_index": 0, **dict.fromkeys(days, "2026-01-02")}]},
+        "result": {"candidates": rows},
+    }
+
+
+def _report(task, candidate, program):
+    """The sealed report of one candidate, for the study's own Program."""
+    assert (task, program) == (REBOUND, "program")
+    folds = [SimpleNamespace(fold_index=n, rank_ic=SimpleNamespace(value=0.1)) for n in (0, 1)]
+    return SimpleNamespace(
+        metrics=SimpleNamespace(fold_metrics=folds) if candidate == "one" else None
+    )
+
+
 def _operations(running=()):
     rows = [_study(TREND, "G2_R0_TREND"), _study(REBOUND, "G6_R0_FAST_REBOUND")]
     rows += [_study(FAILED, "G2_R0_TREND", state="FAILED"), _study(FAILED, "x", kind="other")]
@@ -102,6 +137,8 @@ def _operations(running=()):
             listing=lambda: {"experiments": rows},
             folder_of=lambda task: Path(str(task)),
             model_reading=lambda _task, _records, work_out: work_out(),
+            summary=_summary,
+            candidate_report=_report,
         ),
         workspace_session=SimpleNamespace(task_control_registry=registry, workspace=Path("w")),
         workspace_manifest=manifest,
@@ -124,7 +161,11 @@ def measured(monkeypatch):
         ("2026-07", 1, "then", (1, 0, 0)),
         ("2026-10", 2, "then", (0, 1, 1)),
     )
-    kept = {str(TREND): trend, str(REBOUND): _Kept(("2026-10", 1, "line", ()))}
+    kept = {
+        str(TREND): trend,
+        str(REBOUND): _Kept(("2026-10", 1, "line", ())),
+        str(FAILED): _Kept(),
+    }
     monkeypatch.setattr(
         workbench_models, "AlphaDevelopmentArtifactStore", lambda root: kept[root.parent.name]
     )
@@ -164,6 +205,26 @@ def test_a_model_says_what_each_training_learned_from_and_what_the_newest_leans_
         {"factor": "clv", "share": pytest.approx(0.5)},
     ]
     assert (len(rebound["trainings"]), rebound["leans"]) == (1, [])
+
+
+@pytest.mark.proves("product_host.the_models_page_says_what_a_model_learned_from")
+def test_a_study_says_how_it_made_its_model(measured):
+    """One trained by the calendar says its rule, one over folds what it compared, each fold with
+    the days its plan gave it, and one that weighs the candidates of others says neither."""
+    rebound, trend = read_workbench_models(_operations(), {})["models"]
+    assert (trend["rule"], rebound["rule"], trend["candidates"]) == (RULE, None, [])
+    first, failed = rebound["candidates"]
+    days = dict.fromkeys(("start", "end", "from", "to"), "2026-01-02")
+    assert first["folds"] == [{"fold": 0, "ic": 0.1, **days}, {"fold": 1, "ic": 0.1}]
+    assert (first["ic"], first["spread"], first["coverage"]) == (0.03, 0.001, 0.98)
+    assert (failed["ic"], failed["folds"]) == (None, [])
+    weighing = _operations()
+    weighing.experiments.listing = lambda: {"experiments": [_study(FAILED, "G2_R0_TREND")]}
+    weighing.workspace_session.task_control_registry.task = lambda _: SimpleNamespace(
+        admitted_at=datetime(2026, 12, 9, tzinfo=UTC)
+    )
+    (weighs,) = read_workbench_models(weighing, {})["models"]
+    assert (weighs["rule"], weighs["candidates"], weighs["unread"]) == (None, [], None)
 
 
 @pytest.mark.proves("product_host.the_models_page_reads_a_model_where_it_is_used")
@@ -355,6 +416,7 @@ def test_one_damaged_training_says_so_on_its_own_model_and_the_others_stand(meas
     damaged, sound = read_workbench_models(host, {})["models"]
     told = damaged["unread"]
     assert (told["task_id"], told["status"], damaged["trainings"]) == (str(TREND), "REFUSED", [])
+    assert (damaged["rule"], damaged["candidates"]) == (None, [])
     assert (bool(damaged["name"]), len(damaged["serves"]), damaged["standing"]) == (True, 1, None)
     assert (sound["unread"], len(sound["trainings"])) == (None, 1)
     del installed.trained["2026-12 spoiled recipe"]

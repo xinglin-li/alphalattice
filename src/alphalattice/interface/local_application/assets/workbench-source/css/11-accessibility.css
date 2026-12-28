@@ -37,9 +37,6 @@ body {
 .object-actions {
     display: none !important;
   }
-.performance-surface {
-    break-inside: avoid;
-  }
 #toast {
     filter: none !important;
   }

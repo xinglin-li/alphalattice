@@ -31,6 +31,7 @@ from alphalattice.foundation.data_layer import create_data_root, history, histor
 from alphalattice.foundation.data_layer.log import HostLog, envelope
 from alphalattice.foundation.data_layer.spans import (
     ExternalSpanProcessor,
+    LogFactExporter,
     LogSpanExporter,
     tracer_provider,
 )
@@ -134,6 +135,8 @@ def test_each_ended_span_is_its_step_event(log):
     assert (
         outer["started_us"] <= inner["started_us"] <= inner["occurred_us"] <= outer["occurred_us"]
     )
+    for allowed in ({}, {"timeout_millis": 30_000}):  # what OpenTelemetry 1.45 and 1.46 hand over
+        LogFactExporter(LogSpanExporter(log)).shutdown(**allowed)
 
 
 @pytest.mark.proves("data_layer.spans_are_step_events")

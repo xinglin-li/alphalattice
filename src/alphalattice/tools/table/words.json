@@ -1,4 +1,24 @@
 {
+  "shares_today": {
+    "en": "{columns}: in today's shares, so its level on an earlier day knows of the splits since. Ask a price level with `close_as_traded`.",
+    "zh": "{columns}：按当前股本口径计量，历史值已反映此后发生的拆股。查询当时的成交价格，请使用 `close_as_traded`。"
+  },
+  "industry_today": {
+    "en": "{columns}: the industry is today's on every day, not the one a company was in then.",
+    "zh": "{columns}：各历史日期均采用公司当前的行业分类，可能与当时的行业归属不同。"
+  },
+  "told_by_file": {
+    "en": "{columns}: from a file, and when it was known is as this question said; nothing here checks it, nor how the file's rows were chosen.",
+    "zh": "{columns}：数据来自文件。数据可得时间按请求中的声明处理，系统未核验该时间或文件的样本选取方式。"
+  },
+  "of_a_file": {
+    "en": "{columns}: worked out from a file's columns, and right only as far as they are.",
+    "zh": "{columns}：由文件中的数据计算，结果取决于源数据的准确性。"
+  },
+  "current_list_only": {
+    "en": "Stocks taken from a current list are the ones that stayed, and a company that closed or was acquired before a list here first named it is missing. Both can overstate the results for stocks that fell.",
+    "zh": "从当前名单取样，只含留存至今的公司；在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都可能高估下跌股票的结果。"
+  },
   "overlapping_forward_returns": {
     "en": "Forward returns from nearby sessions can share days. The number of rows is not a count of independent returns.",
     "zh": "邻近交易日的前瞻收益区间可能重叠。行数不代表独立收益样本数。"
@@ -38,5 +58,173 @@
   "kept_table_predates_market_data": {
     "en": "Market data were admitted after some of these rows were first saved. Run its source and steps again to see whether its rows changed.",
     "zh": "此表部分记录首次保存后又有市场数据入库。请重新运行来源查询和处理步骤，确认表中数据是否改变。"
+  },
+  "check_join": {
+    "en": ", ",
+    "zh": "、"
+  },
+  "check_against": {
+    "en": "These findings limit what this table can support: {parts}.",
+    "zh": "以下问题限制了这张表可支持的结论：{parts}。"
+  },
+  "check_unknown": {
+    "en": "The table’s data could not be fully checked. Checks that did not run: {parts}.",
+    "zh": "这张表的数据尚无法完整核实。未能完成的检查：{parts}。"
+  },
+  "check_clear": {
+    "en": "The checks that apply found nothing against using these data for this question.",
+    "zh": "适用的检查未发现影响这张表回答本问题的数据缺陷。"
+  },
+  "check_name_roster": {
+    "en": "expected listings",
+    "zh": "应有的标的"
+  },
+  "check_name_price_gaps": {
+    "en": "price gaps",
+    "zh": "行情缺口"
+  },
+  "check_name_data_cases": {
+    "en": "data issues",
+    "zh": "数据问题"
+  },
+  "check_name_price_signals": {
+    "en": "suspicious prices",
+    "zh": "可疑价格"
+  },
+  "check_name_known_on": {
+    "en": "when columns were known",
+    "zh": "列值的可知时点"
+  },
+  "roster_passed": {
+    "en": "Every expected listing and session has a row.",
+    "zh": "应有的标的与交易日均有记录。"
+  },
+  "roster_failed": {
+    "en": "Some expected listing and session pairs have no row. Read the expected roster and the missing days before interpreting the comparison.",
+    "zh": "部分应纳入的标的在对应交易日缺少记录。解读比较结果前，应核查预期名单及缺失日期。"
+  },
+  "roster_not_run": {
+    "en": "The expected roster could not be reconciled with these table keys.",
+    "zh": "无法将预期名单与表中的标的、日期逐项对齐。"
+  },
+  "roster_not_applicable": {
+    "en": "No expected roster was supplied, so nothing establishes who should be in the table.",
+    "zh": "未指定预期名单，因此无法据此判断哪些标的本应纳入。"
+  },
+  "price_gaps_passed": {
+    "en": "The covered sessions have closing prices.",
+    "zh": "核对范围内的交易日均有收盘价。"
+  },
+  "price_gaps_failed": {
+    "en": "Some sessions within the price coverage have no usable close.",
+    "zh": "行情覆盖范围内，部分交易日缺少可用收盘价。"
+  },
+  "price_gaps_not_run": {
+    "en": "The available prices or listing identities do not cover every session that needs checking.",
+    "zh": "可用行情或标的身份信息不足，无法核对所有应查交易日。"
+  },
+  "data_cases_passed": {
+    "en": "There is no open data case or dated exclusion on these listings in the requested span.",
+    "zh": "所查标的在指定期间内无未结数据问题，也无有效的按日排除记录。"
+  },
+  "data_cases_failed": {
+    "en": "Open data cases or dated exclusions apply to this scope. Read Data Issues for the recorded evidence and choices.",
+    "zh": "本次范围涉及未结数据问题或按日排除记录。可通过 `data issues` 查看依据及可选处理方式。"
+  },
+  "data_cases_not_run": {
+    "en": "Open cases or dated exclusions could not be read for the full listing scope.",
+    "zh": "无法读取全部标的的未结数据问题及按日排除记录。"
+  },
+  "data_case_open": {
+    "en": "{symbol} has an open data case in the period from {first} through {last}.",
+    "zh": "{symbol} 在 {first} 至 {last} 期间涉及未结数据问题。"
+  },
+  "data_case_set_aside": {
+    "en": "{symbol} was set aside from {first} through {last} because its data did not qualify.",
+    "zh": "{symbol} 因数据未达要求，在 {first} 至 {last} 期间被排除。"
+  },
+  "price_signals_passed": {
+    "en": "The available closes showed none of the three suspicious price patterns. Large moves alone are counted separately.",
+    "zh": "所查收盘价未呈现三类可疑形态。仅有大幅波动的记录单独计数。"
+  },
+  "price_signals_failed": {
+    "en": "The closes show patterns consistent with a price problem. Other large moves are counted separately.",
+    "zh": "部分收盘价呈现可能由行情错误造成的形态。其余大幅波动单独计数。"
+  },
+  "price_signals_not_run": {
+    "en": "Some price patterns could not be checked with the closes, volume, action records and history held.",
+    "zh": "现有收盘价、成交量、公司行动记录或历史长度不足，部分价格形态无法核验。"
+  },
+  "price_signal_reversal": {
+    "en": "{symbol} on {day}: an unusually large move was almost entirely undone the next session.",
+    "zh": "{symbol} 在 {day} 大幅偏离其通常波动，次一交易日几乎完全回到原位。"
+  },
+  "price_signal_split_like": {
+    "en": "{symbol} on {day}: the price ratio is close to a common split ratio, with no action recorded.",
+    "zh": "{symbol} 在 {day} 的相邻收盘价之比接近常见拆并股比例，但未查到对应的公司行动记录。"
+  },
+  "price_signal_unchanged_close": {
+    "en": "{symbol} on {day}: the close stayed unchanged for ten trading sessions with volume.",
+    "zh": "截至 {day}，{symbol} 连续十个有成交的交易日收盘价完全相同。"
+  },
+  "price_untested_reversal": {
+    "en": "The reversal check needs at least 60 prior moves and an observed following session.",
+    "zh": "回撤形态核验至少需要此前 60 个有效价格变动值，以及次一交易日的行情。"
+  },
+  "price_untested_split_like": {
+    "en": "The split-like check needs consecutive closes and a record of corporate actions.",
+    "zh": "拆并股形态核验需要连续收盘价及公司行动记录。"
+  },
+  "price_untested_unchanged_close": {
+    "en": "The unchanged-close check needs at least ten sessions with recorded closes and volume.",
+    "zh": "收盘价停滞核验至少需要十个同时记录收盘价和成交量的交易日。"
+  },
+  "known_on_passed": {
+    "en": "The column cards place the selected values at their row’s close.",
+    "zh": "列的说明表明，所选值在对应交易日收盘时已可知。"
+  },
+  "known_on_failed": {
+    "en": "Some selected columns were known later or use later information to describe earlier rows.",
+    "zh": "部分所选列在对应收盘之后才可知，或以之后的信息描述之前的记录。"
+  },
+  "known_on_not_run": {
+    "en": "Some selected columns are missing or their date of availability is not established.",
+    "zh": "部分所选列缺失，或无法确定其可知时点。"
+  },
+  "known_column_absent": {
+    "en": "This column is not in the table.",
+    "zh": "表中无此列。"
+  },
+  "known_hides_told_by_file": {
+    "en": "The file supplies this column’s timing and row selection. Those have not been verified here.",
+    "zh": "该列的可知时点与选样取自文件说明，本次未核实。"
+  },
+  "known_hides_of_a_file": {
+    "en": "This column depends on values read from a file whose timing is unverified.",
+    "zh": "该列依赖文件中的值，而文件未提供可核实的可知时点。"
+  },
+  "known_hides_shares_today": {
+    "en": "Earlier levels reflect split adjustments made with later information.",
+    "zh": "历史价位经过拆并股调整，使用了之后才获知的信息。"
+  },
+  "known_hides_industry_today": {
+    "en": "Earlier rows carry today’s industry classification.",
+    "zh": "历史记录采用当前行业分类。"
+  },
+  "model_author_not_declared": {
+    "en": "For some imported columns, nobody declared whether a language model produced the values.",
+    "zh": "\u90e8\u5206\u5bfc\u5165\u5217\u672a\u58f0\u660e\u5176\u6570\u503c\u662f\u5426\u7531\u8bed\u8a00\u6a21\u578b\u751f\u6210\u3002"
+  },
+  "model_through_knowledge": {
+    "en": "The model may have read about these dates. Treat these results as descriptive.",
+    "zh": "\u6a21\u578b\u53ef\u80fd\u5df2\u7ecf\u8bfb\u5230\u8fc7\u8fd9\u4e9b\u65e5\u671f\u7684\u4fe1\u606f\uff0c\u8fd9\u90e8\u5206\u7ed3\u679c\u53ea\u4f5c\u63cf\u8ff0\uff0c\u4e0d\u4f5c\u7ed3\u8bba\u3002"
+  },
+  "model_after_knowledge": {
+    "en": "The evaluation uses sessions after the declared knowledge date.",
+    "zh": "\u8bc4\u4f30\u53ea\u4f7f\u7528\u6240\u7533\u62a5\u7684\u77e5\u8bc6\u622a\u6b62\u65e5\u4e4b\u540e\u7684\u4ea4\u6613\u65e5\u3002"
+  },
+  "model_after_knowledge_short": {
+    "en": "The sample after the cutoff is too short for a verdict. The number of additional usable sessions needed is {missing}. The earliest date their outcomes could be available is {retry_on}.",
+    "zh": "\u77e5\u8bc6\u622a\u6b62\u540e\u7684\u6837\u672c\u5c1a\u4e0d\u8db3\u4ee5\u4e0b\u7ed3\u8bba\u3002\u4ecd\u7f3a {missing} \u4e2a\u53ef\u7528\u4ea4\u6613\u65e5\uff0c\u6700\u65e9\u53ef\u5728 {retry_on} \u53d6\u5f97\u5bf9\u5e94\u7ed3\u679c\u3002"
   }
 }

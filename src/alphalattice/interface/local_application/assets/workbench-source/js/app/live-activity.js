@@ -586,10 +586,10 @@ const LiveActivity = (() => {
     if (typeof LiveWorkspace !== 'undefined' && LiveWorkspace.observe) LiveWorkspace.observe();
     if (typeof LiveResearch !== 'undefined' && LiveResearch.observe) LiveResearch.observe(); // the experiment Task read on the Lab page
     if (typeof LiveReview !== 'undefined' && LiveReview.observe) LiveReview.observe(); // the evidence or review Task read on the review pages
-    if (typeof LiveActivation !== 'undefined' && LiveActivation.observe) void LiveActivation.observe();
     if (typeof Settings !== 'undefined' && Settings.observeUpdate) void Settings.observeUpdate();
     if (typeof Settings !== 'undefined' && Settings.observeStorageCap) void Settings.observeStorageCap();
     if (typeof Settings !== 'undefined' && Settings.observeUsage) void Settings.observeUsage();
+    if (typeof Settings !== 'undefined' && Settings.observeLimits) void Settings.observeLimits();
   }
   function markSeen() { S.unseen = 0; S.notice = ''; S.unavailable = 0; paint(); }
   /* Teardown and return. `pagehide` ends the loop for a page that is going away or into the

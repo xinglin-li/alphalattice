@@ -12,17 +12,20 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Final, NamedTuple
 
 from alphalattice.foundation.data_layer import return_series
 from alphalattice.foundation.data_layer.history_file_tries import (
+    BACKUP_FILE_COUNT,
+    CHANCE_OF,
     METHOD,
     FileFault,
     complete,
-    counted,
+    counted_in,
     fail,
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
@@ -100,7 +103,9 @@ BOOK_MEASURES: Final = tuple(name for name in _METRICS if name.startswith("book_
 _RESULT: Final = (
     "SELECT a.content_digest,"
     " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
-    " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END)"
+    " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
+    " EXISTS(SELECT 1 FROM definition_name d WHERE d.definition_id = a.type_id"
+    " AND d.family = 'artifact_type' AND d.name = ?)"
     " FROM artifact a LEFT JOIN measure m ON m.artifact_id = a.artifact_id"
     " LEFT JOIN definition_name n ON n.definition_id = m.metric_id AND n.family = 'metric'"
     " WHERE a.trial_id = ? AND a.type_id IN (SELECT definition_id FROM definition_name"
@@ -143,6 +148,47 @@ _NEWEST: Final = (
     " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
     " AND s.workspace_id = ? AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
 )
+_STRATEGY_ENTRIES: Final = (
+    "SELECT t.trial_id, json_extract(t.context, '$.label'),"
+    " coalesce(json_extract(h.attrs, '$.change'), x.text),"
+    " t.state, p.confidence,"
+    " max(CASE WHEN n.name = ? THEN m.value END),"
+    " max(CASE WHEN n.name = ? THEN m.value END),"
+    " cast(max(CASE WHEN n.name = ? THEN m.value END) AS integer)"
+    " FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN definition_lineage u ON u.definition_id = s.universe_id"
+    " JOIN definition_lineage k ON k.definition_id = r.method_id AND k.name = ?"
+    " JOIN hypothesis i ON i.hypothesis_id = t.hypothesis_id"
+    " JOIN event h ON h.seq = i.stated_seq JOIN event_text x ON x.seq = h.seq"
+    " JOIN prediction p ON p.trial_id = t.trial_id AND json_extract(p.target, '$.true_when') = ?"
+    " LEFT JOIN artifact a ON a.trial_id = t.trial_id AND a.type_id IN"
+    " (SELECT definition_id FROM definition_name WHERE family = 'artifact_type' AND name = ?)"
+    " LEFT JOIN measure m ON m.artifact_id = a.artifact_id"
+    " LEFT JOIN definition_name n ON n.definition_id = m.metric_id AND n.family = 'metric'"
+    " WHERE s.workspace_id = ? AND (? IS NULL OR u.name = ?)"
+    " AND (? IS NULL OR t.registered_seq < (SELECT registered_seq FROM trial WHERE trial_id = ?))"
+    " AND (? IS NULL OR t.trial_id IN (SELECT value FROM json_each(?)))"
+    " GROUP BY t.trial_id ORDER BY t.registered_seq DESC"
+)
+_STRATEGY_SOURCES: Final = (
+    "SELECT t.trial_id, json_extract(r.params, '$.file'), e.recorded_us, t.state"
+    " FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN definition_lineage k ON k.definition_id = r.method_id AND k.name = ?"
+    " JOIN event e ON e.seq = t.registered_seq"
+    " WHERE s.workspace_id = ? AND EXISTS (SELECT 1 FROM prediction p"
+    " WHERE p.trial_id = t.trial_id AND json_extract(p.target, '$.true_when') = ?)"
+    " ORDER BY t.registered_seq DESC"
+)
+_PRIOR_SOURCE: Final = (
+    "SELECT parent.trial_id, entered.recorded_us FROM trial own"
+    " JOIN trial parent ON parent.trial_id = json_extract(own.context, '$.parent')"
+    " JOIN selection s ON s.selection_id = parent.selection_id"
+    " JOIN event entered ON entered.seq = parent.registered_seq"
+    " WHERE own.trial_id = ? AND s.workspace_id = ?"
+)
+
 _ENDED: Final = (
     "SELECT 1 FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
@@ -157,7 +203,8 @@ _WRITTEN: Final = (
     " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
 )
 _JUDGED: Final = (
-    "SELECT t.trial_id, h.goal_id, e.recorded_us, a.content_digest FROM artifact a"
+    "SELECT t.trial_id, h.goal_id, e.recorded_us, a.content_digest,"
+    f" {BACKUP_FILE_COUNT.format(trial='t.trial_id')} FROM artifact a"
     " JOIN trial t ON t.trial_id = a.trial_id JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event e ON e.seq = t.ended_seq"
     " LEFT JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id"
@@ -166,7 +213,8 @@ _JUDGED: Final = (
     " ORDER BY t.registered_seq DESC"
 )
 _JUDGED_FILES: Final = (
-    "SELECT t.trial_id, json_extract(r.params, '$.file') AS file, s.universe_id AS universe,"
+    "SELECT t.trial_id, json_extract(r.params, '$.file')"
+    " || coalesce(json_extract(r.params, '$.tables'), '') AS file, s.universe_id AS universe,"
     " json_extract(t.context, '$.label') AS label, a.content_digest AS scorecard"
     " FROM trial own JOIN selection asked ON asked.selection_id = own.selection_id"
     " JOIN selection s ON s.workspace_id = asked.workspace_id"
@@ -242,6 +290,7 @@ class TryResult(NamedTuple):
     """A strategy's lead over its list, or how a model's scores ranked what followed; None, like
     the error, when its own file stopped it."""
     error: float | None
+    is_model: bool = False
 
 
 class StandingResult(NamedTuple):
@@ -253,9 +302,11 @@ class StandingResult(NamedTuple):
     files_then: int
     """How many files had been tried when this one started, itself among them."""
     files_now: int
+    """How many its bar counts today: never fewer, though a set was ended before all of it ran."""
     counted_since_us: int
     """When this store counted its first file."""
     chance: Chance
+    files_from_backup: int | None = None
 
 
 def measures_of(
@@ -476,6 +527,72 @@ def newest_try(log: HostLog, workspace: str, file: str) -> str | None:
     return str(found[0][0]) if found else None
 
 
+class StrategySource(NamedTuple):
+    """The identity and entry time of a strategy's try for predecessor resolution."""
+
+    trial: str
+    file: str
+    entered_us: int
+    state: str
+
+
+def strategy_sources(log: HostLog, workspace: str) -> list[StrategySource]:
+    """Read a workspace's sources before the caller examines any workspace files."""
+    rows = log.read(_STRATEGY_SOURCES, (METHOD, workspace, CHANCE_OF["strategy"][0]))
+    return [StrategySource(*row) for row in rows]
+
+
+class StrategyEntry(NamedTuple):
+    """What one try retains for an earlier-outcome summary without its scorecard file."""
+
+    trial: str
+    label: str
+    change: str
+    state: str
+    chance: float
+    lead: float | None
+    error: float | None
+    sessions: int | None
+
+
+@contextmanager
+def strategy_entries(
+    con: sqlite3.Connection,
+    workspace: str,
+    universe: str | None = None,
+    *,
+    before_trial: str | None = None,
+    trials: Sequence[str] | None = None,
+) -> Iterator[Iterator[StrategyEntry]]:
+    """Stream workspace entries by newest registration, including goal and loose tries."""
+    selected = None if trials is None else json.dumps(trials)
+    args = (
+        LEAD,
+        LEAD_ERROR,
+        SESSIONS,
+        METHOD,
+        CHANCE_OF["strategy"][0],
+        SCORECARDS["strategy"].type,
+        workspace,
+        universe,
+        universe,
+        before_trial,
+        before_trial,
+        selected,
+        selected,
+    )
+    with closing(con.cursor()) as cursor:
+        cursor.row_factory = lambda _cursor, row: StrategyEntry(*row)
+        cursor.execute(_STRATEGY_ENTRIES, args)
+        yield iter(cursor)
+
+
+def prior_source(con: sqlite3.Connection, workspace: str, trial: str) -> tuple[str, int] | None:
+    """Read the recorded predecessor's ID and registration time in the workspace."""
+    row = con.execute(_PRIOR_SOURCE, (trial, workspace)).fetchone()
+    return None if row is None else (str(row[0]), int(row[1]))
+
+
 def judged_before(log: HostLog, workspace: str, file: str) -> bool:
     """Whether a try of these bytes has had its verdict in a workspace."""
     return bool(log.read(_ENDED, (METHOD, file, workspace)))
@@ -497,6 +614,7 @@ class JudgedTry(NamedTuple):
     ended_us: int
     scorecard: str
     """Its document, by its content's digest."""
+    files_from_backup: int | None = None
 
 
 def judged(log: HostLog, workspace: str, kind: str) -> list[JudgedTry]:
@@ -527,7 +645,8 @@ def judged_earlier(log: HostLog, trial: str) -> list[EarlierFile]:
 
 def others_on_its_list(trial: str, tries: Sequence[EarlierFile]) -> list[EarlierFile]:
     """Of a workspace's `tries`, in the order they ended, every other file judged on the list of
-    `trial`: once each, by its newest verdict, so a file is never set against its own bytes."""
+    `trial`: once each, by its newest verdict, so a file is never set against its own bytes on
+    the same tables."""
     (own,) = (one for one in tries if one.trial == trial)
     newest = dict[str, EarlierFile]()
     for one in tries:
@@ -542,8 +661,9 @@ def try_result(con: sqlite3.Connection, trial: str) -> TryResult | None:
     cards = SCORECARDS.values()
     named = ([card.lead for card in cards], [card.error for card in cards])
     types = json.dumps([card.type for card in cards])
-    found = con.execute(_RESULT, (*map(json.dumps, named), trial, types)).fetchone()
-    return None if found is None else TryResult(*found)
+    artifact = SCORECARDS["model"].type
+    found = con.execute(_RESULT, (*map(json.dumps, named), artifact, trial, types)).fetchone()
+    return None if found is None else TryResult(*found[:3], bool(found[3]))
 
 
 def file_result(log: HostLog, trial: str) -> StandingResult | None:
@@ -553,10 +673,21 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
         if found is None:
             return None
         _, given, score, came_true, unscored = con.execute(_CHANCE, (trial, METHOD)).fetchone()
-        then, now = counted(log, trial), counted(log)
+        then, origin = counted_in(con, trial)
+        now, _ = counted_in(con)
     assert now.first_us is not None  # this try started
+    files = origin if origin is not None else then.files
     chance = Chance(given, None if came_true is None else bool(came_true), score, unscored)
-    return StandingResult(*found, then.files, now.files, now.first_us, chance)
+    return StandingResult(
+        found.scorecard,
+        found.lead,
+        found.error,
+        files,
+        max(files, now.files),
+        now.first_us,
+        chance,
+        origin,
+    )
 
 
 __all__ = [
@@ -578,6 +709,8 @@ __all__ = [
     "JudgedTry",
     "ScoresResult",
     "StandingResult",
+    "StrategyEntry",
+    "StrategySource",
     "TryResult",
     "file_result",
     "first_entered",
@@ -587,10 +720,13 @@ __all__ = [
     "newest_try",
     "open_year",
     "others_on_its_list",
+    "prior_source",
     "record_failure",
     "record_result",
     "record_year",
     "settled",
+    "strategy_entries",
+    "strategy_sources",
     "try_result",
     "year_opened",
     "year_shown",

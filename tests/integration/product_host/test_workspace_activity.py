@@ -496,6 +496,7 @@ def _two_bound(tmp_path, monkeypatch, receipts):
         workspace_manifest=SimpleNamespace(workspace_id="fixture-workspace"),
         dispatcher=SimpleNamespace(clock=lambda: datetime(2026, 10, 11, tzinfo=UTC)),
         native_projects=projects,
+        usage_filed={},
         goals=SimpleNamespace(attributed_goal=lambda _: None),
     )
 

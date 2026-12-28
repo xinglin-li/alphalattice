@@ -22,6 +22,7 @@ from alphalattice.control.product_host.composition.entry import run_line
 from alphalattice.interface.local_application import client, mcp_stdio, tool_lines
 from alphalattice.interface.local_application.cli import command_parser
 from alphalattice.interface.local_application.cli_contract import command_table, join
+from alphalattice.interface.local_application.cli_profile import RULE_OPTIONS
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
 from alphalattice.interface.local_application.tool_lines import Door, as_call
 
@@ -39,10 +40,14 @@ def _given(name: str) -> dict[str, Any]:
     plain: dict[str, Any] = {"integer": 7, "number": 7, "boolean": False, "array": ["a"]}
     plain["object"] = {"a": [1, "it's"]}
     found: dict[str, Any] = {}
+    rule = RULE_OPTIONS if name == "strategy new" else {}  # read by its own line, in no request
+    numbers = {option[2:]: said["type"](1) for option, said in rule.items() if "type" in said}
     for field, one in tool_lines.fields_of(name).items():
         if field in _ANYWHERE:
             continue
-        if one.document:
+        if field in numbers:
+            found[field] = numbers[field]
+        elif one.document:
             if not any(tool_lines.fields_of(name)[key].document for key in found):
                 found[field] = {"a": [1, "it's"]} if "object" in kinds.get(field, ()) else ["a"]
         elif one.switch:

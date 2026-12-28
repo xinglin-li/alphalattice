@@ -39,6 +39,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     restored_and_unopened,
     workspace_in_project,
 )
+from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
 from . import answer_heads, call_span, cli_invocation, tool_forms, tool_lines
@@ -48,6 +49,7 @@ from .cli_contract import (
     MCP_APP,
     MCP_TOOL,
     READ_OPERATIONS,
+    agent_provenance_headers,
     client_failure,
     client_refusal,
     command,
@@ -60,6 +62,7 @@ from .cli_contract import (
     refusal_code,
     refusal_words,
     shell,
+    terminal_serve_command,
     tool_name,
     worded,
 )
@@ -83,7 +86,7 @@ from .client import (
     whole_references,
 )
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
-from .host_lookup import workspace_absence_recovery
+from .host_lookup import LATE_HOST_PROBE_SECONDS, serving_answer, workspace_absence_recovery
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
 from .native_usage import HOST_CODEX, native_profile
 from .portfolio_research import request_document_schema
@@ -95,6 +98,8 @@ from .thin_cli import (
     HostStartRefusal,
     agent_session_values,
     caller_settings,
+    confirm_host_activity,
+    connect_current_host,
     host_contact_lifetime,
     one_command,
     serve_held,
@@ -1047,7 +1052,11 @@ _INSTALLATION: Final = Path(__file__).resolve().parents[2]
 
 
 def serve_target(
-    arguments: dict[str, Any], *, cwd: Path, installation: Path = _INSTALLATION
+    arguments: dict[str, Any],
+    *,
+    cwd: Path,
+    installation: Path = _INSTALLATION,
+    reuse: Callable[[Path, Path | None], dict[str, Any] | None] | None = None,
 ) -> tuple[Path, Path | None] | dict[str, Any]:
     """The workspace `serve_workspace` starts and the data root it gives a new one, or the
     refusal: the agent names only a workspace, inside the folder it opened (``cwd``), or none or
@@ -1055,18 +1064,37 @@ def serve_target(
     names it; the root is the workspace's recorded one, refused when missing, or for a new
     workspace the one the data-root owner gives it (`held_serve_data_root`).
 
-    An ``installation`` inside the opened folder is refused first: the turn can write that
-    code, and the held start would run it with the person's own token."""
+    A matching serving Host can answer before launch is considered. Starting from an installation
+    inside the opened folder is refused because the turn can write that code."""
     project = cwd.resolve()
+    target = _serve_location(arguments, project)
+    if reuse is not None and isinstance(target, tuple) and (answer := reuse(*target)) is not None:
+        return answer
     if installation.resolve().is_relative_to(project):
+        workspace = target[0] if isinstance(target, tuple) else project
+        terminal = terminal_serve_command(workspace, port=arguments.get("port", 0))
+        terminal += [
+            flag
+            for name, flag in (("resident", "--resident"), ("no_resident", "--no-resident"))
+            if arguments.get(name)
+        ]
         words = refusal_words(INSTALLATION_INSIDE_PROJECT)
         return {
             "status": "REFUSED",
             "failure_code": INSTALLATION_INSIDE_PROJECT,
             "installation": str(installation),
             **words,
-            "detail": str(words["detail"]).format(installation=installation, project=project),
+            "detail": str(words["detail"]).format(
+                installation=installation, project=project, command=join(terminal, shell())
+            ),
         }
+    return target
+
+
+def _serve_location(
+    arguments: dict[str, Any], project: Path
+) -> tuple[Path, Path | None] | dict[str, Any]:
+    """Resolve the intended workspace and its data root under the opened project."""
     workspace = (project / arguments.get("workspace", "")).resolve()
     if workspace == project:
         recorded = _recorded_workspace(project)
@@ -1143,7 +1171,7 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
     """Start or reuse the named workspace's Host as this server's own (`serve_target`) and
     answer with what its launch printed (`served_answer`). The serve's own checks, the daily
     road among them, are the CLI's."""
-    target = serve_target(arguments, cwd=cwd)
+    target = serve_target(arguments, cwd=cwd, reuse=_reuse_serving_host)
     if isinstance(target, dict):
         return target
     workspace, root = target
@@ -1162,6 +1190,13 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
 
     begins = first_use_begins(project, workspace, host="codex")  # its one client
     return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
+
+
+def _reuse_serving_host(workspace: Path, root: Path | None) -> dict[str, Any] | None:
+    """Read the authenticated Host of this workspace without launching or retiring one."""
+    contact = connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, root=root)
+    verified = confirm_host_activity(contact, agent_provenance_headers(process_config().public))
+    return serving_answer(verified)
 
 
 _STARTED: Final = int(HostStartOutcome.READY)

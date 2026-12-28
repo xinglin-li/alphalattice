@@ -117,7 +117,8 @@ def test_saved_answers_keep_their_values_and_read_the_existing_section_class(
     format_: str,
 ) -> None:
     """Full metadata and whole references survive every supported section shape unchanged."""
-    answer = _answer()
+    items = [{"index": number, "paragraph": "abc " * 6500} for number in range(8)]
+    answer = _answer() | {"report": items}
     source = tmp_path / f"answer.{format_}"
     original = _save(source, answer, format_)
     digest = integrity_blake3_path(source)
@@ -159,6 +160,19 @@ def test_saved_answers_keep_their_values_and_read_the_existing_section_class(
         assert read["data"] == expected
         assert read["next_requests"] is None
         assert "representation" not in read and "omitted_sections" not in read
+    code = cli.main(
+        ["answer", "show", "--file", str(source), "--section", "report"],
+        serve=local_only,
+        restore=local_only,
+        sandbox=local_only,
+    )
+    output = capsys.readouterr().out
+    section = json.loads(output)["data"]
+    assert code == 0 and section["value"] == items
+    assert section["outline"]["items"] == len(items)
+    assert output.index('"outline"') < output.index('"value"')
+    lines = [line for line in output.splitlines() if '"paragraph"' in line]
+    assert [json.loads(line.strip().rstrip(",")) for line in lines] == items
     assert source.read_bytes() == original
     assert _tree_bytes(tmp_path) == before
 

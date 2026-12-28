@@ -26,7 +26,8 @@ owner and filled from its tables, the market store filled from its own, and the 
 catalog; the listed entries are named, not written. A generation without prices leaves the market
 store empty and its tables as Parquet under `held-state/market`. The store of the companies that
 were asked about and no list holds is kept and filled the same way, under names of its own
-(`asked`, `asked-world`).
+(`asked`, `asked-world`). The kept tables strategies were judged on wait there too, under
+`held-state/strategy-tables`, for that Host to name them on its log (`carried_tables`).
 """
 
 from __future__ import annotations
@@ -109,12 +110,19 @@ from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_c
 from alphalattice.control.workspace_runtime.storage.readiness import restored_without_panel
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
 from alphalattice.evidence.alternative_evidence.storage.world import carry_originals
-from alphalattice.foundation.data_layer import arrays, carried_record, history, kept_files
+from alphalattice.foundation.data_layer import (
+    arrays,
+    carried_record,
+    carried_tables,
+    history,
+    kept_files,
+)
 from alphalattice.foundation.data_layer.array_uses import LetGo
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
 from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
 from alphalattice.foundation.data_layer.root import link_body, sql_path, sync_body
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.foundation.feature_engine.storage.repositories import (
     ensure_feature_input_schema,
 )
@@ -356,6 +364,14 @@ NO_RECORD_HELD: Final = (
     " was tried begins again."
 )
 """What a restore says of the record, by the same."""
+TABLES_HELD: Final = (
+    "The kept tables your strategies were judged on are in this backup with their rows, but for"
+    " those in left_out. LET_GO: the rows were gone when it was made. PAST_THE_BOUND: the tables"
+    " take more than 512 MB together. DAMAGED: the rows are not what they were kept as. Ask each of"
+    " these a question by its name and its steps make the rows again. NO_STRATEGY: no strategy"
+    " names the table, and a backup does not hold it."
+)
+"""What a restore and the list of backups say of the tables strategies stand on."""
 FILES_MISSING: Final = (
     "The workspace does not open yet: its manifest, or a file the manifest names, is not in this"
     " backup or is not what it should be. Copy each file or folder in missing_files from the same"
@@ -459,6 +475,12 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
         exclude_if=lambda value: value is None,
         description="What it holds of the workspace's record on the log; none in one written "
         "before a backup held it, or where nothing was tried.",
+    )
+    strategy_tables: carried_tables.Held | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="What it holds of the kept tables the workspace's strategies name; none in one "
+        "written before a backup held them, or where no strategy names a table.",
     )
     generation_hash: str = Field(pattern=BLAKE3_PATTERN)
 
@@ -636,6 +658,12 @@ def _record_held(record: carried_record.Record | None) -> dict[str, Any]:
     return {"record": RECORD_HELD, "record_holds": record["holds"]}
 
 
+def _tables_said(held: carried_tables.Held | None) -> dict[str, Any] | None:
+    """What a backup says of the kept tables strategies stand on: how many it holds the rows of,
+    and each it does not, by name, with why."""
+    return None if held is None else {**held, "detail": TABLES_HELD}
+
+
 def _made_to_hold_own(chosen: BackupGeneration) -> bool:
     """Whether the backup was made by a product that keeps `OWN_FILES`: it holds some of them,
     names one it did not take, or says of each that the workspace had none."""
@@ -681,9 +709,9 @@ class _Objects:
         ):
             return None
         size = source.stat().st_size
-        return (digest, size) if self._whole(digest, size) else None
+        return (digest, size) if self.whole(digest, size) else None
 
-    def _whole(self, digest: str, size: int) -> bool:
+    def whole(self, digest: str, size: int) -> bool:
         """Whether the store holds this object at its size; one a power cut left short is not held,
         so the next backup writes it again."""
         target = self.path(digest)
@@ -695,7 +723,7 @@ class _Objects:
         bytes hashed are the bytes kept, with no copy and no second read."""
         digest = _digest_file(source)
         target = self.path(digest)
-        if not self._whole(digest, source.stat().st_size):
+        if not self.whole(digest, source.stat().st_size):
             target.parent.mkdir(parents=True, exist_ok=True)
             if exported and source.stat().st_nlink == 1:
                 replace_durably(source, target)
@@ -711,7 +739,7 @@ class _Objects:
         """Write only a part whose encoded bytes the object store does not hold."""
         digest, size = _part_identity(staging, body)
         target = self.path(digest)
-        if not self._whole(digest, size):
+        if not self.whole(digest, size):
             target.parent.mkdir(parents=True, exist_ok=True)
             staging.write_bytes(body)
             replace_durably(staging, target)
@@ -883,6 +911,7 @@ class _Captured(NamedTuple):
     prices: dict[str, world_backup.Prices]
     """What it kept of the prices of each store that has any."""
     record: carried_record.Record | None
+    strategy_tables: carried_tables.Held | None
 
 
 class WorkspaceBackups:
@@ -968,6 +997,7 @@ class WorkspaceBackups:
                 for store, kept in captured.prices.items()
             },
             record=captured.record,
+            strategy_tables=captured.strategy_tables,
             let_go=tuple(history.let_go_arrays(self.workspace)) or None,
         )
         self._publish(generation)
@@ -1216,6 +1246,7 @@ class WorkspaceBackups:
                 for month, rows in months:
                     body = world_backup.encode(rows)
                     keep(f"{RECORD}/{carried_record.TABLE}", month, rows, body)
+            strategy_tables = self._capture_strategy_tables(staging, ask, read_file, entries)
             # The lanes the machine holds for the workspace go as a copy carries them: a restore
             # writes them back there, and the Host that opens it moves them onto its log.
             history.carry_arrays(self.workspace, staging, place=place)
@@ -1313,7 +1344,44 @@ class WorkspaceBackups:
                 continue
             entries.extend(self._listed(source, between, held))
         absent = list(dict.fromkeys(absent))  # both passes may meet a file neither takes
-        return _Captured(entries, absent, monthly_tables, market_store_format, prices, record)
+        return _Captured(
+            *(entries, absent, monthly_tables, market_store_format, prices, record),
+            strategy_tables,
+        )
+
+    def _capture_strategy_tables(
+        self,
+        staging: Path,
+        ask: Callable[[], None],
+        read_file: Callable[[Path, bool], tuple[str, int]],
+        entries: list[BackupEntry],
+    ) -> carried_tables.Held | None:
+        """List the kept tables the workspace's strategies name, the rows of each once, straight
+        from where they lie; one whose bytes are not what they were kept as is left out."""
+        universe = market_world.universe_name(self.workspace_id, LIST)
+        found = carried_tables.standing(self.workspace_id, universe)
+        if found is None:
+            return None
+        ask()
+        index = staging / carried_tables.INDEX
+        index.write_bytes(found.written())
+        read = {carried_tables.INDEX: read_file(index, True)}
+        lacking = []
+        for digest, body in found.bodies.items():
+            ask()
+            size = body.stat().st_size
+            kept = (digest, size) if self.objects.whole(digest, size) else read_file(body, False)
+            if kept[0] == digest:
+                read[carried_tables.body_name(digest)] = kept
+            else:
+                lacking.append(digest)
+        entries.extend(
+            BackupEntry(
+                kind="FILE", path=f"{carried_tables.STORE}/{name}", digest=digest, size=size
+            )
+            for name, (digest, size) in sorted(read.items())
+        )
+        return found.said(lacking)
 
     def _capture_prices(
         self, store: str, keep: Callable[[str, str | None, pa.Table, memoryview], None]
@@ -1711,11 +1779,14 @@ class WorkspaceBackups:
         if chosen.record is not None:
             carried_record.known_form(chosen.record["format"])
         files = [entry for entry in chosen.entries if entry.kind == "FILE"]
+        named = [one for one in files if one.path.startswith(f"{carried_tables.STORE}/")]
         for entry in files:
-            self._restore_file(entry, target / entry.path)
+            if entry not in named:
+                self._restore_file(entry, target / entry.path)
         _refuse_made_here(target)
         held = target / "held-state"
         held.mkdir()
+        strategy_tables = self._restore_strategy_tables(target, chosen, named)
         held_tables = self._restore_monthly_tables(chosen, held)
         tables = len(held_tables)
         task_control: list[BackupEntry] = []
@@ -1784,6 +1855,7 @@ class WorkspaceBackups:
             "asked_prices": NO_ASKED_HELD if chosen.asked is None else ASKED_HELD,
             "past_members": NO_MEMBERS_HELD if chosen.members is None else MEMBERS_HELD,
             **_record_held(chosen.record),
+            "strategy_tables": _tables_said(strategy_tables),
             **({"events_without_their_cause": lone} if lone else {}),
             **({"columns_left_out": left_out} if left_out else {}),
             "limitations": [
@@ -1794,6 +1866,28 @@ class WorkspaceBackups:
                 "LISTED_ENTRIES_ARE_RECAPTURED_OR_REINSTALLED",
             ],
         }
+
+    def _restore_strategy_tables(
+        self, target: Path, chosen: BackupGeneration, entries: list[BackupEntry]
+    ) -> carried_tables.Held | None:
+        """Write the kept tables strategies stand on for the first Host to name (`admit`); what is
+        held of them. Rows that are not what they were stored as are left out by name, and the
+        rest goes on."""
+        if chosen.strategy_tables is None:
+            return None
+        folder = target / carried_tables.FOLDER
+        folder.mkdir(parents=True)
+        lacking = set()
+        for entry in entries:
+            written = resolve_confined(folder, PureWindowsPath(entry.path).name)
+            try:
+                self._restore_body(written, entry)
+            except WorkspaceBackupError:
+                if written.name == carried_tables.INDEX:
+                    raise
+                written.unlink(missing_ok=True)
+                lacking.add(entry.digest)
+        return carried_tables.without(folder, chosen.strategy_tables, lacking)
 
     def _refuse_other_content(self, target: Path, chosen: BackupGeneration) -> None:
         """Refuse the restore while the folder is not published yet, when the data root it opens
@@ -2456,6 +2550,7 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
                 "absent": list(value.absent),
                 "let_go": dict(Counter(body.use for body in value.let_go or ())),
                 "record_holds": None if value.record is None else value.record["holds"],
+                "strategy_tables": _tables_said(value.strategy_tables),
             }
             for value in readable_generations
         ],

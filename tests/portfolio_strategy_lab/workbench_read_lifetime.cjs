@@ -39,7 +39,7 @@ function fixture(owners = {}, initial = '#page=history', search = '') {
     Inspect: {resetWindow() {}, selectObservation() {}, reopenFromAddress() {}},
     LiveReview: {pages: new Set(), routeContext: () => ({})},
     LiveToday: {land: () => false},
-    LiveStudy: {pages: new Set(), routeContext: () => ({}), open: async (...args) => { opens.push(args); }},
+    LiveStudy: {pages: new Set(), routeContext: () => ({}), placed: () => null},
     LiveResearch: {ready() {}, routeContext: () => ({})},
     LiveViews: {studyFacts: () => ({}), inputState: () => ({})},
     LiveWorkspace: {dismissConfirmation() {}},
@@ -196,7 +196,7 @@ async function portfolioOpen() {
 }
 
 async function taskStudyRead() {
-  for (const [kind, page] of [['factor.screening-development', 'factor'], ['risk.covariance-development', 'risk']]) {
+  for (const [kind, page] of [['factor.screening-development', 'factor'], ['risk.covariance-development', 'risk-analysis']]) {
     for (const declared of [true, false]) {
       const body = {status: 'EXPERIMENT_PUBLISHED', task_id: task, program: {kind},
         research_input_id: 'fixture-input', input_binding_hash: 'fixture-binding', document: {}, result: {}};
@@ -212,10 +212,10 @@ async function taskStudyRead() {
       f.requests.length = 0;
       await f.c.LT.openResult(task);
       assert.equal(f.c.app.page, page);
-      assert.equal(prefixCount(f, '/api/experiments/readback?'), 1,
-        declared ? 'metadata picks the reader; that reader owns one strict read' : 'kind discovery passes its exact verified body to the reader');
+      assert.equal(prefixCount(f, '/api/experiments/readback?'), declared && page !== 'factor' ? 0 : 1,
+        declared ? 'metadata picks the page; only a reader that stands here reads it, once' : 'kind discovery passes its exact verified body to the reader');
       assert.equal(prefixCount(f, '/api/experiments/curation?'), page === 'factor' ? 1 : 0);
-      assert.equal(f.c.LS.routeContext(page).study, task);
+      assert.equal(new URLSearchParams(f.c.location.hash.slice(1)).get('study'), task);
     }
   }
 }

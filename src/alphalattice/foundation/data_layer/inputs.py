@@ -765,6 +765,34 @@ def kept_file(read: Any, kind: str, digest: str) -> str:
     return known[0]
 
 
+def let_go_file(log: HostLog, kind: str, digest: str, size: int) -> str:
+    """The artifact a file of these bytes is, or one named for it whose body is not here."""
+    known = _known(log.read, kind, digest)
+    if known is not None:
+        return known[0]
+    artifact = uuid7()
+    with log.unit():
+        version = _type_version(log, kind, "blob")
+        attrs = _profile(kind, version, digest, size)
+        log.record("artifact.produced", ("artifact", artifact), attrs, node="host")
+        log.record("artifact.collected", ("artifact", artifact), {})
+    return artifact
+
+
+def _profile(kind: str, version: int, digest: str, size: int) -> dict[str, Any]:
+    """The attributes of a kept file's `artifact.produced`."""
+    return {
+        "type": kind,
+        "type_version": version,
+        "identity_kind": "content",
+        "storage": "blob",
+        "meaning": _MEANING[kind],
+        "size_bytes": size,
+        "content_digest": digest,
+        "held": False,
+    }
+
+
 def _type_version(log: HostLog, name: str, storage: str) -> int:
     versions = log.read(
         "SELECT version FROM definition_current WHERE family = 'artifact_type' AND name = ?",
@@ -1031,17 +1059,8 @@ def _keep(
             raise
         _unplaced[target] = staged
         _making.clear()
-        attrs = {
-            "type": kind,
-            "type_version": version,
-            "identity_kind": "content",
-            "storage": "blob",
-            "meaning": _MEANING[kind],
-            "size_bytes": size,
-            "content_digest": digest,
-            "held": False,
-            **({"shape": {"place": place}} if place is not None else {}),
-        }
+        attrs = _profile(kind, version, digest, size)
+        attrs |= {"shape": {"place": place}} if place is not None else {}
         try:
             log.record(
                 "artifact.produced",

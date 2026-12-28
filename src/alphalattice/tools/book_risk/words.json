@@ -370,5 +370,81 @@
   "ways_needs_said": {
     "en": "Every holding needs a return on each session counted, and the sessions must be at least twice the holdings. This time {needed} are needed, {short} more than there are. The value at risk comes from the day's risk model and does not depend on this.",
     "zh": "每期必须有全部持仓的有效收益，期数不少于持仓数的两倍。本次需要 {needed} 期，尚缺 {short} 期。风险价值直接使用当日风险模型，不受此限制。"
+  },
+  "study": {
+    "en": "Forecast against outcome",
+    "zh": "预测与实际"
+  },
+  "study_note": {
+    "en": "actual, {expected} forecast, a day, over {n} days",
+    "zh": "实际日波动率，预测 {expected}，共 {n} 个交易日",
+    "one": {
+      "by": "n",
+      "en": "actual, {expected} forecast, a day, over {n} day"
+    }
+  },
+  "study_said": {
+    "en": "Each dot is what the companies, held at one weight each, moved in the next session; the line is what the model expected.",
+    "zh": "每点为等权持有全部公司时下一交易日的涨跌幅度，线为模型预测。"
+  },
+  "study_days": {
+    "en": "Each day",
+    "zh": "每日记录"
+  },
+  "study_day": {
+    "en": "Date",
+    "zh": "日期"
+  },
+  "study_expected": {
+    "en": "Forecast volatility",
+    "zh": "预测波动率"
+  },
+  "study_came": {
+    "en": "Actual move",
+    "zh": "实际涨跌幅度"
+  },
+  "study_middle": {
+    "en": "Median volatility",
+    "zh": "波动率中位数"
+  },
+  "study_middle_said": {
+    "en": "a company, a year",
+    "zh": "各公司年化"
+  },
+  "study_shrinkage": {
+    "en": "Shrinkage",
+    "zh": "收缩强度"
+  },
+  "study_shrinkage_said": {
+    "en": "1 is fully shrunk",
+    "zh": "1 为完全收缩"
+  },
+  "study_condition": {
+    "en": "Condition number",
+    "zh": "条件数"
+  },
+  "study_condition_said": {
+    "en": "larger is less stable",
+    "zh": "越大越不稳定"
+  },
+  "study_score": {
+    "en": "Log score",
+    "zh": "对数得分"
+  },
+  "study_score_said": {
+    "en": "each, higher is better",
+    "zh": "每家公司，越高越好"
+  },
+  "study_back": {
+    "en": "Risk of the holdings",
+    "zh": "持仓风险"
+  },
+  "study_none": {
+    "en": "This study holds no results",
+    "zh": "该研究没有结果"
+  },
+  "study_not_read": {
+    "en": "Risk model study unavailable",
+    "zh": "风险模型研究读取失败"
   }
 }

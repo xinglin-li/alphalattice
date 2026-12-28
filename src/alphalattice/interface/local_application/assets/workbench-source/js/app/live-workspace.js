@@ -258,6 +258,11 @@ const LiveWorkspace = (() => {
   const QUESTIONS={backup:()=>asksOf('backup'),'resume-cleanup':()=>asksOf('resume'),capture:(p)=>asksOf('capture',{day:LiveToday.dayOnly(p.after?.panel_through)}),
     cleanup:(p)=>asksOf('cleanup',{size:Settings.size(p.reclaimable_bytes || 0)}),
     issue:(p)=>({ask:optionText(p.option || {}),said:t('workbench.page.ask_issue_said'),go:t('workbench.page.ask_issue_go')}),
+    reopen:(p)=>({
+      ask:t('workbench.page.reopen_ask',{symbol:p.symbol}),
+      said:t('workbench.page.reopen_effect'),
+      go:t('workbench.page.reopen_go'),
+    }),
     'delete-missing':(v)=>({ask:t('storage.missing_confirm'),said:t('storage.missing_consequence'),rows:missingSummary(v).map(([k,value])=>[t(k),value]),go:t('storage.missing_delete')})};
   function offer(title, preview, steps, page=here(), kind='') {
     S.pending={title,preview,steps,page,revision:S.revision,kind};
@@ -413,6 +418,10 @@ const LiveWorkspace = (() => {
         body={...body,preparation_task_id:taskId};
         title='Authorize this exact external decision';
         steps=[requestStep(grantRequest,'DATA_ISSUE_DELEGATE')];
+      } else if(kind==='reopen') {
+        const offered=(get('issues')?.left_out || []).find(row=>row.next_requests?.['reopen:'+value]);
+        steps=[requestStep(offered?.next_requests['reopen:'+value],'DATA_ISSUE_REOPEN')];
+        body={symbol:value};
       } else if(kind==='revoke-delegation') {
         const grant=get('issues')?.delegations?.find(v=>v.grant_hash===value);
         if(!grant)throw Error('This grant is no longer active.');
@@ -485,6 +494,7 @@ const LiveWorkspace = (() => {
         setNotice(body.deleted_workspace ? t('storage.missing_deleted') : body.status==='COMPLETED' ? sayStorage(freed ? 'clean_done' : 'clean_over',{size:sizeOf(freed)}) : t(body.status || 'Completed'));
       }
       if(last==='/api/workspace/backup') setNotice(sayStorage('backup_done'));
+      if(pending.kind==='reopen') setNotice(t('workbench.page.reopened',{symbol:body.symbol}));
       if(last==='/api/research-inputs/confirm') setNotice('');
       await refresh(pending.page);
       // The preparation and update scenes are their pages; a publication is named on the inputs
@@ -1111,7 +1121,16 @@ const LiveWorkspace = (() => {
     const open=waiting.map(x=>plainRow({name:stocks(subjectsOf(x)),line:wrongWith(subjectsOf(x),x.case.failure_code,daysOf(x)),end:state(x),to:'issues',extra:{issue:x.case.case_token}}));
     const done=history.map(h=>{const {facts}=dataDecisionWords(h.resolution?.receipt), symbols=(h.listing_ids || []).map(id=>listingName(names,id)), option=h.resolution?.receipt?.policy_decision?.option_id;
       return plainRow({name:stocks(symbols),line:wrongWith(symbols,h.failure_code,h.sessions),end:option ? optionText({option_id:option}) : '',open:moveOf(h)===sought,body:kv([...facts.map(([k,v])=>[k || sayIssue('by'),v]),...(h.resolution?.effect?.quarantines || []).slice(0,1).filter(q=>q.recheck_after_at).map(q=>[sayIssue('recheck'),when(q.recheck_after_at)]),[sayIssue('id'),copyId(h.case_token)]])});});
-    const left=[...(b.left_out || []).map(x=>plainRow({name:x.companies.join(I18N.zh ? '、' : ', '),line:[...(x.symbols || []).filter(one=>!x.companies.includes(one)),begun(t(x.why))].join(' · ')})),
+    const left=[...(b.left_out || []).map(x=>{
+      const symbols=x.symbols || [];
+      const controls=symbols.filter(symbol=>x.next_requests?.['reopen:'+symbol]).map(symbol=>
+        typedBtn(t('workbench.page.reopen_action',{symbol}),'workspace-reopen',symbol,'button compact'));
+      return plainRow({
+        name:x.companies.join(I18N.zh ? '、' : ', '),
+        line:[...symbols.filter(one=>!x.companies.includes(one)),begun(t(x.why))].join(' · '),
+        end:controls.length ? controls : '',
+      });
+    }),
       ...standing.map(d=>plainRow({name:namedStock(d.symbol || t('Unnamed listing')),line:[d.symbol,d.recheck_after_at ? sayIssue('again',{when:when(d.recheck_after_at)}) : ''].filter(Boolean).join(' · ')}))];
     return html`${refused}${onward}
       ${plainRows(sayIssue('waiting'),asked.length || open.length ? html`${asked.map(askBox)}${open}${b.next_cursor ? html`<div class="sheet-note"><span>${sayIssue('more',{n:count((b.issues || []).length)})}</span><span class="page-tools">${typedBtn(t('Read more'),'workspace-more',b.next_cursor,'button compact',S.busy ? t('Reading') : '')}</span></div>` : ''}` : plainRow({name:sayIssue('none')}),{key:'waiting',ic:'warning',n:asked.length+open.length})}

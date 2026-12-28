@@ -1,0 +1,9 @@
+numpy: 数值数组、线性代数和结果核对。
+pandas: 表格变换，以及按日期比较。
+pyarrow: 读取和交换带类型的 Arrow 表。
+scipy: 统计检验、概率分布和数值方法。
+statsmodels: 统计建模、诊断和推断。
+scikit-learn: 数据预处理，以及用留出数据比较模型。
+cvxpy-base: 描述和诊断带约束的优化问题。
+optuna: 在训练数据上搜索声明过的参数范围。
+lightgbm: 在训练数据上训练和检查梯度提升树模型。

@@ -8,25 +8,26 @@ const SIDE = [
   ['', [['overview', 'home']]],
   ['Research', [['portfolio-studies', 'rise'], ['factor', 'bars'], ['alpha', 'nodes']]],
   ['workbench.nav.portfolio', [['strategies', 'layers'], ['portfolio', 'pie'], ['changes', 'swap'], ['evidence', 'approve']]],
-  ['Agent', [['requests', 'note'], ['members', 'team']]],
+  ['Agent', [['requests', 'note'], ['evaluation', 'gavel'], ['members', 'team']]],
 ];
 const SIDE_FOOT = [['plugins', 'blocks'], ['data', 'data'], ['settings', 'gear']];
 const PAGE_GROUPS = [
   {place: 'portfolio-studies', word: 'Research', pages: ['portfolio-studies', 'lab', 'foundation', 'alpha-compare', 'compare']},
   {place: 'factor', word: 'Research', pages: ['factor', 'feature-research', 'features']},
-  {place: 'alpha', word: 'Research', pages: ['alpha', 'risk', 'models']},
+  {place: 'alpha', word: 'Research', pages: ['alpha']},
   {place: 'requests', word: 'History', pages: ['requests', 'goals', 'tasks', 'team-sessions', 'history', 'goal', 'goal-conversation', 'goal-results', 'team', 'team-participants', 'team-outputs', 'team-evidence', 'cases', 'report']},
+  {place: 'evaluation', word: 'Agent', pages: ['evaluation']},
   {place: 'members', word: 'Agent', pages: ['members']},
-  {place: 'strategies', word: 'Portfolio', pages: ['strategies', 'performance']},
+  {place: 'strategies', word: 'Portfolio', pages: ['strategies']},
   {place: 'portfolio', word: 'Portfolio', pages: ['portfolio']},
   {place: 'evidence', word: 'Portfolio', pages: ['evidence', 'evidence-stream', 'team-committee', 'books', 'evidence-reading', 'handoff']},
   {place: 'plugins', word: 'plugins.label.title', pages: ['plugins']},
   {place: 'data', word: 'Data', pages: ['data', 'issues', 'inputs']},
   {place: 'settings', word: 'workbench.group.system', pages: ['settings', 'upgrade', 'storage', 'advanced', 'kit']},
 ];
-const DOCK_WORDS = {overview: 'workbench.nav.overview', 'portfolio-studies': 'workbench.nav.backtests', factor: 'workbench.nav.factors', alpha: 'workbench.nav.models', 'alpha-compare': 'workbench.nav.compare', requests: 'workbench.nav.record', members: 'workbench.nav.team', plugins: 'plugins.label.title', strategies: 'workbench.nav.strategies', portfolio: 'workbench.nav.holdings', changes: 'workbench.nav.changes', evidence: 'workbench.nav.risks', report: 'workbench.nav.report',
-  data: 'workbench.page.data', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'team-committee': 'workbench.page.team_committee', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
-  kit: 'workbench.page.kit', models: 'workbench.page.models', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', risk: 'workbench.page.risk', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
+const DOCK_WORDS = {overview: 'workbench.nav.overview', 'portfolio-studies': 'workbench.nav.backtests', factor: 'workbench.nav.factors', alpha: 'workbench.nav.models', 'alpha-compare': 'workbench.nav.compare', requests: 'workbench.nav.record', evaluation: 'workbench.nav.evaluation', members: 'workbench.nav.team', plugins: 'plugins.label.title', strategies: 'workbench.nav.strategies', portfolio: 'workbench.nav.holdings', changes: 'workbench.nav.changes', evidence: 'workbench.nav.risks', report: 'workbench.nav.report',
+  data: 'workbench.page.data', compare: 'workbench.page.compare', 'team-committee': 'workbench.page.team_committee', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
+  kit: 'workbench.page.kit', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
 for (const {id, after, icon: ic, word} of TOOL_PAGES) {
   const rows = SIDE.map(([, all]) => all).find((all) => all.some(([key]) => key === after));
   rows.splice(rows.findIndex(([key]) => key === after) + 1, 0, [id, ic]);
@@ -41,7 +42,6 @@ for (const item of PAGE_GROUPS) for (const page of item.pages) GROUP_OF[page] = 
 const PAGE_TABS = {'team-sessions': {tabs: ['team', 'team-committee', 'team-participants', 'team-outputs', 'team-evidence'], param: 'team'},
   goals: {tabs: ['goal', 'goal-conversation', 'goal-results'], param: 'goal'},
   factor: {tabs: ['factor', 'feature-research'], words: {factor: 'Experiments'}},
-  alpha: {tabs: ['alpha', 'risk', 'models'], words: {alpha: 'workbench.page.alpha', risk: 'workbench.page.risk', models: 'workbench.page.models'}, rows: true}, // the page's menu opens the others
   'alpha-compare': {tabs: ['alpha-compare', 'compare'], keep: ['alpha-compare', 'compare'], words: {'alpha-compare': 'workbench.page.alpha', compare: 'workbench.page.portfolio_studies'}},
   data: {tabs: ['data', 'inputs'], also: ['issues'], keep: ['data'], rows: true}}; // the list at Data's left opens the others, so no strip repeats them; its update Task leaves it Data
 const FOLDER_OF = {};

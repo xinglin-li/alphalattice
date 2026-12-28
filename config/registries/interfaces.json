@@ -815,6 +815,31 @@
       },
       "stability": "userspace"
     },
+    "operation:ANALYZE_GAP": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:analyze gap"
+      ],
+      "description": "Does the gap between two prices close again?",
+      "implementations": [
+        "alphalattice.tools.gap.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.gap.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.AnalyzeGapAnswer",
+        "request": {
+          "allowed": [
+            "pair"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "pair"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:ANALYZE_LOOK": {
       "conformance_suite": [],
       "consumers": [
@@ -1550,6 +1575,33 @@
             "data_issue_evidence_hash",
             "data_issue_option_hash",
             "data_issue_option_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:DATA_ISSUE_REOPEN": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:issue reopen"
+      ],
+      "description": "Takes back a person's decision to set a company aside for its price.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.data_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.data_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.DataIssueReopenAnswer",
+        "request": {
+          "allowed": [
+            "data_issue_quarantine_hash",
+            "data_issue_symbol",
+            "person_confirmation"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "data_issue_symbol"
           ]
         }
       },
@@ -4664,6 +4716,36 @@
       },
       "stability": "userspace"
     },
+    "operation:RECORD_JUDGE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:record judge"
+      ],
+      "description": "Records the person's word on a finished research, factor test or backtest, that it is adopted, to be redone or dropped; it changes no result, starts nothing and is told to their agent.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RecordJudgeAnswer",
+        "request": {
+          "allowed": [
+            "person_confirmation",
+            "record_id",
+            "record_replaces",
+            "record_said",
+            "record_word"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "record_id",
+            "record_word"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:RECORD_LIST": {
       "conformance_suite": [],
       "consumers": [
@@ -5729,6 +5811,7 @@
           "allowed": [
             "bundle_directory",
             "person_confirmation",
+            "strategy_beside",
             "strategy_name",
             "strategy_replaced"
           ],
@@ -5745,31 +5828,83 @@
       "consumers": [
         "cli:strategy judge"
       ],
-      "description": "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.",
+      "description": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
       "implementations": [
         "alphalattice.control.product_host.composition.strategy_judge_task:route"
       ],
       "kind": "operation",
       "owner": "alphalattice.control.product_host.composition.strategy_judge_task",
       "schema": {
-        "answer": "alphalattice.interface.local_application.answers.StrategyJudgeAnswer",
+        "answer": "alphalattice.interface.local_application.answers.StrategyJudgeForms",
         "request": {
           "allowed": [
             "changed_from",
             "file_kind",
             "person_sentence",
+            "search_overrun_reason",
             "strategy_chance",
             "strategy_change",
             "strategy_considered",
             "strategy_file",
             "strategy_idea",
             "strategy_label",
+            "strategy_vary",
             "tried_in_scripts"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
             "strategy_file"
           ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:STRATEGY_LIMITS": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:strategy limits"
+      ],
+      "description": "Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.",
+      "implementations": [
+        "alphalattice.control.product_host.limits.owner_limits:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.limits.owner_limits",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyLimitsAnswer",
+        "request": {
+          "allowed": [],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:STRATEGY_LIMITS_SET": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:strategy set-limit"
+      ],
+      "description": "Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.",
+      "implementations": [
+        "alphalattice.control.product_host.limits.owner_limits:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.limits.owner_limits",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyLimitsAnswer",
+        "request": {
+          "allowed": [
+            "deepest_fall",
+            "largest_name",
+            "largest_sector",
+            "limit_opens",
+            "limit_removed",
+            "person_confirmation",
+            "traded_a_day"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
         }
       },
       "stability": "userspace"
@@ -6309,6 +6444,7 @@
         "portfolio_strategy_lab",
         "product_host",
         "task_control",
+        "tools",
         "workspace_runtime"
       ],
       "description": "Wall time and calendar-date access through the kernel clock port.",

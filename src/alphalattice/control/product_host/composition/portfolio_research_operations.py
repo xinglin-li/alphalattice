@@ -89,6 +89,7 @@ from alphalattice.interface.local_application.portfolio_request_fields.contracts
     REVIEW_OPERATIONS,
 )
 from alphalattice.interface.local_application.portfolio_research import (
+    ASKS_FIRST,
     PERSON_DECISIONS,
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -143,7 +144,9 @@ class PortfolioResearchOperations(
             and (refusal := self._prepare_operation(request)) is not None
         ):
             return refusal
-        call = WorkspaceOperationCall(self, request, caller, agent_execution)
+        call = WorkspaceOperationCall(
+            self, request, caller, agent_execution, direct_person=direct_person
+        )
         dispatch = partial(self.door.dispatch, request.operation, call)
         try:
             if (
@@ -151,7 +154,7 @@ class PortfolioResearchOperations(
                 and request.operation in PERSON_DECISIONS
                 and request.operation != "DECISION_ANSWER"
                 and (
-                    request.operation != "STRATEGY_DEPLOY"
+                    request.operation not in ASKS_FIRST
                     or getattr(REQUEST_PROVENANCE.get(), "answers", None) is not None
                 )
             ):
@@ -219,7 +222,12 @@ def route_client(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> d
 
 
 def route_host(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str, object]:
-    """Serve an operation owned by the Host."""
+    """Serve an operation owned by the Host, the person's word on a finished work among them."""
+    if call.request.operation == "RECORD_JUDGE":
+        from ..evaluation.words import judged  # lazy: the works' own records, on use
+
+        held: dict[str, object] = judged(call)
+        return held
     return call.operations._execute_host(call.request, call.caller)
 
 

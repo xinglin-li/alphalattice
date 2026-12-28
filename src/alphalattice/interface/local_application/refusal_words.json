@@ -161,6 +161,9 @@
  "goal.step_unknown": {"detail": "No finished work here left that next step. `record show` lists each step of a work by its name in `steps`.", "next_action": "READ_THE_RECORD"},
  "record.id_unknown": {"detail": "Nothing on this computer has that ID. Read the list for what there is.", "next_action": "READ_THE_RECORD"},
  "record.id_ambiguous": {"detail": "Two pieces of work end in these characters. Give the whole ID of the one you mean.", "next_action": "GIVE_THE_WHOLE_ID"},
+ "record.word_human_only": {"detail": "What stands on a finished work is the person's own word. Where they gave it, send this again with --person-said and --asked. Nothing was recorded.", "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_ANSWER"},
+ "record.word_on_no_result": {"detail": "Only a finished research, factor test or backtest takes a word. A daily update, a work given up and a file scored by itself do not.", "next_action": "READ_THE_RECORD"},
+ "record.word_moved": {"detail": "Another word stands on this work by now, and this answer gives it. To replace it, name its id with --replaces.", "next_action": "NAME_THE_WORD_IT_REPLACES"},
  "record.in_another_workspace": {"detail": "That ID is another workspace's on this computer. Open that workspace to read it.", "next_action": "OPEN_THE_WORKSPACE_THAT_DID_IT"},
  "experience.goal_unknown": {"detail": "That goal is not in the Host's history as known then.", "next_action": "NAME_A_GOAL_THE_HISTORY_HELD"},
  "experience.brief_budget_invalid": {"detail": "A brief's budget is 100 to 32,000 tokens.", "next_action": "GIVE_A_BUDGET_IN_RANGE"},
@@ -189,7 +192,30 @@
  "experience.note_incomplete": {"detail": "A note says its hypothesis, method and conclusion, each a sentence, and each lesson is a sentence, with any facts it cites and what it is about.", "next_action": "COMPLETE_THE_NOTE_AND_RECORD_AGAIN"},
  "experience.layer_unknown": {"detail": "A note reviews a trial, a Task or a goal.", "next_action": "NAME_WHAT_THE_NOTE_REVIEWS"},
  "experience.verdict_unknown": {"detail": "A verdict is success, failure or inconclusive.", "next_action": "NAME_THE_VERDICT"},
+ "owner_limits.changed_since": {"message_id": "owner_limits.changed_since", "detail": "owner_limits.changed_since", "next_action": "ASK_THE_PERSON_THE_QUESTION_AS_IT_STANDS", "next_requests": {"limits": {"operation": "STRATEGY_LIMITS"}}},
+ "owner_limits.no_record": {"message_id": "owner_limits.no_record", "detail": "owner_limits.no_record", "next_action": "START_THE_HOST_WITH_ITS_DATA_FOLDER", "next_requests": {"workspace": {"operation": "WORKSPACE_SHOW"}}},
+ "owner_limits.not_stopped": {"message_id": "owner_limits.not_stopped", "detail": "owner_limits.not_stopped", "next_action": "READ_THE_LIMITS", "next_requests": {"limits": {"operation": "STRATEGY_LIMITS"}}},
+ "owner_limits.one_request": {"message_id": "owner_limits.one_request", "detail": "owner_limits.one_request", "next_action": "NAME_ONE_CHANGE", "next_requests": {"limits": {"operation": "STRATEGY_LIMITS"}}},
+ "owner_limits.person_only": {"message_id": "owner_limits.person_only", "detail": "owner_limits.person_only", "next_action": "ASK_THE_PERSON", "next_requests": {"limits": {"operation": "STRATEGY_LIMITS"}}},
+ "owner_limits.value": {"message_id": "owner_limits.value", "detail": "owner_limits.value", "next_action": "GIVE_A_SHARE_OF_THE_BOOK", "next_requests": {"limits": {"operation": "STRATEGY_LIMITS"}}},
  "strategy_file.invalid": {"detail": "The file is no strategy as it stands.", "next_action": "CORRECT_THE_FILE_THEN_CHECK_IT"},
+ "strategy.table_unknown": {"detail": "The strategy names a table this workspace does not keep.", "next_action": "NAME_A_KEPT_TABLE"},
+ "strategy.table_column_unknown": {"detail": "The strategy names a column its table does not have, or one that holds no numbers.", "next_action": "NAME_A_COLUMN_OF_NUMBERS"},
+ "strategy.table_too_large": {"detail": "The strategy reads more of kept tables than a day hands over: at most five tables, twenty columns together and 1 MB.", "next_action": "NAME_FEWER_TABLES_OR_COLUMNS"},
+ "strategy.table_looks_ahead": {"detail": "The column runs over sessions after its row, so it is an outcome and not a score.", "next_action": "NAME_A_COLUMN_KNOWN_ON_ITS_DAY"},
+ "strategy.table_known_unsaid": {"detail": "Nothing says when the column was known, so no day may use it.", "next_action": "SAY_WHEN_IT_WAS_KNOWN"},
+ "strategy.table_rows_twice": {"detail": "The table has two rows of one company on one day.", "next_action": "KEEP_ONE_ROW_A_COMPANY_A_DAY"},
+ "strategy.table_moved": {"detail": "The table has other rows now than the strategy was checked on.", "next_action": "CHECK_THE_FILE"},
+ "strategy.table_let_go": {"detail": "The table's rows are no longer held here; its steps make them again.", "next_action": "MAKE_THE_TABLE_AGAIN"},
+ "strategy.model_may_have_read_ahead": {"detail": "Hold the strategy on paper until it has enough sessions after the model's knowledge date.", "next_action": "HOLD_ON_PAPER_AND_ASK_AGAIN"},
+ "strategy.table_starts_late": {"detail": "The table's rows begin too late: less than a year of the judged days would have one.", "next_action": "MAKE_THE_TABLE_FROM_AN_EARLIER_DAY"},
+ "strategy.table_misses_members": {"detail": "The table has no row for more than a tenth of the days its list's members were on it.", "next_action": "GIVE_THE_TABLE_THE_NAMES_IT_LACKS"},
+ "strategy.table_has_no_recipe": {"detail": "The table came from a file or a script, so no daily update can make its next rows. The strategy can be judged and not put to work.", "next_action": "MAKE_THE_TABLE_FROM_THE_MARKETS_VIEWS"},
+ "strategy.table_not_built": {"detail": "The table could not be made for this day, so the strategy's day waits.", "next_action": "CLEAR_THE_CAUSE_AND_UPDATE_AGAIN"},
+ "strategy.table_not_of_the_day": {"detail": "The table has no row for this day, so the strategy's day waits.", "next_action": "SEE_WHY_THE_TABLE_STOPS"},
+ "strategy.table_changed_its_past": {"detail": "The table made again for the day has other rows for days the strategy was judged on, so its day waits and the table stays as it was. Make the table again, then check the file and judge it on the new rows.", "next_action": "CHECK_AND_JUDGE_ON_THE_NEW_ROWS"},
+ "strategy_new.rule_invalid": {"detail": "The rule cannot hold anything as given: `--names` is 1 to 1,000, `--keep` at least `--names`, `--largest` above 0 and at most 1, and `--cash` from 0 to below 1.", "next_action": "CORRECT_THE_RULE"},
+ "strategy_new.score_needed": {"detail": "`--from-table` and `--score` go together: the table and its column to rank by. The rule's other options need both, and `--like` stands alone.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
  "strategy_file.not_checked": {"detail": "The file has changed since its last passed check, or was never checked.", "next_action": "CHECK_THE_FILE"},
  "strategy_check.file_absent": {"detail": "There is no such file in the workspace's strategies folder.", "next_action": "WRITE_IT_WITH_STRATEGY_NEW"},
  "model_check.file_absent": {"detail": "There is no such file in the workspace's models folder.", "next_action": "WRITE_IT_WITH_MODEL_NEW"},
@@ -207,6 +233,9 @@
  "script.failed": {"detail": "The script ended with an error; what it printed above says where.", "next_action": "MEND_THE_FILE_AND_RUN_IT_AGAIN"},
  "script.refused": {"detail": "The command refused.", "next_action": "READ_THE_ANSWER"},
  "strategy_judge.script_tries_needed": {"detail": "A script of this research read prices: say with `--tried-in-scripts` how many versions your scripts compared before you chose this file, 0 where they chose nothing.", "next_action": "SAY_HOW_MANY_VERSIONS_THE_SCRIPTS_COMPARED"},
+ "strategy_judge.search_overrun_reason_required": {"detail": "This version exceeds the declared search limit. Give the reason with --search-overrun-reason.", "next_action": "GIVE_SEARCH_OVERRUN_REASON"},
+ "strategy_judge.changed_from_unknown": {"detail": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
+ "strategy_judge.changed_from_self": {"detail": "A strategy file cannot name itself as the source of its change.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
  "strategy_judge.entry_needed": {"detail": "A file is entered before its first day: give its idea, a label and the chance you give it.", "next_action": "GIVE_IDEA_LABEL_AND_CHANCE"},
  "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK"},
  "strategy_watch.history_missing": {"detail": "The history this strategy was put to work on is no longer in the workspace.", "next_action": "RUN_THE_STRATEGY_BOOK_AGAIN_AND_PUT_IT_TO_WORK"},
@@ -216,6 +245,11 @@
  "strategy_watch.cost_not_recorded": {"detail": "This strategy was judged at a trading cost its daily record does not keep.", "next_action": "RUN_THE_STRATEGY_BOOK_AT_5_OR_10_BASIS_POINTS"},
  "strategy_watch.history_unreadable": {"detail": "What this strategy did before it went to work could not be read.", "next_action": "READ_THE_HOST_LOG"},
  "strategy_judge.list_not_held": {"detail": "The file names a list this workspace does not hold.", "next_action": "NAME_A_LIST_THE_WORKSPACE_HOLDS"},
+ "strategy_judge.list_too_short": {"detail": "The list has too few names on a day to rank them.", "next_action": "NAME_A_LONGER_LIST"},
+ "strategy_judge.list_without_industries": {"detail": "The list is ranked inside industries, and on some day none of its companies has a known one.", "next_action": "JUDGE_A_LATER_SPAN_OR_A_SHORTER_LIST"},
+ "strategy_judge.list_not_prepared": {"detail": "More than a tenth of the list has no price or no factor in this workspace.", "next_action": "TAKE_THOSE_NAMES_OFF_THE_LIST"},
+ "strategy_judge.list_not_settled": {"detail": "A newer index list is waiting to be recorded here, so the file was not judged yet.", "next_action": "JUDGE_AGAIN"},
+ "strategy_judge.list_changed": {"detail": "The list has other names by now than when the file was entered, so no day was judged.", "next_action": "JUDGE_AGAIN"},
  "strategy_judge.no_past_scores": {"detail": "The file asks for a model's scores, which no past day holds.", "next_action": "WORK_FROM_FACTORS_RANKS_AND_RETURNS"},
  "strategy_judge.history_too_short": {"detail": "The workspace holds too little history to judge a file.", "next_action": "FETCH_MORE_HISTORY"},
  "strategy_judge.list_cannot_be_held": {"detail": "The list itself cannot be held over this span, so nothing can be judged beside it.", "next_action": "REPAIR_THE_LISTS_PRICES"},
@@ -238,6 +272,12 @@
  "strategy_reproduce.todays_members": {"detail": "This verdict was made on today's members of the list. This version reads each day's own members, so it would answer another question.", "next_action": "JUDGE_THE_FILE_AGAIN"},
  "strategy_reproduce.other_factors": {"detail": "This verdict was judged with another version of the factors, which is not here, so the same days cannot be read again.", "next_action": "JUDGE_THE_FILE_AGAIN"},
  "strategy_reproduce.stopped": {"detail": "Working the verdict out again stopped. The verdict stands as it was, and the same command goes on.", "next_action": "REPRODUCE_AGAIN"},
+ "strategy_set.line_unknown": {"detail": "The file has no such line to vary; the detail names those it has.", "next_action": "NAME_A_LINE_THE_FILE_HAS"},
+ "strategy_set.value_invalid": {"detail": "A value to vary cannot be used; the detail names the line.", "next_action": "CORRECT_THE_VALUE"},
+ "strategy_set.too_many": {"detail": "A set holds at most thirty versions; nothing was started.", "next_action": "NAME_FEWER_VERSIONS"},
+ "strategy_set.one_file_varies": {"detail": "`--vary` changes the lines of one file: name that one alone.", "next_action": "NAME_ONE_FILE"},
+ "strategy_set.strategies_only": {"detail": "A set is of strategies: judge the files of models one at a time.", "next_action": "JUDGE_THE_MODELS_ONE_AT_A_TIME"},
+ "strategy_set.file_exists": {"detail": "A version's file is there already and says something else; nothing was written over it.", "next_action": "RENAME_OR_REMOVE_THE_FILE"},
  "strategy_judge.refused": {"detail": "The file could not be entered; nothing was started.", "next_action": "JUDGE_AGAIN"},
  "strategy_judge.another_try": {"detail": "This run is of another strategy file, list or span than the try it was entered under, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
  "strategy_judge.another_list": {"detail": "The prices or the days read are of another list than the try was entered on, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
@@ -1592,7 +1632,7 @@
  },
  "local_client.installation_inside_project": {
   "message_id": "local_client.installation_inside_project.detail",
-  "detail": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened, so this server starts no Host: the agent's turns can write that code, and the Host would run it with your own token. Have the product installed outside the project, as the guide installs it; a developer starts a checkout's Host from their own terminal.",
+  "detail": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened. Start the checkout's Host from your own terminal with `{command}`. The agent's turns can change the checkout, so the server refuses to start it with your credentials.",
   "next_action": "INSTALL_THE_PRODUCT_OUTSIDE_THE_PROJECT"
  },
  "local_client.call_invalid": {
@@ -2753,6 +2793,11 @@
   "detail": "The option or evidence does not match this data case's current offered catalogue, so nothing was applied. Read the data issues and use an exact offered choice.",
   "next_action": "DATA_ISSUES"
  },
+ "feature_input.quarantine_not_withdrawable": {
+  "detail": "No matching price exclusion decided by the person is still in force for this symbol. Read the current data issues.",
+  "message_id": "feature_input.quarantine_not_withdrawable_detail",
+  "next_action": "DATA_ISSUES"
+ },
  "feature_input.resolution_conflict": {
   "detail": "Another decision for this case is already recorded, so this one conflicts with it and was not applied. Read the data issues for where the case stands now and follow its offer.",
   "next_action": "DATA_ISSUES"
@@ -2861,6 +2906,11 @@
   "detail": "road.checkpoint_moved",
   "next_action": "RUN_THE_ROAD"
  },
+ "road.review_restart_required": {
+  "message_id": "road.review_restart_required",
+  "detail": "road.review_restart_required",
+  "next_action": "CANCEL_AND_RESTART_REVIEW"
+ },
  "road.accepted_answer_unkept": {
   "message_id": "road.accepted_answer_unkept",
   "detail": "road.accepted_answer_unkept",
@@ -2942,7 +2992,7 @@
   "next_action": "ASK_IT_OF_ONE_SIGNAL_OVER_A_LIST"
  },
  "table.block_unknown": {
-  "detail": "A step's `do` is `describe`, `transform`, `sort` or `test`; `asked` is none of them, and `nearest` is the closest.",
+  "detail": "The step's `do` is not recognized. Read `nearest` for the closest supported step.",
   "next_action": "USE_A_BLOCK_IN_NEAREST"
  },
  "table.by_too_many": {
@@ -2989,6 +3039,10 @@
   "detail": "A sort makes 2 to 10 groups a signal; `asked` is outside that.",
   "next_action": "ASK_FOR_2_TO_10_GROUPS"
  },
+ "table.made_by_invalid": {"detail": "For the column named in column, give both model and knowledge_ends as a YYYY-MM-DD date in made_by.", "next_action": "DECLARE_MODEL_AND_KNOWLEDGE_DATE"},
+ "table.made_by_not_from_file": {"detail": "Declare made_by for the original imported column. Derived columns inherit it.", "next_action": "DECLARE_ON_THE_IMPORTED_COLUMN"},
+ "table.knowledge_ends_in_future": {"detail": "The knowledge_ends date given for column is in the future.", "next_action": "GIVE_THE_MODEL_KNOWLEDGE_DATE"},
+ "table.made_by_already_stands": {"detail": "This column already has a model declaration. Start from the original file to correct it.", "next_action": "START_FROM_THE_ORIGINAL_FILE"},
  "table.known_invalid": {
   "detail": "`known` gives, for `asked`, a whole number of sessions after the row's day, from 0 to 252.",
   "next_action": "GIVE_A_NUMBER_OF_SESSIONS"
@@ -3029,6 +3083,18 @@
   "detail": "Price coverage is unavailable for the requested sessions. Check the date range and the workspace's market data.",
   "next_action": "PREPARE_MARKET_DATA"
  },
+ "table.check_needs_rows": {
+  "detail": "The saved rows are gone. Run the table's source again before checking its data.",
+  "next_action": "RERUN_THE_TABLE_SOURCE"
+ },
+ "table.coverage_cases_not_held": {
+  "detail": "Open data issues and dated exclusions are unavailable for these names.",
+  "next_action": "DATA_ISSUES"
+ },
+ "table.file_prices_not_held": {
+  "detail": "The file has no usable closing-price column.",
+  "next_action": "DATA_SHOW"
+ },
  "table.expected_unreadable": {
   "detail": "Give the expected symbols, a dated roster, or the workspace list over sessions for which membership is recorded.",
   "next_action": "GIVE_THE_EXPECTED_ROWS"
@@ -3036,6 +3102,18 @@
  "table.regime_needs_sort": {
   "detail": "Put a one-column sort across shares before the regime test, so the test has a daily group spread to compare.",
   "next_action": "SORT_BEFORE_THE_TEST"
+ },
+ "table.regress_collinear": {
+  "detail": "On the median eligible day, the other predictors explain at least 99% of the variation in each named predictor. Remove or replace a redundant predictor.",
+  "next_action": "REMOVE_REDUNDANT_PREDICTOR"
+ },
+ "table.regress_controls": {
+  "detail": "List one to six distinct control columns in beside. Use on for the signal.",
+  "next_action": "LIST_DISTINCT_CONTROLS"
+ },
+ "table.regress_signal_number": {
+  "detail": "Use a numeric column as the signal in on.",
+  "next_action": "USE_NUMERIC_SIGNAL"
  },
  "table.regime_not_daily_binary": {
   "detail": "Use a state known by the close that is 0 or 1 and has the same value across the shares on each session.",
@@ -3144,6 +3222,10 @@
  "services.unanswered": {
   "detail": "This function could not read what it needs, and nothing was changed. Ask again; if it is refused again, report the command and this code.",
   "next_action": "RETRY_THEN_REPORT"
+ },
+ "research_update.day_changing": {
+  "detail": "Another plan is changing this strategy's day right now, so this one was not made. Nothing is lost; send the same request again.",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
  },
  "research_update.source_changed_before_admission": {
   "detail": "The workspace's data has moved on since this plan was made, as it does once the daily update has begun. Plan the same strategy again and run the new plan; an update already under way is joined, never repeated.",

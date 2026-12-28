@@ -32,10 +32,10 @@ from alphalattice.interface.local_application.person_report import STYLE, Langua
 
 SHORT: Final = 8
 """How many of an id's last characters a person sees, and may find the work by."""
-STAYS: Final = frozenset({"sentence", "directions", "opened_in_workbench_at"})
+STAYS: Final = frozenset({"sentence", "directions", "judged", "opened_in_workbench_at"})
 """What of an entry stays with the person: their own sentence, what its conclusion says of the
-directions they gave, and when they first looked. No report, bundle, shared page, example or
-telemetry carries it, nor the scripts run for it, which only `show` to an agent reads."""
+directions they gave, their word on it, and when they first looked. No report, bundle, shared page,
+example or telemetry carries it, nor the scripts run for it, which only `show` to an agent reads."""
 _FORM: Final = """
 main>section{max-width:74ch}
 main>section h2{margin-bottom:4px}

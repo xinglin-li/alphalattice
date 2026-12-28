@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.portfolio_backtesting.name_limit import within_limit
 from alphalattice.control.task_control.authored_file import keep, kept, refusal_words
 from alphalattice.control.task_control.strategy_file import (
     STRATEGY,
@@ -14,7 +15,6 @@ from alphalattice.control.task_control.strategy_file import (
     checked_shares,
     read_strategy,
     require_past_days,
-    within_limit,
 )
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.task_control.strategy_learning import Learns

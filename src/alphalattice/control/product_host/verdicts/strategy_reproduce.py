@@ -26,6 +26,7 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     StrategyJudgeCommand,
     judge_of,
     sent_to_its_task,
+    tables_of,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_REPRODUCE_TASK_KIND
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -122,11 +123,12 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
             # Another workspace's try is not known here, whatever the machine's log has of it.
             unknown = code == "data_layer.file_try_not_ended"
             return refused("strategy_reproduce.no_verdict" if unknown else code)
-        return sent_to_its_task(self.host.dispatcher, self.for_try(trial, file), trial)
+        return sent_to_its_task(self.host.dispatcher, self.for_try(trial, file), trial=trial)
 
-    def _judge(self, judge: Judge, trial: str, file: str) -> str:
+    def _came_to(self, payload: Mapping[str, Any], _stage: str) -> str:
         """Run the bytes again and keep what the comparison came to; a stop leaves the answers for
         the next start."""
+        judge, trial, file = judge_of(payload), str(payload["trial"]), str(payload["file"])
         log, _ = ledger()
         standing = file_result(log, trial)
         assert standing is not None  # only an ended try is asked for, and it stays one
@@ -147,15 +149,18 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         moment = scorecard["read_from"]["known_us"]
         known = {"known_at": datetime.fromtimestamp(moment / 1e6, UTC).isoformat()}
         try:
+            file = kept(resolve_confined(workspace, kind.checked), scorecard["file"], kind)
+            entered = ended(log, held, trial)
             again = judge.judge(
                 workspace,
                 catalog,
-                kept(resolve_confined(workspace, kind.checked), scorecard["file"], kind),
-                ended(log, held, trial),
+                file,
+                entered,
                 folder,
                 now_us=moment,
                 lived=lived_days(history.read_forward_record()),
                 keep=strategy_documents.name_of,
+                **tables_of(workspace, file, entered.tables),
             )
         except DataError as error:
             shutil.rmtree(folder)
@@ -182,7 +187,7 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         if scorecard["judge"] != judge.version:
             words = {}
             left_out.append({"field": "word", "why": "it was given by an earlier rule"})
-        elif begun_elsewhere(log, trial):
+        elif standing.files_from_backup is None and begun_elsewhere(log, trial):
             words = {}
             why = "how many files had been tried on the computer it was judged on is not known here"
             left_out.append({"field": "word", "why": why})
@@ -233,7 +238,8 @@ def kept_scorecard(workspace: Path, standing: StandingResult) -> dict[str, Any]:
     if "failed" in scorecard or "known_us" not in scorecard.get("read_from", {}):
         raise _Missing("strategy_reproduce.no_moment")
     strategy = judge_of(scorecard).kind is STRATEGY
-    if strategy and on_todays_members(scorecard) and is_dated(workspace):
+    whole = "judged_on" not in scorecard  # a list a file names is entered as it is read
+    if strategy and whole and on_todays_members(scorecard) and is_dated(workspace):
         raise _Missing("strategy_reproduce.todays_members")
     return scorecard
 

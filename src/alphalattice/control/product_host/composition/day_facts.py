@@ -5,7 +5,7 @@ a day has no positions."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -24,7 +24,9 @@ from alphalattice.capabilities.data.calendar import (
 )
 from alphalattice.control.data_platform.readiness import daily_source_ready_at
 from alphalattice.control.product_host.composition.data_question import INDEX, asked_names
+from alphalattice.control.task_control.file_list import FileList, read_list
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_file_research import goals_of
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
@@ -32,6 +34,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     closed_sessions,
     industries,
     lived_days,
+    named_list,
     strategy_days,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
@@ -41,15 +44,18 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
+    RawMarket,
     market_store,
 )
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
+from alphalattice.interface.local_application.limit_words import entered_under
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_day import LIST_SHORT
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract.readers import (
@@ -145,15 +151,19 @@ def day_facts(
             which one that is stopping still is though it proposes nothing more.
 
     Returns:
-        `result` (`day_result`); `first`, the session that brings the first one, and when it is
-        `due` (`first_result`); `picked`, the session its stocks were chosen on; `sectors` and
-        `listed` (`day_sectors`); `chosen` (`day_chosen`); and `put_off` (`day_put_off`).
+        `result` (`day_result`); `list`, what the list a file names came to (`day_list`); `first`,
+        the session that brings the first one, and when it is `due` (`first_result`); `picked`, the
+        session its stocks were chosen on; `sectors` and `listed` (`day_sectors`); `chosen`
+        (`day_chosen`); `put_off` (`day_put_off`); `limits`, what the owner's limits were for the
+        day and changed, None with nothing set; and `limits_entered`, the same of the entry that is
+        held and the `session` it was made on.
     """
     sectors, listed = day_sectors(operations, readback, running, put_off)
     first, due = first_result(readback)
     cost = file_cost() if isinstance(running, PortfolioFileCheckpoint) else None
     return {
-        "result": day_result(operations, readback["realized_performance"], cost),
+        "result": day_result(operations, readback["realized_performance"], cost, running),
+        "list": day_list(readback),
         "first": first,
         "due": due,
         "picked": str(readback["schedule"]["formation_session"]),
@@ -161,7 +171,28 @@ def day_facts(
         "listed": listed,
         "chosen": day_chosen(readback, running),
         "put_off": put_off,
+        "limits": (readback["publication"].get("pending_proposal") or {}).get("limits"),
+        "limits_entered": entered_under(readback["publication"]),
+        "labels": readback["listing_labels"],
     }
+
+
+def day_list(readback: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the list a strategy file names came to on the day its book was decided, as the day's
+    answer holds it, and as `short` the code of what it lacked where the file was not asked for
+    it; None for a day decided on the workspace's own list."""
+    proposal = readback["publication"]["pending_proposal"]
+    answer = {} if proposal is None else proposal["input"]
+    if (judged_on := answer.get("judged_on")) is None:
+        return None
+    why = answer["no_answer"]
+    short = None if why is None or why["code"] not in LIST_SHORT else why["code"]
+    return {**judged_on, "short": short}
+
+
+def _own_list(running: RunningBook | None) -> FileList | None:
+    """The list the file that runs names, where it is not the workspace's own."""
+    return read_list(running.universe) if isinstance(running, PortfolioFileCheckpoint) else None
 
 
 def day_put_off(
@@ -321,8 +352,18 @@ def day_sectors(
         for row in (*position_names(readback), *put_off)
         if known.get(row["listing_id"])
     }
+    if (of := _own_list(running)) is not None:
+        formed = date.fromisoformat(str(readback["schedule"]["formation_session"]))
+        workspace, known_us = operations.workspace_session.workspace, _known_us(readback)
+        named = named_list(workspace, of, (formed,), now_us=known_us, lived={})
+        known = {one: known.get(one) for one in named.members[formed]}
     companies = Counter(sector or "" for sector in known.values())
     return held, {sector: 100 * n / len(known) for sector, n in companies.items()}
+
+
+def _known_us(readback: Mapping[str, Any]) -> int:
+    """The moment a file's day was read at, as its answer holds it."""
+    return int(readback["publication"]["pending_proposal"]["input"]["known_us"])
 
 
 def first_result(readback: Mapping[str, Any]) -> tuple[str, datetime]:
@@ -365,25 +406,55 @@ def day_result(
     operations: _PortfolioOperationsCore,
     performance: Mapping[str, Any],
     cost: str | None = None,
+    running: RunningBook | None = None,
 ) -> dict[str, object] | None:
-    """What the book came to beside the index since it was first held.
+    """What the book came to beside the index since it was first held; a file's on a list of its
+    own beside that list held in equal shares.
 
     Args:
         operations: The Host's operations: its saved books and its workspace.
         performance: The update's `realized_performance`.
         cost: The cost a side it was run at, where no saved book says it.
+        running: The book it runs on, where a file may name its own list.
 
     Returns:
-        `result_beside_index` over the settled days, at the cost the book was run at; None before
-        the first has settled, for a workspace that no longer holds the book, and for a book run
-        at a cost the record keeps no returns for.
+        `result_beside_index`, and as `against` the list it names, over the settled days, at the
+        cost the book was run at; None before the first has settled, for a workspace that no longer
+        holds the book, and for a book run at a cost the record keeps no returns for.
     """
     settled = _lane(operations, performance, cost)
     if settled is None:
         return None
-    return result_beside_index(
-        settled, index_returns(operations.workspace_session.workspace, settled)
+    workspace, of = operations.workspace_session.workspace, _own_list(running)
+    if of is None:
+        return result_beside_index(settled, index_returns(workspace, settled))
+    beside = result_beside_index(settled, held_list_returns(workspace, of, settled))
+    return None if beside is None else beside | {"against": of.shown}
+
+
+def held_list_returns(
+    workspace: Path,
+    of: FileList | None,
+    days: Sequence[Mapping[str, Any]],
+    record: Mapping[str, Any] | None = None,
+) -> Mapping[str, float]:
+    """The return over each settled day of holding a file's list in equal shares, at its judge's
+    cost: the workspace's own, or the one `of` its line."""
+    from ....investment.portfolio_strategy_lab.application.strategy_trial import (  # lazy: a file's
+        list_returns,
     )
+
+    if not days:
+        return {}
+    earned: dict[str, float] = list_returns(
+        workspace,
+        date.fromisoformat(days[0]["formation_session"]),
+        date.fromisoformat(days[-1]["holding_end_session"]),
+        now_us=cutoff(utc_now()),
+        lived=lived_days(history.read_forward_record() if record is None else record),
+        of=of,
+    )
+    return earned
 
 
 def settled_days(
@@ -535,6 +606,15 @@ def _prices(
 ) -> dict[str, ProjectedColumns]:
     """Each listing's prices over the span as research reads them; none for one without bars, or
     in a workspace whose market profile is not there."""
+    return project_held_prices(
+        market, lambda: market.raw_market(listings, first=first, through=through)
+    )
+
+
+def project_held_prices(
+    market: MarketDataRepository, read: Callable[[], RawMarket]
+) -> dict[str, ProjectedColumns]:
+    """Project the requested window from listing bars already held or read on demand."""
     with closing(open_workspace_database(market.path, read_only=True)) as store:
         (basis,) = storage.first(  # as every manifest of the profile reads it
             store.execute(
@@ -544,7 +624,7 @@ def _prices(
         ) or (None,)
     if basis is None:
         return {}
-    held, found = market.raw_market(listings, first=first, through=through), {}
+    held, found = read(), {}
     for listing, bars in held.bars.items():
         if not bars.num_rows:
             continue
@@ -611,7 +691,6 @@ def day_ranks(operations: _PortfolioOperationsCore, day: date) -> DayRanks:
     from alphalattice.control.product_host.research_authoring import (  # lazy: for this alone
         feature_activations,
     )
-    from alphalattice.foundation.data_layer import history  # lazy: as above
 
     workspace = operations.workspace_session.workspace
     (found,) = strategy_days(

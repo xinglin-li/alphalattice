@@ -1,5 +1,5 @@
 # All guides
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 Give your Claude Code or Codex agent one research intent and the repository link.
 It sets AlphaLattice up in your folder. With the Claude Code plugin it continues in the
@@ -14,12 +14,15 @@ claims and limits. AlphaLattice executes no trades and promises no future return
 
 ## Guides
 
+Start with [what AlphaLattice can do](https://alphalattice.dev/docs/guide/what-it-does/): every function,
+how to ask for it and how far it goes.
+
 | Guide | Owner topic |
 | --- | --- |
 | [Getting started](getting-started.md) | Installation, first use, measured capacity |
 | [CLI](cli.md) | Answers, files, continuations, refusals |
 | [Research flows](research-flows.md) | Studies, books, forward research, review |
-| [Methods](methods.md) ([中文](methods.zh-CN.md)) | How each kind of result is tested |
+| [Methods](methods.md) | How each kind of result is tested |
 | [Agents](agents.md) | Specialists, Goals, Team |
 | [Where a change goes](where-a-change-goes.md) | The place, the example and the check for each kind of change |
 | [Extending](extending.md) | Extension choices and trials |

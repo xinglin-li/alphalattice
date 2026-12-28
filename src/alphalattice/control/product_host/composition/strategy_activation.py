@@ -101,6 +101,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_day import DayList
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     FrozenStrategyPackage,
 )
@@ -188,6 +189,8 @@ class Opening:
     """A file's judged try, in place of a book's run."""
     list_revision: str | None = None
     """The names a file's list holds now, by that version's hash: its running book's own."""
+    judged_on: DayList | None = None
+    """What the list a file names comes to now; None where it is the workspace's own."""
     opened: date | None = None
     """The day an earlier yes opened the prices a file was not judged on."""
     year: tuple[date, date] | None = None
@@ -1992,10 +1995,10 @@ class StrategyActivation:
             )
         )
 
-    def continues(self, opened: UUID | str) -> tuple[str, date] | None:
+    def continues(self, opened: UUID | str, *, trial: str | None = None) -> tuple[str, date] | None:
         """The closing strategy that still stands on this very book, by its run, or on these
-        judged bytes, by their hash, and the last session of its record, which it goes on from;
-        None for one that opens a new record.
+        judged bytes, by their hash, and by their `trial` where that is given, and the last session
+        of its record, which it goes on from; None for one that opens a new record.
 
         The sessions it missed are a daily update's own catch-up, so its limits hold: the
         longest gap an update closes by itself, and the last session its models reach, which a
@@ -2009,6 +2012,10 @@ class StrategyActivation:
                 stands, reaches = checkpoint.book_task_id == opened, checkpoint.epoch_end
             else:
                 stands, reaches = row.strategy_package_hash == opened, date.max
+                if stands and trial is not None:
+                    running = self.ledger.load_running_book(row.checkpoint_hash)
+                    assert isinstance(running, PortfolioFileCheckpoint)
+                    stands = running.entry == trial
             if stands:
                 due = self._first_actionable(self.clock())[1].formation_session
                 gap = (due - row.closes_after).days

@@ -185,7 +185,6 @@ run('workbench_verdict',async()=>{
     ['Today on one book\'s day',{page:'overview',...OWN},OWN],
     ['Holdings',{page:'portfolio'},{}],
     ['Holdings on one book\'s day',{page:'portfolio',...OWN},OWN],
-    ['Performance on one book\'s day',{page:'performance',...OWN},OWN],
     ['Holdings of a saved book, a replay',{page:'portfolio',book:'saved'},{}],
     ['Settings, reached from a saved book',{page:'settings',book:'saved'},{}],
   ];

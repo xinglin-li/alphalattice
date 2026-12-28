@@ -32,6 +32,7 @@ class WorkspaceOperationCall[Owner]:
     read_files: tuple[str, ...] | None = None
     agent_run: AgentRun | None = None
     accepted_bundle: AgentBundleRecord | None = None
+    direct_person: bool = False
 
 
 _ROUTES = (
@@ -57,6 +58,7 @@ _ROUTES = (
             "DATA_ISSUE_DELEGATE",
             "DATA_ISSUE_PREVIEW",
             "DATA_ISSUE_REVOKE",
+            "DATA_ISSUE_REOPEN",
             "DATA_UPDATE_PLAN",
             "DATA_UPDATE_READBACK",
             "DATA_UPDATE_RUN",
@@ -298,6 +300,7 @@ _ROUTES = (
             "PENDING_DECISIONS",
             "DECISION_ANSWER",
             "PORTFOLIO_READBACK",
+            "RECORD_JUDGE",
             "RESEARCH_HISTORY",
             "STRATEGY_ACTIVATE",
             "STRATEGY_ACTIVATE_RUN",
@@ -325,7 +328,12 @@ def host_door() -> Door[HostCall, dict[str, object]]:
     invocation = FamilyRoute(
         (CLI_OPERATION,), "alphalattice.interface.local_application.cli", "execute_forwarded"
     )
-    door: Door[HostCall, dict[str, object]] = Door((*families, invocation))
+    limits = FamilyRoute(
+        ("STRATEGY_LIMITS", "STRATEGY_LIMITS_SET"),
+        "alphalattice.control.product_host.limits.owner_limits",
+        "route",
+    )
+    door: Door[HostCall, dict[str, object]] = Door((*families, limits, invocation))
     public = {*OPERATIONS, CLI_OPERATION}
     if missing := public - door.operations:
         raise DoorRefusal("door.operation_unregistered", min(missing))

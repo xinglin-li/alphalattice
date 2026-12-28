@@ -95,6 +95,10 @@ requirements = {
         data_issue_fields | {"task_id"},
         data_issue_fields | {"task_id"},
     ),
+    "DATA_ISSUE_REOPEN": (
+        frozenset({"data_issue_symbol"}),
+        frozenset({"data_issue_symbol", "data_issue_quarantine_hash"}),
+    ),
     "DATA_ISSUE_REVOKE": (
         frozenset({"data_issue_grant_hash"}),
         frozenset({"data_issue_grant_hash"}),
@@ -121,6 +125,10 @@ requirements = {
         ),
     ),
     "RECORD_SHOW": (frozenset({"record_id"}), frozenset({"record_id", "record_export"})),
+    "RECORD_JUDGE": (
+        frozenset({"record_id", "record_word"}),
+        frozenset({"record_id", "record_word", "record_said", "record_replaces"}),
+    ),
     "EXPERIENCE_READ": (
         frozenset(),
         frozenset(
@@ -530,7 +538,7 @@ requirements = {
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DEPLOY": (
         frozenset({"strategy_name"}),
-        frozenset({"strategy_name", "strategy_replaced", "bundle_directory"}),
+        frozenset({"strategy_name", "strategy_replaced", "strategy_beside", "bundle_directory"}),
     ),
     "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
     "STRATEGY_JUDGE": (
@@ -538,12 +546,14 @@ requirements = {
         frozenset(
             {
                 "strategy_file",
+                "strategy_vary",
                 "file_kind",
                 *STRATEGY_JUDGE_ENTRY_FIELDS,
                 "changed_from",
                 "strategy_change",
                 "strategy_considered",
                 "tried_in_scripts",
+                "search_overrun_reason",
                 "person_sentence",
             }
         ),
@@ -551,6 +561,22 @@ requirements = {
     "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
     "STRATEGY_REPRODUCE": (frozenset({"strategy_trial"}),) * 2,
     "STRATEGY_WATCH": (frozenset(), frozenset({"strategy_package_id"})),
+    "STRATEGY_LIMITS": (frozenset(), frozenset()),
+    # The four limits in any number, or one to remove, or a strategy to let buy again: which of
+    # them go together is the owner's to say.
+    "STRATEGY_LIMITS_SET": (
+        frozenset(),
+        frozenset(
+            {
+                "largest_name",
+                "largest_sector",
+                "traded_a_day",
+                "deepest_fall",
+                "limit_removed",
+                "limit_opens",
+            }
+        ),
+    ),
     "PORTFOLIO_UPDATE_PLAN": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id", "prepared_input_hash", "observed_through"}),

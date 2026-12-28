@@ -1,13 +1,14 @@
 # Add your agent app
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
 that app works. Adding one is writing its file: no Python, and no list of names to extend. This
 page is for the person, or the agent, who adds an app.
 
 Any agent that reads `AGENTS.md` and runs shell commands works without a file of its own: set the
-folder up with `--host agent`. Everything asked from that folder is then one session's, and the
-one agent does every part. A file of its own gives an app its sessions, its waits and its helpers.
+folder up with `--host agent`. Everything asked from that folder then belongs to the one session
+named in `ALPHALATTICE_AGENT_SESSION`, and without `start_member` that one agent does every part
+itself. A file of its own gives an app its sessions, its waits and its helpers.
 
 The files are in the folder `src/alphalattice/control/product_host/plugins/agent_apps/`. The least is
 seven lines. [Claude Code's file](../../src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)
@@ -15,8 +16,8 @@ has 83 and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_a
 because setup also writes into their settings and reads their token use.
 
 Write a new app's file in a [source checkout](getting-started.md#first-run-from-a-source-checkout).
-Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any app with a
-shell can use the general one, `--host agent`.
+Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any agent that
+reads `AGENTS.md` and runs shell commands can use the general one, `--host agent`.
 
 ## What the app must do
 
@@ -51,11 +52,11 @@ Save this as `my-agent.json`, the file's name being the app's id:
 | `host_id` | The id: a small letter first, then small letters, digits and hyphens. The file bears the same name. |
 | `title` | The app's name as a person reads it. |
 | `session_variable` | The environment variable that holds the session's id. |
-| `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder and does not touch the file. |
+| `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder. For an app that declares `setup`, `toml` or `server`, it also writes its own entries into that file and keeps every other setting. |
 | `follow` | How this app waits for long work, in one sentence the agent reads with each wait. Name the longest a command may run there, and set `--max-wait` below it. The work goes on when a wait ends. |
 
-With this file the app sets up a folder, asks a question, runs the research and gets its reviewed
-report. Its one agent does each specialist's part itself, one after another.
+Without `start_member`, the one agent does each specialist's part itself. Step 4 below is the first
+use that shows the whole run, from the question to the reviewed report.
 
 ## What more a file can say
 
@@ -153,7 +154,8 @@ Work in a source checkout with its [locked environment](getting-started.md#first
    Messages: Claude Code takes the address, without its `/v1`, as `ANTHROPIC_BASE_URL`, and Codex as
    the `base_url` of a model provider in its `config.toml`. It answers in the model's place: it has
    the app run a command, start a helper and run a command of 150 seconds, which is longer than most
-   apps wait. It needs no sign-in and no key, and nothing is paid.
+   apps wait.
+   It needs no sign-in and no key, and nothing is paid.
 
    `differs` names each field where the app did otherwise than your file says, and `fields` holds what
    it did. `where_the_file_is_silent` lists the app's tools, what it said of the long command and
@@ -179,13 +181,14 @@ A file states facts; it runs nothing. These need a change in AlphaLattice itself
 - It has no shell, or it reads neither `AGENTS.md` nor a file that can point to it.
 - It wakes a session in a way that `wake_transport` does not describe.
 - Its settings are neither JSON nor TOML, and setup has to write into them.
-- It records its token use in its own files and does not export it.
+- It keeps its token use in its own files, which the Host does not read.
 
 Ask there too when a fact is not in the app's documentation, or when a field is not clear.
 
 ## What stays the person's
 
-Setup writes inside the project folder and nowhere else. It adds its own files and registrations
+Setup writes inside the project folder. Where an app keeps its settings in a home folder, setup reads
+that folder and writes nothing there. It adds its own files and registrations
 and leaves every setting that stands as it is. Signing in, keys and trust prompts are the person's.
 AlphaLattice calls no model itself: the app's agent does the thinking, on the person's own plan.
 

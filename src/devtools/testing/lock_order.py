@@ -70,6 +70,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.verification_sweep.StudyVerificationSweep.admission",
         "control.product_host.composition.workspace_activity.WorkspaceActivity._keeping",
         "control.product_host.publication.goals.GoalStore.lock",
+        "control.product_host.verdicts.strategy_set._ASKING",
         "control.workspace_runtime.mutation_gate.WorkspaceMutationGate._lock",
         "evidence.alternative_evidence.sources.campaign.SecCampaignLedger._turn",
         "interface.local_application.web.LocalWebApplication._offers",
@@ -101,6 +102,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.company_days._READING",
         "control.product_host.composition.native_usage_reader.NativeUsageReader._reading",
         "control.product_host.composition.strategy_day_operations._ONE_EXPORT",
+        "control.product_host.strategies.kept_tables._making",
         "evidence.alternative_evidence.storage.filing_notices._BINDING",
         "evidence.alternative_evidence.storage.world._ADMITTING",
         "foundation.data_layer.asking.StatementReader._turn",  # its `waits` publishes first
@@ -118,6 +120,7 @@ AFTER: dict[str, tuple[str, ...]] = {
     "a Host's owner built once, at its first use, whose making reads and records nothing": (
         "control.product_host.composition.portfolio_operations_core._PortfolioOperationsCore"
         "._owner_lock",
+        "control.product_host.composition.tool_calls._FIRST",
     ),
     "a memo or cache of what its holder already read or proved": (
         "capabilities.domain_contracts.bounded_memo.BoundedMemo._lock",
@@ -239,6 +242,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "evidence.alternative_evidence.runtime.service.EvidenceWriter._turn",
         "foundation.data_layer.asking.StatementReader._state",
         "foundation.data_layer.history_runtime._lock",
+        "foundation.data_layer.work_words.Untold._lock",
         "foundation.market_data_ops.runtime.universe_onboarding.CurrentUniverseOnboarding"
         "._stream_hydrations.refill_gate",
         "foundation.market_data_ops.sources.providers.YFinanceMarketDataProvider"

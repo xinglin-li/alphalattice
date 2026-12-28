@@ -7,11 +7,12 @@ those owners remain in the execution source closure.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.composition.plain_refusals import (
     refused,
@@ -355,12 +356,23 @@ class _Host(Protocol):
     def workspace_session(self) -> Any: ...
 
 
-@lru_cache(maxsize=512)
-def factor_came(readback: Callable[[UUID], dict[str, Any]], task: str) -> factor_page.FactorCame:
+_factor_line_cache: BoundedMemo[tuple[Path, str], factor_page.FactorCame] = BoundedMemo(
+    capacity=512
+)
+
+
+def factor_came(
+    workspace: Path, task: str, readback: Callable[[UUID], dict[str, Any]]
+) -> factor_page.FactorCame:
     """What a finished factor study was asked and came to. Its results never change and a list says
     them at each visit, so they are read once."""
-    body = readback(UUID(task))
-    return factor_page.factor_came(body, factor_horizon(body["document"]["factor"]))
+    key = (workspace, task)
+    came = _factor_line_cache.get(key)
+    if came is None:
+        body = readback(UUID(task))
+        came = factor_page.factor_came(body, factor_horizon(body["document"]["factor"]))
+        _factor_line_cache[key] = came
+    return came
 
 
 def read_workbench_factors(host: _Host, query: Mapping[str, list[str]]) -> dict[str, Any]:

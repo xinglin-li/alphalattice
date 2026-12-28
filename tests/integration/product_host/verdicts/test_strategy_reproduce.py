@@ -105,7 +105,14 @@ def test_a_verdict_comes_out_the_same_whatever_was_learned_since(
     learned(workspace, date.fromisoformat(card["span"]["last"]))
     before = of_tries()
 
-    same = came(live, trial)
+    with monkeypatch.context() as carried:
+        carried.setattr(strategy_reproduce, "begun_elsewhere", lambda *_: True)
+        carried.setattr(
+            strategy_reproduce,
+            "file_result",
+            lambda *_: result._replace(files_from_backup=result.files_then),
+        )
+        same = came(live, trial)
 
     def fewer(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
         share = 0.5 if day.day.isoformat() >= days[9] else 1

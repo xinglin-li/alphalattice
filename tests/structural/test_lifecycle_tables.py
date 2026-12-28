@@ -353,6 +353,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,RECOVERY_REQUIRED",
     ): "a stopped build is answered, not submitted again",
     (
+        "control/product_host/verdicts/strategy_set.py",
+        "_ENDED",
+        "CANCELLED,SUCCEEDED",
+    ): "ended: a set asked for again is another Task; a stopped one goes on where it stood",
+    (
         "control/product_host/data_preparation/input_capture.py",
         "ResearchInputCaptureApplication.plan",
         "CANCELLED,SUCCEEDED",

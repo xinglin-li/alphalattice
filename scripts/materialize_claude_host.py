@@ -389,8 +389,8 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "positions once that information is available, or holds until then; follow a calendar "
         "or source refusal's exact offered recovery. The declared current universe and Sector stay "
         "retrospective, with observation times recorded; historical membership is not claimed. "
-        "With `--dir`, the same call goes on to the review's preparation, so it is waited for "
-        "once. It starts on the Nasdaq-100 with one strategy file; `--list large`, only where the "
+        "Without `--dir`, the road continues and prepares the review in `output/first-use/review`. "
+        "It starts on the Nasdaq-100 with one strategy file; `--list large`, only where the "
         "person asks for the S&P 500 or trained models, starts on about 500 companies.",
     ),
     RoleCommand(

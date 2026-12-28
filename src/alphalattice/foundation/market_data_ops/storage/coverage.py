@@ -11,14 +11,17 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
-    from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
+    from alphalattice.foundation.market_data_ops.sources.manifest import (
+        MarketProfile,
+        UniverseManifest,
+    )
 
     from .duckdb import MarketDataRepository
 
 
 def every_listing(market: MarketDataRepository, profile: MarketProfile) -> dict[str, str]:
     """Each listing this workspace has held of a market, by its provider's newest symbol for it,
-    one that has left the list included."""
+    one that has left the list included; of two that bore one symbol, the later."""
     with market.database.read_transaction() as connection:
         rows = connection.execute(
             """
@@ -26,10 +29,26 @@ def every_listing(market: MarketDataRepository, profile: MarketProfile) -> dict[
             FROM listing l JOIN provider_symbol_mapping p USING (listing_id)
             WHERE l.market_profile_id = ? AND p.provider = ?
             QUALIFY row_number() OVER (PARTITION BY listing_id ORDER BY effective_from DESC) = 1
+            ORDER BY effective_from, listing_id
             """,
             [profile.market_profile_id, profile.provider],
         ).fetchnumpy()
     return dict(zip(rows["provider_symbol"].tolist(), rows["listing_id"].tolist(), strict=True))
+
+
+def tickers(market: MarketDataRepository, manifest: UniverseManifest) -> dict[str, str]:
+    """The listing each ticker is of today: the list's own, else the last company's to bear it."""
+    ever = every_listing(market, manifest.profile)
+    return ever | {item.provider_symbol: item.listing_id for item in manifest.listings}
+
+
+def written_names(
+    names: Sequence[str], market: MarketDataRepository, manifest: UniverseManifest
+) -> dict[str, str]:
+    """The `names` a hand wrote, by the listing each is held under: the workspace's own list may
+    not have them. Nothing is read for none."""
+    held = tickers(market, manifest) if names else {}
+    return {held[name]: name for name in names if name in held}
 
 
 def written(market: MarketDataRepository) -> tuple[object, ...]:

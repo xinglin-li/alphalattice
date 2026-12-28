@@ -156,6 +156,18 @@
     }
    }
   },
+  "analyze gap": {
+   "en": [
+    "Does the gap between SPY and IVV close again?",
+    "How long does the gap between KO and PEP take to halve?",
+    "Did the gap between GLD and IAU keep closing at the old ratio?"
+   ],
+   "zh": [
+    "SPY 与 IVV 的价差会收敛吗？",
+    "KO 和 PEP 的价差通常多久会缩小一半？",
+    "按照原来的比例，GLD 和 IAU 的价差后来还会收敛吗？"
+   ]
+  },
   "analyze look": {
    "en": [
     "How much is Nvidia up this year?",
@@ -1665,6 +1677,18 @@
     "预览一下这个选项，什么都别改。"
    ]
   },
+  "issue reopen": {
+   "en": [
+    "Take back my decision to leave this company's prices out.",
+    "Reopen AAPL's price issue and ask me again if it still needs a decision.",
+    "Withdraw my decision to set this company aside for its prices."
+   ],
+   "zh": [
+    "撤回我之前把这家公司的价格排除在外的决定。",
+    "重新打开 AAPL 的价格问题，如果还需要决定，再问我一次。",
+    "取消我之前因为价格而暂时排除这家公司的决定。"
+   ]
+  },
   "issue revoke": {
    "en": [
     "Cancel the data grant I gave earlier.",
@@ -2022,6 +2046,18 @@
     "把出的问题写成一份脱敏报告，我看过再说。",
     "整理一份去掉隐私的问题说明给我过目。",
     "帮我写个问题报告，先别发，我要先看。"
+   ]
+  },
+  "record judge": {
+   "en": [
+    "Drop that study, I don't want to build on it.",
+    "Keep that result, it is what I was after.",
+    "Do that test again, but leave out the small companies."
+   ],
+   "zh": [
+    "那项研究弃用吧，以后别拿它做依据。",
+    "这个结果我采纳了。",
+    "这个检验重做一次，把小公司去掉。"
    ]
   },
   "record list": {
@@ -2657,8 +2693,8 @@
    ],
    "reference": {
     "when": {
-     "en": "Check that a strategy file can load and run on a small guarded sample.",
-     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行。"
+     "en": "Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
+     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行。检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。"
     },
     "instead": {
      "en": "Use strategy judge to submit a checked file for evaluation.",
@@ -2751,8 +2787,8 @@
    ],
    "reference": {
     "when": {
-     "en": "Enter a checked strategy for judgement or read its existing judgement.",
-     "zh": "提交已检查的策略进行评估，或读取现有评估。"
+     "en": "Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.",
+     "zh": "提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。"
     },
     "instead": {
      "en": "Use strategy check to validate the file before entering it.",
@@ -2777,21 +2813,33 @@
     }
    }
   },
+  "strategy limits": {
+   "en": [
+    "What limits have I set on my strategies?",
+    "How much of one stock may a strategy hold here?",
+    "Why has my strategy stopped buying?"
+   ],
+   "zh": [
+    "我给策略设了哪些上限？",
+    "现在一只股票最多能占多少？",
+    "策略怎么不买了？"
+   ]
+  },
   "strategy new": {
    "en": [
     "Write me a new strategy file I can edit.",
     "I have a trading idea; turn it into a strategy I can test.",
-    "Create a strategy file that runs as it is, then I'll fill in the rule."
+    "Hold the 20 names my table scores highest and change them every week."
    ],
    "zh": [
     "给我写一个新策略文件，我再填规则。",
     "我有个选股的想法，帮我做成能测的策略。",
-    "先建一个能跑的策略文件，每天怎么选我自己写。"
+    "用我那张表的打分，每周买前 20 名，做成策略。"
    ],
    "reference": {
     "when": {
-     "en": "Create a strategy file to edit, optionally from a working starter.",
-     "zh": "新建可编辑的策略文件，也可从现有模板开始。"
+     "en": "Create a strategy file to edit, from a working starter or from a kept table's column.",
+     "zh": "新建可编辑的策略文件，可从现有模板开始，也可按已保存表格的一列打分生成。"
     },
     "instead": {
      "en": "Use strategy check if the file already exists.",
@@ -2844,6 +2892,18 @@
     "就按计划把策略的输入准备起来。",
     "开始跑我刚定的策略准备。",
     "用我选的测试，现在把策略准备上。"
+   ]
+  },
+  "strategy set-limit": {
+   "en": [
+    "Never put more than 10% in one stock.",
+    "Stop buying if a strategy falls 20% from its high.",
+    "Let it start buying again."
+   ],
+   "zh": [
+    "单只股票不要超过 10%。",
+    "回撤到 20% 就别再买了。",
+    "让它恢复买入吧。"
    ]
   },
   "strategy show": {
@@ -3408,7 +3468,7 @@
   {
    "text": [
     "# Requests and capability routes",
-    "Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`",
+    "Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`",
     "",
     "When the person's request is not already an answer's offered next step, ask `alphalattice lookup \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
     "",
@@ -3716,6 +3776,11 @@
      "note": "Read only. Give each strategy's `state` and, when it is below its history, `below_since`; put each figure beside its measure, `usual` or the deepest fall. A day outside `usual` is no alarm, and nothing here is a reason to stop a strategy without asking the person."
     },
     {
+     "asks": "Never put more than 10% in one stock; cap a Sector, a day's trading or how far a strategy may fall; why has it stopped buying; let it buy again.",
+     "route": "`alphalattice strategy limits` shows the four with their last change and each strategy that `stopped` buying; set one with `alphalattice strategy set-limit --help`, and answer a fall with `alphalattice strategy set-limit --open-again <id>`.",
+     "note": "A share of one strategy's own book, for every strategy at work, from its next plan on. Never propose a number the person did not give. A first limit, a wider one, a removal and buying again after a fall are asked in one question: put it as written, and on yes send the same command with `--person-said \"YES_AS_SAID\" --question-id <id>`. Making a standing one narrower needs no yes; tell them. A day that met a limit has `limits_met`, and `limits_met_at_entry` what the entry held now met on its open: say each one's `value` and `words`; `limits_moved` says they changed since it was planned."
+    },
+    {
      "asks": "Does buying the past year's winners beat holding every name; try several versions of a rule; write a strategy of my own and see whether it beats its list.",
      "route": "`alphalattice strategy new --help` → `alphalattice strategy check --help` → `alphalattice strategy judge --help`; `alphalattice strategy days --help` for its past days as files",
      "note": "One file answers each day with a share for each name. A check runs it on made-up days; a judgement writes its idea, its label and the chance its writer gives it down before the first day, and answers with one scorecard. Write the next version from a file you have with `strategy new --like`, which also keeps the try it was changed from; `--changed-from` names another. `--change` says the one thing changed, what it is now and what it was before: a change in another version's words is refused; `--considered '[{\"idea\": \"<idea>\", \"why\": \"<why not>\"}]'`, or `[]`, says what was weighed and not run. The answer's `not_given` names what was left unsaid. Give the scorecard's word as it stands: most files, good ideas included, cannot be told from luck. `cannot be told on this list` is no pass, however large the lead: today's companies are read over years before they joined. `cannot be told from the files before it` is no pass either: the lead is one earlier files had shown, so joining the best of them finds nothing. A file that does not learn can be judged in a workspace of the Nasdaq-100 (`first-use prepare` without `--list large`), and is called good only by `better` there. Every file tried raises the bar, so never edit and judge again to look for a better word."
@@ -3849,7 +3914,7 @@
     {
      "asks": "Which stocks fell out of this comparison? Which industry fills most of the highest score group? Does a pattern hold in weak markets, or which of a few shares moves first?",
      "route": "`alphalattice analyze table \"SELECT day, symbol, total_return FROM price\" --steps @steps.json`",
-     "note": "For one share, a few or the whole list. Each step is `{\"do\": ...}`: `transform`, `describe`, `sort` or `test`; Use describe with expected for missing rows, test with regime after a sort for a state contrast, or test with moves_first for an adjacent-session lead. A list sort gives the highest group's industry beside its share of the list. Give the person the `value` with its `error` and whether it `stands`: where it does not, say no difference was found, and `would_have_seen` says how large one had to be. `looks` counts every look at what came after in this goal, and each raises the bar, so ask the question you mean and do not try variants until one stands. Report `deceives` and `warnings`, and say which `checks` did not run. Ask a price level with `close_as_traded`. A pattern that stands is a candidate, judged as a strategy file with `strategy judge`. `--save-as` keeps the table under a name, and the next question takes that name in place of the SELECT; it goes after seven days, and stays with `--keep-always` when the person wants it kept. It needs no yes and is no advice."
+     "note": "For one share, a few or the whole list. Each step uses `{\"do\": ...}`. Use `check` before interpreting a table, `describe` with `expected` for missing rows, `regress` to assess a signal beside controls, test with regime after a sort for a state contrast, or test with moves_first for an adjacent-session lead. A list sort gives the highest group's industry beside its share of the list. Give the person the `value` with its `error` and whether it `stands`: where it does not, say no difference was found, and `would_have_seen` says how large one had to be. `looks` counts every look at what came after in this goal, and each raises the bar, so ask the question you mean and do not try variants until one stands. Report `deceives` and `warnings`, and say which `checks` did not run. Ask a price level with `close_as_traded`. A pattern that stands is a candidate, judged as a strategy file with `strategy judge`. `--save-as` keeps the table under a name, and the next question takes that name in place of the SELECT; it goes after seven days, and stays with `--keep-always` when the person wants it kept. It needs no yes and is no advice."
     },
     {
      "asks": "How did a price move day by day, which companies fit, or what else do the market's prices, lists and filings say?",
@@ -3870,6 +3935,16 @@
      "asks": "Can AlphaLattice use the prices or figures of a provider I pay, or a file of mine? Delete everything that source brought.",
      "route": "`alphalattice plugin new <id> --kind data` → `alphalattice plugin record <id>` → `alphalattice plugin verify <id>` → `alphalattice plugin run <id>`",
      "note": "One declaration and one function; where OpenBB, akshare or ccxt reads the provider already, a declaration alone. `plugin new` writes one that passes as it stands, to be changed; each field is told on `https://alphalattice.dev/docs/guide/handbook/plugins/`, under Add a source of data. The person's key stands in the environment variable that page names, never in a file, a command or the conversation. The person approves the source, and each run. Ask what it brought with `alphalattice data ask` from `source_price` and `source_value`; studies and strategies still read the market's own prices, so say that. `alphalattice source forget <id>` deletes every row it brought, in each backup too, on the person's yes."
+    },
+    {
+     "asks": "Does the price gap between two companies close?",
+     "route": "`alphalattice analyze gap --help`",
+     "note": "Use two named prices. Read the fit period and the later evidence on the unchanged relationship. A fitted relationship is no guarantee of later convergence."
+    },
+    {
+     "asks": "A language model supplied a score for my table.",
+     "route": "`alphalattice analyze table --help`",
+     "note": "In a `transform` step give that column's `made_by` with both `model` and `knowledge_ends`. Read earlier results separately. Only later dates support a verdict, and a short later span has none."
     },
     {
      "asks": "Can you work out something for these twenty companies that none of the tools has, or mix the tools with a library in one program?",

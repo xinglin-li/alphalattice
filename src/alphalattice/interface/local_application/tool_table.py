@@ -14,6 +14,7 @@ ToolOperation = Literal[
     "ANALYZE_TABLE",
     "ANALYZE_COMPARE",
     "ANALYZE_FORETELL",
+    "ANALYZE_GAP",
     "ANALYZE_LOOK",
     "ANALYZE_RELATE",
 ]
@@ -29,6 +30,7 @@ class ToolInputs:
     save_as: str | None = None
     keep_always: bool | None = None
     ahead: str | None = None
+    pair: tuple[str, ...] | None = None
     names: tuple[str, ...] | None = None
     since: str | None = None
     amount: float | None = None
@@ -148,6 +150,7 @@ COMMANDS: Final[dict[str, tuple[str, str, str, str | None]]] = {
         ("How far may it move next, and how sure is that?"),
         "names",
     ),
+    "ANALYZE_GAP": ("analyze", "gap", ("Does the gap between two prices close again?"), "pair"),
     "ANALYZE_LOOK": ("analyze", "look", ("How has it done, and how does it move?"), "names"),
     "ANALYZE_RELATE": (
         "analyze",
@@ -163,6 +166,7 @@ REQUIREMENTS: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "ANALYZE_TABLE": (("rows_from",), ("keep_always", "rows_from", "save_as", "steps")),
     "ANALYZE_COMPARE": (("names",), ("names", "since")),
     "ANALYZE_FORETELL": (("names",), ("ahead", "names")),
+    "ANALYZE_GAP": (("pair",), ("pair",)),
     "ANALYZE_LOOK": (("names",), ("amount", "names", "since")),
     "ANALYZE_RELATE": (("names",), ("names", "since")),
 }
@@ -187,9 +191,12 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "items": {"type": "object"},
         "maxItems": 20,
         "description": (
-            "Steps in order: transform adds columns, describe reads columns and "
-            "optional expected keys, sort groups by a signal and test compares "
-            "outcomes or tests the last sort's spread in a regime."
+            "Steps in order: transform adds columns or declares a model with "
+            "made_by, describe reads columns and optional expected keys, check "
+            "reads data coverage and limitations without counting a look, sort "
+            "groups by a signal, regress tests a numeric signal (on) against a "
+            "forward return (outcome) with one to six controls (beside), and test "
+            "compares outcomes or a sort spread by regime."
         ),
     },
     "save_as": {
@@ -211,6 +218,11 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
             "How far: `day` (the next session), `week` (5 sessions) or `month` "
             "(21); left out, `day`."
         ),
+    },
+    "pair": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": ("Exactly two names of stocks, funds or indices, in the order to fit them."),
     },
     "names": {
         "type": "array",
@@ -520,20 +532,25 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "What each `describe`, `sort` and `test` said, in their order. "
-                "`shape` is what a row was set beside: `ONE`, one share's days beside "
-                "each other; `SEVERAL`, a few shares on the days they share; `LIST`, "
-                "thirty or more beside each other on each day. A `value` has its "
-                "`error` and the `bar` it must pass, in errors, for all the looks "
-                "taken; `stands` is null where the days are too few to say. "
+                "What each `describe`, `check`, `sort`, `regress` and `test` said, in "
+                "their order. `shape` is what a row was set beside: `ONE`, one "
+                "share's days beside each other; `SEVERAL`, a few shares on the days "
+                "they share; `LIST`, thirty or more beside each other on each day. A "
+                "judged value has its error and the bar it must pass for all the "
+                "looks taken; stands is null where the days are too few to say. "
                 "`would_have_seen` is the difference that would be seen 8 times in "
                 "10. Set describe's expected to an array of symbols, the workspace's "
                 "recorded roster (list), or a dated roster from a kept table or "
                 "SELECT. Set outcome to a saved forward-return column or a horizon "
                 "such as after_21. Coverage separates missing end prices from a "
-                "missing requested outcome when the prices are present. A regime is a "
-                "binary state known at the day's close. A list sort with a sector "
-                "column shows the leading industry in its highest group."
+                "missing requested outcome when the prices are present. When made_by "
+                "declares a language model and knowledge_ends, sort and test show the "
+                "earlier sample separately and judge only later sessions. A regime is "
+                "a binary state known at the day's close. A list sort with a sector "
+                "column shows the leading industry in its highest group. Regress "
+                "reports a daily-standardized signal slope, its same-sample "
+                "unadjusted slope, their signed ratio, and descriptive control "
+                "slopes."
             ),
         },
         {
@@ -671,6 +688,45 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
         _FORM["checks"],
         _FORM["next_requests"],
     ],
+    "ANALYZE_GAP": [
+        _FORM["status"],
+        _FORM["sentence"],
+        _FORM["basis"],
+        {
+            **_FORM["subjects"],
+            "meaning": _FORM["subjects"]["meaning"]
+            + (
+                "`ratio` (ratio): The fitted coefficient on the second log price.; "
+                "`gap_now` (ratio): The latest gap in standard deviations of the "
+                "fitted gap.; `wide_days` (count): Later sessions beyond two standard "
+                "deviations of the fitted gap.; `closed_within` (fraction): The share "
+                "of eligible later episodes that reached the fitted center within "
+                "three half-times.; `engle_granger_statistic` (ratio): The "
+                "Engle-Granger test statistic (statsmodels coint).; "
+                "`engle_granger_p_value` (fraction): The Engle-Granger p-value.; "
+                "`adf_statistic` (ratio): Augmented Dickey-Fuller statistic on the "
+                "fitted gap.; `adf_p_value` (fraction): The Augmented Dickey-Fuller "
+                "p-value.; `kpss_statistic` (ratio): KPSS level-stationarity "
+                "statistic on the fitted gap.; `kpss_p_value` (fraction): The KPSS "
+                "p-value, bounded by its reference table.. `verdict`: The three "
+                "tests' joint answer over the first half. `ratio_broke`: Whether a "
+                "gap that had been returning widened and failed to reach the fitted "
+                "center in the later check. `common_days`: Common sessions with "
+                "usable prices. `omitted_days`: Sessions missing one or both usable "
+                "prices in the shared span. `pairs_looked_at`: Pair questions counted "
+                "under the current goal. `half_time`: Fitted sessions to halve the "
+                "gap with its 95% range. A null upper bound means the interval has no "
+                "finite upper end. A share no index list here holds says so in "
+                "`in_a_list`, with the first day of its prices in `prices_from` and "
+                "whether they came for this very question in `fetched_now`."
+            ),
+        },
+        _FORM["lacks"],
+        _FORM["deceives"],
+        _FORM["warnings"],
+        _FORM["checks"],
+        _FORM["next_requests"],
+    ],
     "ANALYZE_LOOK": [
         _FORM["status"],
         _FORM["sentence"],
@@ -776,10 +832,19 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "DIRECTION_LIST": ("directions", ("kept_directions",)),
     "ANALYZE_TABLE": (
         "table",
-        ("keep_table", "table_bars", "table_factors", "table_look", "table_rows"),
+        (
+            "keep_table",
+            "table_bars",
+            "table_cases",
+            "table_factors",
+            "table_look",
+            "table_rows",
+            "session_after",
+        ),
     ),
     "ANALYZE_COMPARE": ("compare", ("courses",)),
     "ANALYZE_FORETELL": ("foretell", ("courses", "said_ranges", "session_after", "keep")),
+    "ANALYZE_GAP": ("gap", ("courses", "pair_look")),
     "ANALYZE_LOOK": ("look", ("book_now", "courses", "last_filings")),
     "ANALYZE_RELATE": ("relate", ("courses",)),
 }
@@ -789,6 +854,7 @@ KEPT: Final[dict[str, str]] = {"BOOK_RISK": "update"}
 EFFECTS: Final[dict[str, str]] = {
     "ANALYZE_TABLE": "KEEPS_A_TABLE",
     "ANALYZE_FORETELL": "KEEPS_A_PREDICTION",
+    "ANALYZE_GAP": "COUNTS_PAIR_LOOKS",
 }
 """What an operation leaves behind; no other is handed a reader that writes."""
 LISTED: Final[dict[str, str]] = {
@@ -825,6 +891,18 @@ FIGURES: Final[dict[str, dict[str, str]]] = {
         "traded_middle": "usd",
         "traded_low": "usd",
         "traded_high": "usd",
+    },
+    "ANALYZE_GAP": {
+        "ratio": "ratio",
+        "gap_now": "ratio",
+        "wide_days": "count",
+        "closed_within": "fraction",
+        "engle_granger_statistic": "ratio",
+        "engle_granger_p_value": "fraction",
+        "adf_statistic": "ratio",
+        "adf_p_value": "fraction",
+        "kpss_statistic": "ratio",
+        "kpss_p_value": "fraction",
     },
     "ANALYZE_LOOK": {
         "return": "fraction",
@@ -870,6 +948,7 @@ FIGURES: Final[dict[str, dict[str, str]]] = {
 TAKES: Final[dict[str, tuple[str, ...]]] = {
     "ANALYZE_COMPARE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
     "ANALYZE_FORETELL": ("SHARE", "INDEX", "SECTOR"),
+    "ANALYZE_GAP": ("SHARE", "INDEX"),
     "ANALYZE_LOOK": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
     "ANALYZE_RELATE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
 }

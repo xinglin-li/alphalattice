@@ -620,7 +620,11 @@ def journey_data_roots(journey: Path, errors: list[str]) -> set[Path]:
 
 
 def claude_flags(
-    journey: Path, home: Path | str | None, *, environment: Mapping[str, str] | None = None
+    journey: Path,
+    home: Path | str | None,
+    *,
+    environment: Mapping[str, str] | None = None,
+    research: bool = False,
 ) -> list[str]:
     """The agent CLI's flags beside its launch: only the project's and local settings load, the
     candidate plugin loads from beside the folder, and only its pinned MCP server is loaded, named
@@ -652,16 +656,29 @@ def claude_flags(
         for tool in ("Bash", "PowerShell")
         for verb in ("plugin", "plugins", "config")
     ]
+    permissions: dict[str, Any] = {"permissions": {"deny": deny}}
+    restricted = []
+    if research:
+        deny.extend(("Bash", "PowerShell", "WebFetch", "WebSearch", "Agent"))
+        permissions["disableAllHooks"] = True
+        restricted = [
+            "--tools",
+            "Read,Grep,Glob",
+            "--permission-mode",
+            "dontAsk",
+            "--disable-slash-commands",
+        ]
     return [
         "--setting-sources",
         "project,local",
         "--plugin-dir",
         str(plugin),
         "--settings",
-        json.dumps({"permissions": {"deny": deny}}),
+        json.dumps(permissions),
         "--strict-mcp-config",
         "--mcp-config",
         str(servers),
+        *restricted,
     ]
 
 

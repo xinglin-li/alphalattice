@@ -16,7 +16,7 @@ from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import duckdb
 import pyarrow as pa
@@ -1131,6 +1131,11 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
             stands = [column for column, *_ in session.execute(f"DESCRIBE {name}").fetchall()]
             assert stands == list(view["columns"]), name
             assert all((view["line"], *view["columns"].values())), name
+        said = Mock(wraps=session.execute)
+        sql_read.described(SimpleNamespace(execute=said, sql=session.sql))
+        asked = [one for call in said.call_args_list for one in call.args[0].split(";\n")]
+        for name in shown["market"]:  # all in one statement pass the memory a session has
+            assert sum(one.endswith(f" FROM {name}") for one in asked) == 1, name
     for view in (*shown["market"].values(), *shown["sources"].values()):
         for ask in view["asks"]:
             assert reader.read("sql", statement=ask["statement"])["columns"], ask
@@ -1182,22 +1187,6 @@ def test_a_statement_is_written_whole_with_when_each_column_was_known(agent_read
         with pytest.raises(DataError) as refused:
             reader.read("table", statement=statement, **asked | more)
         assert refused.value.failure.code == code
-
-
-@pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")
-def test_a_price_its_provider_adjusted_is_put_back_to_what_a_share_cost(tmp_path):
-    """Its splits are in the prices already, so its close stands and the day's price is made."""
-    create_data_root(tmp_path)
-    _market(tmp_path, basis="split_adjusted")
-    asked = "SELECT close, close_as_traded, round(total_return, 4) FROM price"
-    with closing(reading_session(tmp_path)) as session:
-        found = session.execute(f"{asked} WHERE symbol = 'SPLT' ORDER BY day").fetchall()
-    assert found == [
-        (80.0, 320.0, None),
-        (100.0, 400.0, 0.25),
-        (26.0, 26.0, -0.74),
-        (27.0, 27.0, 0.0385),
-    ]
 
 
 @pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")

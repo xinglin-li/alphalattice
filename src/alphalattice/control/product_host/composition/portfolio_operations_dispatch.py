@@ -1204,6 +1204,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 "DATA_ISSUE_CONFIRM",
                 "DATA_ISSUE_DELEGATE",
                 "DATA_ISSUE_REVOKE",
+                "DATA_ISSUE_REOPEN",
                 "DATA_UPDATE_RUN",
                 "RESEARCH_INPUT_CONFIRM",
                 "MODEL_TRAINING_INPUT_PREPARE",

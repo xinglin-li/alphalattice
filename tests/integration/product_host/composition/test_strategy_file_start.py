@@ -41,11 +41,13 @@ from alphalattice.control.product_host.composition.strategy_activation_task impo
 )
 from alphalattice.control.product_host.composition.strategy_file_daily import StrategyFileDays
 from alphalattice.control.product_host.composition.strategy_judge_task import StrategyJudgeCommand
+from alphalattice.control.task_control import file_list
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
 from alphalattice.foundation.data_layer.history_file_results import year_shown
 from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.feature_engine.runtime import file_lists
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
@@ -76,6 +78,7 @@ from tests._support.started_files import (
     identities_read_no_source,
     judged,
     say_yes,
+    yes_to,
 )
 from tests.integration.composition.test_strategy_judge_task import (
     BEST,
@@ -147,7 +150,7 @@ class Swap:
         with pytest.MonkeyPatch.context() as cut:
             reached = _cut(cut, owner, step)
             if first:
-                click(self.live, self.question, "approve")
+                click(self.live, self.question, yes_to(self.question))
             else:
                 self.live = _served_again(self.live.workspace)
             assert reached.wait(120), step
@@ -258,8 +261,9 @@ def _the_pages_read_its_day(
 ) -> None:
     """Every page that shows a day knows the file by its try and its own name, and none asks for a
     model behind it."""
-    [strategy] = _json(live, "/api/workbench/strategies")["strategies"]
-    assert (strategy["key"], strategy["state"]) == (trial, state)
+    listed = _json(live, "/api/workbench/strategies")["strategies"]
+    [strategy] = [one for one in listed if one["key"] == trial]
+    assert strategy["state"] == state
     tried = _json(live, f"/api/workbench/try?trial={trial}")
     assert strategy["since_written"] == tried["since_written"], "as its try says it"
     today = _json(live, f"/api/workbench/today?book={trial}")
@@ -328,7 +332,7 @@ class TestOnOneHost:
         identities_read_no_source(monkeypatch)
         monkeypatch.setattr(strategy_file_daily, "StrategyChild", InProcess)
         # The store dates what it learned by this machine's clock, so the file is asked by it too.
-        monkeypatch.setattr(StrategyFileDays, "known_us", lambda _: world_reads.cutoff(utc_now()))
+        monkeypatch.setattr(StrategyFileDays, "known_us", lambda *_: world_reads.cutoff(utc_now()))
         owner = live.operations.activations
         assert owner is not None
         card = judged(live, "equal", EQUAL)
@@ -671,6 +675,55 @@ class TestOnOneHost:
         assert answer["failure_code"].partition(":")[0] == code, answer
         judge_it = {"operation": "STRATEGY_JUDGE", "strategy_file": name}
         assert judge_it in answer["next_requests"].values(), answer
+
+    @pytest.mark.usefixtures("quick")
+    def test_a_file_on_a_list_of_its_own_runs_beside_one_on_the_workspaces(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its question says what the list comes to today; the yes runs it beside what runs, with
+        its own book, and its page names the list. Once the list falls short nothing is started."""
+        for rule in (file_list, file_lists):
+            monkeypatch.setattr(rule, "LEAST_NAMES", 3)
+        owner = live.operations.activations
+        assert owner is not None
+        judged(live, "own", EQUAL)
+        own = say_yes(live, asked(live, "own"))["activation_result"]["strategy_package_id"]
+        judged(live, "largest", EQUAL, universe="largest: 4")
+        question = asked(live, "largest")
+        assert "largest: 4" in question["words"] and "comes to 4 companies, 4" in question["words"]
+        assert "whole capital" in question["words"] and "4 家公司" in question["words_zh"]
+        assert set(question["choices"]) == {f"replace_{own}", "beside", "NO"}
+        started = say_yes(live, question, "beside")["activation_result"]
+        beside = started["strategy_package_id"]
+        assert started["replaced"] == [] and set(owner.running()) == {own, beside}
+        rows = {v.strategy_package_id: v for v in owner.manifest().decision_updates or ()}
+        books = [
+            owner.ledger.load_running_book(rows[name].checkpoint_hash) for name in (own, beside)
+        ]
+        assert [book.ranks_across for book in books] == [False, True]
+        assert books[0].initial_book != books[1].initial_book
+        shown = _json(live, "/api/workbench/strategies")["strategies"]
+        named = {one["runs_as"]: one["against"] for one in shown if one["forward"]}
+        assert "largest: 4" in named[beside] and "largest" not in named[own]
+        owner.deactivate(beside)
+        assert owner.running() == (own,)
+        agent, relayed = Agent(live), {"operation": "STRATEGY_DEPLOY", "strategy_name": "largest"}
+        [waits] = agent.send(**relayed)["person_questions"]
+        back = {"question": None, "words": "Beside it.", "question_id": waits["question_id"]}
+        both = agent.send(back, **relayed, strategy_beside=True, strategy_replaced=own)
+        assert both["failure_code"] == "strategy_deploy.which_goes" and owner.running() == (own,)
+        assert "task_id" in agent.send(back, **relayed, strategy_beside=True)
+        live.dispatcher.drain_for_tests(timeout=300)
+        assert set(owner.running()) == {own, beside}, "stopped, it starts again by the same yes"
+        rows = {v.strategy_package_id: v for v in owner.manifest().decision_updates or ()}
+        again = owner.ledger.load_running_book(rows[beside].checkpoint_hash)
+        assert (again.universe, again.ranks_across) == (books[1].universe, True)
+        judged(live, "short", HALF, universe="largest: 4")
+        monkeypatch.setattr(file_lists, "LEAST_NAMES", 5)
+        refused = deploy(live, "short")
+        assert refused["failure_code"] == "strategy_deploy.list_falls_short", refused
+        assert "4 names" in refused["detail"] and set(owner.running()) == {own, beside}
+        owner.deactivate()
 
     @pytest.mark.usefixtures("quick")
     def test_a_file_edited_since_its_check_is_another_strategy(

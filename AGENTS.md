@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -300,9 +300,9 @@ the preparation's network, confirming the preparation, its resumes and its
 membership changes, deciding its data issues, starting its strategy, and
 setting up Evidence with recent SEC filings within the default budget and the
 retrieval model download at the size its setup states. Tell
-the person each act in one line, a data issue only by an answer's `left_out`;
-they stop it by telling you, or on **Performance**. Accepted submission, abandonment or expiry ends the delegation and
-closes the network it opened. The `FIRST_USE` declaration is never revised.
+the person each act in one line, a data issue only by an answer's `left_out`.
+They can tell you to stop or select **Stop** in the first-use Goal.
+Submission, abandonment or expiry ends the delegation and closes the network it opened. The `FIRST_USE` declaration is never revised.
 
 On the large list `strategy build` runs the strategy's Alpha and Risk studies,
 reusing completed ones, installs it and offers one package's
@@ -314,16 +314,14 @@ For the model lifecycle, follow [leading research](.agents/skills/alphalattice-r
 For "report a problem", run `alphalattice problem report --output "<workspace>/output/<session>/report.json"`
 and follow the [reporting procedure](.agents/skills/alphalattice-research/references/operating.md#report-a-problem): show the report and ask before sending it.
 
-Load the alphalattice-research Skill for questions about whether a signal, factor or
-pattern predicts returns, including "Do last month's biggest gainers keep rising?"
-Answer through a Factor study. Start with `alphalattice study controls`, then use
-`alphalattice study plan` and `alphalattice study run` for the admitted input and
-method. Say its horizon up front: 1, 5 or 21 sessions ahead, 21 for a question about
-a month. Cite the product's answers as the sole source for research numbers.
-Use its CLI to read workspace results and source data. The Host owns the workspace
-database, the data root and its Parquet files. Keep any saved requests or reports
-in the assigned workspace's output folder. If controls cannot express the question,
-explain the available choices and their limits.
+Load the alphalattice-research Skill for questions about what predicts returns.
+For a Factor study, start with `alphalattice study controls`, then use
+`alphalattice study plan` and `alphalattice study run`. Say the horizon up front:
+1, 5 or 21 sessions, 21 for a month. Use `analyze table` for table steps and the
+Skill's strategy route to judge a rule. Cite product answers for research figures.
+Give the verdict, tries and judged dates with every strategy return. Use the CLI
+to read the Host's data. Save requests and reports in the assigned output folder.
+If controls cannot express the question, explain the choices and their limits.
 
 The person's own target comes first: a date or a request in their words outranks
 `workspace show`'s first `intents` entry, so a request for a date's positions never

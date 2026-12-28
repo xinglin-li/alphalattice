@@ -120,6 +120,11 @@
 "count": 1,
 "description": "The hour in New York from which the SEC shows a day's filings: EDGAR runs from 06:00 to 22:00."
 },
+"src/alphalattice/foundation/data_layer/carried_tables.py::MOST_BYTES::512000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The bytes the rows of the kept tables strategies stand on may take together in one backup; a table past it is left out by name."
+},
 "src/alphalattice/foundation/data_layer/governance.py::TABLES_CAP_BYTES::2000000000": {
 "class": "LIMIT",
 "count": 1,
@@ -189,6 +194,26 @@
 "class": "METHOD",
 "count": 1,
 "description": "Microseconds in a second."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::traded::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Half of what one side of a day's trading was more than the other, which a turnover of both sides leaves out."
+},
+"src/alphalattice/foundation/data_layer/owner_limits.py::exactly::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The places a percent moves the point of a share."
+},
+"src/alphalattice/foundation/data_layer/owner_limits.py::percent::100.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Percent in a whole share."
+},
+"src/alphalattice/foundation/data_layer/owner_limits.py::percent::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The places of a percent a share is said to."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::days::3": {
 "class": "METHOD",
@@ -4922,6 +4947,16 @@
 "count": 1,
 "description": "A strategy's day holds the last 252 scheduled sessions' returns, about one year."
 },
+"src/alphalattice/foundation/feature_engine/runtime/strategy_tables.py::atol::1e-12": {
+"class": "METHOD",
+"count": 1,
+"description": "How far from zero a value made again may lie and still be the zero it was judged as."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_tables.py::rtol::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "A sum's last digits differ between two makings of one table; nine digits alike are the same value."
+},
 "src/alphalattice/foundation/feature_engine/runtime/strategy_training.py::later::2": {
 "class": "METHOD",
 "count": 1,
@@ -5339,6 +5374,41 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "The sessions priced after a company's last day on a list, past the few in which every book has sold it."
+},
+"src/alphalattice/foundation/feature_engine/runtime/file_lists.py::TRADED_OVER::21": {
+"class": "METHOD",
+"count": 1,
+"description": "The sessions before a day over which the money traded says which names are the largest: a month of them."
+},
+"src/alphalattice/foundation/feature_engine/runtime/file_lists.py::_CALENDAR::3": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The calendar days read for each of those sessions: past every weekend and holiday, and never too few."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/list_trial.py::BY_INDUSTRY_FROM::100": {
+"class": "METHOD",
+"count": 1,
+"description": "The names from which a list is ranked inside its industries, as a study's list is: under it an industry has too few to rank."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/list_trial.py::MOST_LACKING::0.1": {
+"class": "LIMIT",
+"count": 1,
+"description": "The largest share of a named list's days without a price or a factor for a file to be judged on it."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/list_trial.py::_SHOWN::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many names a refusal says."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_NAMED::5": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many names a scorecard's sentence says; the scorecard has them all."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::MOST_MISSED::0.1": {
+"class": "LIMIT",
+"count": 1,
+"description": "The largest share of a list's member days a kept table may have no row of for its strategy to be judged: above it the strategy would pick among the companies the table happens to know."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/dated_trial.py::LEAST_PRICED::0.85": {
 "class": "LIMIT",
@@ -13733,8 +13803,8 @@
 },
 "src/alphalattice/foundation/data_layer/governance.py::days::30": {
 "class": "METHOD",
-"count": 1,
-"description": "A missing workspace keeps its live references and backups; after thirty days the person is asked whether it may go."
+"count": 2,
+"description": "A missing workspace keeps its live references and backups; after thirty days the person is asked whether it may go, and a try lets go of the tables it was judged on thirty days after it ends."
 },
 "src/alphalattice/foundation/data_layer/governance.py::days::7": {
 "class": "METHOD",
@@ -13765,6 +13835,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "A stored file's name is a valid digest only at 64 lowercase hex characters, the length of a SHA-256 digest."
+},
+"src/alphalattice/foundation/data_layer/history_file_sets.py::MOST::30": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most versions one set names: more is a search, which no reader weighs by eye, and at a minute a version thirty end within a night."
 },
 "src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::110": {
 "class": "LIMIT",
@@ -14105,6 +14180,16 @@
 "class": "LIMIT",
 "count": 1,
 "description": "Hash the exact typed Panel contents in fixed-size Arrow batches so the digest never needs a second full part."
+},
+"src/alphalattice/foundation/data_layer/work_words.py::HELD::60.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Seconds a word on its way to one session is kept from the others before it may be told again."
+},
+"src/alphalattice/foundation/data_layer/work_words.py::MOST::3": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most of the person's words on finished works that one answer tells a session."
 },
 "src/alphalattice/foundation/data_layer/directions.py::_SHORT::8": {
 "class": "LIMIT",

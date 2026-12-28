@@ -10,7 +10,7 @@ const messages = fs.existsSync(path.join(__dirname, catalog)) ? require(catalog)
 
 // Create each harness context in one place; only an explicit app directory adds library defaults.
 library.context = function(c, appDir) {
-  c.DATA_PAGES ??= new Set(['portfolio', 'performance', 'compare']); // the book's pages, for a harness that leaves the router out
+  c.DATA_PAGES ??= new Set(['portfolio', 'compare']); // the book's pages, for a harness that leaves the router out
   c.TOOL_PAGES ??= []; // the tools' pages, for a harness that leaves their list out
   const context = vm.createContext(arguments.length === 1 ? c : library.into(c, appDir));
   for (const [owner, file] of [['CommitteeAgenda','live-committee.js'],['ReviewPositions','review-positions.js']])
@@ -267,9 +267,9 @@ library.tasksPage = function(appDir, recovery) {
     },
     openTaskCount:()=>state.tasks.length,
     openDialog:(kind,title,body)=>{state.dialog={kind,title,body:String(body)};},
-    Settings:{...emptyPage,dailyUpdate:()=>({value:null,refused:''})}, LiveTeam:emptyPage, LiveGoals:emptyPage, LiveModels:emptyPage, LivePlugins:emptyPage,
+    Settings:{...emptyPage,dailyUpdate:()=>({value:null,refused:''})}, LiveTeam:emptyPage, LiveGoals:emptyPage, LivePlugins:emptyPage,
     LiveFeatureResearch:emptyPage, LiveReview:emptyPage, LiveVerdict:{...emptyPage,shows:()=>false}, LiveHistory:{...emptyPage,shows:()=>false}, LiveStrategies:{...emptyPage,shows:()=>false}, LiveStudy:emptyPage,
-    LiveOverview:emptyPage, LiveRanking:{...emptyPage,shows:()=>false}, LiveRecord:{...emptyPage,shows:()=>false}, LiveMembers:{...emptyPage,shows:()=>false}, LiveShelf:{...emptyPage,shows:()=>false}, LivePrices:{late:()=>null,loaded:()=>'',read(){},report:()=>''}, LiveTries:{...emptyPage,shows:()=>false}, LiveBeside:{...emptyPage,shows:()=>false}, LiveFactors:{...emptyPage,shows:()=>false},
+    LiveOverview:emptyPage, LiveRanking:{...emptyPage,shows:()=>false}, LiveRecord:{...emptyPage,shows:()=>false}, LiveMembers:{...emptyPage,shows:()=>false}, LiveEvaluation:{...emptyPage,shows:()=>false}, LiveShelf:{...emptyPage,shows:()=>false}, LivePrices:{late:()=>null,loaded:()=>'',read(){},report:()=>''}, LiveTries:{...emptyPage,shows:()=>false}, LiveBeside:{...emptyPage,shows:()=>false}, LiveFactors:{...emptyPage,shows:()=>false},
     LiveResearch:emptyPage,
     LiveActivity:{refresh:async()=>{},markSeen(){},starterOf:()=>'',logLines:()=>[],retained:()=>[]},
     Inspect:{focus:false,selectAddressMode:(_mode,keys)=>c.replaceHash(keys),

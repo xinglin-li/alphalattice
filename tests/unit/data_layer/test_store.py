@@ -290,7 +290,7 @@ class _Log:
         return nullcontext()
 
     def read(self, sql, args=()):
-        if "FROM workspace w" in sql:
+        if "FROM workspace w" in sql or "root_kind = 'pin'" in sql:
             return []
         return self.queued if "deletion_queue" in sql else self.found
 

@@ -1,5 +1,5 @@
 # Change and extend the workspace
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](../../AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](../../AGENTS.md#what-only-a-person-decides).
 
@@ -13,7 +13,7 @@ Extend the existing declaration and execution path. A new file alone does not re
 
 - **Strategies:** [installed_strategies.py](../../src/alphalattice/investment/portfolio_strategy_lab/policies/installed_strategies.py) declares packages and score sources through `install_frozen_strategies`. [strategy_package.py](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_package.py) owns the package, score-source and installed-binding contracts. Each capability binds the identity of its admitted evidence. Historical four-component replay takes a BLAKE3-sealed manifest that binds the installed strategy, support axes and each component's score array. Installation produces a package. Its reviewed whole-support book and forward positions follow the [strategy research path](research-flows.md#read-an-installed-strategys-book-and-positions).
 - **Alpha models that ship with the product:** [model_scaffold.py](../../src/alphalattice/capabilities/alpha_modeling/model_scaffold.py) creates an adapter and `.model.yaml` under `capabilities/alpha_modeling/extensions/`, plus its contract test under `tests/alpha_research/`. The author implements `fit` and `predict`; the model's contract and sandbox determine its eligibility.
-- **Features:** [factors/registry.py](../../src/alphalattice/foundation/feature_engine/producers/factors/registry.py) owns `RegisteredFeatureKernel`; [factors/catalog.py](../../src/alphalattice/foundation/feature_engine/producers/factors/catalog.py) registers kernels and recipes. [arithmetic_identity.py](../../src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py) declares method-family owners, and [factors/specifications.py](../../src/alphalattice/foundation/feature_engine/producers/factors/specifications.py) declares formula, boundaries, clock and admission. Registration adds no columns to a sealed Panel.
+- **Features:** [factors/registry.py](../../src/alphalattice/foundation/feature_engine/producers/factors/registry.py) owns `RegisteredFeatureKernel`; [factors/catalog.py](../../src/alphalattice/foundation/feature_engine/producers/factors/catalog.py) registers kernels and recipes. [arithmetic_identity.py](../../src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py) identifies the code that computes each Factor by its rule, and [factors/specifications.py](../../src/alphalattice/foundation/feature_engine/producers/factors/specifications.py) declares formula, boundaries, clock and admission. Registration adds no columns to a sealed Panel.
 - **Tools:** each answers a question asked by a command. [Add a tool](#add-a-tool) says how. These stand today:
 
 <!-- tools: written from their declarations -->
@@ -24,13 +24,14 @@ Extend the existing declaration and execution path. A new file alone does not re
 | `analyze table` | Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it. | [table](../../src/alphalattice/tools/table/tool.json) |
 | `analyze compare` | Which did better, and is the difference real? | [compare](../../src/alphalattice/tools/compare/tool.json) |
 | `analyze foretell` | How far may it move next, and how sure is that? | [foretell](../../src/alphalattice/tools/foretell/tool.json) |
+| `analyze gap` | Does the gap between two prices close again? | [gap](../../src/alphalattice/tools/gap/tool.json) |
 | `analyze look` | How has it done, and how does it move? | [look](../../src/alphalattice/tools/look/tool.json) |
 | `analyze relate` | What does it move with, and has that changed? | [relate](../../src/alphalattice/tools/relate/tool.json) |
 <!-- /tools -->
 
 Your agent checks the changed owner and its consumers in the checkout's locked environment. Keep the original Goal, Task and error for recovery; a lawful refusal remains a limit to respect. A changed computation produces new method and Program identities and result evidence. Earlier sealed results retain their method, inputs and artifacts when their integrity bindings remain valid; current reuse or replay can be refused if the recorded method is no longer admitted. Equal meaning across an identity change requires an explicit successor record.
 
-An identity or evidence-binding refusal is resolved at its source or input cause. Stored results, receipts, hashes and bindings are never edited to force a pass. A new computation supplies evidence for changed methods or inputs.
+An identity or evidence-binding refusal is resolved at its source or input cause. Do not edit stored results, receipts, hashes or bindings to force a pass; the store refuses edits to sealed recipes and definition versions. A new computation supplies evidence for changed methods or inputs.
 
 ## A strategy of your own
 
@@ -41,7 +42,7 @@ alphalattice --workspace "<dir>" strategy new my-idea
 alphalattice --workspace "<dir>" strategy check my-idea
 ```
 
-`strategy new` writes a file that already works: it holds every name of its list, each the same. Add `--like momentum` to start from the 35 names that rose most over a year, with half the money in cash while the market is rougher than it was over the year, or `--like slow-ridge` for one that [learns from past days](#let-it-learn-from-past-days). To change one of your own, give its name: `strategy new my-idea-2 --like my-idea` copies it, and the copy notes which version it came from. Then change `positions(day)`, which answers each day with a share for each name to hold from the next open:
+`strategy new` writes a file that already works: it holds every name of its list, each the same. Add `--like momentum` to start from the 35 names that rose most over the year before its last month, with half the money in cash while the last month has been rougher than the year as a whole, or `--like slow-ridge` for one that [learns from past days](#let-it-learn-from-past-days). To change one of your own, give its name: `strategy new my-idea-2 --like my-idea` copies it, and the copy notes which version it came from. Then change `positions(day)`, which answers each day with a share for each name to hold from the next open:
 
 ```python
 name = "Calm names"
@@ -56,8 +57,8 @@ def positions(day):
     return weight / weight.sum()
 ```
 
-- **`day`** gives that day's `date`, `names`, `factors`, `ranks`, `sector`, `returns`, `scores` and `held`, as pandas tables. The file you start from says what each one is, and `strategy new` prints the formula of each factor. A past day holds no `scores` yet, so `strategy judge` refuses a file that asks for them, before it is entered or counted.
-- **`universe`** is the list whose names the file may hold. `us-current-index-research` is your workspace's own list, and today the only one a file can be judged on. Where that is the Nasdaq-100, the file is judged on the companies the index held on each day.
+- **`day`** gives that day's `date`, `names`, `factors`, `ranks`, `sector`, `returns`, `scores` and `held`. `factors`, `ranks`, `returns` and `scores` are pandas DataFrames; `sector` and `held` are Series by name. The file you start from says what each one is, and `strategy new` prints the formula of each factor. A past day holds no `scores` yet, so `strategy judge` refuses a file that asks for them, before it is entered or counted.
+- **`universe`** is the list whose names the file may hold. `us-current-index-research` is your workspace's own list. Where that is the Nasdaq-100, the file is judged on the companies the index held on each day. A file can also be judged on [another list](#judge-it-on-another-list).
 - **`parts`** splits the money into equal parts, and one is due each session. `positions` answers for the part that is due.
 - **`largest_name`** is the most one name may be of the whole book. What is above it goes to the part's other names, and what fits nowhere stays cash.
 - **A share** is a number from 0 to 1, and a day's shares add up to at most 1. The rest is cash.
@@ -67,6 +68,39 @@ def positions(day):
 `strategy check` runs the file in a process of its own on made-up days, a dozen or one more than its `parts`, asks the same days again in another order, and stops at the first fault with its line, its day and what to change. A strategy has only `day`: it cannot open files, reach the network or keep something between days. Its process has 2 GB of memory, one thread and 10 seconds for a day. This guards against a mistake in your own file or your agent's, not against a file written to do harm, so read a stranger's file before you run it. On macOS the memory is watched, and the answer says so. On Linux the check needs a systemd user session, which is what holds the process to its memory; without one it says so and runs nothing.
 
 The exact bytes that pass are kept under their hash, and an edit makes another strategy. A passed check says that the file runs. It says nothing about returns; `strategy judge` does.
+
+### Start from a table's column
+
+Where a table you kept with `--save-as` gives each name a score a day, one command writes the strategy that holds the highest of them:
+
+```powershell
+alphalattice --workspace "<dir>" strategy new best-ranks --from-table Ranks --score rise --names 20 --keep 30 --days weekly --largest 0.05
+```
+
+It holds the 20 names with the highest `rise`, the same share of the money in each, and a held name stays while it ranks among the first 30. `--days` is `daily`, `weekly` or `monthly`, at the first close of the week or month. `--largest` is the most one name gets when the rule trades, and `--cash` a share kept aside; what neither gives out stays cash. The scorecard and the strategy's page say the rule in one sentence, for as long as the file's code is the rule's own.
+
+A file of your own reads a table the same way. It names the tables and their columns, and each day gives the rows:
+
+```python
+tables = {"Ranks": ["rise"]}
+rows_within = 0
+
+
+def positions(day):
+    best = day.tables["Ranks"]["rise"].nlargest(20)
+    return dict.fromkeys(best.index, 0.05)
+```
+
+- **A day gets each name's newest row that was known by its close**, never a later one. A name with no row has no value, and neither has one whose newest row is empty: nothing is filled in. `rows_within` is how many sessions old a row may be, 0 being a row of that very day; without it a row counts until the next one.
+- **A row is the company's that bore its symbol.** A table made from the prices calls a company alike on all its days, by its symbol when the table was made. A table from your own file has the symbol of each row's day, so a symbol that passed to another company brings it none of the first one's rows, and a row of a day between the two, or after the last one gave it up, is no company's.
+- **The check binds the rows.** The judge uses those same rows, and stops with `strategy.table_moved` if the table was made again with others: check the file again. A column that looks ahead, or whose day of being known nobody said, is refused at the check.
+- **Declare the model when an external score comes from one.** In the first transform of `analyze table`, give `made_by` for the score column with both `model` and `knowledge_ends` in YYYY-MM-DD format. A derived score inherits the latest `knowledge_ends` date of its inputs that declare one. Sort and test show the earlier sample separately and judge only later sessions. A strategy using the score also needs a full year of eligible research sessions after that date. If it has too few, the judge gives the date when it can be asked again.
+
+- **It is judged on the days and names the table has.** The judged days begin with the table's first row, for the strategy and for its list alike, and the scorecard shows the day each table begins to count. With less than a year of them the judge stops with `strategy.table_starts_late` and the latest day that would do. A table with no row for more than a tenth of the days of the list's members is refused: `strategy.table_misses_members` names those it lacks, since a table of today's companies alone picks among the ones that stayed. Once the earlier prices of a named list such as the Nasdaq-100 are here, `price` has the companies that left it as well. At a tenth or less the scorecard names them.
+- **At work the table is made again for each day**, by its own steps, from the prices known then. If it cannot be made, has no row for the day, or now gives other values for the judged days, that strategy waits and says why, and the table under that name stays as it was; the others go on. A table from a file or a script cannot be made again, so a strategy that reads one can be judged and not deployed.
+- **The rows are kept** for 30 days after a judgement, and for good once a strategy passes or is put to work.
+
+A file names at most 5 tables and 20 columns of numbers in all.
 
 ### Let it learn from past days
 
@@ -91,7 +125,7 @@ def positions(day):
 - **`day.learn(sessions=, ahead=)`** gives the past days, once in a fit and with both numbers written out. `x` holds their ranks, a row for each name on each day. `y` holds the return that followed each row, from the next open over `ahead` sessions. A return that had not ended by the fit's own open, or that a name's missing price leaves unknown, is left out and counted.
 - **A fit has the clock of its day.** On a day AlphaLattice lived through with you, it learns from everything as it stood then: a price corrected later enters the next fit and changes no earlier one. On any other day it learns from the history as it was fetched later, corrections included. Either way no return that ended after the fit's own open is learned from.
 - **It returns at most 16 MB:** numbers, a table, or a fitted model of scikit-learn or statsmodels. It has five minutes, and the past days must fit in the 2 GB of its process. The same past days must give the same bytes, so give any random draw a fixed seed; `strategy check` makes one fit twice to see.
-- **A fit that fails keeps the last one in use,** and the scorecard names its day and cause. When the first fit fails, the file did not run.
+- **A fit that fails keeps the last one in use,** and the day's record names the day that fit was due and its cause. When the first fit fails, the file did not run.
 - **It is one try, however often it learns.** Its judged span starts later, after the days its first fit needs: `slow-ridge` needs five years more of prices.
 
 ### Research its days with your own tools
@@ -105,6 +139,29 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 - **`factors`**, **`ranks`** and **`returns`** are the three tables, each a folder of files. `pandas.read_parquet("<folder>/factors")` reads one whole. `about.json` says what each table holds and which version of each input its days were read from. The returns are simple returns with dividends; a factor made from returns, such as `mom_252_21` or `vol_63`, is made from log returns.
 - **A past day is given as it was known at its close.** A day that AlphaLattice lived through with you is read as it stood when its book was made. If it has no book made in time, but its factor values were there by the next open, it is read as it stood at that open. Any other day, an earlier one or one that AlphaLattice was off for, is made from the history as it was fetched later, and `about.json` says so. A value that the store can no longer give back as it was is refused by name, never replaced with today's.
 - **The last year stays shut.** An export ends one year before the last session your workspace holds. That year judges a strategy once, and an idea chosen after seeing it would be judged on what it already knew.
+
+### Judge it on another list
+
+The `universe` line can name a list taken from your workspace's own. Nothing is fetched or prepared for it. A line has one form, in the store's own spelling:
+
+| Line | The list |
+|---|---|
+| `"index: SP500"` | The members of an index on each day, as your store knew them. The large list holds `SP500`, `NASDAQ100` and `DJIA`. |
+| `"industry: Healthcare"` | The companies of one industry, as known on each day. |
+| `"names: AAPL, MSFT, NVDA, ..."` | The companies you write, the same on every day: 30 to 400 of them. |
+| `"largest: 200"` | On each day, the 200 companies most money was traded in over the 21 sessions before it. |
+
+- **The lead is over the same names.** The file is set beside holding that list in equal shares.
+- **Names chosen today flatter the past.** So do today's industries, and they flatter the file and its list alike. The scorecard says so before any number.
+- **An index is known from a day on.** Your store learns an index's members when it first reads its list. For the days before, those first members stand in, so companies that had left by then are missing. The scorecard says this before any number, with on how many days they stand in and from which day the members are known. A company that index list names and your store has no prices of is counted as missing from the day of that list on.
+- **A list has 30 names or more on every day.** If over a tenth of its names' days have no price or no factor here, nothing is entered, and the answer names those companies. Companies missing below that are named on the scorecard.
+- **`day.ranks` follows the list.** With 100 names or more a name is ranked inside its industry, as on your workspace's own list. With fewer, or in a single industry, it is ranked across the whole list. The scorecard says which. A list of 100 names or more is refused where no company's industry is known on one of its days, and the answer names the first such day.
+- **Factors stay as they were prepared.** Each installed factor is made from a company's own prices, some beside SPY, so it is the same on every list. A factor you add that compares companies compares those of your workspace's own list.
+- **Each list is another try.** The line is part of the file, so the same rule on three lists counts as three files, and each raises the bar.
+- **A list that changes is judged anew.** If a correction gives the list other names, `strategy judge` refuses to judge the file, and no day is judged; judging it again enters it on the list's new names.
+- **On the Nasdaq-100 workspace** a line takes an industry, names or the largest from the index's own companies, and no other index. For the days before your workspace saw the index, the first industry known of each company stands in.
+
+A file on such a list [goes to work](#put-it-to-work) like any other. `strategy days` exports the days of your workspace's own list alone.
 
 ### Judge it beside its own list
 
@@ -128,18 +185,17 @@ The scorecard opens with one word for the difference between the two, after cost
 | cannot be told on this list | The lead is as large, on a list of today's companies. The scorecard shows it with its error and says why it proves nothing. |
 | cannot be told from the files before it | The lead is as large, and files you judged earlier had already shown it. The scorecard says how much of it is the file's own, which files showed most of the rest, and what can tell. |
 | worse | The file fell behind its list by more than luck gives. |
-| cannot be told from luck | Most files end here, good ideas included. |
+| cannot be told from luck | A file whose lead luck can give ends here, good ideas included. |
 | the span is too short to tell | Fewer than two years were judged. You see the measures, and how many more sessions a verdict needs. |
 | did not run | The file stopped on a day; the scorecard says which and what to change. |
 
-- **Better needs the members of each day.** The large list is today's S&P 500, Nasdaq-100 and Dow, read back over the past. It holds companies in years before they joined it, often the years whose rise brought them in, and those that left are missing. A file that finds such companies leads by far and has found nothing. The Nasdaq-100's members are known for each day, so there a file can be called better, unless it learns: the sectors of the earlier days are not known. Factor and model studies start in a workspace prepared for the S&P 500 and read today's companies. A verdict from before 0.3.1 is read by the same rule.
-- **A file made of earlier ones is no new find.** Joining the best of the files you tried gives a file that leads by the luck they were picked for, and counting files does not show it. So each file's daily lead is also set against those of the files judged before it on the same list. `before_it` on the scorecard is what is left: the file's own lead a year, with its error, and it has to pass the same bar. What can tell of such a file is the last year, which opens when you put it to work, and the days after.
-- **Every file you try raises the bar.** Among a hundred ideas a few look good by luck alone. The bar aims at calling any of them better by luck five times in a hundred; on made-up returns that know nothing it came to between 1.0 and 6.5. The scorecard shows how many files this computer has tried, the word the file had when it was judged, and the word its lead would get today.
-- **A verdict needs four years of prices in your workspace:** one to show the file on its first day, two to judge it on, since a shorter span cannot tell luck from skill, and the last, which stays shut.
-- **What costs would leave of it.** `at_costs` is the lead had every trade cost 10 and 15 basis points a side, the list's own trades too, each with its error. It changes no word. A verdict from before 0.3.1 does not have it, and neither has a span too short to tell.
+- **Better needs the members of each day.** The large list is today's S&P 500, Nasdaq-100 and Dow, read back over the past. It holds companies in years before they joined it, often the years whose rise brought them in, and those that left are missing. A file that finds such companies leads by far and has found nothing. The Nasdaq-100's members are known for each day, so there a file can be called better, unless it learns: the sectors of the earlier days are not known.- **A file made of earlier ones is no new find.** Joining the best of the files you tried gives a file that leads by the luck they were picked for, and counting files does not show it. So each file's daily lead is also set against those of the files judged before it on the same list. `before_it` on the scorecard is what is left: the file's own lead a year, with its error, and it has to pass the same bar. What can tell of such a file is the last year, which opens when you put it to work, and the days after.
+- **Every file you try raises the bar.** Among a hundred ideas a few look good by luck alone. The bar aims at calling any of them better by luck five times in a hundred. The scorecard shows how many files this computer has tried and the word the file had when it was judged.
+- **A run needs three years of prices in your workspace:** one to show the file on its first day, one to judge it on, and the last, which stays shut. A word needs two years judged, so four years of prices; with less, the scorecard says the span is too short to tell.
+- **What costs would leave of it.** `at_costs` is the lead had each trade cost twice and three times what the scorecard charged: 10 and 15 basis points a side at the default of 5, each with its error. It changes no word. A scorecard that kept no trading figures does not have it, and neither has a span too short to tell.
 - **The days nobody could have fitted it to.** `since_written` counts the sessions since the day these exact bytes were first entered to be judged. What a file's own date says is not read, since a copy can carry any. Once the file is judged on 504 of them, about two years, it gives the lead over those days with its error, for the whole of them and never a yearly one. An edit makes another file, so its count starts again. The last year stays shut, so judge the file again as the years pass.
-- **The words assume an edge that holds over the whole span.** One that comes and goes for months is called better by luck two to three times too often.
-- **The same bytes are judged once until a month has passed.** `strategy judge my-idea` alone always shows the newest scorecard they have. With an idea, a label and a chance it shows that scorecard too, unless the span now ends a month or more later than the one they were judged on: then they are judged again, as a new try with the idea and chance you give now. The file still counts once among the files tried. An edit makes another strategy, with its own entry.
+- **The words assume an edge that holds over the whole span.** One that comes and goes for months is called better by luck more often than the bar aims for.
+- **The same bytes are judged once until a month has passed.** `strategy judge my-idea` alone always shows the newest scorecard they have. With an idea, a label and a chance it shows that scorecard too, unless the span now ends a month or more later than the one they were judged on: then they are judged again, as a new try with the idea and chance you give now. The file still counts once among the files tried. An edit makes another strategy, with its own entry. So do other rows of a kept table the file names: checked and judged on them, the same bytes are another try, and putting that one to work never goes on with the book the earlier one ran on.
 - **A verdict can be worked out again.** `alphalattice strategy reproduce <trial>` runs the judged bytes once more, as their scorecard says they were read: on the same days, by the prices known when they were judged. The answer is `SAME`; `DIFFERENT`, with each fact that differs, both values and the first day it does; or `CANNOT`, with what is missing. What it did not compare it names: for a verdict a backup brought to this computer the word itself, since how many files had been tried where it was judged is not known here. A verdict judged with another version of the factors, which is not here, is `CANNOT`. It is no new try and changes neither the result nor the bar. A price corrected since changes nothing, and it works the same from a restored backup, on another computer and with no network. In a workspace whose factors are built it takes about as long as the judgement did; a restored one that was not prepared yet first works every factor out from its prices, a few minutes for 500 companies.
 - **A run that stops goes on from the day it reached,** with the same command, and reads every price and list as they stood when it began. It begins again, still as the same try, after an update that changes the factors. If one of those older values can no longer be given back, the run says so and stops, and the try stays open. To judge the idea on what is known now, edit the file and enter it as a new try.
 - **A file is a try of the goal it was judged for.** Judge it while a goal is open in your session, or name one with `--goal`, and `experience research --goal <goal-id>` shows that research whole: its question, each file in order with its lead and the lead it needed, and what each was changed from. A file two goals ask for is judged once and is a try of both. A goal of its own never lowers the bar: it still counts every file this computer has tried.
@@ -147,6 +203,27 @@ The scorecard opens with one word for the difference between the two, after cost
 - **The last year stays shut here too.** No price of the last year your workspace holds is used, and the scorecard names the last session whose prices were.
 
 A scorecard describes the past on one list. It is no promise, and nothing stops you from running a file whatever its word.
+
+### Judge several versions at once
+
+Does the idea hold with 10 names as with 40, weekly as monthly? Name every version before the first one runs, up to thirty, and one table answers.
+
+```powershell
+alphalattice --workspace "<dir>" strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3 --idea "Fewer names lead by more." --label "how many names" --chance 0.3
+```
+
+`--vary` takes a line at the top of the file and the values to try in it. Each combination is written as a file of its own in `strategies/`, which you can read, edit and judge like any other. Versions you wrote by hand are named together: `strategy judge calm calmer calmest`.
+- **The table** has a row for each version, in the order you named them: what it varies, its lead a year with the error, its deepest fall, what trading cost and how much stayed in cash. A sentence above it says how many passed. Ask for it at any time, from any coding app; until the last one has ended it says how far it is and when it should end.
+- **The bar counts them all from the first run.** Eight versions raise it by eight, for every one of them, whichever ran first. So trying many values costs what it should, and none of them is picked afterwards.
+- **It runs with your coding app closed,** one version after another. If the computer stops, it goes on inside the version it had reached.
+- **A version you judged before** is not run again: its row shows the scorecard it has, with the bar it was held to then.
+- **A version its check refuses** stands in the table with the reason. It saw no price, so it raises no bar. One that stops on a later day ends alone, and the next goes on.
+- **You can end it early.** Those that ran keep their results and their bar; those that never began count for nothing in what you judge later. Ask for the same versions again and it goes on with the rest.
+- **Each version runs on the list its own file names,** and is measured against that list. `--vary "universe=index: SP500,industry: Energy"` tries one rule on several lists. The table then has a column for the list and names no leader, since leads over different lists are not one contest. A list whose prices are not here is that version's own refusal; the others go on. Names written by hand go in a file of their own.
+- **A research that said how many versions it will try holds a set to it.** A set that would pass the number is refused whole, with how many are left; leave some out, or say why with `--search-overrun-reason`.
+- **The same versions are one set,** in whatever order you name them. One more version makes another set.
+
+In the Workbench, the Research log shows the set as one entry, which opens on its table.
 
 ### Put it to work
 
@@ -159,7 +236,23 @@ alphalattice --workspace "<dir>" strategy deploy my-idea
 - **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; without a name the command stops every strategy at work.
 - **It is a yes to those exact bytes.** An edited file is another strategy: check it, judge it and ask again. The one that ran settles what it decided, under its own name.
 - **The old strategy comes back the same way,** by `strategy deploy` with its name.
+- **It may run beside what runs now.** Answer the question with "beside it", or `--beside` when an agent relays your yes. Each strategy then keeps its own book and record under the workspace's owner limits, and each starts from cash on paper.
+- **It runs on the list it was judged on.** Each day's list is read as the judge read it, and is compared with holding that list in equal shares. The question says how many companies the list has today and how many of them have prices here; the others stay out of the book. A list that changes needs no new verdict.
+- **On a day the list falls short, the book stays as it was.** This happens when it has fewer than 30 names, or when more than a tenth of them have no price or no factor. The day says so and names them. Nothing is filled in from another list.
+- **Its risk is measured on your workspace's own list,** and the page says that too.
 - **A file needs prices up to the last session.** If they end earlier, the answer says so and names the data update.
+
+### Workspace limits on paper trades
+
+[`strategy limits`](commands.md#strategy-limits) reads the workspace's caps on individual
+stocks, sectors, daily purchases and sales, and drawdown. The daily record shows which
+limits changed proposed trades. An existing holding can remain above a cap because the
+limits do not force a sale. A drawdown pause prevents purchases while otherwise allowed
+sales can continue. An agent may narrow an existing cap.
+
+Use [`strategy set-limit`](commands.md#strategy-set-limit) to request a cap or resume
+purchases. The Host asks for your decision before it sets a new cap, widens or removes one,
+or resumes purchases after a pause.
 
 ## A model of your own
 
@@ -270,9 +363,7 @@ A record says how a number is worked out: one JSON file in [methods](../../src/a
 - **Say where it comes from:** the keys of its papers in `sources.json`, or in `ours` why we chose it ourselves; the library's own object in `library`; and in `guide` the section of that library's user guide that explains it, at one commit of its source.
 - **Say where it fails:** when, how one sees it, and what to do then.
 - **Say what it was checked against,** with the test that does so, or `null` where none does yet.
-- **Work one small case through** in `example`, with the libraries alone: a test runs its lines and compares what they print and the numbers in its words. A number of the recipe stands in its lines as a variable of its name in `numbers`, and the example lists it in `numbers` of its own (`quantile = ndtri(0.95)`), so the example fails when the code's number moves. Every other number is the case's, and `given` tells it.
-
-How long `look` took an agent, once this form stood: about 5 minutes for the declaration, 6 for the work with its words and knowledge, 10 for the tests, and 5 to ask it of real data and check 112 numbers a second way.
+- **Work one small case through** in `example`, with the libraries alone: a test reads its lines and checks each number they type against the case's `given` and the record's `numbers`; the lines are not run. A number of the recipe stands in its lines as a variable of its name in `numbers`, and the example lists it in `numbers` of its own (`quantile = ndtri(0.95)`), so the example fails when the code's number moves. Every other number is the case's, and `given` tells it.
 
 ## Formula extension
 
@@ -298,7 +389,7 @@ Read the model's contract and sandbox through `model list`. `model check <model-
 
 `model sandbox <model-id>` copies the workspace before running its trial, so the source workspace must be at rest with its Host stopped. It runs the Alpha study supplied with `--file` using the model and recipe, checks earlier stored verdicts and records the trial. Without a supplied study, it uses the latest completed Alpha development study that names a model. Add `--keep` to retain the copy for inspection.
 
-Model activation is the person's decision, made on **Models** or by answering the agent's one-line question; the agent relays their words through `model activate` with `person_confirmation`. Activation requires a passed contract and sandbox for the same declaration and numerical binding. A changed model inherits no old pass. Deactivation removes catalog admission; saved studies keep their exact readback. Model activation and family qualification are distinct: neither a check, sandbox nor favorable research result establishes future performance.
+Model activation is the person's decision, made on **Plugins** or by answering the agent's one-line question; the agent relays their words through `model activate` with `person_confirmation`. Activation requires a passed contract and sandbox for the same declaration and numerical binding. A changed model inherits no old pass. Deactivation removes catalog admission; saved studies keep their exact readback. Model activation and family qualification are distinct: neither a check, sandbox nor favorable research result establishes future performance.
 
 See [Choose the research question](research-flows.md#choose-the-research-question)
 for family qualification and current-refit rules.

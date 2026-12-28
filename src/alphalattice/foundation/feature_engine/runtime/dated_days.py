@@ -4,7 +4,8 @@ A day's names are those of the public filing in force, up to the first day the w
 list itself. Each name's prices are the list's own older ones, then the workspace's: two reads of
 one source on one basis, joined as one series. Its factor values are made from that series when a
 day is read, by the code the daily's are made by, and nothing of them is kept. No sector is known
-for those days, so a day has none and no rank inside one.
+for those days, so a day of the whole list has none and no rank inside one; for a part of it that
+a file names, the first industry known of each company stands in.
 """
 
 from __future__ import annotations
@@ -18,7 +19,12 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.task_control.strategy_day import DayTable, FloatArray
+from alphalattice.capabilities.validation.screening_statistics import sector_ranks
+from alphalattice.control.task_control.strategy_day import (
+    DayTable,
+    FloatArray,
+    measured_sectors,
+)
 from alphalattice.foundation.feature_engine.producers.base_materializer import (
     BaseFeatureMaterializer,
 )
@@ -26,6 +32,7 @@ from alphalattice.foundation.feature_engine.producers.factors.catalog import (
     default_extension_kernel_registry,
 )
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
+from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList
 from alphalattice.foundation.feature_engine.runtime.service import (
     catalog_reads_as_traded,
     feature_source_frame,
@@ -141,15 +148,22 @@ class DatedMarket:
             _called(listed, symbols),
         )
 
-    def days(self, asked: Sequence[date]) -> Iterator[StrategyDay]:
-        """Each of `asked`, in their order, with the factors of the names listed that day."""
+    def days(
+        self,
+        asked: Sequence[date],
+        on: NamedList | None = None,
+        industries: Mapping[date, Mapping[str, str]] | None = None,
+    ) -> Iterator[StrategyDay]:
+        """Each of `asked`, in their order, with the factors of the names listed that day, or of
+        those of them on the part of the list a file names, with their `industries` of the day."""
         if not asked:
             return
         scheduled = closed_sessions(
             asked[0] - timedelta(days=RETURNS * 3 // 2 + 30), asked[-1], known_us=self.known_us
         )
         place = {session: at for at, session in enumerate(scheduled)}
-        listings = tuple(sorted({name for day in asked for name in self.listed.members[day]}))
+        members = self.listed.members if on is None else on.members
+        listings = tuple(sorted({name for day in asked for name in members[day]}))
         column = {listing: at for at, listing in enumerate(listings)}
         returns = close_returns(
             self._closes(listings), listings, scheduled, split_prices=self.basis == "split_adjusted"
@@ -158,17 +172,23 @@ class DatedMarket:
         factors = [self._values(listing, scheduled) for listing in listings]
         ids = tuple(self.catalog.factor_ids)
         for day in asked:
-            order = tuple(sorted(self.listed.members[day], key=called.__getitem__))
+            order = tuple(sorted(members[day], key=called.__getitem__))
             columns = [column[listing] for listing in order]
             last = place[day] + 1
+            own = np.stack([factors[at][last - 1] for at in columns])
+            across = on is not None and on.across
+            of_day = {} if industries is None else industries[day]
+            sectors = tuple(of_day.get(listing) for listing in order)
             yield StrategyDay(
                 DayTable(
                     day=day,
                     names=tuple(called[listing] for listing in order),
-                    sectors=(None,) * len(order),
+                    sectors=sectors,
                     factor_ids=ids,
-                    factors=np.stack([factors[at][last - 1] for at in columns]),
-                    ranks=np.full((len(order), len(ids)), np.nan),
+                    factors=own,
+                    ranks=sector_ranks(
+                        own, ("",) * len(order) if across else measured_sectors(sectors)
+                    ),
                     sessions=scheduled[last - RETURNS : last],
                     returns=returns[last - RETURNS : last, columns],
                     score_ids=(),

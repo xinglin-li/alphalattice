@@ -210,5 +210,8 @@ def data_places_table(places: Mapping[str, Place]) -> str:
     if any(key.startswith("workspace:") and "#" not in key for key in places):
         rows.append("| Workspace folder | Local records and your strategies, models and outputs |")
     if any(key.startswith("data-root:") and row.get("stays") for key, row in places.items()):
-        rows.append("| Separate folders in the data root | Rebuildable caches and installs |")
+        rows.append(
+            "| Separate folders in the data root | The libraries a source of your own installed |"
+        )
+    rows.append("| Cache folder, outside the data root | Rebuildable caches |")
     return "\n".join(rows)

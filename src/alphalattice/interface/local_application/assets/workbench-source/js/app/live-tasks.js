@@ -425,7 +425,7 @@ const LiveTasks = (() => {
     S.selected=id; if(!same) { S.record=null; S.view=null; S.status=null; S.remedy=null; S.error=''; S.painted=''; }
     Inspect.selectAddressMode('task', {task:id});
     LiveActivity.markSeen();
-    Inspect.closeLens(false); closeDialog();
+    closeDialog();
     // law 149 (the user, 2026-09-24: 侧栏点出来会闪烁): the record opens whole -- read first and shown
     // once, the list giving way in the same frame; a read slower than OPEN_WAIT shows its skeleton first
     const closed=({nextMode}={})=>{ if(S.selected===id) { completed=null; S.selected=null; S.record=null; S.view=null; S.status=null; S.remedy=null; S.painted=''; clearTimeout(S.timer); if(hashParams().get('task')===id && (nextMode!=='record' || app.page!=='tasks')) replaceHash({task:''}); patchMain(); } };
@@ -546,7 +546,6 @@ const LiveTasks = (() => {
     let intent=Data.navigationIntent();
     const current=()=>wanted() && Data.navigationCurrent(intent);
     const closeResult=()=>{close();intent=Data.navigationIntent();}; // this open owns its synchronous inspector dismissal
-    const readers={'factor.screening-development':'factor','alpha.model-development':'alpha','risk.covariance-development':'risk'};
     const kind=S.record?.task_id===id ? S.record.task_kind : Data.tasks().find(v=>v.task_id===id)?.task_kind;
     if(kind==='workspace_data_update' || kind==='workspace_preparation') {
       // a preparation's result is the maintained data the Data page shows
@@ -588,18 +587,14 @@ const LiveTasks = (() => {
       let experiment=Data.experiments()?.find(v=>v.task_id===id);
       if(!experiment) { await Data.refreshExperiments(); experiment=Data.experiments()?.find(v=>v.task_id===id); }
       if(!current()) return false;
-      const page=readers[experiment?.kind];
-      if(page) {
-        closeResult(); objectEntry('study:'+id); return LiveStudy.open(id,page);
-      }
+      if(LiveStudy.placed(experiment?.kind)) { closeResult(); return LiveStudy.show(experiment.kind,id); }
     }
     const body=await Data.read('/api/experiments/readback?'+new URLSearchParams({task_id:id}));
     if(!current()) return false;
     if(body.status!=='EXPERIMENT_PUBLISHED') throw Error(body.status);
     closeResult();
     if(body.portfolio_source) { objectEntry('book:'+id); return Data.openPortfolio(id); }
-    const page=readers[body.program?.kind];
-    if(page){ objectEntry('study:'+id); return LiveStudy.open(id,page,body); }
+    if(LiveStudy.placed(body.program?.kind)) return LiveStudy.show(body.program.kind,id,true,body);
     await Data.refreshHistory();
     if(!current()) return false;
     const entry='experiment:'+id;

@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -26,6 +26,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
+from alphalattice.control.product_host.composition.data_question import names_told
 from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.research_review_outcome import (
@@ -51,6 +52,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_REPRODUCE_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
+    STRATEGY_SET_TASK_KIND,
     YEARS_BEHIND_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
@@ -213,6 +215,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.verdicts.strategy_reproduce import (
         StrategyReproduceCommand,
     )
+    from alphalattice.control.product_host.verdicts.strategy_set import StrategySetCommand
     from alphalattice.control.task_control.plugin_staging import PluginStaging
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,
@@ -443,6 +446,8 @@ class _PortfolioOperationsCore:
     native_projects: set[Path] = field(default_factory=set)
     """Agent projects this Host admitted a Session binding from, for a workspace kept outside
     them; found again after a restart by the next bind or milestone."""
+    usage_filed: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
+    """The readings of usage each Session's last read left filed, by its host and id."""
     autobound: set[tuple[str, str]] = field(default_factory=set)
     """The Sessions this Host checked for a binding, once each per run (AUTOBIND)."""
     goals_named: set[tuple[str, str, str]] = field(default_factory=set)
@@ -534,6 +539,9 @@ class _PortfolioOperationsCore:
     _reproduce_task: StrategyReproduceCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "reproduce_task"}
     )
+    _set_task: StrategySetCommand | None = field(
+        init=False, default=None, repr=False, metadata={"owner": "set_task"}
+    )
     _years_behind: YearsBehind | None = field(
         init=False, default=None, repr=False, metadata={"owner": "years_behind"}
     )
@@ -555,6 +563,9 @@ class _PortfolioOperationsCore:
     day_shown: Callable[[], None] | None = field(default=None, init=False, repr=False)
     """Told each time a day's first screen was made anew, so what a person opens from it is read
     ahead of them; None in a Host that reads nothing ahead."""
+    remake_table: Callable[..., None] | None = field(default=None, init=False, repr=False)
+    """Makes a kept table again by its own steps for a day, from what was known at a moment
+    (`tool_calls.remake_table`); given by the Host, since the tools stand above this owner."""
 
     def __post_init__(self) -> None:
         """Compose the dispatcher and the workspace's shared readers.
@@ -1030,6 +1041,10 @@ class _PortfolioOperationsCore:
                     updates = self.updates
                     assert updates is not None
 
+                    from alphalattice.control.product_host.strategies import (  # lazy: first use
+                        kept_tables,
+                    )
+
                     from .daily_portfolio_sizing import (  # lazy: first decision advancement.
                         DailyPortfolioSizing,
                     )
@@ -1044,7 +1059,12 @@ class _PortfolioOperationsCore:
                         updates,
                         self.data_update,
                         selected_sizing=DailyPortfolioSizing(updates.session.workspace),
-                        file_days=StrategyFileDays(updates.session.workspace, updates.clock),
+                        file_days=StrategyFileDays(
+                            updates.session.workspace,
+                            updates.clock,
+                            partial(kept_tables.of_the_day, self),
+                            tell_lists=partial(names_told, self),
+                        ),
                     )
                     registry = updates.session.task_control_registry
                     registry.works_done = self._research_updates.days_done
@@ -1154,6 +1174,7 @@ class _PortfolioOperationsCore:
         return {
             STRATEGY_JUDGE_TASK_KIND: lambda: self.judge_task,
             STRATEGY_REPRODUCE_TASK_KIND: lambda: self.reproduce_task,
+            STRATEGY_SET_TASK_KIND: lambda: self.set_task,
             YEARS_BEHIND_TASK_KIND: lambda: self.years_behind.command,
             REPORTED_FIGURES_TASK_KIND: lambda: self.reported_figures.command,
         }
@@ -1228,6 +1249,19 @@ class _PortfolioOperationsCore:
 
                     self._reproduce_task = strategy_reproduce.StrategyReproduceCommand(self)
         return self._reproduce_task
+
+    @property
+    def set_task(self) -> StrategySetCommand:
+        """Bind the owner of a set of versions when a request, a status or a recovery needs it."""
+        if self._set_task is None:
+            with self._owner_lock:
+                if self._set_task is None:
+                    from alphalattice.control.product_host.verdicts import (  # lazy: only on a call
+                        strategy_set,
+                    )
+
+                    self._set_task = strategy_set.StrategySetCommand(self)
+        return self._set_task
 
     @property
     def evidence_install(self) -> EvidenceInstall:
@@ -1657,6 +1691,14 @@ class _PortfolioOperationsCore:
             *,
             accepted_receipt: GoalAcceptedAnswerReceipt | None = None,
         ) -> dict[str, object]: ...
+
+        def file_usage(
+            self,
+            documents: Sequence[dict[str, Any]],
+            provenance: RequestProvenance | None,
+            *,
+            stands: Callable[[], bool],
+        ) -> list[dict[str, object]]: ...
 
         def _file_declared_event(
             self,

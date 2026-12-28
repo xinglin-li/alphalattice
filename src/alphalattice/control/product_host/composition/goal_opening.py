@@ -1,6 +1,6 @@
 """What a research's opening is handed unasked: what the person said of how research should go, then
-the earlier works nearest its question, those that failed first, with what each taught and the next
-steps it left open.
+the earlier works nearest its question, those the person dropped first, with why, and then those
+that failed, with what each taught and the next steps it left open.
 
 The works are earlier conclusions, never a reason for a try to pass, and the answer says so. Which
 directions and works were handed over is kept on the log, so the same opening asked again hands the
@@ -254,35 +254,48 @@ def fitted(
     """What an opening is handed, within `ROOM` as one object: what stands `before`, then as
     `earlier` the works of `near` and the goal's `own` lessons in the words of an answer.
 
-    Every work says its question and how it ended. The lessons come next, the goal's before each
-    work's, then what each work came to, its further lessons and its open steps, a line of each
-    work in turn, while they fit; what is left out is counted, a work with no room as one, and
-    `record show` opens a work whole."""
+    Every work says its question, how it ended and, where the person dropped it, what they said,
+    whole where the room allows. The lessons come next, the goal's before each work's, then what
+    each work came to, its further lessons and its open steps, a line of each work in turn, while
+    they fit; what is left out is counted, a work with no room as one, and `record show` opens a
+    work whole."""
     told, found = _named(near), () if near is None else near.works
     first: dict[str, Any] = {"lessons": []}
     lines = [(first, {"lessons": _lesson(*one)}) for one in own]
     lines += _lines(found, beside, told["works"])
     left = 0 if near is None else near.left
+
+    def fits() -> bool:
+        whole = {"earlier": first | told | {"left_out": left + len(lines)}}
+        return _size({**before, **whole}) <= ROOM
+
+    for one, to in zip(found, told["works"], strict=True):
+        said = "" if one.dropped is None else one.dropped.said or ""
+        for most in range(len(said), _LESSON - 1, -1):  # its first `_LESSON` stand in any case
+            to["said"] = cut(said, most)
+            if fits():
+                break
     for to, line in lines:
         kept = {name: list(own) if isinstance(own, list) else own for name, own in to.items()}
         for name, value in line.items():
             to[name] = [*to[name], value] if name in kept else value
-        whole = {"earlier": first | told | {"left_out": left + len(lines)}}
-        if _size({**before, **whole}) > ROOM:
+        if not fits():
             to.clear()
             to.update(kept)
             left += 1
-    said = (first if first["lessons"] else {}) | told | ({"left_out": left} if left else {})
-    return {**before, "earlier": said}
+    shown = (first if first["lessons"] else {}) | told | ({"left_out": left} if left else {})
+    return {**before, "earlier": shown}
 
 
 def _named(near: Nearest | None) -> dict[str, Any]:
-    """What always stands of `near`: every work's question and how it ended, and what the search
-    did not answer."""
+    """What always stands of `near`: every work's question, how it ended and what the person said
+    as they dropped it, and what the search did not answer."""
     found, missing, count, _, more = near or Nearest()
     said = [str(worded("goal.earlier.said" if found or more else "goal.earlier.none"))]
     if near is None:
         said = [str(worded("goal.earlier.search_failed"))]
+    if any(one.dropped is not None for one in found):
+        said.append(str(worded("goal.earlier.dropped")))
     if missing is not None:
         said.append(str(worded(_MISSING[missing])))
     if count:
@@ -292,12 +305,22 @@ def _named(near: Nearest | None) -> dict[str, Any]:
             "id": short(one.work),
             "question": cut(one.question, _QUESTION),
             "came_to": one.verdict,
+            **_dropped(one),
             "taught": [],
             "open_steps": [],
         }
         for one in found
     ]
     return {"works": shown, "detail": " ".join(said)}
+
+
+def _dropped(work: EarlierWork) -> dict[str, str]:
+    """The person's word on a work they dropped, with the first of what they added, which always
+    stands; nothing on any other."""
+    if work.dropped is None:
+        return {}
+    said = work.dropped.said
+    return {"word": work.dropped.word} | ({} if said is None else {"said": cut(said, _LESSON)})
 
 
 def _lines(

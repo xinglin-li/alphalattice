@@ -10,8 +10,8 @@ const ANSWER={status:'BOOK_RISK',risk_as_of:'2026-12-22',positions_for:'2026-12-
   groups:[{names:['ADI','TXN','VLO'],sectors:{Technology:0.5,Energy:0.02},weight:0.52,share:0.72,moves_alike:0.57},{names:['VLO','XOM'],sectors:{Energy:0.4},weight:0.4,share:0.3,moves_alike:0.6}],
   past_falls:[fall('INDEX_FELL','2020-02-19','2020-03-23',-0.378,-0.321,[{name:'NEW',weight:0.1}]),fall('WORST_MONTH_OF_THE_YEAR','2026-11-13','2026-12-15',-0.078,-0.078)],
   model_record:{spans:[60,250].map(n=>({sessions:n,expected_volatility_annualized:0.182,came_volatility_annualized:0.21,days_beyond_the_loss:n===60?7:16,days_beyond_expected:n/20})),days:{sessions:DAYS,came:[0.01,-0.046,-0.01],loss_line:[-0.021,-0.022,-0.021]}},not_held:[]};
-function reader({answer=ANSWER,day=RAN,lang='en'}={}) {
-  const asked=[],options={hash:'#page=risk-analysis',body:async url=>{if(!url.startsWith('/api/tools/'))return recorded(url)||{};asked.push(url);return typeof answer==='function'?answer():answer;}},c=lang==='en'?makeContext(options):localizedContext(lang,options),p=c.probe;
+function reader({answer=ANSWER,day=RAN,lang='en',study=null}={}) {
+  const asked=[],options={hash:'#page=risk-analysis'+(study?'&study=saved':''),body:async url=>{if(study&&url.startsWith('/api/experiments/readback?')){asked.push(url);return study;}if(!url.startsWith('/api/tools/'))return recorded(url)||{};asked.push(url);return typeof answer==='function'?answer():answer;}},c=lang==='en'?makeContext(options):localizedContext(lang,options),p=c.probe;
   p.Data.today=()=>({value:day,error:null,loading:false});c.patchMain=()=>{};p.readRoute();
   const page=()=>String(vm.runInContext("PAGES['risk-analysis']()",c)),press=key=>{vm.runInContext('Board',c).press(key);return page();};
   const say=(key,slots)=>words(String(vm.runInContext('t',c)('workbench.tools.book_risk_'+key,slots)));
@@ -55,7 +55,7 @@ run('workbench_book_risk',async()=>{
     leads('sectors','70%','sectors_note',{sector:'Technology',weight:'50%'});assert.ok(card(markup,'sectors').includes('+20.0'));
     const together=card(markup,'groups');assert.ok(together.includes('72%')&&together.includes('0.57'),together);assert.equal((together.match(/Technology/g)||[]).length,1,'a Sector with less than a fifth of a group is not named under it');assert.ok(!together.includes('0.60'),'two that move together are no group');
     const falls=card(markup,'falls');leads('falls','\u221237.8%','falls_note',{span:r.say('falls_2020')});assert.ok(falls.includes(r.say('falls_worst')),falls);assert.ok(falls.includes(r.say('falls_priced',{names:'NEW 10.0%'})),'who had no price then, with its weight: '+falls);assert.equal(nodes.filter(n=>hasClass(n,'plot-line')).length,4);
-    leads('record',r.say('record_value',{n:'7'}),'record_note',{n:'60',due:'3'});assert.equal(nodes.filter(n=>hasClass(n,'plot-spot')&&hasClass(n,'is-watch')).length,1,'the one day that lost more than the model said');assert.ok(card(markup,'record').includes(r.say('record_span',{n:'250',expected:'18.2%',came:'21.0%',beyond:'16',due:'13'})),card(markup,'record'));
+    leads('record',r.say('record_value',{n:'7'}),'record_note',{n:'60',due:'3'});assert.equal(nodes.filter(n=>hasClass(n,'plot-spot')&&hasClass(n,'is-watch')).length,1,'the one day that lost more than the model said');const [,given]=/class="plot-level" d="M([^"]*)"/.exec(markup.split('data-part="record"')[1])||[],tops=given?.split('L').map(at=>at.split(' ').map(Number)[1]);assert.ok(tops?.length>=DAYS.length&&tops.every(Number.isFinite)&&new Set(tops).size===2,'and the loss the model gave each day is a line of its own: '+given);assert.ok(card(markup,'record').includes(r.say('record_span',{n:'250',expected:'18.2%',came:'21.0%',beyond:'16',due:'13'})),card(markup,'record'));
   });
   await check('what the workspace does not hold is not drawn, and the rest keeps its place',async()=>{
     const {beside_index,groups,past_falls,model_record,closest,expected_shortfall_one_day_in_twenty,historical_tail_loss,...bare}=ANSWER,markup=await reader({answer:{...bare,closest:{},uncovered:[]}}).open();
@@ -77,9 +77,23 @@ run('workbench_book_risk',async()=>{
     const r=reader({answer:{status:'REFUSED',failure_code:'risk_research.positions_not_published',detail:'The update holds no positions.'}}),markup=await r.open();assert.ok(words(markup).includes('Try again')&&words(markup).includes('The update holds no positions.'),words(markup));assert.equal(r.asked.length,1);
     const none=reader({day:{status:'NO_DAY'}});await none.open();assert.deepEqual(none.asked,[]);
   });
+  const saved=(formation,next,expected,came,more={})=>({formation_session:formation,next_session:next,shrinkage:0.5,condition_number:292.1,annualized_volatility_median:0.2389,equal_weight_predicted_variance:expected,equal_weight_realized_squared_return:came,gaussian_log_score_per_asset:2.9,...more});
+  const SAVED={status:'EXPERIMENT_PUBLISHED',task_id:'saved',program:{kind:'risk.covariance-development'},document:{risk:{estimator:{capability:'EWMA_STANDARDIZED_LEDOIT_WOLF_CORRELATION',parameters:{}}}},result:{evaluations:[saved('2026-08-03','2026-08-04',0.0001,0.0004),saved('2026-08-04','2026-08-05',0.0001,0),saved('2026-08-05','2026-08-06',0.0002,null,{condition_number:null})]}};
+  await check('a saved study opened by its address says how large the days came against what the model expected, then a row a day',async()=>{
+    for(const lang of ['en','zh']){
+      const r=reader({study:SAVED,lang}),markup=await r.open(),nodes=markupNodes(markup),lead=card(markup,'study'),rows=[...markup.split('data-table="risk-study"')[1].matchAll(/<tr[^>]*data-key="([^"]*)"[^>]*>([^]*?)<\/tr>/g)].map(([,key,row])=>[key,words(row)]);
+      assert.deepEqual(r.asked,['/api/experiments/readback?task_id=saved'],'the study alone is read, no day\u2019s risk');
+      assert.ok(lead.includes('1.41% '+r.say('study_note',{expected:'1.00%',n:'2'})),lead);assert.equal(nodes.filter(n=>hasClass(n,'plot-spot')).length,2,'a dot a day that came');
+      assert.deepEqual(rows.map(([key])=>key),['2026-08-05','2026-08-04','2026-08-03'],'the newest first');assert.ok(rows[2][1].includes('1.00%')&&rows[2][1].includes('2.00%')&&rows[2][1].includes('292.1'),rows[2][1]);assert.ok(!/NaN|undefined|null/.test(words(markup)),words(markup));
+      assert.ok(markupNodes(markup).some(n=>n.tag==='a'&&/page=risk-analysis/.test(n.attrs.href)&&!/study=/.test(n.attrs.href)),'the way to the holdings of today');
+    }
+    const none=reader({study:{...SAVED,result:{evaluations:[]}}});assert.ok(words(await none.open()).includes(none.say('study_none')));
+    const refused=reader({study:{status:'EXPERIMENT_BLOCKED',failure_code:'fixture.refused'}}),said=words(await refused.open());assert.ok(!/undefined|NaN/.test(said),said);
+  });
   await check('every word of it is there in Chinese',async()=>{
     const r=reader({lang:'zh'}),text=words(await r.open());for(const key of ['companies','sectors','groups','falls','record'])assert.ok(/[\u4e00-\u9fff]/.test(r.say(key))&&text.includes(r.say(key)),key);
     const opened=words(r.press('basis'));assert.ok(opened.includes('\u5355\u65e5\u635f\u5931\u8d85\u8fc7 2.10% \u7684\u6982\u7387\u4e3a 5%')&&opened.includes('\u6b63\u6001\u5206\u5e03\u5047\u8bbe'),opened);
     assert.ok(!text.includes('workbench.tools')&&!/\bof the\b/.test(text),text);
+    const study=reader({lang:'zh',study:SAVED}),saved_=words(await study.open());assert.ok(/[\u4e00-\u9fff]/.test(study.say('study'))&&!saved_.includes('workbench.tools'),saved_);
   });
 });

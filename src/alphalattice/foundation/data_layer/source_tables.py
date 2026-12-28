@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -27,6 +28,11 @@ META: Final = b"alphalattice.source"
 its form and the last day it holds."""
 FORMS: Final = ("external_price", "external_split", "external_dividend", "macro_release")
 _TABLES: Final = ("kept_price", "kept_action", "kept_value", "kept_row")
+_ENDS: Final = {
+    "external_price": ("kept_price", "ended_at", "first_at", " AND b.closed_at = k.closed_at"),
+    "external_split": ("kept_action", "split_ended_at", "split_since", ""),
+    "external_dividend": ("kept_action", "dividend_ended_at", "dividend_since", ""),
+}
 _KNOWN: Final = (
     "DELETE FROM kept_known",
     "INSERT INTO kept_known SELECT t.market, t.known_at, c.day"
@@ -73,21 +79,33 @@ def fill(con: Any, root: Path, kept: Sequence[KeptRows], held: Sequence[KeptRows
     """
     if set(kept) == set(held):
         return
+    import pyarrow as pa  # lazy: a statement that names a source
+
     from alphalattice.foundation.data_layer import arrays  # lazy: the array door
 
-    script = []
+    script, scopes = [], []
     fresh = sorted(set(kept) - set(held), key=_order)
     if not set(held) <= set(kept) or _order(fresh[0]) < max(map(_order, held), default=()):
         fresh = sorted(kept, key=_order)  # one was forgotten, or one from before these came
         script = [f"DELETE FROM {table}" for table in _TABLES]
     brought = []
     for one in fresh:
-        rows, fold = _read(arrays.proved_packed(root / "blobs" / one.artifact, one.digest))
+        rows, fold, told = _read(arrays.proved_packed(root / "blobs" / one.artifact, one.digest))
         name = f"brought_{len(brought)}"
-        brought.append((name, rows))
-        script.append(
-            fold.replace("USING brought", f"USING {name}").replace("FROM brought", f"FROM {name}")
-        )
+        if scope := _scope(told, len(scopes)):
+            if fold:
+                script.append(_withdraw(told["form"], name, scope["id"]))
+            script.extend(_withdraw(form, None, scope["id"]) for form in told.get("unfilled", ()))
+            scopes.append(scope)
+        if fold:
+            brought.append((name, rows))
+            script.append(
+                fold.replace("USING brought", f"USING {name}").replace(
+                    "FROM brought", f"FROM {name}"
+                )
+            )
+    if scopes:
+        brought.append(("source_scope", pa.Table.from_pylist(scopes)))
     try:
         for name, rows in brought:
             con.register(name, rows)
@@ -103,7 +121,50 @@ def _order(one: KeptRows) -> tuple[str, ...]:
     return tuple(one.name.rpartition("/")[2].split(".")[:2])
 
 
-def _read(body: memoryview) -> tuple[Any, str]:
+def _scope(told: dict[str, Any], index: int) -> dict[str, Any]:
+    """The names and dates read by one price or action file, and when the run read them."""
+    if told.get("form") not in _ENDS or not (asked := told.get("asked")):
+        return {}
+    declared = (told.get("declared") or {}).get("market") or {}
+    market = told.get("market") or declared.get("calendar")
+    if not market or not all(asked.get(one) for one in ("names", "first_day", "last_day")):
+        return {}
+    return {
+        "id": index,
+        "provider": told["source"],
+        "market": market,
+        "names": asked["names"],
+        "first_day": date.fromisoformat(asked["first_day"]),
+        "last_day": date.fromisoformat(asked["last_day"]),
+        "read_at": datetime.fromisoformat(told["brought_at"]),
+        "refused": told.get("refused", []),
+    }
+
+
+def _withdraw(form: str, brought: str | None, scope: int) -> str:
+    """End only active keys covered by this reading that it neither brought nor refused."""
+    table, end, since, bar = _ENDS[form]
+    absent = (
+        ""
+        if brought is None
+        else (
+            f"AND NOT EXISTS (SELECT 1 FROM {brought} b"
+            f" WHERE b.source_id = k.symbol AND b.date = k.day{bar})"
+        )
+    )
+    return f"""
+        UPDATE {table} k SET {end} = s.read_at, corrected = true
+        FROM source_scope s
+        WHERE s.id = {scope} AND k.source = s.provider AND k.market = s.market
+          AND k.day BETWEEN s.first_day AND s.last_day
+          AND list_contains(s.names, k.symbol)
+          AND NOT list_contains(s.refused, k.symbol || '/' || k.day::VARCHAR)
+          AND k.{since} IS NOT NULL AND k.{end} IS NULL
+          {absent}
+    """
+
+
+def _read(body: memoryview) -> tuple[Any, str, dict[str, Any]]:
     """A kept file's rows, read only as they are folded, and the statement that folds them; a file
     that names no form goes to `kept_row`, its own columns as JSON."""
     import pyarrow as pa  # lazy: a statement that names a source
@@ -114,10 +175,12 @@ def _read(body: memoryview) -> tuple[Any, str]:
     told = _account(part.physical_schema)
     if named := told.get("form"):
         folds = dict(zip(FORMS, statements(schema_text("source_folds.sql")), strict=True))
-        return ds.FileSystemDataset([part], part.physical_schema, form), folds[named]
+        rows = ds.FileSystemDataset([part], part.physical_schema, form)
+        return rows, "" if told.get("empty") else folds[named], told
     rows = part.to_table()
     for name in ("source", "brought_at"):
         rows = rows.append_column(f"_{name}", pa.repeat(told[name], rows.num_rows))
     own = "* EXCLUDE (name, day, _source, _brought_at)"
     held = f"to_json(struct_pack(*COLUMNS({own})))"
-    return rows, f"INSERT INTO kept_row SELECT _source, name, day, {held}, _brought_at FROM brought"
+    fold = f"INSERT INTO kept_row SELECT _source, name, day, {held}, _brought_at FROM brought"
+    return rows, fold, told

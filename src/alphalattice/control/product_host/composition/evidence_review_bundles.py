@@ -396,8 +396,9 @@ class EvidenceReviewBundles:
 
     def filed_answers(self, bundle: AgentBundleRecord) -> Iterator[AgentAnswerRecord]:
         """Each answer filed to a bundle, in its order."""
+        key = self.app.review_answer_key(bundle)
         for number in range(1, MAXIMUM_ANSWER_COUNT + 1):
-            reference = answer_slot(bundle.record_hash, number)
+            reference = answer_slot(key, number)
             if not self.app.artifacts.exists(ANSWER_CATEGORY, reference):
                 return
             yield self.app.artifacts.load(ANSWER_CATEGORY, reference, AgentAnswerRecord)

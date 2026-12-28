@@ -1,5 +1,6 @@
 """The earlier works nearest a question, for the opening of a new one: which they are, by their
-reviews' words and meaning, and what each came to and taught, as its lessons stand now.
+reviews' words and meaning, what each came to and taught, as its lessons stand now, and which of
+them the person dropped.
 
 No question waits for a model: where the search by meaning is not installed, not readable or not
 open yet, the reviews' words alone answer, and the answer names the missing half.
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 import alphalattice.foundation.data_layer.lessons as lessons
-from alphalattice.foundation.data_layer import recall
+from alphalattice.foundation.data_layer import recall, work_words
 from alphalattice.foundation.data_layer.experiences import _READ_REVIEW
 from alphalattice.foundation.data_layer.history_runtime import _held_log
 from alphalattice.kernel.execution import execution_port
@@ -51,7 +52,8 @@ _UNREVIEWED: Final = (
     " (SELECT goal_id FROM review WHERE goal_id IS NOT NULL)"
 )
 _VERDICTS: Final = ("failure", "inconclusive", "success")
-"""The order an opening shows its works in: what failed is the first to know."""
+"""The order an opening shows its works in, after those the person dropped: what failed is the first
+to know."""
 
 
 class EarlierWork(NamedTuple):
@@ -65,10 +67,13 @@ class EarlierWork(NamedTuple):
     """Its review's place in the log."""
     said: tuple[str | dict[str, Any], ...] = ()
     """The review's own list of lessons."""
+    dropped: work_words.Judged | None = None
+    """The person's word that stands on it, where they dropped it."""
 
 
 class Nearest(NamedTuple):
-    """The earlier works a question was handed, those that failed first; why the search by meaning
+    """The earlier works a question was handed, those the person dropped first and then those that
+    failed; why the search by meaning
     did not answer, None when it did; how many ended goals no search finds, for they have no
     review; whether the next search needs `make_ready` first; and how many of the works its reader
     had no room for."""
@@ -83,8 +88,9 @@ class Nearest(NamedTuple):
 def nearest(question: str) -> Nearest:
     """At most `MOST` earlier works of the Host's workspace by the memory score of their reviews
     against `question`; none while the history is not open. By words and meaning, of what is alike
-    at all, where the models are open and at most `FEW` reviews have to be brought in first; else
-    by the words alone, as their index stands."""
+    at all and of that what the person dropped first, where the models are open and at most `FEW`
+    reviews have to be brought in first; else by the words alone, as their index stands, where one
+    common word finds a work and so moves none before a nearer one."""
     with _held_log() as held:
         if held is None or held[1] is None:
             return Nearest()
@@ -110,7 +116,11 @@ def nearest(question: str) -> Nearest:
         else:
             hits = tuple(one for one, near in zip(hits, alike, strict=True) if near >= ALIKE)
     named = json.dumps(list(dict.fromkeys(one.hit.hit.source_id for one in hits)))
-    works = tuple(str(row[0]) for row in log.read(_WORKS, (named,)))
+    works = [str(row[0]) for row in log.read(_WORKS, (named,))]
+    if missing is None:
+        words = work_words.standing(log, workspace, works)
+        dropped = {one.work for one in words if one.word == "dropped"}
+        works.sort(key=lambda work: work not in dropped)
     unready = missing == "NOT_IN_TIME" or (missing is not None and behind > 0)
     return Nearest(read(works[:MOST]), missing, unreviewed(), unready)
 
@@ -163,19 +173,23 @@ def taught(work: EarlierWork) -> tuple[tuple[str, str], ...]:
 
 
 def read(works: Sequence[str]) -> tuple[EarlierWork, ...]:
-    """What each of `works` came to, those that failed first; one whose review is gone is left
-    out."""
+    """What each of `works` came to, those the person dropped first and then those that failed; one
+    whose review is gone is left out."""
     with _held_log() as held:
         if held is None or held[1] is None:
             return ()
         log, workspace, _ = held
+        words = {one.work: one for one in work_words.standing(log, workspace, works)}
         found = []
         for work in works:
+            word = words.get(work)
+            dropped = None if word is None or word.word != "dropped" else word
             for seq, text, verdict in log.read(_WORK, (workspace, work)):
                 said = json.loads(text)
                 came = said["hypothesis"], said["conclusion"], verdict
-                found.append(EarlierWork(work, *came, int(seq), tuple(said["lessons"])))
-        return tuple(sorted(found, key=lambda one: _VERDICTS.index(one.verdict)))
+                found.append(EarlierWork(work, *came, int(seq), tuple(said["lessons"]), dropped))
+        found.sort(key=lambda one: (one.dropped is None, _VERDICTS.index(one.verdict)))
+        return tuple(found)
 
 
 def unreviewed() -> int:

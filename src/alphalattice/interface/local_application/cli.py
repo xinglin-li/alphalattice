@@ -63,7 +63,9 @@ from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
     EXIT_CODES,
+    GIVEN_AGAIN,
     LINE_AGAIN,
+    PERSON_WORDS,
     READ_VIEW,
     REFUSAL_SAID,
     SAID_BY_ITS_WORDS,
@@ -105,6 +107,7 @@ from alphalattice.interface.local_application.cli_profile import (
     LOCAL_COMMANDS,
     ROOT_COMMANDS,
     ROOT_NEEDS,
+    RULE_OPTIONS,
     SENTENCE_CHARACTERS,
     STRATEGY_FILE_ARGUMENTS,
     LocalCommand,
@@ -113,6 +116,7 @@ from alphalattice.interface.local_application.cli_profile import (
     note_loaded,
     option_conditions,
     registered_commands,
+    rule_asked,
     selected_command,
 )
 from alphalattice.interface.local_application.failure_codes import (
@@ -204,6 +208,11 @@ def _value(field: str, text: str) -> object:
             raise LocalResearchClientError("local_client.boolean_invalid")
         return text.lower() == "true"
     return text
+
+
+def _names(field: str, given: list[str]) -> str | list[str]:
+    """What a line gave one by one: a single name as itself, where a field takes that too."""
+    return given[0] if len(given) == 1 and "string" in _types(field) else given
 
 
 _VERSION_HELP = "Run alphalattice --version or -V to show the installed version."
@@ -636,7 +645,7 @@ def _first_use_options(child: argparse.ArgumentParser) -> None:
         type=Path,
         help="A new/empty folder, or this review's own output: the review of the date's positions "
         "is prepared into it, one Analyst bundle per subfolder, after the whole road runs. Without "
-        "it the first use ends at its prepared data.",
+        "it the road continues and prepares the review in output/first-use/review.",
     )
     child.add_argument(
         "--package",
@@ -868,6 +877,8 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"])
         if "--like" in arguments:
             child.add_argument("--like", dest="start", metavar="FILE", help=arguments["--like"])
+            for option, how in RULE_OPTIONS.items():
+                child.add_argument(option, help=arguments[option], **how)
     elif (noun, verb) == ("model", "sandbox"):
         child.add_argument("model_id", metavar="ID", help="The model, as its declaration names it.")
         child.add_argument(
@@ -1114,7 +1125,9 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         for name in others:
             # A read's yes-or-no option given alone is the yes; a setting is always said whole.
             asks = _types(name) == {"boolean"} and set(operations) <= set(table["reads"])
-            alone = {"nargs": "?", "const": "true"} if asks else {}
+            alone: dict[str, Any] = {"nargs": "?", "const": "true"} if asks else {}
+            if name in GIVEN_AGAIN:
+                alone = {"action": "append"}
             child.add_argument(
                 *_flags(noun, name), dest=name, help=_field_help(name, required), **alone
             )
@@ -1371,7 +1384,10 @@ def _field_help(name: str, required: set[str] | frozenset[str]) -> str | None:
         table["descriptions"].get(name, ""),
         f"({table['limits'][name]})" if name in table["limits"] else "",
         "A list: JSON, or @<file>."
-        if "array" in kinds and "object" not in kinds and name not in table["positional"].values()
+        if "array" in kinds
+        and "object" not in kinds
+        and name not in table["positional"].values()
+        and name not in GIVEN_AGAIN
         else "",
     ]
     return " ".join(part for part in parts if part) or None
@@ -1883,7 +1899,11 @@ def _plugin(
     try:
         chosen: dict[str, Any] = {}
         if verb == "new" and noun != "model":
-            chosen = {"start": args.start} if noun == "strategy" else {"kind": args.kind}
+            chosen = (
+                {"start": args.start, "rule": rule_asked(args)}
+                if noun == "strategy"
+                else {"kind": args.kind}
+            )
         elif verb == "record":  # its addresses, before the first is asked
             chosen = {"say": partial(print, file=sys.stderr, flush=True)}  # noqa: TID251
         elif verb == "library":
@@ -2063,7 +2083,7 @@ def main(
     """Run one command line and print its envelope; the invocation is one span, ended at the
     Host its requests reached with its exit code (`_command_line` runs the line)."""
     scope = call_span.CALL.set(None)
-    workbench = WORKBENCH_OFFER.set({})
+    workbench, words = WORKBENCH_OFFER.set({}), PERSON_WORDS.set({})
     opening = OPENING.set(None)
     said: list[str] = []
     refusal = REFUSAL_SAID.set(said)
@@ -2095,9 +2115,13 @@ def main(
         call_span.CALL.reset(scope)
         REFUSAL_SAID.reset(refusal)
         WORKBENCH_OFFER.reset(workbench)
+        PERSON_WORDS.reset(words)
         OPENING.reset(opening)
 
 
+_HELPERS: Final = frozenset({"bundle submit", "committee submit", "session bind", "session unbind"})
+"""What a helper sends for its lead, whose answer nobody else reads. It names its lead's session, so
+only the command tells the two apart."""
 _NO_CALL: Final = frozenset({"demo", "serve"})
 """The words that call no Host: the Host itself, and the example, which has none."""
 
@@ -2161,6 +2185,8 @@ def _command_line(
             observed.fields.add("unknown")
         args.schema_options = extra
         form = " ".join(filter(None, (args.noun, getattr(args, "verb", ""))))
+        if form in _HELPERS or form.endswith(" wait") or getattr(args, "wait", False):
+            PERSON_WORDS.set(None)
         selected_command(form)
         if (
             getattr(args, "operations", None) in SCHEMA_OPERATIONS
@@ -2575,7 +2601,7 @@ def _saved_answer(args: argparse.Namespace, started: float) -> int:
             **diagnostics,
         )
         exit_code = EXIT_CODES[refusal.outcome]
-    print(answer_json(result, default=client._json_value))
+    print(client.saved_section_json(result))
     return exit_code
 
 
@@ -3444,7 +3470,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         if sum(value == "-" or value == Path("-") for value in [*stdin, *given.values()]) > 1:
             raise LocalResearchClientError("local_client.document_multiple_stdin_sources")
         fields = {
-            name: text if isinstance(text, list) else _value(name, text)
+            name: _names(name, text) if isinstance(text, list) else _value(name, text)
             for name, text in given.items()
         }
         if documents and args.primary_file is not None:

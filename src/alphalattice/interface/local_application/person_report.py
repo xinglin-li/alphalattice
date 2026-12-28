@@ -32,6 +32,8 @@ from alphalattice.interface.local_application.message_catalog import (
 
 Language = Literal["en", "zh"]
 
+DAY: Final = re.compile(r"\d\d-\d\d")
+"""A day as a table's head says it: it stands whole on its line."""
 LARGEST: Final = 10
 """How many of the largest holdings, and of the largest changes, the first screen lists."""
 SHOWN: Final = {"watch": 8, "disputes": 6}
@@ -1115,7 +1117,7 @@ class _Page:
         alone = [q for q in asked if len(self.reading.questions[q].holdings) == 1]
         sentences = _sentences(_without_facts(text))
         near = self._naming({alias, *alone}, ticker, sentences)
-        far = self._naming(set(asked), ticker, sentences, shared=True)
+        far = self._naming(set(asked), ticker, sentences)
         about = near or far or ([] if any(map(_aliases, sentences)) else sentences)
         objected = {a for s in sentences if _objects(s) for a in _aliases(s)}
         points = [q for q in asked if q in objected] or (asked if len(asked) == 1 else [])
@@ -1130,15 +1132,13 @@ class _Page:
                 return said, shown, on
         return on, shown, on
 
-    def _naming(
-        self, names: Set[str], ticker: str, sentences: Iterable[str], *, shared: bool = False
-    ) -> list[str]:
-        """The sentences naming one of `names`, and of `shared` questions no holding; an objection
+    def _naming(self, names: Set[str], ticker: str, sentences: Iterable[str]) -> list[str]:
+        """Sentences naming one of `names` and no other holding. An objection
         alone takes with it the sentences after it that name nothing, which are its reason."""
         said, bare = list[str](), False
         for sentence in sentences:
             named = _aliases(sentence)
-            ours = bool(named & names) and not (shared and any(n[0] == "H" for n in named))
+            ours = bool(named & names) and not any(n[0] == "H" for n in named - names)
             if named:
                 bare = _objects(sentence) and not self._gives_a_reason(sentence, ticker)
                 bare = bare and ours
@@ -1203,7 +1203,9 @@ class _Page:
         compared = self.shown.compared
         before = html.escape(compared[1]) if compared else ""
         dates = (before, self.word("day", date=self.shown.date[5:]))
-        heads = "".join(f"<th scope=col>{date}</th>" for date in dates if date)
+        heads = "".join(
+            f"<th scope=col>{DAY.sub(r'<span>\g<0></span>', date)}</th>" for date in dates if date
+        )
         return (
             f'<section class="card"><table><caption>{label}</caption><thead><tr>'
             f"<th scope=col>{self.word('company')}</th>{heads}</tr></thead>"
@@ -1697,6 +1699,8 @@ details[open]>summary::after{transform:rotate(135deg)}
  .answers input.over:not(:checked)~label.over{display:block}
 }
 @media screen and (max-width:960px){
+ /* Two tables stand one under the other where half the page is less than their words. */
+ .two:has(>table,>.card>table){grid-template-columns:minmax(0,1fr)}
  /* Three rows of each list, then its narrow count. */
  .answers input:not(:checked){display:block}
  .answers input:not(:checked)~ul>li.fold{display:none}
@@ -1716,6 +1720,7 @@ caption{text-align:left;padding-bottom:8px}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:baseline}
 th:first-child{text-align:left}
 td,th:not(:first-child){width:1%;white-space:nowrap;padding-left:24px}
+thead span{white-space:nowrap}
 tbody th,td b,tbody .co{font-weight:400}
 td{color:var(--muted)}
 td b{color:var(--text)}
@@ -1751,9 +1756,21 @@ blockquote{margin:4px 0;padding-left:12px;border-left:2px solid var(--line-stron
  .two,article{grid-template-columns:minmax(0,1fr)}
  time{margin-left:0}
  .book span{flex-basis:50%}
- .all th:not(:first-child),.all td{min-width:0}
+ .all td{min-width:0}
+ thead th:not(:first-child),.all thead th:not(:first-child){min-width:5em}
  td,th:not(:first-child){padding-left:8px}
  thead th{white-space:normal!important;vertical-align:bottom}
+}
+@media screen and (max-width:340px){
+ /* A company has a line of its own, its shares under it. */
+ .card table{display:grid;grid-template-columns:1fr auto auto}
+ .card :is(thead,tbody,tr){display:grid;grid-column:1/-1;grid-template-columns:subgrid}
+ .card :is(caption,th:first-child){grid-column:1/-1}
+ .card :is(td,th:not(:first-child)):last-child{grid-column:3}
+ .card :is(td,th):nth-last-child(2):not(:first-child){grid-column:2}
+ .card tr{padding-block:4px;border-bottom:1px solid var(--line)}
+ .card tbody tr:last-child{border-bottom:0}
+ .card :is(th,td){width:auto;padding-block:2px;border-bottom:0}
 }
 @page{size:auto;margin:15mm 14mm}
 @media print{

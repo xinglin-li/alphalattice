@@ -178,7 +178,7 @@ body[data-page] :is(.stat-strip,.data-readiness-strip) {
 .review-work[data-bound="false"] .lab-work-head h2 {
   color: var(--muted);
 }
-.es-cite { display: inline-flex; margin: 0 var(--space-2) 0 0; align-items: center; padding: 1px var(--space-2); border: 0; border-radius: var(--radius-control); background: color-mix(in srgb,var(--muted) var(--tint-wash),transparent); color: var(--text); font: inherit; cursor: pointer; }
+.es-cite { display: inline-flex; max-width: 100%; white-space: nowrap; margin: 0 var(--space-2) 0 0; align-items: center; padding: 1px var(--space-2); border: 0; border-radius: var(--radius-control); background: color-mix(in srgb,var(--muted) var(--tint-wash),transparent); color: var(--text); font: inherit; cursor: pointer; }
 .es-cite .mono { font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .es-cite:hover,
 .es-cite:focus-visible { background: color-mix(in srgb,var(--accent) var(--tint-soft),transparent); }
@@ -255,7 +255,7 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 /* The lane in transition (2026-09-22): the same book's next reading or report is on its way and what
    is painted is the previous one -- it dims after 300 ms and takes no clicks; it never collapses. */
 .es-page .lane-main { transition: opacity var(--dur-1) var(--curve-move); }
-.es-page .lane-main[aria-busy="true"], :is(.holdings-page, .performance-page)[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
+.es-page .lane-main[aria-busy="true"], .holdings-page[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
 
 /* The Review (E2): one banner over the columns when a person must review; the findings and the
    issues as tables grouped by issuer -- a group's row names it and counts it, a row's first cell
@@ -308,15 +308,17 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
   .es-measures > .stat:last-child { border-right: 0; }
 }
 /* the Data figures carry dates and sizes -- two a line under the narrow lane, not three */
-@container (width < 640px) {
-}
 .es-measures .meter { --meter-max: 100%; }
 /* A one-line list (rule R2): the title and its words on one line, the words cut with
-   an ellipsis (the whole sentence on hover), the row 36 px; the lead sits on the line. */
+   an ellipsis, or left out where the line has no room for a few of them (the whole on
+   hover), the row 36 px; the lead sits on the line. */
 .card-list.lines > .list-row { min-height: var(--row-dense); padding-top: var(--space-1); padding-bottom: var(--space-1); }
-.card-list.lines .list-row-main { display: flex; align-items: baseline; gap: var(--space-2); white-space: nowrap; }
+.card-list.lines .list-row-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); max-height: var(--style-text-leading); overflow: hidden; white-space: nowrap; }
 .card-list.lines .list-row-main > strong { flex: 0 0 auto; max-width: 100%; } /* the title whole, up to the line; the words give way first (W: a long sentence shrank the title with it, to a few px at 375) */
-.card-list.lines .list-row-why { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.card-list.lines .list-row-why { flex: 1 1 min(var(--row-title-floor), 100%); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container reading-lane (width < 640px) {
+.card-list.lines .list-row-main { display: grid; gap: 0; max-height: none; } /* the words stand under the title */
+}
 .card-list.lines > .list-row > .feature-icon { align-self: center; margin-top: 0; }
 /* The properties' keys lead with a glyph (Linear's property rows). */
 .kv-icons .kv-key { display: inline-flex; align-items: center; gap: var(--space-2); }

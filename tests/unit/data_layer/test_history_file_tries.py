@@ -17,10 +17,12 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     RunningTry,
     first_run,
     moved_on_a_month,
+    on_the_same_list,
     registration,
     require_room,
     stated,
     still_stands,
+    version_key,
 )
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
 
@@ -166,6 +168,32 @@ def test_a_try_stands_while_it_is_open_or_a_month_new(state, asked, stands):
     assert still_stands(state, "2025-12-19", asked) is stands
 
 
+@pytest.mark.proves("data_layer.a_file_try_stands_while_open")
+@pytest.mark.parametrize(
+    ("asked", "found", "same"),
+    [
+        pytest.param(None, None, True, id="the-workspaces-own"),
+        pytest.param({"members": "m", "ranks": "list"}, None, True, id="two-at-once"),
+        pytest.param({"members": "later"}, "t", True, id="found-the-same-over-its-own-span"),
+        pytest.param({"members": "later"}, None, False, id="other-names"),
+        pytest.param({"members": "later"}, "an-older-one", False, id="another-try"),
+    ],
+)
+def test_a_try_on_a_named_list_answers_for_its_own_names_alone(asked, found, same):
+    """The newest try `t` was entered on the names `m`."""
+    window = {**ENTRY.window, **({} if asked is None else {"spec": asked})}
+    entry = replace(ENTRY, window=window, same_list=found)
+    assert on_the_same_list(entry, "t", {"members": "m", "ranks": "list"}) is same
+
+
+@pytest.mark.proves("data_layer.a_research_is_no_part_of_an_entry")
+def test_what_the_asker_found_of_the_list_is_not_written():
+    """Only who the list holds is kept, on the selection: the same entry is the same bytes."""
+    parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
+    found = registration(replace(ENTRY, same_list="t"), renews=None, **parts)
+    assert found == registration(ENTRY, renews=None, **parts)
+
+
 @pytest.mark.proves("data_layer.no_day_runs_without_its_entry")
 @pytest.mark.parametrize(
     "changed",
@@ -203,7 +231,7 @@ def test_only_a_start_gives_a_running_try():
     """A road that made its own would reach a day with no entry."""
     span = date(2016, 1, 4), date(2025, 12, 19)
     with pytest.raises(TypeError, match="given by start"):
-        RunningTry("t", ENTRY.file, "r", "s", "nasdaq-100", *span, object())
+        RunningTry("t", ENTRY.file, "r", "s", "nasdaq-100", *span, {}, object())
 
 
 @pytest.mark.proves("data_layer.no_day_runs_without_its_entry")
@@ -231,3 +259,18 @@ def test_an_entry_is_written_the_same_whatever_research_asks_it() -> None:
     asked = registration(replace(ENTRY, goal="g"), renews=None, **parts)
 
     assert asked == registration(ENTRY, renews=None, **parts)
+
+
+@pytest.mark.proves("data_layer.a_version_is_known_by_its_file_and_its_rows")
+def test_a_file_on_the_same_rows_is_one_version() -> None:
+    """Whatever the order its tables stand in, and whether it says that it names none."""
+    held = {"Ranks": "blake3:1", "Sectors": "blake3:2"}
+    assert version_key("f", held) == version_key("f", dict(reversed(held.items())))
+    assert version_key("f", None) == version_key("f", {})
+
+
+@pytest.mark.proves("data_layer.a_version_is_known_by_its_file_and_its_rows")
+def test_a_file_on_other_rows_is_another_version() -> None:
+    """A table brought up to date gives the same file another place in a search."""
+    now = version_key("f", {"Ranks": "blake3:2"})
+    assert len({version_key("f", {"Ranks": "blake3:1"}), now, version_key("f", None)}) == 3

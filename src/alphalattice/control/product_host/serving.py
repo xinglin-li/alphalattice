@@ -73,6 +73,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
+from alphalattice.interface.local_application.host_lookup import link_command, serving_answer
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
     FIRST_USE_NOTICE,
@@ -641,12 +642,6 @@ def stop_command(workspace: Path) -> str:
     return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
 
 
-def link_command(workspace: Path) -> str:
-    """This workspace's `workbench link`, as the person launched this one: a fresh launch link,
-    since each one opens the Workbench once and the Host's address opens no session."""
-    return join([*command_prefix(), "--workspace", str(workspace), "workbench", "link"], shell())
-
-
 def workbench_step(environ: Mapping[str, str]) -> str | None:
     """The step a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
     when an agent session runs it (`agent_session`), none for a person, whose terminal shows the
@@ -789,8 +784,8 @@ def _report_reuse(
             occupied_host=error.occupied_host,
         )
     verified = confirm_host_activity(contact, agent_provenance_headers(process_config().public))
-    record, profile = verified.record, verified.host
-    if record is None or profile is None:
+    answer = serving_answer(verified)
+    if answer is None:
         message_id = "host.reuse.unverified"
         return _refusal(
             "local_web.serving_host_unverified",
@@ -802,19 +797,6 @@ def _report_reuse(
         )
     if log_path is not None:
         log_path.unlink(missing_ok=True)
-    message_id = "host.serving"
-    answer: dict[str, object] = {
-        "status": "ALREADY_SERVING",
-        "next_action": "USE_THE_SERVING_HOST",
-        "workspace": record["workspace"],
-        "host": profile,
-        "message_id": message_id,
-        "detail": str(worded(message_id)).format(**profile),
-        # the Host's address stays in its descriptor: it opens no session; a fresh link does
-        "next_commands": [link_command(Path(record["workspace"]))],
-    }
-    if verified.workbench is not None:
-        answer["workbench"] = verified.workbench
     print(json.dumps(answer), flush=True)
     return HostStartOutcome.REUSED
 

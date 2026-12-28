@@ -52,8 +52,15 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
         return np.array([paid(day, known_us) for day in days])
 
     def days(
-        _: Path, catalog: FeatureCatalog, asked: Sequence[date], *, now_us: int, lived: Any
+        _: Path,
+        catalog: FeatureCatalog,
+        asked: Sequence[date],
+        *,
+        now_us: int,
+        lived: Any,
+        on: object,
     ) -> Iterator[StrategyDay]:
+        assert on is None, "these files name no list of their own"
         done.append((len(asked), now_us))
         assert all(at <= now_us for at in lived.values())
         for day in asked:

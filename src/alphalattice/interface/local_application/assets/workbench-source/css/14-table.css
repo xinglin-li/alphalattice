@@ -3,7 +3,6 @@
 .table-body { --table-edge: var(--space-2); min-width: 0; }
 /* Where the first column's words start, by what the table stands in; what is said under the rows starts there too. */
 .page-card .table-body { --table-edge: 0px; }
-.part-holds > .table:only-child > .table-body { --table-edge: var(--space-4); }
 .is-own > .part-holds > .table:only-child > .table-body { --table-edge: var(--space-2); }
 .table-body:has(> .is-marked) { --table-edge: calc(var(--space-6) + 1px); }
 @container table (width >= 640px) { :is(.page-column, .panel-main) > .table > .table-body { --table-edge: calc(var(--space-4) + 1px); } }
@@ -55,9 +54,10 @@ html body[data-page] #main .table-controls > h2 { margin: 0; }
   .is-sheet col.is-fifth { width: var(--strip-fifth); }
   .is-sheet col.is-name.is-quarter { width: calc(var(--strip-quarter) + var(--strip-first)); }
   .is-sheet col.is-name.is-fifth { width: calc(var(--strip-fifth) + var(--strip-first)); }
-  /* What was done and why share one cell's width: a chip and a place have all of it, in either language. */
+  /* What was done and why share one cell's width, and where that is too little for a place and its score the industry gives the rest, then the track. */
   .is-sheet:has(col.is-after-move) col.is-move { width: calc(var(--table-number) + var(--space-2)); }
-  .is-sheet col.is-after-move { width: calc(var(--strip-fifth) - var(--table-number) - var(--space-2)); }
+  .is-sheet col.is-after-move { width: max(calc(var(--strip-fifth) - var(--table-number) - var(--space-2)), calc(var(--table-figures) + var(--space-6))); }
+  .is-sheet:has(col.is-after-move) col.is-fifth:not(.is-name) { width: clamp(calc(var(--table-figures) + var(--space-1)), calc(2 * var(--strip-fifth) - var(--table-number) - var(--space-2) - var(--table-figures) - var(--space-6)), var(--strip-fifth)); }
   .is-sheet:has(col.is-after-move) :is(td, th):is(.is-move, .is-after-move) { padding-right: 0; }
   .is-sheet:has(col.is-fifth) col.is-road { width: auto; }
   /* What it was stands under the strip's last cell, and what it is on the column's own edge. */
@@ -105,6 +105,7 @@ body[data-page] .table-open:hover { text-decoration: underline; }
 .table-under { display: block; overflow: hidden; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); text-overflow: ellipsis; white-space: nowrap; }
 .table-under.is-narrow { display: none; }
 .table-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--dot-ink); }
+.table-dot.is-short { box-sizing: border-box; border: var(--plot-line) solid var(--dot-ink); background: none; }
 .is-sheet tbody tr.is-ticked td { background: var(--over); }
 .is-sheet .is-acts { text-align: right; white-space: nowrap; }
 .is-sheet :is(.table-mark > input, .table-act) { opacity: 0; }
@@ -139,14 +140,38 @@ html body[data-page] :is(#main, #inspector) .table :is(.table-foot, .page-none) 
   .is-sheet col:is(.is-judged, .is-wide) { width: auto; }
   .is-sheet col.is-number { width: var(--table-number-narrow); }
   .is-sheet col.is-figures { width: var(--table-figures-narrow); }
+  .table-name .table-cell > small { display: inline-block; } /* a span goes under its name whole */
+  .table-coded { grid-template-columns: minmax(0, 1fr) var(--space-12); }
   :is(.table-name .table-cell, .is-text > .table-cell, .table-cell > .state-mark, .is-sheet th > small) { white-space: normal; }
-  .part-holds > .table:only-child :is(th, td):nth-last-child(1 of :not(.is-least-1)) { padding-right: var(--space-4); }
   .is-text > .table-cell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
   .table-name .table-cell small { margin-left: 0; } /* a ticker on its own line stands under its name */
   .is-sheet .is-number > .table-order > .icon { display: none; }
   body[data-page][data-reading] .table-controls [data-control="segment"] { padding-inline: var(--space-2); }
 }
+/* A name on a line of its own, and the rest of its row in columns under it, each as wide as its widest word; a line stands under the row alone.
+ * `is-paired`: the last figure ends the name's line, where the rest is still too wide for one. */
+.is-sheet.is-stacked { display: grid; grid-template-columns: var(--table-tracks); justify-content: space-between; }
+.is-stacked :is(thead, tbody, tr) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.is-stacked :is(th, td):is(.is-name, .is-said) { grid-column: 1 / -1; contain: inline-size; }
+.is-sheet.is-stacked tr { height: auto; padding-block: var(--space-1); border-bottom: 1px solid var(--line); }
+.is-sheet.is-stacked :is(thead, tbody) :is(th, td) { height: auto; padding-block: var(--space-05); border-bottom: 0; box-shadow: none; }
+.is-sheet.is-stacked :is(th, td):not(:first-child, :last-child) { padding-inline: var(--space-1); }
+.is-sheet.is-stacked :is(.is-name, .is-said) + * { padding-left: var(--space-2); }
+.is-sheet.is-stacked.is-marked :is(.is-name, .is-said) + * { padding-left: 1px; }
+.page-card .is-sheet.is-stacked :is(.is-name, .is-said) + * { padding-left: 0; }
+.is-stacked td:is(.is-text, .is-quarter, .is-wide) > .table-cell { white-space: normal; }
+.is-stacked th { word-break: keep-all; }
+.is-paired :is(th, td) { grid-row: 2; }
+.is-paired :is(th, td).is-name { grid-area: 1 / 1 / auto / -2; }
+.is-paired :is(th, td):nth-last-child(1 of :not(.is-least-1, .is-least-2)) { grid-area: 1 / -2; }
+.is-sheet.is-paired :is(th, td):nth-last-child(-n + 2 of :not(.is-least-1, .is-least-2)) { padding-right: var(--space-2); }
+.page-card .is-sheet.is-paired :is(th, td):nth-last-child(-n + 2 of :not(.is-least-1, .is-least-2)) { padding-right: 0; }
 /* What came of it is what a row is read for: where little room is left, the day leaves before its words do. */
 @container table (width < 420px) {
   .is-sheet:has(col.is-said) .is-date { display: none; }
+  .is-sheet col:is(.is-state, .is-name.is-date) { width: auto; }
+  .is-sheet col.is-figures { width: var(--table-number-narrow); }
+  .table-under { white-space: normal; }
+  .is-sheet col.is-count { width: var(--space-10); }
+  .is-sheet :is(th, td).is-count:not(:last-child) { padding-inline: var(--space-1); }
 }

@@ -1,0 +1,592 @@
+"""Versions of a strategy named together, and judged as one set through a running Host.
+
+integration: the request, its Task, the check, the machine's ledger and the workspace's market are
+the product's own. A file's code is asked in this process, since its own takes seconds to start.
+A set that ends its Host has one of its own; the others share one.
+That a set counts whole is the log's own test (`test_history_file_sets`).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from datetime import date
+from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.control.product_host.composition import (
+    data_question,
+    strategy_documents,
+    strategy_judge_task,
+)
+from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.verdicts import strategy_set
+from alphalattice.control.task_control import file_list, strategy_authoring
+from alphalattice.control.task_control.authored_file import identity
+from alphalattice.control.task_control.strategy_child import NO_ROOM
+from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.foundation.data_layer.history_file_results import file_result
+from alphalattice.foundation.data_layer.history_file_sets import read_set
+from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
+from alphalattice.foundation.feature_engine.runtime import file_lists
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
+from tests._support.judged_strategies import (
+    ENTRY,
+    answered,
+    finished,
+    judge,
+    script_asked_for_prices,
+    stopped,
+    written,
+)
+from tests._support.judged_strategies import served as served
+from tests.integration.composition.test_strategy_judge_task import InThisProcess, asking, learned
+from tests.portfolio_strategy_lab.host_requests import _json
+from tests.workspace_maintenance.data_update_support import data_update_session
+
+TEST_SOURCE = "src/alphalattice/control/product_host/verdicts/strategy_set.py"
+FEW = """    few = day.names[:count]
+    return dict.fromkeys(few, share / len(few))
+"""
+"""The first `count` of the list, with `share` of the money."""
+
+
+DECLARED = {
+    "operation": "GOAL_OPEN",
+    "goal_declaration": {
+        "title": "How few names are enough.",
+        "objective": "Judge two versions, no more.",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "few", "text": "Read both."}],
+        "search": {"versions": 2, "lead_that_matters": 1, "ends_when": "Both have been judged."},
+    },
+}
+"""A research that says how many versions it will try."""
+
+
+@pytest.fixture(autouse=True)
+def checked_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A version is checked by its own code, in this process."""
+    examined = partial(strategy_authoring.examined, child=InThisProcess)
+    monkeypatch.setattr(strategy_set, "examined", examined)
+
+
+@pytest.fixture(scope="class")
+def live(
+    served: Callable[[str], LocalPortfolioWebSession],
+) -> Iterator[LocalPortfolioWebSession]:
+    """The Host of `TestOnOneHost`."""
+    service = served("sets")
+    service.start()
+    try:
+        yield service
+    finally:
+        service.stop()
+
+
+@pytest.fixture
+def own(served: Callable[[str], LocalPortfolioWebSession]) -> Iterator[LocalPortfolioWebSession]:
+    """A Host for one test, which may end it."""
+    service = served("one-set")
+    service.start()
+    try:
+        yield service
+    finally:
+        service.stop()
+
+
+def few(
+    live: LocalPortfolioWebSession, name: str, *, count: int = 8, body: str = FEW, top: str = ""
+) -> None:
+    """A file with lines to vary; `written` keeps its bytes as checked."""
+    top += f"count = {count}\nshare = 0.9\n"
+    written(live, name, body, above=top)
+
+
+def table(live: LocalPortfolioWebSession, sent: dict[str, Any]) -> dict[str, Any]:
+    """The table of a set that was sent, once its Task has ended."""
+    status = finished(live, sent)
+    assert stopped(status) is None
+    found: dict[str, Any] = status["versions"]
+    return found
+
+
+def states(found: dict[str, Any]) -> list[str]:
+    return [row["state"] for row in found["rows"]]
+
+
+def card(live: LocalPortfolioWebSession, trial: str) -> dict[str, Any]:
+    """A version's whole document, less the moment its prices were read at."""
+    result = file_result(ledger()[0], trial)
+    assert result is not None
+    whole = strategy_documents.read(live.session.workspace, result.scorecard)
+    return {**whole, "read_from": whole["read_from"] | {"known_us": None}, "before_it": None}
+
+
+@pytest.fixture
+def judged_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A version is judged by its own code, in this process."""
+    monkeypatch.setattr(strategy_trial, "FileRun", partial(FileRun, child=InThisProcess))
+
+
+@pytest.mark.usefixtures("judged_here")
+class TestOnOneHost:
+    """Sets that need no stop of their Host."""
+
+    @pytest.mark.proves("product_host.a_set_answers_with_one_table_in_the_order_named")
+    def test_the_versions_of_a_file_are_one_set(self, live: LocalPortfolioWebSession) -> None:
+        """Each combination is a file a person can read, all are held to one bar, and the same set
+        is joined however it is named."""
+        few(live, "calm")
+        before = counted(ledger()[0]).files
+        sent = judge(live, "calm", **ENTRY, strategy_vary=["count=6,8", "share=0.9"])
+        found = table(live, sent)
+
+        assert [(row["name"], row["varies"]) for row in found["rows"]] == [
+            ("calm-count-6-share-0-9", {"count": "6", "share": "0.9"}),
+            ("calm", {"count": "8", "share": "0.9"}),
+        ]
+        assert {row["files_counted"] for row in found["rows"]} == {before + 2}
+        assert (found["of"], found["done"], states(found)) == (2, 2, ["judged"] * 2)
+        assert [round(row["cash"], 2) for row in found["rows"]] == [0.1, 0.1]
+        assert (live.session.workspace / "strategies/calm-count-6-share-0-9.py").is_file()
+        assert not any((live.session.workspace / "strategies/.named").iterdir())
+        (entry, *others) = _json(live, "/api/workbench/record?kind=backtest")["entries"]
+        assert (entry["id"], entry["source"], entry["state"]) == (sent["set"], "set", "finished")
+        assert (entry["tries"], entry["tries_judged"]) == (2, 2)
+        assert not {row["trial"] for row in found["rows"]} & {one["id"] for one in others}
+        opened = _json(live, "/api/workbench/record?id=" + entry["id"])
+        assert (opened["sets"], opened["tries_judged"]) == ([found], 2)
+        assert "judged" not in opened, "the person's word, which a research alone takes"
+        names = [row["name"] for row in reversed(found["rows"])]
+        assert judge(live, names)["versions"] == found
+        assert judge(live, "calm", strategy_vary=["share=0.9", "count=8,6"])["set"] == sent["set"]
+
+    @pytest.mark.proves("product_host.a_set_answers_with_one_table_in_the_order_named")
+    def test_files_named_together_are_each_checked_first(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One judged before gives the scorecard it has; the same file twice is one version; one
+        its check refuses, or that learns from what this list lacks, is no try; one its own code
+        stops on a later day ends, and the next goes on."""
+        few(live, "known", count=7)
+        known = finished(live, judge(live, "known", **ENTRY))["scorecard"]
+        few(live, "next", count=5)
+        few(live, "broken", body="    return {'NOBODY': 1.0}\n")
+        late = "    if day.returns.index[-1].month == 12:\n        return {'NOBODY': 1.0}\n"
+        few(live, "late", count=4, body=late + FEW)
+        (broken,) = _checked(live, "broken")
+        broken.unlink()  # nothing checked it yet
+        before = counted(ledger()[0]).files
+
+        few(live, "learns", count=9)
+        (live.session.workspace / "strategies/unfinished.py").write_text("name = 'No rule'\n")
+
+        def checked_entry(workspace: Path, file: Any, *asked: Any, **more: Any) -> Any:
+            if file.name == "learns":
+                raise DataError("no sectors", code="strategy_judge.learns_without_sectors")
+            return strategy_judge_task.checked_entry(workspace, file, *asked, **more)
+
+        monkeypatch.setattr(strategy_set, "checked_entry", checked_entry)
+        sent = judge(
+            live, ["known", "broken", "learns", "unfinished", "late", "known", "next"], **ENTRY
+        )
+        found = table(live, sent)
+
+        assert states(found) == ["judged", *["refused"] * 3, "failed", "judged"]
+        first, refused, learns, unfinished, failed, last = found["rows"]
+        assert (unfinished["trial"], unfinished["varies"]) == (None, {})
+        assert learns["failed"]["code"] == "strategy_judge.learns_without_sectors"
+        assert (first["trial"], first["judged_before"]) == (known["trial"], True)
+        assert (first["title"], last["title"]) == (ENTRY["strategy_label"], "next")
+        assert found["notes"][-1].endswith(f": {ENTRY['strategy_label']}.")
+        assert first["files_counted"] == known["files_tried"]["when_judged"]
+        assert (refused["trial"], refused["varies"]) == (None, {"count": "8"})
+        assert refused["failed"]["code"] == "task_control.strategy_answer_invalid"
+        assert failed["failed"]["code"] == "task_control.strategy_answer_invalid"
+        assert failed["files_counted"] == last["files_counted"] == before + 2
+        assert (found["of"], found["done"], counted(ledger()[0]).files) == (3, 3, before + 2)
+
+    @pytest.mark.proves("product_host.a_set_answers_with_one_table_in_the_order_named")
+    def test_a_version_no_file_may_be_is_refused_in_its_row(
+        self, live: LocalPortfolioWebSession
+    ) -> None:
+        """Its sibling is judged; and two values a file's name would say alike are two files, each
+        row opening its own."""
+        few(live, "split", top="offset = 1\n", body=FEW + "    # split\n")
+        sent = judge(live, "split", **ENTRY, strategy_vary=["parts=0,1", "offset=-1,2"])
+        found = table(live, sent)
+
+        assert states(found) == ["refused", "refused", "judged", "judged"]
+        assert found["rows"][0]["failed"]["code"].startswith("strategy_file.")
+        assert found["lines"] == {"parts": "Tranches", "offset": "offset"}
+        assert {row["title"] for row in found["rows"][2:]} == {
+            "offset -1, 1 tranche",
+            "offset 2, 1 tranche",
+        }
+        for row in found["rows"]:
+            source = (live.session.workspace / f"strategies/{row['name']}.py").read_text("utf-8")
+            assert f"offset = {row['varies']['offset']}\n" in source
+            assert f"parts = {row['varies']['parts']}\n" in source
+
+    @pytest.mark.proves("product_host.a_set_answers_with_one_table_in_the_order_named")
+    def test_each_version_runs_on_the_list_its_file_names(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each is measured against its own, and none leads. One whose list is not held here is
+        refused in its row, and one bar counts them all."""
+        monkeypatch.setattr(file_list, "LEAST_NAMES", 3)  # this workspace holds ten names
+        monkeypatch.setattr(file_lists, "LEAST_NAMES", 3)
+        few(live, "wide", count=5, body=FEW + "    # on lists\n")
+        before = counted(ledger()[0]).files
+        lists = f"universe={LIST},largest:6,industry: Nowhere"
+        sent = judge(live, "wide", **ENTRY, strategy_vary=[lists])
+        found = table(live, sent)
+
+        assert states(found) == ["judged", "judged", "refused"]
+        own, largest, nowhere = found["rows"]
+        assert [row["varies"]["universe"] for row in found["rows"]] == [
+            LIST,
+            "largest: 6",
+            "industry: Nowhere",
+        ]
+        assert nowhere["failed"]["code"] == "strategy_judge.list_not_held"
+        assert own["files_counted"] == largest["files_counted"] == before + 2
+        assert "judged_on" not in card(live, own["trial"])
+        assert card(live, largest["trial"])["judged_on"]["line"] == "largest: 6"
+        assert "first" not in found["in_words"][0]
+        assert "one contest" in found["notes"][0]
+        assert judge(live, "wide", strategy_vary=[lists])["set"] == sent["set"]
+
+    @pytest.mark.proves("product_host.a_stopped_set_goes_on_where_it_stood")
+    def test_a_stopped_set_whose_list_has_other_names_is_asked_for_again(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """As a file alone is: it does not go on by itself, and asked with its idea it is another
+        set, which ends the one that stopped."""
+
+        def full(*_: Any, **__: Any) -> FileRun:
+            raise StrategyRefused(NO_ROOM, "not now")
+
+        names = ["moved-1", "moved-2"]
+        for count, name in enumerate(names, 1):
+            few(live, name, count=count, body=FEW + "    # moved\n")
+        monkeypatch.setattr(strategy_trial, "FileRun", full)
+        sent = judge(live, names, **ENTRY)
+        assert (stopped(finished(live, sent)) or [])[:2] == ["BLOCKED", NO_ROOM]
+        monkeypatch.setattr(strategy_set, "lists_stand", lambda *_: False)
+
+        assert judge(live, names)["failure_code"] == "strategy_judge.entry_needed"
+        again = judge(live, names, **ENTRY)
+        assert again["set"] != sent["set"]
+        left = read_set(*ledger(), sent["set"])
+        assert left is not None and left.ended == {"ran": 1, "of": 2}
+        assert (stopped(finished(live, again)) or [])[:2] == ["BLOCKED", NO_ROOM]
+
+    @pytest.mark.proves("product_host.two_sets_that_share_a_version_judge_it_once")
+    def test_two_sets_at_once_share_a_version(self, live: LocalPortfolioWebSession) -> None:
+        """It has one try and one scorecard, whichever of them ran it. What else each names is
+        refused by its check, so that only the shared one runs."""
+        few(live, "shared", count=1, body=FEW + "    # shared\n")
+        for count, name in enumerate(("first", "second")):
+            few(live, name, count=count, body="    return {'NOBODY': 1.0}\n")
+            (kept,) = _checked(live, name)
+            kept.unlink()  # nothing checked it yet
+        before = counted(ledger()[0]).files
+        sent = [judge(live, [name, "shared"], **ENTRY) for name in ("first", "second")]
+        first, second = (table(live, one) for one in sent)
+
+        assert sent[0]["set"] != sent[1]["set"]
+        assert states(first) == states(second) == ["refused", "judged"]
+        assert first["rows"][1]["trial"] == second["rows"][1]["trial"]
+        assert counted(ledger()[0]).files == before + 1
+
+    @pytest.mark.parametrize(
+        ("names", "more", "code"),
+        [
+            pytest.param(["base", "absent"], {}, "strategy_check.file_absent", id="no-such-file"),
+            pytest.param(
+                "base", {"strategy_vary": ["width=1"]}, "strategy_set.line_unknown", id="line"
+            ),
+            pytest.param(
+                "base",
+                {"strategy_vary": ["count=" + ",".join(map(str, range(31)))]},
+                "strategy_set.too_many",
+                id="thirty-one",
+            ),
+            pytest.param(
+                "base",
+                {
+                    "strategy_vary": [
+                        f"{line}=" + ",".join(map(str, range(1000)))
+                        for line in ("count", "share", "parts", "largest_name")
+                    ]
+                },
+                "strategy_set.too_many",
+                id="a-million-million",
+            ),
+            pytest.param(
+                ["base", "other"],
+                {"strategy_vary": ["count=1"]},
+                "strategy_set.one_file_varies",
+                id="two-files-varied",
+            ),
+            pytest.param(
+                ["base", "other"],
+                {"file_kind": "model"},
+                "strategy_set.strategies_only",
+                id="models",
+            ),
+            pytest.param(
+                "base",
+                {"strategy_vary": ["count=3"]},
+                "strategy_set.file_exists",
+                id="a-file-there",
+            ),
+            pytest.param(
+                ["base", "other"],
+                {"strategy_idea": None},
+                "strategy_judge.entry_needed",
+                id="no-idea",
+            ),
+        ],
+    )
+    @pytest.mark.proves("product_host.a_set_that_cannot_be_judged_starts_nothing")
+    def test_a_set_that_cannot_be_judged_starts_nothing(
+        self, live: LocalPortfolioWebSession, names: Any, more: dict[str, Any], code: str
+    ) -> None:
+        """Nothing is written and no Task is sent."""
+        few(live, "base", body=FEW + "    # base\n")
+        few(live, "other", count=9, body=FEW + "    # base\n")
+        few(live, "base-count-3", count=2)
+        held = sorted((live.session.workspace / "strategies").iterdir())
+        said = {name: value for name, value in (ENTRY | more).items() if value is not None}
+        answer = judge(live, names, **said)
+        assert (answer["status"], answer["failure_code"]) == ("REFUSED", code)
+        assert sorted((live.session.workspace / "strategies").iterdir()) == held
+
+    @pytest.mark.proves("product_host.a_set_that_cannot_be_judged_starts_nothing")
+    def test_a_set_a_script_chose_counts_what_it_compared(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without the number, or changed from a try nobody made, nothing is sent; with both,
+        every version is held to a bar that has it, and the same number said again adds nothing."""
+        session = str(uuid4())
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+        monkeypatch.setattr(data_question, "told", lambda *_: None)
+        client, before = asking(live, None), counted(ledger()[0]).files
+        few(live, "one")
+        few(live, "two", count=7)
+        asked = {"operation": "STRATEGY_JUDGE", "strategy_file": ["one", "two"]} | ENTRY
+
+        script_asked_for_prices(session)
+        owed = client.request(asked)
+        unknlive = client.request(asked | {"tried_in_scripts": 40, "changed_from": "nobody"})
+        assert owed["failure_code"] == "strategy_judge.script_tries_needed"
+        assert unknlive["status"] == "REFUSED" and counted(ledger()[0]).files == before
+
+        found = table(live, client.request(asked | {"tried_in_scripts": 40}))
+        client.request(asked | {"tried_in_scripts": 40})
+        log = ledger()[0]
+        bars = [counted(log, row["trial"]).files for row in found["rows"]]
+        assert bars == [before + 42] * 2 and counted(log).files == before + 42
+
+    @pytest.mark.proves("product_host.a_set_is_held_to_the_number_its_research_declared")
+    def test_a_set_is_held_to_the_number_its_research_declared(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It holds its places from when it is sent, and one that would pass the number is refused
+        whole, before a file is written. With a reason it is entered, and the versions of it that
+        never began give their places back when it is ended."""
+        goal = asking(live, None).request(DECLARED)["goal_id"]
+        client = asking(live, goal)
+        for count in (1, 2, 3, 4):
+            few(live, f"told-{count}", count=count, body=FEW + "    # declared\n")
+
+        def asked(*counts: int, **more: Any) -> dict[str, Any]:
+            names = [f"told-{count}" for count in counts]
+            request = {"operation": "STRATEGY_JUDGE", "strategy_file": names} | ENTRY | more
+            found: dict[str, Any] = client.request(request)
+            return found
+
+        def search(sent: dict[str, Any]) -> dict[str, Any]:
+            read: dict[str, Any] = client.request(
+                {"operation": "STATUS", "task_id": sent["task_id"]}
+            )["search"]
+            return read
+
+        def full(*_: Any, **__: Any) -> Any:
+            raise StrategyRefused(NO_ROOM, "not now")
+
+        over = "strategy_judge.search_overrun_reason_required"
+        with monkeypatch.context() as busy:
+            busy.setattr(strategy_set, "checked_entry", full)
+            sent = asked(1, 2)
+            assert (stopped(finished(live, sent)) or [])[:2] == ["BLOCKED", NO_ROOM]
+            alone = client.request(
+                {"operation": "STRATEGY_JUDGE", "strategy_file": "told-3"} | ENTRY
+            )
+            assert alone["failure_code"] == over, "the set that waits holds both places"
+
+        found = table(live, asked(1, 2))
+        assert states(found) == ["judged"] * 2
+        held = sorted((live.session.workspace / "strategies").iterdir())
+        refused = asked(2, 3, 4)
+        varied = client.request(
+            {"operation": "STRATEGY_JUDGE", "strategy_file": "told-1", "strategy_vary": ["count=5"]}
+            | ENTRY
+        )
+        assert (refused["failure_code"], refused["versions_left"]) == (over, 0)
+        assert "2 not tried yet" in refused["detail"] and varied["failure_code"] == over
+        assert sorted((live.session.workspace / "strategies").iterdir()) == held
+
+        monkeypatch.setattr(strategy_trial, "FileRun", full)
+        reason = "Two more tell whether three names are enough."
+        beyond = asked(3, 4, search_overrun_reason=reason)
+        assert (stopped(finished(live, beyond)) or [])[:2] == ["BLOCKED", NO_ROOM]
+        said = search(beyond)
+        assert (said["versions_left"], said["over_limit"], said["overrun_reason"]) == (0, 2, reason)
+        client.request({"operation": "CANCEL", "task_id": beyond["task_id"]})
+        said = search(sent)
+        assert (said["versions_left"], said["over_limit"]) == (0, 1), "the first of them began"
+
+    @pytest.mark.proves("product_host.a_stopped_set_goes_on_where_it_stood")
+    def test_a_set_stopped_between_two_versions_is_judged_as_they_are_alone(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """This computer has no room for the second. Asked again, the set goes on with it, to the
+        scorecard a file that answers the same has by itself."""
+        few(live, "alone", count=4, body=FEW + "    # by itself\n")
+        few(live, "kept-3", count=3)
+        few(live, "kept-4", count=4)
+        alone = finished(live, judge(live, "alone", **ENTRY))["scorecard"]
+        room = strategy_trial.FileRun
+
+        def full(*args: Any, **more: Any) -> FileRun:
+            monkeypatch.setattr(strategy_trial, "FileRun", busy)
+            return room(*args, **more)
+
+        def busy(*_: Any, **__: Any) -> FileRun:
+            raise StrategyRefused(NO_ROOM, "not now")
+
+        monkeypatch.setattr(strategy_trial, "FileRun", full)
+        blocked = finished(live, judge(live, ["kept-3", "kept-4"], **ENTRY))
+        assert (stopped(blocked) or [])[:2] == ["BLOCKED", NO_ROOM]
+        assert states(blocked["versions"]) == ["judged", "waiting"]
+        assert blocked["versions"]["ends_at"] is None, "nothing goes on"
+
+        monkeypatch.setattr(strategy_trial, "FileRun", room)
+        found = table(live, judge(live, ["kept-3", "kept-4"]))
+        assert states(found) == ["judged"] * 2
+        assert found["rows"][0] == blocked["versions"]["rows"][0]
+        by_itself, in_set = (card(live, one["trial"]) for one in (alone, found["rows"][1]))
+        assert in_set | {"file": None} == by_itself | {"file": None}
+
+    @pytest.mark.proves("product_host.a_set_can_be_ended_and_asked_again")
+    def test_a_set_is_ended_where_it_stands_and_asked_again(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """What never began counts no more; asked again, each version is judged under its first
+        try. The one under way is asked in its own process, which is what a cancel ends."""
+        names = ["long-1", "long-2"]
+        few(live, "long-1", body=f"    time.sleep(0.05)\n{FEW}", top="import time\n\n")
+        few(live, "long-2", count=2)
+        before = counted(ledger()[0]).files
+        monkeypatch.setattr(strategy_trial, "FileRun", FileRun)
+        sent = judge(live, names, **ENTRY)
+        answered(live, {"trial": _first(live, sent)})
+        at_work = _json(live, "/api/status?task_id=" + sent["task_id"])["versions"]
+        assert states(at_work) == ["running", "waiting"]
+        assert counted(ledger()[0]).files == before + 1, "a file judged alone now is one more"
+        _json(live, "/api/cancel", method="POST", payload={"task_id": sent["task_id"]})
+        ended = finished(live, sent)
+
+        assert ended["lifecycle"] == "CANCELLED"
+        assert states(ended["versions"]) == ["cut_short", "never_ran"]
+        assert counted(ledger()[0]).files == before + 1
+
+        monkeypatch.setattr(strategy_trial, "FileRun", partial(FileRun, child=Hurried))
+        again = judge(live, names, **ENTRY)
+        found = table(live, again)
+        assert again["set"] != sent["set"]
+        assert states(found) == ["judged"] * 2
+        assert [row["trial"] for row in found["rows"]] == [r["trial"] for r in at_work["rows"]]
+        assert [row["files_counted"] for row in found["rows"]] == [before + 2] * 2
+        (first,) = _json(live, "/api/workbench/record?id=" + sent["set"])["sets"]
+        assert first == ended["versions"], "what came later is the later set's"
+
+
+@pytest.mark.usefixtures("judged_here")
+@pytest.mark.proves("product_host.a_stopped_set_goes_on_where_it_stood")
+def test_a_set_goes_on_when_its_host_starts_again(
+    own: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Host ends in the middle of a version, and prices are corrected meanwhile. That version
+    goes on at its own moment, under its own try; the next reads the prices of now, and the table
+    names it."""
+    workspace, here = own.session.workspace, strategy_trial.FileRun
+    for count in (4, 5):
+        few(own, f"kept-{count}", count=count)
+    monkeypatch.setattr(strategy_trial, "FileRun", partial(FileRun, child=Slowly))
+    sent = judge(own, ["kept-4", "kept-5"], **ENTRY)
+    trial = _first(own, sent)
+    answered(own, {"trial": trial})
+    held = read_set(*ledger(), sent["set"])
+    assert held is not None
+    learned(workspace, date.fromisoformat(held.valid_to))
+    own.stop()
+    monkeypatch.setattr(strategy_trial, "FileRun", here)
+    later = data_update_session(workspace, own.workspace_manifest)
+    later.start()
+    try:
+        found = table(later, sent)
+    finally:
+        later.stop()
+
+    assert later.resumed_task_ids == (UUID(sent["task_id"]),)
+    assert states(found) == ["judged"] * 2
+    assert found["rows"][0]["trial"] == trial
+    assert {row["files_counted"] for row in found["rows"]} == {2}
+    first, second = (row["prices"]["content"] for row in found["rows"])
+    assert first != second, "the first goes on at its first moment"
+    assert found["notes"][-1].endswith(": kept-5.")
+
+
+class Slowly(InThisProcess):
+    """A file that takes its time over each day, so that a test can stop it in the middle."""
+
+    def _line(self, message: bytes, seconds: float, longest: int) -> bytes:
+        time.sleep(0.05)
+        return super()._line(message, seconds, longest)
+
+
+class Hurried(InThisProcess):
+    """A file that waits for nothing, however long it says to."""
+
+    def _line(self, message: bytes, seconds: float, longest: int) -> bytes:
+        self._file["time"] = SimpleNamespace(sleep=lambda _: None)
+        return super()._line(message, seconds, longest)
+
+
+def _checked(live: LocalPortfolioWebSession, name: str) -> list[Path]:
+    """What is kept of a file's check."""
+    folder = live.session.workspace / "strategies"
+    digest = identity((folder / f"{name}.py").read_bytes()).rpartition(":")[2]
+    return list((folder / ".checked").glob(f"*{digest}*"))
+
+
+def _first(live: LocalPortfolioWebSession, sent: dict[str, Any]) -> str:
+    """The try of a set's first version, once the set is entered."""
+    held = waits.wait_until(
+        lambda _: read_set(*ledger(), sent["set"]), timeout=60, what="the set's entry"
+    )
+    return str(held.tries[0])

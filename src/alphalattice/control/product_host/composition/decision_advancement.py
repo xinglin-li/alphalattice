@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -107,6 +108,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
     task_facts,
     updates_since,
 )
+from alphalattice.control.product_host.limits.owner_limits import Bound, bound_now, day_rules
 from alphalattice.control.product_host.maintenance.data_update import (
     _STAGES as DATA_STAGES,
 )
@@ -162,6 +164,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
 )
 from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
 from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -363,6 +366,10 @@ class DecisionAdvancementPlan(_Sealed):
     decision_implementation_hash: str
     file_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
     """The strategy file whose days this update asks, by its judged bytes; none for a model's."""
+    limits: OwnerLimits | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What the owner of the money limited every strategy's book to; None with nothing set."""
+    opened_again: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The settled day the person last let this book buy again from, where its fall is limited."""
 
     @property
     def stages(self) -> tuple[str, ...]:
@@ -578,6 +585,16 @@ PLANNED_ANEW = frozenset(
 """The stops whose day is planned again rather than run on: the features' worker process ended
 early, as when memory runs out, or the audit of the list the update had bound ran out, which only
 an update of its own makes again."""
+
+
+def _is_over(task: TaskRecord) -> bool:
+    """Whether an update stopped as `PLANNED_ANEW` says: no run of its plan goes on with it."""
+    return task.lifecycle is TaskLifecycle.BLOCKED and task.failure_code in PLANNED_ANEW
+
+
+BEGINS_ANEW = 3
+"""How often one request reads its strategy's updates anew because another plan or a person changed
+them meanwhile, before it says so and stops."""
 _OWN_MOVES = CommittedKind(
     "decision-own-moves", "decision-own-moves", OwnMoveSuccessor, "content_hash"
 )
@@ -802,6 +819,8 @@ class DecisionAdvancementApplication:
         root = self.updates.running(plan.package_id, current=False)
         if (
             plan.workspace_manifest_hash != self._bound_fields(plan if captured else None)
+            # what the owner says once the inputs are captured is the next plan's
+            or (not captured and (plan.limits, plan.opened_again) != bound_now(plan.package_id))
             or plan.catalog_hash != self.updates.application.resolver.strategy_catalog_hash
             or (moved != checkpoint.content_hash and not self._waits(plan))
             or checkpoint.history_hash != root.content_hash
@@ -871,11 +890,14 @@ class DecisionAdvancementApplication:
                 "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
                 **owner_answer(owner),
             }
+        # Read before a list is given back: an update another plan ends from here on is met as it
+        # stood, and this plan waits for its list (`_ended_the_stopped`).
+        seen = self.session.task_control_registry.tasks()
         restored = self.data.restored(self._cycle_owner)
         source = _REQUEST_SOURCE.set([])
         try:
             with calendar_read_scope(), verified_array_read_scope():
-                return {**self._plan(package_id, target), **restored}
+                return {**self._plan(package_id, target, seen=seen), **restored}
         finally:
             _REQUEST_SOURCE.reset(source)
 
@@ -893,9 +915,17 @@ class DecisionAdvancementApplication:
         return held[0].source_identity
 
     def _plan(
-        self, package_id: str, target: date | None, *, beside: UUID | None = None
+        self,
+        package_id: str,
+        target: date | None,
+        *,
+        beside: UUID | None = None,
+        seen: Iterable[TaskRecord] | None = None,
+        anew: int = 0,
     ) -> dict[str, object]:
-        """Plan the strategy's day, `beside` the Task whose own day it plans again."""
+        """Plan the strategy's day, `beside` the Task whose own day it plans again, on the Tasks
+        as `seen` where they were read before. It begins `anew` after a stopped update was ended
+        or its day changed, `BEGINS_ANEW` times at most, and is then refused by name."""
         checkpoint = self.updates.running(package_id)
         latest = latest_settled_us_session(self.clock())
         undated = target is None
@@ -908,7 +938,7 @@ class DecisionAdvancementApplication:
         # despite changed preparation timestamps or the branch they themselves published.
         tasks = [
             task
-            for task in reversed(self.session.task_control_registry.tasks())
+            for task in reversed(tuple(seen or self.session.task_control_registry.tasks()))
             if task.input.input_schema_id == SCHEMA
             and task.lifecycle is not TaskLifecycle.CANCELLED
             and task.task_id != beside
@@ -939,16 +969,22 @@ class DecisionAdvancementApplication:
                 **way,
             }
         if (over := self._ended_as_done(package_id, history)) is not None:
-            return {**self._plan(package_id, None if undated else target), **over}
+            return {**self._plan(package_id, None if undated else target, anew=anew), **over}
         owned = self._in_flight(tasks, package_id)
+        day = None if undated else target
+        if owned is None and beside is None:
+            given = self._ended_the_stopped(tasks, package_id, day, checkpoint, history)
+            if given is not None:  # read anew: the list given back may have moved the book
+                if anew == BEGINS_ANEW:
+                    raise ValueError("research_update.day_changing")
+                return {**self._plan(package_id, day, anew=anew + 1), **given}
         if owned is not None:
             if undated and str(owned.get("target_session", latest)) < latest.isoformat():
                 owned["latest_session"] = latest.isoformat()
             return owned
-        if (again := self._day_to_plan_again(package_id, beside, history)) and (
-            undated or again[1] == target
-        ):
-            planned = self._in_place_of(again[0], package_id, again[1])
+        # A day planned again is already the one asked for: no other owed day is looked for.
+        if beside is None and (again := self._day_to_plan_again(package_id, day, history)):
+            planned = self._in_place_of(*again[0], package_id=package_id, day=again[1])
             return planned | ({"latest_session": latest.isoformat()} if again[1] < latest else {})
         if earlier:
             raise ValueError("research_update.target_before_publication")
@@ -1078,6 +1114,7 @@ class DecisionAdvancementApplication:
             history_score_hashes=work.historical,
             data_plan=data_plan,
             decision_implementation_hash=decision,
+            **bound_now(package_id)._asdict(),
             **rules,
         )
         self._save("decision-programs", plan)
@@ -1178,15 +1215,14 @@ class DecisionAdvancementApplication:
     def _in_flight(self, tasks: list[TaskRecord], package_id: str) -> dict[str, object] | None:
         """The unfinished update that owns the package's plan, named by its Task, one its data stage
         stopped with the stock list still its own included; a later date waits for it to end. One
-        that waits on what only other work has moved is ended, and its day planned anew; so is one
-        that stopped as `PLANNED_ANEW` says with a stock list it had bound."""
+        that waits on what only other work has moved is ended, and its day planned anew."""
         for task in tasks:
             if task.lifecycle in (
                 TaskLifecycle.QUEUED,
                 TaskLifecycle.RUNNING,
                 TaskLifecycle.RECOVERY_REQUIRED,
                 TaskLifecycle.DEFERRED,
-            ) or (task.failure_code not in PLANNED_ANEW and self.data.holds_list(task)):
+            ) or (not _is_over(task) and self.data.holds_list(task)):
                 prior = self._plan_of(task, current=False)
                 if prior.package_id == package_id:
                     try:
@@ -1207,17 +1243,68 @@ class DecisionAdvancementApplication:
                         return anew
                     owner = {"task_id": str(task.task_id), "lifecycle": task.lifecycle.value}
                     return {**self._plan_body(prior, False), "in_flight": owner}
-            elif (
-                task.lifecycle is TaskLifecycle.BLOCKED
-                and task.failure_code in PLANNED_ANEW
-                and self.data.bound_the_list(task, self._cycle_owner)
-                and (prior := self._plan_of(task, current=False)).package_id == package_id
-            ):
-                try:
-                    return self._planned_anew(prior, task)
-                except TaskVersionStale:  # another plan ended it, its day written with its end
-                    return None
         return None
+
+    def _ended_the_stopped(
+        self,
+        tasks: list[TaskRecord],
+        package_id: str,
+        day: date | None,
+        checkpoint: RunningBook,
+        history: tuple[PortfolioUpdatePublication, ...],
+    ) -> dict[str, object] | None:
+        """End the strategy's updates that stopped for good (`_is_over`), so the plan begun anew
+        after them takes their day up (`_day_to_plan_again`): one that still holds a stock list
+        it bound, and each whose day is still wanted and is `day`, where one is named.
+
+        Each is decided again under the writer, where no update can be admitted: only a day still
+        wanted is asked for with the end, and one that is not ends for its list alone. One that
+        another plan or a person ends meanwhile is left as they ended it, its list given back.
+
+        Returns:
+            The list given back, for the plan's answer; None where nothing ended, no update of the
+            strategy has changed since `tasks` was read and `checkpoint` is the book that runs, as
+            a plan with no stopped update asks too.
+        """
+        registry = self.session.task_control_registry
+        over = [
+            task
+            for task in tasks
+            if _is_over(task) and task.input.payload["plan"]["package_id"] == package_id
+        ]
+
+        def ends(task: TaskRecord, wanted: bool) -> bool:
+            named = day is None or str(task.input.payload["plan"]["target"]) == day.isoformat()
+            return (wanted and named) or self.data.bound_the_list(task, self._cycle_owner)
+
+        def stands(read: Iterable[TaskRecord]) -> dict[UUID, str]:
+            return {
+                task.task_id: task.record_hash
+                for task in read
+                if task.input.input_schema_id == SCHEMA
+                and task.lifecycle is not TaskLifecycle.CANCELLED
+                and task.input.payload["plan"]["package_id"] == package_id
+            }
+
+        def another_book() -> bool:
+            return bool(self.updates.running(package_id).content_hash != checkpoint.content_hash)
+
+        due = any(ends(t, self._still_wanted(t, history)) for t in over)
+        if not due and (not over or stands(registry.tasks()) == stands(tasks)):
+            return {} if another_book() else None
+        given: dict[str, object] = {}
+        with self.session.mutation_gate.hold():
+            now = self.updates.store.decision_history(self.updates.running(package_id).history_hash)
+            standing = stands(registry.tasks())
+            for task in over:
+                wanted = self._still_wanted(task, now)
+                if standing.get(task.task_id) == task.record_hash and ends(task, wanted):
+                    asked = self.replan_request(task) if wanted else None
+                    with suppress(TaskVersionStale):  # a person's cancel takes no writer
+                        given |= self._ended_with_its_list(task, asked)[1]
+            given |= self._list_given_back()
+            same = stands(registry.tasks()) == stands(tasks) and not another_book()
+            return None if same else given
 
     def _planned_anew(
         self, plan: DecisionAdvancementPlan, task: TaskRecord
@@ -1237,24 +1324,39 @@ class DecisionAdvancementApplication:
             raise ValueError(f"research_update.binding_changed:{row}")
         given: dict[str, object] = {}
         if self.data.bound_the_list(task, self._cycle_owner):
-            task = self.session.task_control_registry.end_waiting(
-                task, next_request=self.replan_request(task), observed_at=self.clock()
-            )
-            given = self._list_given_back()
-        return {**self._in_place_of(task, plan.package_id, plan.target), **given}
+            task, given = self._ended_with_its_list(task, self.replan_request(task))
+        planned = self._in_place_of(task, package_id=plan.package_id, day=plan.target)
+        return {**planned, **given}
 
-    def _in_place_of(self, task: TaskRecord, package_id: str, day: date) -> dict[str, object]:
-        """Plan a day again and write on the Task it waited in which plan is made in its place, so
-        that plan's admission, and no other, ends and names it (`admit`)."""
+    def _ended_with_its_list(
+        self, task: TaskRecord, asked: dict[str, object] | None
+    ) -> tuple[TaskRecord, dict[str, object]]:
+        """End an update and give back the list it had bound, before any other plan reads either:
+        the ended Task, and the list for the plan's answer. One that stopped for good keeps the
+        reason it stopped for."""
+        why = {"failure_code": str(task.failure_code)} if _is_over(task) else {}
+        with self.session.mutation_gate.hold():
+            ended = self.session.task_control_registry.end_waiting(
+                task, next_request=asked, observed_at=self.clock(), **why
+            )
+            return ended, self._list_given_back()
+
+    def _in_place_of(
+        self, task: TaskRecord, *beside: TaskRecord, package_id: str, day: date
+    ) -> dict[str, object]:
+        """Plan a day again and write on the Task it waited in, and on each other one `beside` it
+        that the same day ended in, which plan is made in its place, so that plan's admission, and
+        no other, ends and names them (`admit`)."""
         body = self._plan(package_id, day, beside=task.task_id)
         if (planned := body.get("update_plan_hash")) is None:
             return body
-        self.session.task_control_registry.record_recovery_link(
-            source_task_id=task.task_id,
-            source_record_hash=task.record_hash,
-            admission_request=_run_request(str(planned)),
-            observed_at=self.clock(),
-        )
+        for one in (task, *beside):
+            self.session.task_control_registry.record_recovery_link(
+                source_task_id=one.task_id,
+                source_record_hash=one.record_hash,
+                admission_request=_run_request(str(planned)),
+                observed_at=self.clock(),
+            )
         return {**body, "replaces_task_id": str(task.task_id)}
 
     def _list_given_back(self) -> dict[str, object]:
@@ -1267,16 +1369,17 @@ class DecisionAdvancementApplication:
     def _day_to_plan_again(
         self,
         package_id: str,
-        beside: UUID | None,
+        day: date | None,
         history: tuple[PortfolioUpdatePublication, ...],
-    ) -> tuple[TaskRecord, date] | None:
+    ) -> tuple[list[TaskRecord], date] | None:
         """The day of the strategy that was written with the end of its Task, that no update since
         can go on to do (`GOES_ON`) and that can still be done: a Host that stopped before it was
-        planned again owes it first."""
+        planned again owes it first. The earliest of them, or `day` alone where one is named, with
+        each Task that ended in it."""
         registry = self.session.task_control_registry
-        tasks = registry.tasks()
         links = registry.recovery_links()
-        followed = {link.source_task_id for link in links if link.successor_task_id} | {beside}
+        followed = {link.source_task_id for link in links if link.successor_task_id}
+        owed: dict[date, list[TaskRecord]] = {}
         for link in links:
             request = link.admission_request
             if (
@@ -1289,15 +1392,38 @@ class DecisionAdvancementApplication:
             if (
                 task.lifecycle is TaskLifecycle.CANCELLED
                 and task.record_hash == link.source_record_hash
-                and not any(
-                    later.lifecycle in GOES_ON
-                    for later in updates_since(task, tasks, self.one_history)
-                )
-                and self.day_done(task, tasks) is None
-                and not self._passed(task, history)
+                and self._still_wanted(task, history)
             ):
-                return task, self._plan_of(task, current=False).target
-        return None
+                rows = owed.setdefault(self._plan_of(task, current=False).target, [])
+                rows += [task] if task not in rows else []
+        first = min(owed, default=None) if day is None else day
+        return None if first is None or first not in owed else (owed[first], first)
+
+    def _still_wanted(
+        self, task: TaskRecord, history: tuple[PortfolioUpdatePublication, ...]
+    ) -> bool:
+        """Whether an ended or stopped update's day is still owed on the book that runs now: one
+        of a book the strategy no longer runs is asked for no more, nor one whose book cannot be
+        read."""
+        try:
+            moved = self._own_row_moved(self._plan_of(task, current=False))
+            return moved is None and self._still_owed(task, history)
+        except (OSError, LookupError, ValueError):
+            return False
+
+    def _still_owed(
+        self, task: TaskRecord, history: tuple[PortfolioUpdatePublication, ...]
+    ) -> bool:
+        """Whether an ended or stopped update's day is still to be done: none has done it, none
+        since can go on to do it (`GOES_ON`), and its history has not gone past it."""
+        tasks = self.session.task_control_registry.tasks()
+        return (
+            not any(
+                later.lifecycle in GOES_ON for later in updates_since(task, tasks, self.one_history)
+            )
+            and self.day_done(task, tasks) is None
+            and not self._passed(task, history)
+        )
 
     def one_history(self, checkpoint: str, other: str) -> bool:
         """Whether two of a strategy's checkpoints go on one history of decisions, as a renewed
@@ -1583,9 +1709,12 @@ class DecisionAdvancementApplication:
             ValueError: Plan authority/freshness or captured workspace inputs changed before
                 admission.
         """
-        self._require(plan)
         envelope, goal, workflow = task_contract(plan)
         registry = self.session.task_control_registry
+        for task in registry.tasks():
+            if _is_over(task) and (task.input, task.plan) == (envelope, workflow):
+                return CommandAdmission(task.task_id, task.lifecycle.value, joined=False)
+        self._require(plan)
         duplicate = registry.duplicate_admission(input_envelope=envelope, plan=workflow)
         confirmed = self._confirmed.pop(plan.content_hash, None)
         if duplicate is not None and duplicate.record.lifecycle is not TaskLifecycle.DEFERRED:
@@ -1630,12 +1759,10 @@ class DecisionAdvancementApplication:
             )
         )
         if retained is not None:
-            # Its data stage's stop a rerun resumes reopens it, as the data update's own does; a day
-            # that is planned again is answered as it stands.
+            # Its data stage's stop a rerun resumes reopens it, as the data update's own does.
             found = retained
             try:
-                if retained.failure_code not in PLANNED_ANEW:
-                    retained = self.data.resume_stopped(retained, plan.data_plan)
+                retained = self.data.resume_stopped(retained, plan.data_plan)
             except ValueError as error:
                 if str(error) != retained.failure_code:
                     raise
@@ -1800,6 +1927,7 @@ class DecisionAdvancementApplication:
                     t.lifecycle in stops
                     or (t.lifecycle is TaskLifecycle.BLOCKED and self.data.resumes(t.failure_code))
                 )
+                and not _is_over(t)
             ),
             None,
         )
@@ -2087,7 +2215,11 @@ class DecisionAdvancementApplication:
             # Tradability uses twenty prior sessions; models retain their captured history.
             market_start = min(warm_start, running.initial_book.schedule.formation_session)
             observed_at = self.clock()
-            known_us = None if plan.file_hash is None else self._files().known_us()
+            known_us = (
+                None
+                if plan.file_hash is None
+                else self._files().known_us(running, source, plan.target)
+            )
             with span("materialize", "market_snapshot"):
                 snapshot = read_local_qa_market_snapshot(
                     store=market,
@@ -2456,6 +2588,14 @@ class DecisionAdvancementApplication:
                             plan_hash=dp.plan_hash,
                             published_at=self.clock(),
                             line=line,
+                            rules=day_rules(
+                                MarketDataRepository(self.session.workspace),
+                                Bound(plan.limits, plan.opened_again),
+                                running,
+                                history,
+                                line,
+                                day,
+                            ),
                             open_selected_book=open_book,
                             revised_source_hash=raw.content_hash if raw != prefix else None,
                             source_revision=self.updates.revision_impact(
@@ -2574,7 +2714,11 @@ class DecisionAdvancementApplication:
                 last = None if before is None else before.input
                 factors = plan.data_plan.binding.feature_catalog_hash
                 answer = self._files().ask(
-                    running, line, observed, known_us=known_us, factors=factors, last=last
+                    *(running, line, observed),
+                    known_us=known_us,
+                    source=source,
+                    factors=factors,
+                    last=last,
                 )
             self._save("file-days", answer)
             held = self._commit(plan, key, (answer.content_hash,), source)

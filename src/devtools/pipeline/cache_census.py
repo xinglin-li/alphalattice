@@ -30,6 +30,8 @@ CONTEXT_STATE = {
     "src/alphalattice/interface/local_application/cli_contract.py::BINDING_NOTICE",  # a notice
     # One in-flight CLI answer's transient launch offer.
     "src/alphalattice/interface/local_application/cli_contract.py::WORKBENCH_OFFER",
+    # What the person said that one in-flight CLI answer tells its session.
+    "src/alphalattice/interface/local_application/cli_contract.py::PERSON_WORDS",
     "src/alphalattice/interface/local_application/cli_contract.py::READ_VIEW",  # a view binding
     # the lead's one step the server runs as this command
     "src/alphalattice/interface/local_application/cli_contract.py::LEAD_STEP",

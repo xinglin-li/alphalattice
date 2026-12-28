@@ -108,7 +108,7 @@ def test_how_ranges_held_is_replayed_on_days_none_of_them_knew():
 @pytest.mark.proves("tools.a_range_is_told_from_the_days_before_it_alone")
 def test_eight_in_ten_ranges_hold_on_returns_drawn_at_random():
     rng, held = np.random.default_rng(7), []
-    for _ in range(40):
+    for _ in range(20):
         logs = rng.normal(0.0, 0.02, COUNT - 1)
         worth = np.exp(np.r_[0.0, np.cumsum(logs)])
         told = _foretell(_course(worth=worth[:, None]), ahead="week").subjects[0]

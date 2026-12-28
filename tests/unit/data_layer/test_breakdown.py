@@ -127,7 +127,7 @@ def test_a_conversations_native_records_split_its_gap_and_leave_the_remainder_un
 @pytest.mark.proves("data_layer.a_call_is_read_whole_for_the_goal_it_names")
 def test_a_call_found_by_one_of_its_rows_is_whole_and_belongs_to_one_goal() -> None:
     """Its start alone names its goal: the call has its end, whichever row it was found by, and
-    is in no other goal its session worked for; a call that names none is the session's."""
+    is in no other goal its session worked for."""
     rows = [
         _row("cli.call", "c1", "started", 0, command="strategy judge", goal_id="g1"),
         _row("cli.call", "c1", "completed", 0, 5 * S, command="strategy judge", exit_code=3),
@@ -135,13 +135,43 @@ def test_a_call_found_by_one_of_its_rows_is_whole_and_belongs_to_one_goal() -> N
         _row("cli.call", "c2", "completed", 6 * S, 7 * S, command="goal list", exit_code=0),
         _row("cli.call", "c3", "completed", 8 * S, 9 * S, command="goal show"),
     ]
+    rows = [row | {"seq": at} for at, row in enumerate(rows, 1)]
     judged, listed = rows[:2], rows[2:4]
+    set_ = [{"goal_id": "g2", "set_seq": 1, "closed_seq": None}]
 
-    assert whole_calls("g1", [rows[0]], rows) == judged
-    assert whole_calls("g2", [rows[1], rows[3]], rows) == listed
+    assert whole_calls("g1", [rows[0]], rows, []) == judged
+    assert whole_calls("g2", [rows[1], rows[3]], rows, set_) == listed
 
-    (call,) = goal_trace(whole_calls("g1", [rows[0]], rows), [])["calls"]
+    (call,) = goal_trace(whole_calls("g1", [rows[0]], rows, []), [])["calls"]
     assert (call["ended_us"], call["exit_code"]) == (5 * S, 3)
+
+
+@pytest.mark.proves("data_layer.a_call_that_names_no_goal_is_of_the_one_under_way")
+def test_a_call_that_names_no_goal_is_of_the_work_under_way_when_it_was_made() -> None:
+    """One conversation works for three goals, the third inside the second: what it did before the
+    first and between two led up to the next, and what it did after them all stays with the last
+    that ended. A helper's conversation worked for the second alone."""
+    goals = [
+        {"goal_id": "g1", "set_seq": 20, "closed_seq": 40},
+        {"goal_id": "g2", "set_seq": 60, "closed_seq": 100},
+        {"goal_id": "g3", "set_seq": 70, "closed_seq": 80},
+    ]
+
+    def made(at: int, by: str, **more: str) -> dict[str, Any]:
+        own = {"gen_ai.conversation.id": by} | more
+        return _row("cli.call", str(at), "completed", at, at, **own) | {"seq": at}
+
+    rows = [
+        *(made(one["set_seq"] + 1, "main", goal_id=one["goal_id"]) for one in goals),
+        *(made(at, "main") for at in (10, 30, 50, 65, 75, 90, 110)),
+        made(62, "helper", goal_id="g2"),
+        made(76, "helper"),
+    ]
+    found = {"g1": rows[:-2], "g2": rows, "g3": rows[:-2]}  # of those that worked for each
+    assert {
+        goal: sorted(row["seq"] for row in whole_calls(goal, of, rows, goals))
+        for goal, of in found.items()
+    } == {"g1": [10, 21, 30], "g2": [50, 61, 62, 65, 76, 90, 110], "g3": [71, 75]}
 
 
 @pytest.mark.proves("data_layer.goal_trace_breaks_down_a_goals_time")

@@ -9,12 +9,13 @@ with no fault code; the page, the report and the agent's answer all read it from
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date
 from itertools import product
 from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.foundation.feature_engine.contracts import PanelSourceExclusion
 from alphalattice.foundation.feature_engine.inputs.contracts import (
     quarantine_qualification_domain,
 )
@@ -139,13 +140,33 @@ def _read_aside(
     both = {**rosters.get("list", {}), **rosters["admitted"]}
     symbols = {one: symbol for one, symbol in both.items() if not names or symbol in names}
     return {
-        symbols[row.listing_id]: quarantine_qualification_domain(
-            tuple(code for code in row.reason_codes if not code.startswith("LEGACY_"))
-        )
-        for row in panel.panel_source_exclusions(
-            market_profile_id=_PROFILE, sessions=(session,), listing_ids=tuple(sorted(symbols))
-        )
+        symbols[row.listing_id]: _domain(row.reason_codes)
+        for row in _exclusions(panel, symbols, (session,))
     }
+
+
+def _domain(reasons: Iterable[str]) -> str:
+    return quarantine_qualification_domain(
+        tuple(code for code in reasons if not code.startswith("LEGACY_"))
+    )
+
+
+def _exclusions(
+    panel: PanelStateRepository, symbols: Mapping[str, str], sessions: Sequence[date]
+) -> tuple[PanelSourceExclusion, ...]:
+    return panel.panel_source_exclusions(
+        market_profile_id=_PROFILE, sessions=sessions, listing_ids=tuple(sorted(symbols))
+    )
+
+
+def exclusions_in(
+    panel: PanelStateRepository, symbols: Mapping[str, str], sessions: Sequence[date]
+) -> tuple[tuple[str, date, date, str], ...]:
+    """The same dated source exclusions, with their inclusive bounds, in one read."""
+    return tuple(
+        (symbols[row.listing_id], row.first_session, row.last_session, _domain(row.reason_codes))
+        for row in _exclusions(panel, symbols, sessions)
+    )
 
 
 def _sentences(

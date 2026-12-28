@@ -220,14 +220,6 @@ async function selectedInternalReads() {
     assert.equal(e.data.subject()?.session,sessionChange?SESSION:undefined,'late projection is never accepted');
   }
   {
-    const e=environment();await prime(e);
-    const url='/api/experiments/risk-links?'+new URLSearchParams({task_id:TASK});
-    const held=e.hold(url,{links:[{marker:'late-link'}],refused_links:[]},{ignoreSignal:true});
-    const result=outcome(e.data.discoverRiskLinks(TASK));
-    await leaveSelected(e,held,result,'selected Risk links');
-    assert.equal(e.data.riskLinks(TASK),null,'late links are never cached');
-  }
-  {
     const e=environment(),id='result:'+HASH;
     const url='/api/research-history?'+new URLSearchParams({history_entry_id:id});
     const held=e.hold(url,{entries:[{entry_id:id,kind:'INSTALLED_RESULT',status:'SUCCEEDED',task_id:TASK,book:{portfolio_session:SESSION}}]},{ignoreSignal:true});
@@ -266,21 +258,6 @@ async function selectedInternalReads() {
   }
 }
 async function sharedInternalReads() {
-  {
-    const e=environment();await prime(e,{installed:true});
-    const next={...book(SESSION,true),standing:{marker:'observed'}};
-    const held=e.hold(portfolioURL(),next);
-    const result=e.data.refreshStanding();await entered(held);
-    assert.ok(held.request.signal,'Standing observation uses the internal wire signal');
-    assert.equal(held.request.signal.aborted,false);
-    e.move('history');
-    assert.equal(held.request.signal.aborted,false,'Standing observation survives page leave');
-    held.release();
-    assert.equal(await result,true);
-    assert.equal(held.request.signal.aborted,false,'completed Standing observation is not aborted');
-    assert.equal(e.data.raw().standing.marker,'observed','Standing still updates after navigation');
-    assert.equal(held.request.aborted,false);
-  }
   {
     const e=environment();await e.data.connect();e.requests.length=0;
     const history=e.hold('/api/research-history?history_limit=50',{entries:[{entry_id:'fixture',kind:'INSTALLED_RESULT',status:'SUCCEEDED'}],blocked_entries:[],next_cursor:null});

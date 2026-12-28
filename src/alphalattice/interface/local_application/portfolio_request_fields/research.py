@@ -68,6 +68,12 @@ class RequestFields(RequestFieldModel):
     record_words: str | None = Field(default=None, min_length=1, max_length=256)
     """Only the entries whose id, title, question, conclusion or lesson holds each of these
     words."""
+    record_word: Literal["adopted", "redo", "dropped"] | None = None
+    """The person's word on a finished work: `adopted`, to `redo` it, or `dropped`."""
+    record_said: str | None = Field(default=None, pattern=r"\S", max_length=500)
+    """What the person added to their word, as they typed it, never your wording."""
+    record_replaces: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+    """The word this one replaces, by its id, as `record show` gives it; none where none stands."""
     experience_hypothesis: str | None = Field(default=None, min_length=1, max_length=256)
     """A stated hypothesis ID to test or select in a read."""
     experience_method: str | None = Field(default=None, min_length=1, max_length=256)

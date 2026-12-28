@@ -183,11 +183,17 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[.
     held = history.kept_file_workspace(tmp_path)
     bring = source_rows.bring
 
-    def run(source: tuple[VerifiedPlugin, Any], *names: str, at: datetime = NOW) -> Any:
+    def run(
+        source: tuple[VerifiedPlugin, Any],
+        *names: str,
+        at: datetime = NOW,
+        days: dict[str, str] | None = None,
+    ) -> Any:
         verified, answers = source
         given = partial(bring, answers=lambda _key: answers, now=lambda: at)
         monkeypatch.setattr(source_rows, "bring", lambda *a, allowed: given(*a, allowed=allowed))
-        asking = source_rows.asking(verified, {"names": [*names], **ASKED})
+        asking = source_rows.asking(verified, {"names": [*names], **(days or ASKED)})
+        monkeypatch.setattr(source_rows, "utc_now", lambda: at)
         return source_rows.run_source(tmp_path, held, verified, asking, allowed=lambda: False)
 
     yield run
@@ -324,6 +330,19 @@ def test_a_row_a_source_corrects_stands_once_and_is_known_from_its_reading(
     host(_mine(tmp_path, prices_are="raw"), "KO", at=datetime(2026, 8, 8, tzinfo=UTC))
     host(_mine(tmp_path), "PEP", at=datetime(2026, 8, 9, tzinfo=UTC))
     assert "raw: mine; split_adjusted: mine" in _ask("SELECT day FROM source_price")["notes"][0]
+    ends = {"first_day": "2026-08-03", "last_day": "2026-08-03"}
+    empty = _mine(tmp_path, "\n".join(MINE.strip().splitlines()[:1]) + "\n")
+    ended = (
+        "SELECT symbol, day, close, corrected, ended_at::DATE::VARCHAR"
+        " FROM source_price ORDER BY symbol, day"
+    )
+    snapshot = "SELECT symbol, day, close, corrected FROM source_price ORDER BY symbol, day"
+    before = _ask(snapshot)["rows"]
+    host(empty, "KO", at=datetime(2026, 8, 10, tzinfo=UTC), days=ends)
+    assert _ask(snapshot)["rows"] == [["KO", "2026-08-03", None, True], *before[1:]]
+    assert _ask(ended)["rows"][0] == ["KO", "2026-08-03", None, True, "2026-08-10"]
+    host(_mine(tmp_path), "KO", at=datetime(2026, 8, 11, tzinfo=UTC))
+    assert _ask(ended)["rows"][0] == ["KO", "2026-08-03", 5.5, True, None]
     held = history.kept_file_workspace(tmp_path)
     assert history.forget_workspace_files(held, "source-rows/mine") == 0  # none still open
     assert _ask("SELECT * FROM source_price")["rows"] == []  # nor does a reader still hold it
@@ -357,10 +376,11 @@ def test_a_dividend_corrected_or_told_late_corrects_its_days_row(
         [0.5, True, None, "2026-08-06", None],
         [0.7, True, None, "2026-08-07", "cash"],
     ]
-    kept = "SELECT split, beside_action->>'split' FROM source_price WHERE day = '2026-08-04'"
-    assert _ask(kept)["rows"] == [
-        [2.0, '{"kind":"forward"}']
-    ]  # no later dividend takes the split's own
+    ended = (
+        "SELECT split, dividend, close, corrected, ended_at::DATE::VARCHAR,"
+        " beside_action->>'split' FROM source_price WHERE day = '2026-08-04'"
+    )
+    assert _ask(ended)["rows"] == [[None, 0.7, BAR["close"], True, "2026-08-06", None]]
 
 
 @pytest.mark.proves("task_control.a_source_fills_the_form_of_its_kind")

@@ -85,6 +85,17 @@ def next_us_session(day: date) -> date:
     return _us_session(day + timedelta(days=1), direction="next")
 
 
+def nth_us_session_after(day: date, sessions: int) -> date:
+    """Use the exchange schedule to date a minimum number of new sessions."""
+    calendar = exchange_calendar("XNYS")
+    later = calendar.schedule.loc[(day + timedelta(days=1)).isoformat() :].index
+    if len(later) < sessions:
+        # An explicit horizon beyond the common calendar must not replace its cached instance.
+        end = day + timedelta(weeks=sessions)
+        later = type(calendar)(start=day + timedelta(days=1), end=end).schedule.index
+    return _python_date(later[sessions - 1])
+
+
 def next_us_session_day_start(stamp: datetime) -> datetime:
     """Return the start of the first US exchange session day after the stamp's local date."""
     return _us_day_start(next_us_session(stamp.astimezone(_US_EXCHANGE_TZ).date()))

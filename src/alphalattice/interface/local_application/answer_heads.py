@@ -198,7 +198,7 @@ _ALWAYS: Final = ("status", "detail", "failure_code", "next_requests", "next_com
 """What every envelope holds, null where an answer has none."""
 _GIVES_WAY: Final = ("context", "titles")
 """What the envelope says beside the answer, which gives way first."""
-_FOR_THE_PERSON: Final = ("report_page", "workbench")
+_FOR_THE_PERSON: Final = ("report_page", "person_review", "workbench")
 
 
 def size(value: object) -> int:

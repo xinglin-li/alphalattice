@@ -29,7 +29,7 @@
   },
   "optuna": {
     "module": "optuna",
-    "use": "Explore a declared search space on training data. The training-years tuning work will compare counted Optuna trials with simpler search and remove Optuna from the install and this list together if simpler search is as good."
+    "use": "Search a declared parameter space on training data."
   },
   "lightgbm": {
     "module": "lightgbm",

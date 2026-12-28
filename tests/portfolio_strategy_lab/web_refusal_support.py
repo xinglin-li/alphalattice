@@ -84,9 +84,11 @@ LITERAL_SEEDS = {
     "storage_cap_bytes": "auto",
     "review_subject": "trial:probe",
     "review_verdict": "success",
+    "strategy_file": "low-vol",
     "decision_answer": "approve",
     "lesson_found": "holds",
     "lesson_by": f"goal:{TASK}",
+    "record_word": "adopted",
     "finding_handle": "FIND-PROBE",
     "remedy": "CANCEL",
     "experiment_yaml": "{}",
@@ -143,6 +145,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "data_issue_case_token",
         "data_issue_evidence_hash",
         "data_issue_grant_hash",
+        "data_issue_symbol",
         "data_issue_option_hash",
         "data_issue_option_id",
         "decision_answer",
@@ -192,6 +195,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "portfolio_session",
         "preparation_plan_hash",
         "record_id",
+        "record_word",
         "remedy",
         "research_input_id",
         "research_input_plan_hash",
@@ -252,6 +256,7 @@ PUBLIC_SEAMS = frozenset(
         "read_workbench_plugins",
         "read_workbench_strategies",
         "read_workbench_team",
+        "read_workbench_words",
         "read_workbench_process",
         "named_days",
         "workbench_review",
@@ -409,6 +414,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/api/workbench/history"): ({"day": TASK}, "named_days", None),
             ("GET", "/api/workbench/record"): ({}, "listing", None),
             ("GET", "/api/workbench/team"): ({}, "read_workbench_team", None),
+            ("GET", "/api/workbench/words"): ({}, "read_workbench_words", None),
             ("GET", "/api/workbench/plugins"): ({}, "read_workbench_plugins", None),
             ("GET", "/api/workbench/process"): (
                 {"goal_id": TASK},
@@ -539,6 +545,10 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import workbench_team
 
         return workbench_team, seam, None
+    if seam == "read_workbench_words":
+        from alphalattice.control.product_host.evaluation import words
+
+        return words, seam, None
     if seam == "read_workbench_data":
         from alphalattice.control.product_host.composition import workbench_data
 

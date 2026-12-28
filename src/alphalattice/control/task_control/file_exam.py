@@ -23,6 +23,7 @@ import tempfile
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final, Protocol, Self
 
 import numpy as np
@@ -36,7 +37,12 @@ from alphalattice.control.task_control.authored_file import (
     keep,
     refusal_words,
 )
-from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, measured_sectors
+from alphalattice.control.task_control.strategy_day import (
+    DayRows,
+    DayTable,
+    FloatArray,
+    measured_sectors,
+)
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.task_control.strategy_learning import (
     Learns,
@@ -155,7 +161,7 @@ def check_file[F: AuthoredFile](
     """
     try:
         file = kind.read(source_of(workspace, kind, name))
-        found = exam(file)
+        found = passed(workspace, kind, file, exam)
     except StrategyRefused as refused:
         return {
             "status": "FAILED",
@@ -163,7 +169,6 @@ def check_file[F: AuthoredFile](
             "failed": refusal_words(refused, kind.shown(name), kind),
             "next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN",
         }
-    keep(make_confined_parents(workspace, f"{kind.checked}/any").parent, file)
     return {
         "status": "PASSED",
         kind.noun: name,
@@ -177,6 +182,19 @@ def check_file[F: AuthoredFile](
         f"`{kind.noun} judge --help` names what to write down first. An edit makes another "
         f"{kind.noun}, which is checked again",
     }
+
+
+def passed[F: AuthoredFile](
+    workspace: Path, kind: Kind[F], file: F, exam: Callable[[F], dict[str, Any]]
+) -> dict[str, Any]:
+    """What `exam` finds of a file that passes it, whose bytes are kept as checked.
+
+    Raises:
+        StrategyRefused: The file's first fault, or why this computer cannot run its check.
+    """
+    found = exam(file)
+    keep(make_confined_parents(workspace, f"{kind.checked}/any").parent, file)
+    return found
 
 
 def source_of(workspace: Path, kind: Kind[Any], name: str) -> bytes:
@@ -279,10 +297,14 @@ def _fitted_twice(
 
 
 def sample_days(
-    factors: Collection[str], count: int = DAYS, *, scores: Sequence[str] = ()
+    factors: Collection[str],
+    count: int = DAYS,
+    *,
+    scores: Sequence[str] = (),
+    tables: Mapping[str, Sequence[str]] = MappingProxyType({}),
 ) -> list[DayTable]:
     """`count` made-up days of a hundred names, the same on every machine, with a column for each
-    of `scores`."""
+    of `scores` and of each of the `tables`, where one name in ten has no row."""
     rng = np.random.default_rng(20260101)
     pool = [f"NAME{number:03d}" for number in range(_NAMES + count // 3)]
     sectors = [("Energy", "Health", "Industrials", "Technology")[n % 4] for n in range(len(pool))]
@@ -290,6 +312,7 @@ def sample_days(
     returns[:200, 5] = np.nan  # a young name
     sessions = _weekdays(date(2023, 1, 2), _RETURNS + count)
     days = []
+    kept = np.random.default_rng(20260104)
     for number in range(count):
         first = number // 3  # every third day a name leaves the list and another joins it
         on = range(first, first + _NAMES)
@@ -297,10 +320,14 @@ def sample_days(
         values[rng.random(values.shape) < 0.02] = np.nan
         sector = [None if n == 9 else sectors[n] for n in on]
         until = number + _RETURNS
+        names = tuple(pool[n] for n in on)
+        told = [
+            _sample_rows(kept, table, tuple(columns), names) for table, columns in tables.items()
+        ]
         days.append(
             DayTable(
                 day=sessions[until - 1],
-                names=tuple(pool[n] for n in on),
+                names=names,
                 sectors=tuple(sector),
                 factor_ids=tuple(factors),
                 factors=values,
@@ -309,9 +336,20 @@ def sample_days(
                 returns=returns[number:until, first : first + _NAMES],
                 score_ids=tuple(scores),
                 scores=rng.normal(size=(_NAMES, len(scores))),
+                tables=tuple(told),
             )
         )
     return days
+
+
+def _sample_rows(
+    rng: np.random.Generator, table: str, columns: tuple[str, ...], names: tuple[str, ...]
+) -> DayRows:
+    """A kept table's made-up rows of a day's names."""
+    stands = rng.random(len(names)) >= 0.1
+    values = rng.normal(size=(len(names), len(columns)))
+    values[~stands] = np.nan
+    return DayRows(table, columns, names, values, stands)
 
 
 def sample_past(learns: Learns, day: DayTable) -> PastDays:

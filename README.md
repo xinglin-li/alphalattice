@@ -88,12 +88,12 @@ The trial ranks the Nasdaq-100 stocks by past return. Your agent then reviews th
 <details>
 <summary>Start AlphaLattice from a terminal</summary>
 
-Run the command below in PowerShell from your chosen folder. It installs [0.3.2 from PyPI](https://pypi.org/project/alphalattice/0.3.2/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
+Run the command below in PowerShell from your chosen folder. It installs [0.3.3 from PyPI](https://pypi.org/project/alphalattice/0.3.3/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
 
 For macOS and Linux, see [Install and start](docs/public-source/install.md). The [Host operating guide](.agents/skills/alphalattice-research/references/operating.md) lists all command variants.
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 </details>
@@ -107,13 +107,13 @@ If the user asks you to install or use AlphaLattice, follow these steps in the f
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-0.3.2-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.2 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.2-py3-none-any.whl') else 'RUN IT AGAIN')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-0.3.3-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.3 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.3-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
 2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.2 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.3 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
@@ -167,6 +167,8 @@ Does buying the past year's biggest winners beat holding every large US company?
 ```
 
 Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the 2017–2025 run at the top of this page all eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs on its own trading days with your daily update, its results beside the range its own past leads you to expect.
+
+Give the agent the versions together. AlphaLattice can generate files from the values you specify or judge files you already wrote. It runs the set as one Task and reports the verdict, try count and date range for each judged version, with reasons for any refused versions. Each file can use the same list or select a supported index, industry, set of tickers or group of the most traded names from data the workspace holds. You can also start from a score column in a saved table. See [strategy files and version sets](docs/public-source/extending.md#a-strategy-of-your-own).
 
 ### Add a factor of your own
 
@@ -242,6 +244,7 @@ See the [design principles](docs/public-source/design-principles.md) for details
 - **Daily downloads require your consent.** Your agent asks once. Approval lasts until you withdraw it. Default limits are 3 filings per company and 20 MB each, up to 600 filings and 3 GB overall.
 - **A data issue no rule settles is yours to decide when it touches a company you hold or are about to hold.** By default, each update settles up to 10 data issues touching at most 2% of the stocks by rule. Past that, your agent chooses for the other companies while its goal is open. You are also asked when your holdings cannot be checked.
 - **The committee can decline to endorse the entire portfolio** or leave a decision to you. It can’t change the numbers.
+- **Set limits for strategies in this workspace.** Caps on stock and sector weights and on daily buys and sells constrain proposed trades. A drawdown pause stops purchases until you approve resumption. The record shows what the limits changed. Set them through your agent or read them with `strategy limits`.
 - **Stop at any time.** Tell your agent to stop the strategy, or turn **Daily update** off in **Settings**. Asking your agent to turn the network off ends it too.
 - [See which decisions require your approval](AGENTS.md#what-only-a-person-decides).
 
@@ -265,11 +268,12 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 | **Backtests** | Every test of a strategy and the threshold its t value has to clear, which rises with each test |
 | **Factor tests** | The factors tested, the t value of each and which ones clear the threshold |
 | **Models** | The strategies each model serves and whether its scores agreed with later returns |
-| **Strategies** | The return, drawdown, turnover and cost of each strategy |
+| **Strategies** | A strategy's return beside its benchmark, with drawdown, turnover and costs. Read its backtest verdict, tries and date range in the scorecard. |
 | **Holdings** and **Rebalance** | Each weight, and what is new, increased, reduced or exited. Open a company for its own history and reasons |
 | **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
 | **Risk analysis** | Which companies and Sectors carry your holdings’ risk, which move together, and what each past fall would have cost |
 | **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step |
+| **Evaluation** | The finished research, factor tests and backtests that wait for you. Adopt one, ask for it again or drop it, with a sentence if you like, and your agent is told in your words |
 | **Team** | Who does the research and by which instructions: each member and skill, what every version changed and the studies done under it |
 | **Plugins** | Everything AlphaLattice is made of: its tools, strategies, factors, models, data sources and knowledge, with what to ask of each and what it may read, write or reach |
 | **Data** | How recent and complete your prices and filings are |
@@ -284,16 +288,16 @@ Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With
 - Use your own **Claude Code or Codex** account. Your provider bills usage separately.
 - **The first run** downloads Python 3.14, locked dependencies, prices and filings. Your agent asks before downloading anything else.
 - **The background service has a 10 GB memory budget.** Leave extra memory for your OS and coding app, plus disk space for AlphaLattice, its data and your workspace.
-- You can **back up workspace data and results** and restore them to a new folder. The latest 7 backups are kept by default. See [Data and care](docs/public-source/data-and-care.md).
+- You can **back up workspace data and results** and restore them to a new folder. A backup can carry saved tables that judged strategies use, with any missing tables named in the restore. The latest 7 backups are kept by default. See [Data and care](docs/public-source/data-and-care.md).
 
 ## Time and cost
 
-We measured 0.3.2 on one Windows desktop, with one run per case, beside other work. The last row is 0.3.0’s and was not measured again. Costs use each provider’s published rates.
+We measured 0.3.3 on one Windows desktop, with one run per case, beside other work. The last row is 0.3.0’s and was not measured again. Costs use each provider’s published rates.
 
 | Task | Claude Code with Haiku | Codex with GPT-6 Luna |
 | --- | --- | --- |
-| First portfolio and committee report, Nasdaq-100 | 9.0 min, $0.49 | 14.5 min, $0.11 |
-| Daily update and review | 3.5 min, $0.30 | 5.2 min, $0.06 |
+| First portfolio and committee report, Nasdaq-100 | 9.6 min, $0.48 | 17.0 min, $0.15 |
+| Daily update and review | 2.7 min, $0.26 | 5.9 min, $0.07 |
 | One question, eight strategies judged | 11.4 min, $0.32 | 14.9 min, $0.05 |
 
 The background service has a 10 GB memory budget. See the [release notes](docs/public-source/release-notes.md) for test conditions.
@@ -318,11 +322,11 @@ If you are building an agent app of your own and want to see each step it takes,
 
 To see the steps of a finished study in MLflow or another OpenTelemetry receiver, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` before starting the Host. See [which fields are exported and how to configure the receiver](docs/public-source/privacy.md#optional-trace-export).
 
-## 0.3.2, now
+## 0.3.3, now
 
-**0.3.2 is the current release.** Ask about any US share, fund or index in an empty folder and get an answer, with no list to choose first. Your agent can put a question of its own to a whole list, run a script of its own, and go on in another app where you stopped. A backup now holds your whole research record. See the [0.3.2 release notes](docs/public-source/release-notes.md#032).
+**0.3.3 is the current release.** Ask your agent to try up to thirty versions of an idea in one request, on an index, an industry or a list you write; they run with your coding app closed, and each is judged as one of all that were tried. Set limits on one company, one sector, a day's changes and the deepest fall once, and every strategy's trades are held to them. Adopt or drop a finished work in your own words. See the [0.3.3 release notes](docs/public-source/release-notes.md#033).
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-031) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-032) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 
@@ -344,11 +348,10 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 ## Roadmap
 
-0.3.2 is the current release.
+0.3.3 is the current release.
 
 Still to come:
 
-- **Next: each strategy brings its own list.** An index, an industry, tickers you write down or the most traded names; many versions judged in one request with the app closed; a strategy made from a score in a table; and limits you set on its positions.
 - **More markets.** Hong Kong first, then others.
 - **Where a return came from.** The market, the industry or the choice of stocks, and when a strategy stopped working.
 - **Later:** news with your consent and several strategies in one portfolio.
@@ -375,4 +378,4 @@ AlphaLattice produces research results. It never issues trading instructions or 
 
 AlphaLattice is licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) lists third-party material. Downloaded data and models have [their own terms](docs/public-source/third-party-and-data.md). The software license grants no rights to the data.
 
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`

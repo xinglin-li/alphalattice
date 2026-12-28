@@ -1,7 +1,75 @@
 # AlphaLattice release notes
-Last checked: 2026-12-28 against 0.3.2
 
-Latest released version: [0.3.2](#032). Earlier measurements describe their own versions.
+Last checked: 2026-12-28 against 0.3.3
+
+Latest released version: [0.3.3](#033). Earlier measurements describe their own versions.
+
+## 0.3.3
+
+**AlphaLattice 0.3.3 tries thirty versions of an idea in one request, on the list you name, and holds every strategy's trades to limits you set once.**
+
+You name what should vary; the versions run one after another, also while your coding app is closed, and one table answers. Each version is judged as one of all that were tried, so the more there are, the more it takes to pass.
+
+**Many versions, one answer.**
+- "Does it hold with 10 names as with 40, weekly as monthly?" One request writes and judges up to thirty versions. It goes on after a stop, in any app, and the table shows each finished one's lead with its error, its deepest fall, its trading cost and its cash, and the reason beside any that was refused or could not be judged.
+- A research can say before its first look how many versions it will try, what lead would matter and what would end it. The end is then read beside the plan, and going past the number needs a reason.
+- Before a file is judged, your agent sees the tries that came before it on the same list, the failures first.
+
+**A list of its own.**
+- A strategy names its list in one line, out of the data your workspace holds: an index, an industry, 30 to 400 companies you write, or the most traded. It is judged against that list and goes to work on it, beside the strategies you already run. The scorecard says on which days the members were not yet known and what stood in for them.
+- A question about prices now sees the companies that have left a list, as the judge does.
+
+**From a table to a strategy.**
+- A column your agent worked out becomes a strategy by one command, with no code: how many names, when it trades, how long a name stays, the largest share. It is judged on the rows the table had. To work each day, the table must be one its own steps can make again: a table from a file or a script can be judged and not put to work.
+- A table can say when a language model's knowledge ended. The steps sort and test and the judge of a strategy then read later days alone; regress does not split them.
+- Three questions more: does the gap between two prices close, what is left of a signal once other things are held fixed, and how far the data of a question holds.
+
+**Your limits.**
+- Say once how large one company or one sector may be, how much may change hands in a day and how deep a book may fall. Every strategy's trades are held to it, and a day that met a limit says which one and what it changed. What stands past a limit already, as after a price rose, is not added to and is not sold for it. Past the deepest fall a strategy only sells until you let it buy again.
+- An agent may make a limit narrower by itself. Setting one, widening it or taking it away needs your yes.
+
+**Your word on finished work.**
+- The new page **Evaluation** holds the research, factor tests and backtests that wait for you. Adopt one, ask for it again or drop it, with a sentence if you like. Your agent is told in your words, and a later research near a work you dropped begins with it.
+
+**What you see.**
+- **Strategies** answers first: the figures and the whole return curve beside the index on one screen, over the last three months, the last year or all of it.
+- **Strategies**, **Models**, **Plugins** and **Risk analysis** took in what four older pages showed; those pages are gone, and a saved address opens the one that took its place.
+- Every page reads whole in the narrow pane beside a conversation, from 360 pixels up.
+
+**Your backup.**
+- A backup holds the tables your strategies were made from. Restored on another computer, its verdict can be worked out again with no network, and it goes on to later days once their prices are there. A table that was gone, damaged or past the bound of 512 MB is named.
+- A company you set aside over its price can be taken in again, from **Data** or with `issue reopen`.
+
+**Checked by another engine.** Zipline worked two strategies again from the same prices and target weights, over 1,334 trading days. On no day were the two apart by more than 0.0083 of a basis point. The [method and its scripts](methods.md#zipline) are public.
+
+**One page of every function.** [What AlphaLattice can do](https://alphalattice.dev/docs/guide/what-it-does/) lists each function, how to ask for it, how far it goes and what it cannot do yet, in English and Chinese. The Chinese guides are whole now, and every statement of the guides was read against the code.
+
+**After an upgrade.** A first use that 0.3.1 or an earlier version stopped for good now names the two steps that begin its review again, on the data already there.
+
+**How long it takes and what it costs.** One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type, beside other work on the same computer. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next.
+
+| | 0.3.3 | 0.3.2 |
+| --- | --- | --- |
+| First use to the reviewed report, Claude Code with Haiku | 9.6 min, $0.48 | 9.0 min, $0.49 |
+| The next day, Claude Code with Haiku | 2.7 min, $0.26 | 3.5 min, $0.30 |
+| First use to the reviewed report, Codex with GPT-6 Luna | 17.0 min, $0.15 | 14.5 min, $0.11 |
+| The next day, Codex with GPT-6 Luna | 5.9 min, $0.07 | 5.2 min, $0.06 |
+| Disk after both days, Claude Code | 0.44 GB | 0.44 GB |
+
+**Known limits.**
+- What a source of your own brings is kept with your workspace and can be asked about. Research, models and strategies do not read it yet.
+- No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&P 500 list.
+- The versions of a set run one after another. A large set on a long list takes hours, and the table says when it should end.
+- A filing larger than 20 MB is not read. The report names the company.
+- `analyze gap` needs three years of prices the two share. A company of your list is read from the two years and more the workspace prepared, so two of those are refused; a stock or fund outside the list comes with ten.
+
+Before you upgrade, make a backup and follow the [upgrade guide](upgrading.md). 0.3.3 opens a 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.
+
+For those who build on it: `strategy judge --vary`, `strategy new --from-table`, `strategy limits` and `strategy set-limit`, `analyze gap`, `regress` and `check` in `analyze table`, `issue reopen`, `tables` and `rows_within` in a strategy file, `search` in a goal's file.
+
+### Corrected
+
+- `answer:EXPERIENCE_RECORD.cost_usd`, `answer:EXPERIENCE_RECORD.input_tokens`, `answer:EXPERIENCE_RECORD.output_tokens`. Usage the run did not report is now null. Reported zero values stay zero.
 
 ## 0.3.2
 
@@ -160,8 +228,6 @@ For those who build on it: `strategy new --like`, `model new|check|judge`, `stra
 
 > **Known problems in 0.3.0.** `strategy judge` measures past years on today's companies, so please do not rely on the "better" it gives yet. A workspace backup does not include price history: restoring on another computer means downloading prices again. Both are fixed in 0.3.1.
 >
-> **0.3.0 已知问题：** `strategy judge` 用今天的成分股去算过去，它给出的“更好”请先不要当真。工作区备份不含行情，换电脑恢复时需要重新下载。两处都已在 0.3.1 修复。
-
 **AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.**
 
 You talk to Claude Code or Codex as before. What your agent finishes now stands beside the conversation, as a report: done, with its figures, its picture and its conclusion.
@@ -310,7 +376,7 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 - With Claude Code, first use's three questions reach you about nine minutes after you begin, because the agent waits for its first step before it speaks. Your data is being prepared in the meantime. Codex asks within about two minutes. 0.2.15.2 does the same.
 - If the background Host is stopped by force while a first use prepares, its answer may not name the next command. Ask your agent to go on, and the first use continues from what it has.
 
-**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice--卸载-alphalattice), with what stays on your computer.
+**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice), with what stays on your computer.
 
 <details><summary>For those who build on it</summary>
 
@@ -739,7 +805,6 @@ On a Windows desktop with four cores, both versions installed from their wheels,
 - A Host trial's review can stay awaiting with no result body stored.
 - Opening Evidence's history reads 0.93 to 0.99 s against 0.2.9's 0.66 s on the same desktop. Both versions take the same steps; the versions run on different Python interpreters, and the remaining share of each is being measured.
 
-
 **Start with a fresh data root and research workspace.** AlphaLattice now uses
 BLAKE3 for internal identities and verification. It opens only data created in
 the new format. Use the original release to open data roots, workspaces, and
@@ -958,6 +1023,7 @@ launch, or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 - `view:full` full stdout is deprecated (`read.legacy_full_deprecated`); use `--view summary --output PATH` for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.
 
 ## 0.1.0
+
 Date: 2026-10-08
 
 The `0.1.0` first release is a local equity research workstation for a person and a Claude Code or Codex agent. Factor evidence and curation lead to Alpha; Risk runs on the same input. Portfolio consumes Alpha and only uses Risk when its allocation reads it. Evidence and the CRO review the exact book and retain coverage gaps. A report-only Risk association does not mean weights used a Risk model.

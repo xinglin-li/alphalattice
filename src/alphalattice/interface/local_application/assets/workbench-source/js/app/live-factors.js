@@ -49,11 +49,11 @@ const LiveFactors = (() => {
   const NAMED = 5, placedOf = (x) => x.factors.filter((one) => one.t != null && one.spread != null).sort((a, b) => b.t - a.t);
   const nearest = (x, shown) => new Set(placedOf(x).filter(shown).slice(0, NAMED).filter((one, i) => !i || one.t >= x.needed / 2));
   /* Each factor by how sure its effect is and how much it separates, and the line it has to pass; those that are not shown are
-   * faint. `away`: another page's picture, whose dots lead to the factor on this one. */
+   * a lighter grey. `away`: another page's picture, whose dots lead to the factor on this one. */
   function drawn(x, {shown = KINDS.asked, away = false} = {}) {
     const placed = placedOf(x), near = nearest(x, shown);
     if (!placed.length) return '';
-    const dot = (one) => ({key: away ? `${x.study}:${one.factor}` : one.factor, name: nameOf(one), x: one.t, y: one.spread, kind: near.has(one) ? 'lead' : '', told: near.has(one) ? `${nameOf(one)} ${number(one.t, 2)}`.replace('\uff09 ', '\uff09') : '', faded: !shown(one), said: [[tried('ended'), wordOf(one)], [tried('t'), number(one.t, 2)], [say('spread'), share(one.spread)]]});
+    const dot = (one) => ({key: away ? `${x.study}:${one.factor}` : one.factor, name: nameOf(one), x: one.t, y: one.spread, kind: near.has(one) ? 'lead' : shown(one) ? 'shown' : '', told: near.has(one) ? `${nameOf(one)} ${number(one.t, 2)}`.replace('\uff09 ', '\uff09') : '', faded: !shown(one), said: [[tried('ended'), wordOf(one)], [tried('t'), number(one.t, 2)], [say('spread'), share(one.spread)]]});
     return Chart.points({label: say('picture'), rows: placed.map(dot), x: {name: tried('t')}, y: {name: say('spread_over', {each: each(x)}), words: Chart.parts}, mark: {value: x.needed, name: tried('mark_now', {mark: number(x.needed, 2)})}, act: away ? 'factors-open' : 'card'});
   }
   /* Its card opens with how many passed, or on a list that cannot tell how many would have, and how the highest stands to the mark. */
@@ -61,14 +61,15 @@ const LiveFactors = (() => {
   const stood = (x) => [untold(x) ? t('workbench.page.judged_untold_n', {n: count(untold(x))}) : say('passed', {n: count(x.passed)}), say('stands', {mark: number(x.needed, 2), most: number(placedOf(x)[0].t, 2)})];
   function picture(x, shown) {
     const own = drawn(x, {shown}), [value, note] = own ? stood(x) : [];
-    return own && Board.card('t', {name: say('picture'), value, note}, own);
+    return own && Board.card('t', {name: say('picture'), ic: 'bars', value, note}, own);
   }
   /* What the page of the work that asked for the study says of it: its measures over the picture, one of that page's parts.
-   * `unread`: its results are kept and cannot be read. */
+   * `unread`: its results are kept and cannot be read. How many passed is that page's own answer, so the picture says how many came
+   * at least half the way to the mark. */
   function led(study, x, unread = null) {
-    if (unread) return {body: Panel.section(say('picture'), Board.none(html`<p>${say('results_not_read')}</p>`, true))};
+    if (unread) return {body: Panel.section(say('picture'), Board.none(html`<p>${say('results_not_read')}</p>`, true), {ic: 'bars'})};
     const own = x && drawn(x, {shown: KINDS.asked, away: true}), way = study && link(say('all', {n: count(x.tested)}), 'factor', 'text-btn', {test: x.study, card: '', part: ''});
-    return {body: Panel.section(say('picture'), !x ? html`${waiting()}${Board.held()}` : html`${figures(study, x, true)}${own && html`${Board.led(...stood(x))}${own}`}`, {tools: way})};
+    return {body: Panel.section(say('picture'), !x ? html`${waiting()}${Board.held()}` : html`${figures(study, x, true)}${own && html`${Board.led(say('near', {n: count(placedOf(x).filter((one) => one.t >= x.needed / 2).length)}), stood(x)[1])}${own}`}`, {ic: 'bars', tools: way})};
   }
 
   /* ---- the table ---- */
@@ -89,7 +90,7 @@ const LiveFactors = (() => {
       {key: 'better', word: say('better'), least: 2, off: true, width: 'date', say: (one) => say('better_' + one.better)},
     ];
     const near = x ? nearest(x, KINDS[kind]) : new Set(), looks = {word: say('look'), of: (one) => `${nameOf(one)} ${familyOf(one)}`};
-    return DataTable.render('factors', {label: say('factor'), rows: rows && rows.filter(KINDS[kind]), key: (one) => one.factor, columns, order: ['t'], unit: say('unit'), lead: html`${study ? chooser(studies, study) : ''}${kinds}`, find: looks, open: true, ink: (one) => near.has(one) ? 'var(--line-ink)' : 'var(--rest-bar)', empty: html`<p class="page-none">${say('no_such')}</p>`});
+    return DataTable.render('factors', {label: say('factor'), rows: rows && rows.filter(KINDS[kind]), key: (one) => one.factor, columns, order: ['t'], unit: say('unit'), lead: html`${study ? chooser(studies, study) : ''}${kinds}`, find: looks, open: true, ink: (one) => near.has(one) ? 'var(--line-ink)' : 'var(--muted)', empty: html`<p class="page-none">${say('no_such')}</p>`});
   }
 
   /* ---- one factor, opened ---- */
@@ -110,7 +111,7 @@ const LiveFactors = (() => {
    * afterwards. */
   function limits(one) {
     const {known, paper: own} = from(one), said = known ? [...S.sources.known[known], own && S.sources.published].filter(Boolean) : [];
-    return said.length ? Panel.section(say('known'), said.map((x) => html`<p class="factor-known">${I18N.zh ? x.zh : x.en}${x.by.map((by) => html` ${paper(by)}`)}</p>`)) : '';
+    return said.length ? Panel.section(say('known'), said.map((x) => html`<p class="factor-known">${I18N.zh ? x.zh : x.en}${x.by.map((by) => html` ${paper(by)}`)}</p>`), {ic: 'info'}) : '';
   }
   /* Its study's days, one span after another: how well it ranked the companies in each, and what the highest tenth came to over the
    * lowest. */
@@ -119,7 +120,7 @@ const LiveFactors = (() => {
     if (!rows.length) return '';
     const kind = (value) => value < 0 ? 'loss' : 'gain', most = rows.reduce((a, b) => b.spread > a.spread ? b : a), least = rows.reduce((a, b) => b.spread < a.spread ? b : a);
     return Panel.section(tried('by_year'), html`${Board.led(say('course_up', {n: count(rows.filter((row) => row.spread > 0).length), all: count(rows.length)}), rows.length > 1 ? tried('most_least', {most: share(most.spread), best: Researches.month(most.from), least: share(least.spread), worst: Researches.month(least.from)}) : '')}${DataTable.render('factor-spans', {label: tried('by_year'), rows, key: (row) => row.from, plain: true, columns: [
-      {key: 'name', word: tried('span'), width: 'wide', say: (row) => row.name}, {key: 'ic', word: say('ic'), width: 'bar', say: (row) => ic(row.ic, number(row.ic, 3), kind(row.ic))}, {key: 'spread', word: say('spread'), sum: each(x), width: 'bar', say: (row) => spread(row.spread, rise(row.spread), kind(row.spread))}]})}`, {n: rows.length});
+      {key: 'name', word: tried('span'), width: 'wide', say: (row) => row.name}, {key: 'ic', word: say('ic'), width: 'bar', say: (row) => ic(row.ic, number(row.ic, 3))}, {key: 'spread', word: say('spread'), sum: each(x), width: 'bar', say: (row) => spread(row.spread, rise(row.spread), kind(row.spread))}]})}`, {ic: 'calendar', n: rows.length});
   }
   /* The companies it puts first and last on the newest day it holds, first the end that did better, with a mark on those the book
    * holds. Where its values are all very small, the head says what they are counted in. */
@@ -130,24 +131,24 @@ const LiveFactors = (() => {
   }
   function ends(one) {
     const {value: v, error} = Researches.factor(one.factor), title = say('ends');
-    if (error && !v) return Panel.section(title, notRead(say('ends_not_read'), error, '', btn(t('Try again'), 'researches-again')));
-    if (!v) return Panel.section(title, Board.held());
+    if (error && !v) return Panel.section(title, notRead(say('ends_not_read'), error, '', btn(t('Try again'), 'researches-again')), {ic: 'list'});
+    if (!v) return Panel.section(title, Board.held(), {ic: 'list'});
     if (!v.session) return '';
     const mine = new Set((Data.today().value?.holdings || []).filter((row) => row.move !== 'exited').map((row) => row.ticker)), [first, last] = one.better === 'low' ? [v.lowest, v.highest] : [v.highest, v.lowest], n = (rows) => count(rows.filter((row) => mine.has(row.ticker)).length), how = written([...first, ...last].map((row) => row.value));
     const side = (id, word, rows) => DataTable.render(id, {label: word, rows, key: (row) => row.ticker, plain: true, columns: [{key: 'name', word, width: 'rest', say: (row) => html`<span class="factor-stands"><span>${LiveToday.company(row)}</span>${mine.has(row.ticker) ? html`<span class="kind is-blue"><span>${say('is_held')}</span></span>` : ''}</span>`}, {key: 'value', word: say('value'), sum: how.unit, width: 'number', say: (row) => how.say(row.value)}]});
-    return Panel.section(title, html`${Board.led(mine.size ? say('ends_held', {first: n(first), last: n(last), n: count(first.length)}) : say('ends_first', {name: first[0].name}), say('ends_of', {day: v.session, n: count(v.companies)}))}<div class="factor-ends">${side('factor-first', say('ends_top'), first)}${side('factor-last', say('ends_bottom'), last)}</div>`);
+    return Panel.section(title, html`${Board.led(mine.size ? say('ends_held', {first: n(first), last: n(last), n: count(first.length)}) : say('ends_first', {name: first[0].name}), say('ends_of', {day: v.session, n: count(v.companies)}))}<div class="factor-ends">${side('factor-first', say('ends_top'), first)}${side('factor-last', say('ends_bottom'), last)}</div>`, {ic: 'list'});
   }
   /* The factors that rank the companies much as it does, each opened by its name. */
   function alike(one, x) {
     const rows = x.factors.filter((other) => one.alike.includes(other.factor));
-    return rows.length ? Panel.section(say('alike'), DataTable.render('factor-alike', {label: say('alike'), rows, key: (other) => other.factor, open: true, plain: true, columns: [{key: 'name', word: say('factor'), say: nameOf}, {key: 't', word: tried('t'), width: 'number', say: (other) => number(other.t, 2)}, {key: 'ic', word: say('ic'), width: 'number', say: (other) => number(other.ic, 3)}, {key: 'spread', word: say('spread'), width: 'figures', say: (other) => rise(other.spread)}]}), {n: rows.length}) : '';
+    return rows.length ? Panel.section(say('alike'), DataTable.render('factor-alike', {label: say('alike'), rows, key: (other) => other.factor, open: true, plain: true, columns: [{key: 'name', word: say('factor'), say: nameOf}, {key: 't', word: tried('t'), width: 'number', say: (other) => number(other.t, 2)}, {key: 'ic', word: say('ic'), width: 'number', say: (other) => number(other.ic, 3)}, {key: 'spread', word: say('spread'), width: 'figures', say: (other) => rise(other.spread)}]}), {ic: 'nodes', n: rows.length}) : '';
   }
   /* The models that take it, with its place among what each learned from and how much of the gain it brought. */
   function used(one) {
     const rows = (Researches.models().value?.models || []).map((model) => { const all = model.leans || [], at = all.findIndex((x) => x.factor === one.factor); return at >= 0 && {...model, at: at + 1, of: all.length, share: all[at].share}; }).filter(Boolean);
     if (!rows.length) return '';
     const bar = Chart.cells(rows.map((row) => row.share)), first = rows.reduce((a, b) => b.share > a.share ? b : a);
-    return Panel.section(say('used'), html`${Board.led(say('used_most', {part: Researches.plain(first.share)}), first.name)}${DataTable.render('factor-used', {label: say('used'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: t(dockWord('models')), say: (row) => row.name}, {key: 'at', word: say('place'), width: 'number', say: (row) => `${count(row.at)} / ${count(row.of)}`}, {key: 'share', word: say('gain'), width: 'bar', say: (row) => bar(row.share, Researches.plain(row.share))}]})}`, {n: rows.length});
+    return Panel.section(say('used'), html`${Board.led(say('used_most', {part: Researches.plain(first.share)}), first.name)}${DataTable.render('factor-used', {label: say('used'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: t(dockWord('models')), say: (row) => row.name}, {key: 'at', word: say('place'), width: 'number', say: (row) => `${count(row.at)} / ${count(row.of)}`}, {key: 'share', word: say('gain'), width: 'bar', say: (row) => bar(row.share, Researches.plain(row.share))}]})}`, {ic: 'layers', n: rows.length});
   }
   function opened(x, key, study) {
     const one = x.factors.find((y) => y.factor === key);
@@ -161,7 +162,7 @@ const LiveFactors = (() => {
   function page() {
     const head = objectHead(t(dockWord('factor')), '', '', '', [], {plain: true, views: ''}), {value, error} = Researches.factors(hashParams().get('test')), again = btn(t('Try again'), 'researches-again');
     if (error) return html`${head}${notRead(say('not_read'), error, '', again)}`;
-    if (!value) return html`${head}<div class="page-column">${Board.title()}${waiting()}${Board.card('t', {name: say('picture')}, Board.held())}${table()}</div>`;
+    if (!value) return html`${head}<div class="page-column">${Board.title()}${waiting()}${Board.card('t', {name: say('picture'), ic: 'bars'}, Board.held())}${table()}</div>`;
     const {studies, test: x, running, unread = null, lost = []} = value, study = studies.find((one) => one.study === (x?.study || unread?.task_id)), apart = Board.lost(lost.filter((one) => one.task_id !== unread?.task_id)), choice = unread ? chooser(studies, study) : '';
     S.sources = value.sources;
     if (unread) return html`${head}<div class="page-column">${study ? Researches.heading(titleOf(study), {question: study.question, at: study.ended_at, goal: study.goal_id}) : ''}${notRead(say('results_not_read'), {body: unread}, '', again)}${choice ? html`<div class="table-controls">${choice}</div>` : ''}${apart}</div>`;

@@ -27,7 +27,10 @@ from alphalattice.foundation.data_layer import (
     history_forward_record,
     history_work_facts,
     lessons,
+    owner_limits,
+    work_words,
 )
+from alphalattice.foundation.data_layer import history_file_sets as sets
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer import log as host_log
 from alphalattice.foundation.data_layer.history_file_results import file_result, record_result
@@ -110,6 +113,9 @@ def kept(
     its data root, its months and the two tries. Its clock is a day ahead of the other logs'."""
     root = tmp_path / "first" / "data"
     root.parent.mkdir()
+    with host(root, "w2") as log:
+        for name in ("one", "two", "three", "four"):
+            begun(log, name, "w2")
     with monkeypatch.context() as ahead, host(root) as log:
         ahead.setattr(host_log, "wall_time_ns", lambda: wall_time_ns() + 86_400 * 10**9)
         goal, attrs = uuid7(), {"title": "Do they go on?", "sentence": "Do winners go on?"}
@@ -127,7 +133,7 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
     """There the method and the list have other ids, so a recipe has another key: the same file
     entered again is still the try that stands. The one brought is known as begun elsewhere, though
     this log's own have no later time."""
-    _, months, (judged, _) = kept
+    origin, months, (judged, _) = kept
     new = tmp_path / "second" / "data"
     folder = left(new.parent / "w1", months)
     key = "SELECT recipe_key FROM trial WHERE trial_id = ?"
@@ -140,11 +146,63 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
         same = tries.enter(log, "w1", replace(ENTRY, file="blake3:judged"), actor=AGENT)
         recipes = [log.read(key, (one,))[0][0] for one in (judged, own)]
         elsewhere = [carried_record.begun_elsewhere(log, one) for one in (judged, own)]
+        result = file_result(log, judged)
+        assert result is not None and result.files_then == 5
+        assert tries.counted(log, own).files == 1 and tries.counted(log).files == 2
 
+    origin_start, restored_start = (
+        next(
+            row
+            for row in events(root).values()
+            if row["subject_id"] == judged and row["phase"] == "started"
+        )
+        for root in (origin, new)
+    )
+    assert origin_start == restored_start and restored_start["files_at_start"] == 5
     was = next(row for _, t in months for row in said(t) if row["type"] == "recipe.defined")
     assert same.trial_id == judged
     assert elsewhere == [True, False]
     assert recipes[0] == recipes[1] != json.loads(was["attrs"])["recipe_key"]
+
+
+def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
+    """Its table and its result are read by the whole set there as here, whatever the other log
+    has tried, and the version that runs after it was brought back is held to the same."""
+    old, new, set_id = tmp_path / "old" / "data", tmp_path / "new" / "data", uuid7()
+    old.parent.mkdir()
+    named = [replace(ENTRY, file=f"blake3:{name}", label=name) for name in ("ten", "twenty")]
+
+    def run(log: HostLog, at: int) -> str:
+        held = sets.read_set(log, "w1", set_id)
+        assert held is not None
+        entry, trial = named[at], held.tries[at]
+        bound = {"judge": entry.judge, "costs": entry.costs, "of_set": set_id, "actor": AGENT}
+        tries.start(log, "w1", trial, entry.file, **bound)
+        record_result(log, "w1", trial, RESULT, actor=AGENT)
+        return trial
+
+    with host(old) as log:
+        begun(log, "before")
+        versions = [sets.Version(one.label, one.file, {}, one) for one in named]
+        asked = {"goal": None, "label": "how many", "idea": "Fewer lead.", "chance": 0.3}
+        sets.enter_set(log, "w1", set_id, versions, **asked, valid_to="2025-12-19", actor=AGENT)
+        first = run(log, 0)
+        log.flush()
+        found = carried_record.read(old, "w1")
+    assert found is not None
+    folder = left(new.parent / "w1", found[1])
+    with host(new, "w2") as log:
+        for name in ("one", "two", "three", "four"):
+            begun(log, name, "w2")
+
+    with host(new) as log:
+        carried_record.admit(folder)
+        second, one = run(log, 1), sets.read_set(log, "w1", set_id)
+        results = [file_result(log, trial) for trial in (first, second)]
+        assert one is not None
+        ran = sets.ran(log, [one])[set_id]
+    assert [(r.files_then, r.files_from_backup) for r in results if r] == [(3, 3), (3, None)]
+    assert [(ran[t].files_then, ran[t].files_now) for t in (first, second)] == [(3, 3), (3, 7)]
 
 
 @pytest.mark.parametrize("at", ["restore", "open"])
@@ -215,10 +273,18 @@ def researched(log: HostLog) -> dict[str, str]:
     ended = {"state": "done", "outcome": "NOT_ACHIEVED", "tell": "en"}
     say("goal.closed", ("goal", later), ended)
     history_work_facts.sent_on(log, "w1", later, "ARRIVED")
+    given: dict[str, Any] = {"revision": "r", "workspace": "w1", "actor": person}
+    word = work_words.judge(log, later, "adopted", None, saw=None, **given)
+    work_words.tell(log, [word], workspace="w1", host="codex", session="s-1")
+    work_words.judge(log, later, "dropped", "Too dear.", saw=word.id, **given)
     taught = str(log.read("SELECT event_id FROM event WHERE type = 'lesson.recorded'")[0][0])
     history.record_finding(taught, "holds", ("goal", later), "The same.", "codex")
     kept = directions.keep(log, "Costs first.", workspace="w1", goal=goal, actor=person)
     directions.answer(log, kept.id, True, "Done.", workspace="w1", goal=goal, actor=AGENT)
+    unset, yes = owner_limits.OwnerLimits(), ("person", "workbench")
+    owner_limits.change(log, "w1", {"deepest_fall": 0.2}, agreed=unset, by=yes, shown="Set it?")
+    fell = {"through": date(2026, 9, 8), "fall": 0.21, "since": date(2026, 8, 3)}
+    owner_limits.open_again(log, "w1", "pair", **fell, who="workbench", shown="Buy again?")
     book = {"publication": "book", "proposal": "proposal", "chain": "chain"}
     history_forward_record.record_book(
         log,
@@ -247,15 +313,21 @@ def researched(log: HostLog) -> dict[str, str]:
 
 
 def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
-    """What the owners answer of it: the experience, the lesson as it stands, the direction, what
-    the goal was told and its tries; and the finished works still to be sent on, which are none."""
+    """What the owners answer of it: the experience, the lesson as it stands, the direction, the
+    owner's limits, the person's word that stands, what the goal was told and its tries; and the
+    finished works still to be sent on, which are none."""
+    verdict = file_result(log, ids["trial"])
+    assert verdict is not None
     return [
         experiences.recorded(log, workspace="w1"),
         lessons.earlier(log, [ids["lesson"]]),
         directions.standing(log, "w1"),
         directions.answers(log, ids["goal"]),
+        owner_limits.standing(log, "w1"),
+        owner_limits.opened_again(log, "w1", "pair"),
+        work_words.standing(log, "w1"),
         history_work_facts.work_facts(log, "w1", ids["goal"], steps="none", tries=[ids["trial"]]),
-        file_result(log, ids["trial"]),
+        verdict._replace(files_from_backup=None),
         (history.read_forward_record() or {}) | {"known_seq": "a place in one log alone"},
         history_work_facts.unsent(log, "w1") or "none to send",
         log.read("SELECT standing, standing_seq > stated_seq FROM hypothesis"),

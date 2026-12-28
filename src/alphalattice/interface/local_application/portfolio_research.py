@@ -150,6 +150,7 @@ PERSON_ONLY: Final[frozenset[str]] = frozenset(
         "RESEARCH_INPUT_CONFIRM",
         "DATA_ISSUE_DELEGATE",
         "DATA_ISSUE_REVOKE",
+        "DATA_ISSUE_REOPEN",
         "MODEL_ACTIVATE",
         "MODEL_DEACTIVATE",
         "FEATURE_ACTIVATE",
@@ -158,6 +159,7 @@ PERSON_ONLY: Final[frozenset[str]] = frozenset(
         "STRATEGY_ACTIVATE",
         "STRATEGY_ACTIVATE_RUN",
         "STRATEGY_DEACTIVATE",
+        "RECORD_JUDGE",
     }
 )
 """The operations only a person decides.
@@ -242,11 +244,14 @@ TRYOUT_STEPS: Final[frozenset[str]] = frozenset(
 """The person's steps a five-minute trial's goal delegates to the agent that runs it: what it
 downloads. A trial decides no data issue and activates nothing."""
 
-PERSON_DECISIONS: Final[frozenset[str]] = PERSON_ONLY | FIRST_USE_STEPS | {"STRATEGY_DEPLOY"}
+ASKS_FIRST: Final[frozenset[str]] = frozenset({"STRATEGY_DEPLOY", "STRATEGY_LIMITS_SET"})
+"""The operations anyone may ask about, which answer with their own question: only the person's yes
+to the terms it states starts a strategy, or sets, widens or removes a limit on its book."""
+
+PERSON_DECISIONS: Final[frozenset[str]] = PERSON_ONLY | FIRST_USE_STEPS | ASKS_FIRST
 """The person's decisions an agent sends with the person's yes, asked in one line
 (`person_confirmation`): each person-only operation, each first-use step outside its goal's
-delegation, and a strategy's deployment, which anyone may ask about and only the person's yes to
-its terms starts. A paid action or a real order never joins it."""
+delegation, and those that ask first themselves. A paid action or a real order never joins it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,6 +281,9 @@ class PortfolioResearchOperationRequest(ToolInputs):
     record_kind: str | None = None
     record_state: str | None = None
     record_words: str | None = None
+    record_word: str | None = None
+    record_said: str | None = None
+    record_replaces: str | None = None
     experience_hypothesis: str | None = None
     experience_method: str | None = None
     experience_workspace: str | None = None
@@ -316,6 +324,8 @@ class PortfolioResearchOperationRequest(ToolInputs):
     data_issue_option_id: str | None = None
     data_issue_option_hash: str | None = None
     data_issue_grant_hash: str | None = None
+    data_issue_symbol: str | None = None
+    data_issue_quarantine_hash: str | None = None
     storage_plan_hash: str | None = None
     source_name: str | None = None
     input_binding_hash: str | None = None
@@ -344,6 +354,15 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_package_id: str | None = None
     strategy_name: str | None = None
     strategy_replaced: str | None = None
+    strategy_beside: bool | None = None
+    largest_name: float | None = None
+    largest_sector: float | None = None
+    traded_a_day: float | None = None
+    deepest_fall: float | None = None
+    limit_removed: (
+        Literal["largest_name", "largest_sector", "traded_a_day", "deepest_fall"] | None
+    ) = None
+    limit_opens: str | None = None
     component_id: str | None = None
     model_lifecycle: Literal["LIGHT", "FULL"] | None = None
     """A component's lifecycle: the light default, or the component's FULL lifecycle by name."""
@@ -454,7 +473,8 @@ class PortfolioResearchOperationRequest(ToolInputs):
     formation_session: str | None = None
     first_day: str | None = None
     last_day: str | None = None
-    strategy_file: str | None = None
+    strategy_file: str | tuple[str, ...] | None = None
+    strategy_vary: tuple[str, ...] | None = None
     file_kind: Literal["model"] | None = None
     strategy_idea: str | None = None
     strategy_label: str | None = None
@@ -464,6 +484,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_change: str | None = None
     strategy_considered: tuple[ConsideredIdea, ...] | None = None
     tried_in_scripts: int | None = None
+    search_overrun_reason: str | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None
@@ -601,6 +622,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
             self.data_issue_evidence_hash,
             self.data_issue_option_hash,
             self.data_issue_grant_hash,
+            self.data_issue_quarantine_hash,
             self.storage_plan_hash,
             self.input_binding_hash,
             self.research_input_plan_hash,

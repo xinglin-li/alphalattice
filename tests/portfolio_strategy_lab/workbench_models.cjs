@@ -10,18 +10,20 @@ const tenths=(...values)=>values.map((excess,i)=>({excess,t:excess===null?null:i
 const RISING=tenths(-0.004,-0.003,-0.002,-0.001,0,0.001,0.002,0.003,0.004,0.005),MIXED=tenths(0.001,-0.002,0.003,-0.001,0,0.001,0.002,-0.003,0.004,0.002);
 const RECORD={names:100,horizon:5,start:'2026-07-01',end:'2026-12-16',days:120,ic:0.05,ic_t:3.1,offered:{ic:0.02,ic_t:1.4},recent:0.04,before:0.06,excess:0.0021,excess_t:2.4,standing:'holds',trained:'2026-07',next:'2027-01',tenths:RISING,
   months:[month('2026-10',0.09,0.004),month('2026-11',-0.03,-0.002,0.05),month('2026-12',0.09,0.004,0.04)]};
-const model=(task_id,name,more={})=>({task_id,name,short:name.split(' ')[0],method:'regularized_linear',features:12,made:'2026-12-01T10:00:00Z',start:'2020-01-02',end:'2026-07-31',serves:[],record:null,standing:null,ic:null,ic_t:null,excess:null,excess_t:null,leans:[],trainings:[],first:null,...more});
+const model=(task_id,name,more={})=>({task_id,name,short:name.split(' ')[0],method:'regularized_linear',features:12,made:'2026-12-01T10:00:00Z',start:'2020-01-02',end:'2026-07-31',serves:[],record:null,standing:null,ic:null,ic_t:null,excess:null,excess_t:null,leans:[],trainings:[],first:null,rule:null,candidates:[],...more});
 const trained=(at,ic)=>({month:at,start:`${Number(at.slice(0,4))-5}-${at.slice(5)}-02`,end:at+'-01',rows:126000,ic}),QUARTERS=['2026-10','2026-07','2026-04','2026-01','2025-10','2025-07','2025-04'];
-const USED=model('used','Trend ranking',{serves:['Trend Rebound'],record:RECORD,standing:'holds',ic:0.05,ic_t:3.1,excess:0.0021,excess_t:2.4,
+const USED=model('used','Trend ranking',{rule:{months:3,purge:5,weights:[4,3,2,1]},serves:['Trend Rebound'],record:RECORD,standing:'holds',ic:0.05,ic_t:3.1,excess:0.0021,excess_t:2.4,
   leans:[['ppo_12_26',0.4],['rev_5',0.3],['my_idea',0.2],['clv',0.1]].map(([factor,share])=>({factor,share})),trainings:QUARTERS.map((at,i)=>trained(at,[0.02,-0.01,0.03,0.01,-0.02,0.04,null][i])),
   first:{day:'2026-12-16',rows:[['Texas Instruments','TXN',1,4],['Oracle','ORCL',2,null],['Kroger','KR',3,3]].map(([name,ticker,rank,before])=>({name,ticker,rank,before}))}});
 const WEAK=model('weak','Reversal ranking',{made:'2026-12-05T10:00:00Z',standing:'unproven',ic:0.01,ic_t:0.6}),BARE=model('bare','First try',{made:'2026-11-05T10:00:00Z'});
+const fold=(at,ic)=>({fold:at,ic,start:'2016-08-01',end:'2019-08-01',from:'2019-08-05',to:'2020-08-03'});
+const TRIED=model('tried','Two ways',{standing:'unproven',ic:0.03,ic_t:0.9,rule:{months:1,purge:0,weights:[1]},candidates:[{ic:-0.01,spread:-0.0002,coverage:1,folds:[fold(0,-0.01),fold(1,null)]},{ic:0.03,spread:0.00028,coverage:0.98,folds:[fold(0,0.05),fold(1,0.01)]}]});
 const OWN=model(null,'My quiet names',{trial:'try-7',goal:'winners',method:null,features:null,made:'2026-12-20T10:00:00Z',record:{...RECORD,horizon:21,offered:null,excess:null,excess_t:null,trained:null,next:null,tenths:[],months:RECORD.months.map(x=>({...x,excess:null}))},standing:'fading',ic:0.03,ic_t:2.5});
 
 function reader({hash='#page=alpha',models=[USED,WEAK,BARE],lost=[],fail=null,day=RAN}={}) {
   const reads=[],c=makeContext({hash,inspectorDom:true,body:async url=>{reads.push(url);if(url.startsWith('/api/workbench/models?')){if(fail?.())throw Error('fixture.unreadable: Not read.');return {status:'MODELS',names:20,models,lost};}
     if(url.startsWith('/api/workbench/factors'))return {status:'FACTORS',studies:[],test:{factors:[{factor:'rev_5'}]}};
-    return url==='/api/models'?{models:[{model_id:'regularized_linear',state:'INSTALLED'},{model_id:'my_trees',state:'NOT_ACTIVE',next_requests:{}}]}:{capabilities:[{capability:'portfolio.my_rule',state:'ACTIVE',workspace:true}]};}}),p=c.probe;
+    return url.startsWith('/api/workbench/plugins')?{status:'PLUGINS',days:30,kinds:[{kind:'model',parts:[]}],methods:{},lost:[]}:{};}}),p=c.probe;
   c.queueMicrotask=queueMicrotask;p.Data.today=()=>({value:day,error:null,loading:false});p.readRoute();
   const page=()=>String(p.LiveViews.page()),open=async()=>{page();await settle();page();await settle();return page();};
   return {c,p,page,reads,open,press:async(action,on='')=>{await (p.PRODUCT_ACTIONS[action]||p.ACTIONS[action])(on);return open();},
@@ -30,7 +32,7 @@ function reader({hash='#page=alpha',models=[USED,WEAK,BARE],lost=[],fail=null,da
 /* The list, a row a model: its key, whether it is the one read, and what its row says but for how long ago it was trained. */
 const list=markup=>[...markup.matchAll(/<button([^>]*reader-row[^>]*)>([\s\S]*?)<\/button>/g)].map(([,own,body])=>[/data-value="([^"]*)"/.exec(own)[1],own.includes('aria-current'),decode(words(body.replace(/<time[\s\S]*?<\/time>/,'')))]);
 /* The parts of the one that is read, each by its name: how many it holds, its first line, and what it draws. */
-const part=(markup,name)=>markup.split(`<section class="panel-section" aria-label="${name}">`)[1]?.split('<section class="panel-section"')[0].split('<aside')[0]||'',names=markup=>[...markup.matchAll(/<section class="panel-section" aria-label="([^"]*)"/g)].map(([,name])=>name);
+const part=(markup,name)=>markup.split(`<section class="panel-section page-card" aria-label="${name}">`)[1]?.split('<section class="panel-section')[0].split('<aside')[0]||'',names=markup=>[...markup.matchAll(/<section class="panel-section page-card" aria-label="([^"]*)"/g)].map(([,name])=>name);
 const said=(markup,name)=>{const own=part(markup,name);return [words(/class="page-count num">([^<]*)/.exec(own)?.[1]||''),decode(words(own.split('<p class="card-led">')[1]?.split('</p>')[0]||''))];};
 const linesIn=markup=>[...markup.matchAll(/class="plot-line is-(\w+)/g)].map(([,kind])=>kind),barsIn=markup=>[...markup.matchAll(/class="plot-bar ?([^"]*)"/g)].map(([,kind])=>kind);
 const asked=r=>r.reads.filter(url=>url.startsWith('/api/workbench/models')).length;
@@ -40,7 +42,7 @@ run('workbench_models',async()=>{
     const r=reader(),markup=await r.open();assert.deepEqual(list(markup),[['used',true,'Trend ranking Effective In use IC 0.050'],['weak',false,'Reversal ranking Not significant IC 0.010'],['bare',false,'First try No record']]);
     assert.deepEqual(figuresOf(markup),[['IC','0.050','t 3.10'],['IC, last 6 months','0.040','0.060 previously'],['5-day excess of the top 20','+0.21%','t 2.40'],['Days scored','120','from 2026-07']]);
     assert.deepEqual(names(markup),['IC by month','Return by decile','Factor contribution','Top scores','Trainings','Monthly excess of the top 20']);assert.equal(asked(r),1);
-    const about=decode(words(markup.split('<aside')[1].split('</aside>')[0]));for(const one of ['Features 12','Training window 5 years \u00b7 2021-10 \u2013 2026-10','return over the next 5 sessions','Last trained 2026-07','Next training 2027-01','IC, all stocks 0.020 \u00b7 t 1.40','Used by Trend Rebound'])assert.ok(about.includes(one),one+' in '+about);
+    const about=decode(words(markup.split('<aside')[1].split('</aside>')[0]));for(const one of ['Features 12','Training window 5 years \u00b7 2021-10 \u2013 2026-10','return over the next 5 sessions','Last trained 2026-07','ends 5 sessions before its scores','Trained again every 3 months','Score weights last 4 trainings, newest first 4:3:2:1','Next training 2027-01','IC, all stocks 0.020 \u00b7 t 1.40','Used by Trend Rebound'])assert.ok(about.includes(one),one+' in '+about);
   });
   await check('a model scored on too few days says how many more it needs in place of a verdict',async()=>{
     for(const [n,words_] of [[108,'The days it was scored on are too few to tell: 108 more are needed.'],[1,'The days it was scored on are too few to tell: 1 more is needed.']]){
@@ -74,10 +76,10 @@ run('workbench_models',async()=>{
     assert.equal(rows.length,6);assert.deepEqual(rows[1],['2026-07 2021-07 \u2013 2026-07','126,000','Negative IC','\u22120.010']);
     const all=rowsOf(await r.press('ranking-whole','usedtrainings'),'model-trainings');assert.equal(all.length,7);assert.deepEqual(all[6].slice(2),['\u2013','\u2013'],'one before its record began says nothing');assert.equal(rowsOf(await r.press('ranking-whole','usedtrainings'),'model-trainings').length,6);
   });
-  await check('whether its ranking still holds is in sight: the mean of six months over the months themselves; what is folded says its answer in its head',async()=>{
+  await check('whether its ranking still holds is in sight: the mean of six months over the months themselves, a measure of one colour either way; what those months earned is green and red',async()=>{
     const markup=await reader().open(),own=part(markup,'IC by month');assert.deepEqual(linesIn(own),['ours']);assert.deepEqual([...own.matchAll(/class="plot-ended is-(\w+)"[^>]*>([^<]*)/g)].map(([,kind,name])=>[kind,name]),[['ours','6-month mean']]);
     assert.deepEqual(linesIn(part(await reader({models:[{...USED,record:{...RECORD,months:RECORD.months.map(x=>({...x,trend:null}))}}]}).open(),'IC by month')),[],'and none before it has six months');
-    const shut=part(markup,'Monthly excess of the top 20');assert.ok(!shut.includes('plot-field'));assert.equal(words(shut),'Monthly excess of the top 20 2 months ahead of the mean, 1 behind');
+    const kinds=drawn=>[...drawn.matchAll(/class="plot-bar([^"]*)"/g)].map(([,more])=>/ is-(gain|loss)/.exec(more)?.[1]||''),earned=part(markup,'Monthly excess of the top 20');assert.deepEqual([kinds(own),kinds(earned)],[['','',''],['gain','loss','gain']]);assert.ok(words(earned).startsWith('Monthly excess of the top 20 2 months ahead of the mean, 1 behind'),words(earned));
   });
   await check('one whose ranking holds on today\'s members is undetermined, and says why',async()=>{
     const r=reader({models:[{...USED,standing:'untold'},WEAK]}),markup=await r.open(),say=key=>require('node:vm').runInContext('t',r.c)(key);
@@ -105,10 +107,18 @@ run('workbench_models',async()=>{
     const about=decode(words(own.split('<aside')[1].split('</aside>')[0]));for(const one of ['Method Own file','Assessed on Dec 20'])assert.ok(about.includes(one),one+' in '+about);assert.ok(!/Features|Training window/.test(about),about);
     const way=markupNodes(own).filter(n=>n.tag==='a').map(n=>new URLSearchParams(n.attrs.href.slice(1))).map(to=>[to.get('page'),to.get('goal'),to.get('card')]);assert.deepEqual(way,[['portfolio-studies','winners','try-7']]);
   });
-  await check('the menu opens the methods and the plugins, each on, off or installed, over the model that is read',async()=>{
-    const r=reader(),menu=markupNodes(await r.open()).filter(n=>n.attrs['data-action']==='panel-part'&&n.attrs['data-value']==='kinds');assert.equal(menu.length,1);
-    for(const one of ['kinds','','kinds'])await r.press('panel-part',one);const text=words(String(r.c.inspector.innerHTML));for(const one of ['Available training methods','my trees Off','my rule On'])assert.ok(text.includes(one),one+' in '+text);
-    assert.deepEqual(list(r.page()).map(([key,on])=>[key,on])[0],['used',true]);
+  await check('one tested over folds names its candidates, the one its figures are of marked, and what each fold learned from and how the days after it came out',async()=>{
+    const r=reader({models:[TRIED]}),markup=await r.open(),rows=name=>[...part(markup,name).matchAll(/<tr[^>]*data-key=[^>]*>([^]*?)<\/tr>/g)].map(([,row])=>row);assert.deepEqual(names(markup),['Candidates','Trainings']);
+    assert.deepEqual(said(markup,'Candidates'),['2','0.030 highest IC, Candidate 2']);
+    assert.deepEqual(rows('Candidates').map(row=>decode(words(row))),['Candidate 1 Coverage 100.0% \u22120.010 \u22120.02%','Candidate 2 Coverage 98.0% 0.030 +0.03%']);
+    assert.deepEqual(said(markup,'Trainings')[0],'4');assert.equal(rows('Trainings').length,4);const told=decode(words(rows('Trainings')[2]));
+    for(const one of ['Candidate 2 \u00b7 Fold 1','2016-08 \u2013 2019-08','2019-08 \u2013 2020-08','0.050'])assert.ok(told.includes(one),one+' in '+told);
+    const about=decode(words(markup.split('<aside')[1].split('</aside>')[0]));assert.ok(about.includes('Trained again every month')&&!/Score weights|before its scores/.test(about),about);
+    const alone=await reader({models:[{...TRIED,candidates:[TRIED.candidates[1]]}]}).open();assert.deepEqual(names(alone),['Trainings'],'one alone is compared with none');assert.ok(!words(part(alone,'Trainings')).includes('Candidate'));
+  });
+  await check('the menu leads to the models among the plugins',async()=>{
+    const r=reader(),menu=markupNodes(await r.open()).filter(n=>n.attrs['data-action']==='plugin-kind');assert.deepEqual(menu.map(n=>n.attrs['data-value']),['model']);
+    await r.press('plugin-kind','model');assert.deepEqual([r.p.app.page,q(r.c).get('kind')],['plugins','model']);
   });
   await check('with nothing trained it says what will stand there and the sentence to ask with; a failed read is tried again',async()=>{
     const none=words(await reader({models:[]}).open());assert.match(none,/Copy/);

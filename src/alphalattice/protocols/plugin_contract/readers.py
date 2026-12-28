@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import reduce
@@ -106,6 +106,23 @@ class StudyRecord:
     """The book's return over that holding, after costs."""
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class ModelOrigin:
+    """The model named for a score and the last day it could have read about."""
+
+    knowledge_ends: date
+    model: str
+
+    def wire(self) -> dict[str, str]:
+        """The two fields saved in a table card."""
+        return {"model": self.model, "knowledge_ends": self.knowledge_ends.isoformat()}
+
+    @classmethod
+    def read(cls, fields: Mapping[str, str]) -> ModelOrigin:
+        """Read the two fields of a declaration or a saved card."""
+        return cls(date.fromisoformat(fields["knowledge_ends"]), fields["model"])
+
+
 @dataclass(frozen=True, slots=True)
 class TableColumn:
     """One column of a table, and what its card says of it."""
@@ -117,11 +134,14 @@ class TableColumn:
     """How many sessions an outcome runs over."""
     hides: tuple[str, ...] = ()
     """What misleads in it, by the word that says so."""
+    made_by: ModelOrigin | None = None
+    whole_precision: int | None = None
+    """Precision of a scale-zero decimal column kept exactly, including its missing rows."""
 
     @property
     def number(self) -> bool:
         """Whether it holds numbers."""
-        return self.values.dtype.kind in "fiub"
+        return self.whole_precision is not None or self.values.dtype.kind in "fiub"
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +168,29 @@ class TableRows:
 
 
 @dataclass(frozen=True, slots=True)
+class TablePriceInspection:
+    """Raw close, traded volume and recorded actions on a single exchange calendar."""
+
+    listings: tuple[str | None, ...]
+    close: NDArray[np.float64]
+    volume: NDArray[np.float64]
+    actions: NDArray[np.bool_] | None
+    """True where an active corporate action applies, None without an action record."""
+
+
+@dataclass(frozen=True, slots=True)
+class TableDataCase:
+    """A current data case or a dated exclusion that applies to the table's scope."""
+
+    symbol: str
+    first: date
+    last: date
+    reason: str
+    kind: Literal["open", "set_aside"]
+    case_token: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TableBars:
     """`table_bars(...)`: each share's days as the prices hold them, a row a session and a column a
     name, NaN where one has no price."""
@@ -169,6 +212,9 @@ class TableBars:
     """Stored delisting dates by listing identity, when those identities were requested."""
     worth: NDArray[np.float64] | None = None
     """Closing levels with dividends by listing identity, NaN where a close is absent."""
+    inspection: TablePriceInspection | None = None
+    coverage: Callable[[Sequence[str], date, date, int], TableBars] | None = None
+    """Read coverage from the same held listing prices, retaining its own calendar bounds."""
 
 
 @dataclass(frozen=True, slots=True)

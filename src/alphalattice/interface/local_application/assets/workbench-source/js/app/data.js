@@ -31,7 +31,6 @@ const Data = (() => {
   let opening = null, opened = null;
   // Linked Risk reports of the opened book, discovered when the report area is shown; discarded
   // when another book is opened (a date change keeps them: links are per task, not per date).
-  let riskLinks = {task: null, links: null, error: ''};
   let sessionToken = null; // Private to transport: never in state, exports or localStorage.
   // A navigation is the person's intent, even when Back returns to the same address.
   // Readers keep this ticket across awaits; an old answer cannot start another navigation.
@@ -130,19 +129,6 @@ const Data = (() => {
   // A repaint replaces only the sections that changed; a page not yet painted, or a page that
   // changed, is rendered whole (patchMain falls back to render for those).
   const refresh = () => { if (!document.body.dataset.page) return; (typeof patchMain === 'function' ? patchMain : render)(); };
-  // activation changes outside this page need the book owner's current Standing.
-  // Read the exact selection; keep its sealed result, paging, comparison and route.
-  async function refreshStanding() {
-    const shown = source, ticket = generation;
-    if (status !== 'ready' || shown?.subject?.source_kind !== 'INSTALLED_RESULT') return false;
-    try {
-      const value = await read('/api/workbench/portfolio?' + new URLSearchParams({task_id: shown.subject.task_id, portfolio_session: shown.subject.session}));
-      if (ticket !== generation || source !== shown || value?.subject?.task_id !== shown.subject.task_id || value.subject.session !== shown.subject.session || value.subject.result_hash !== shown.subject.result_hash) return false;
-      source = {...shown, standing: value.standing};
-      refresh();
-      return true;
-    } catch (_) { return false; } // keep the last reading; the ordinary observation retries
-  }
   // Page reads share one visit; application observations explicitly use readShared.
   // Cancelling a read never cancels an admitted Task or a mutation.
   let readVisit = null;
@@ -156,7 +142,6 @@ const Data = (() => {
     readVisit.controller?.abort(); readVisit = null;
     if(opening){generation++;opening=null;status=source?'ready':'empty';error='';if(source?.subject)app.session=source.subject.session;portfolioPerformanceMode=accepted.mode;portfolioUpdate=accepted.update;}
     if(comparisonStatus==='loading')resetComparison();
-    if(riskLinks.links===null)riskLinks={task:null,links:null,error:''};
   }
   const cancelled = () => Object.assign(new Error('Read cancelled'), {name: 'AbortError'});
   async function pageRead(path, allowUnavailable = false, press = false) {
@@ -516,7 +501,7 @@ const Data = (() => {
     app.inputs=inputVersions;
   }
   const load = (next) => settle(++generation, next);
-  function acceptSource(value, keepReadingPlace = false) {
+  function acceptSource(value) {
     source = value && typeof value === 'object' ? value : null;
     status = source ? 'ready' : 'empty';
     accepted = {mode: portfolioPerformanceMode, update: portfolioUpdate};
@@ -524,10 +509,6 @@ const Data = (() => {
     app.book = source.subject.task_id;
     app.input = source.subject.input_id;
     app.session = source.subject.session;
-    if (!keepReadingPlace) {
-      Inspect.resetWindow();
-      Inspect.selectObservation(Math.max(0, (get('series', []).length || 1) - 1));
-    }
   }
   async function settle(ticket, next) {
     if (opening && opening.ticket !== ticket) opening = null; // a plain load supersedes an unfinished open
@@ -739,8 +720,7 @@ const Data = (() => {
         await pending;
       } else if (selected && !h.get('study') && !h.get('foundation') && /^[0-9a-f-]{36}$/i.test(selected)) {
         const known = experiments?.find(v=>v.task_id===selected);
-        const studyPage = {'factor.screening-development':'factor','alpha.model-development':'alpha','risk.covariance-development':'risk'}[known?.kind];
-        if (studyPage) {app.book='';replaceHash({book:'',session:''});await LiveStudy.open(selected,studyPage);}
+        if (LiveStudy.placed(known?.kind)) {app.book='';replaceHash({book:'',session:''});await LiveStudy.show(known.kind,selected);}
         else {
           const pending = openPortfolio(selected, h.get('session') || q.get('portfolio_session'), h.get('page') || 'portfolio', h.get('compare') || null, null, h.get('performance') === 'forward' || q.get('performance') === 'forward' ? 'forward' : 'historical', null, h.get('forward_update') || '');
           navigation = navigationIntent();
@@ -798,7 +778,6 @@ const Data = (() => {
     opening = opened = intent;
     portfolioPerformanceMode = intent.performanceMode; portfolioUpdate = update;
     resetComparison();
-    if (riskLinks.task !== task) riskLinks = {task: null, links: null, error: ''};
     // This reader writes the book's route in place. The one history entry for the place being
     // left -- the exact Team scene (session, actor, event), a study, the History list -- is
     // made by the explicit navigation that called it (`objectEntry`), never here: a load, a
@@ -844,7 +823,7 @@ const Data = (() => {
         }
         if (!value?.subject || value.subject.task_id !== task) throw new Error('portfolio_application.result_readback_mismatch');
         error = '';
-        acceptSource(value, true);
+        acceptSource(value);
       } catch (reason) {
         if (intent.ticket !== generation || !navigationCurrent(intent.navigation)) return;
         source = previous.source; opened = previous.opened; opening = null; app.session = previous.session; portfolioPerformanceMode = previous.performanceMode; portfolioUpdate = previous.update;
@@ -873,32 +852,13 @@ const Data = (() => {
     if (app.page === 'compare' && intent.compareWith) await compare(intent.compareWith); // elsewhere the member is kept and read when the compare page is shown
   }
   async function rereadPortfolioPerformance() {
-    if (portfolioReading() || !['portfolio', 'performance'].includes(app.page) || document.visibilityState === 'hidden' || status !== 'ready' || source?.subject?.source_kind !== 'INSTALLED_RESULT' || !source?.subject?.task_id) return;
+    if (portfolioReading() || app.page !== 'portfolio' || document.visibilityState === 'hidden' || status !== 'ready' || source?.subject?.source_kind !== 'INSTALLED_RESULT' || !source?.subject?.task_id) return;
     return openPortfolio(source.subject.task_id, source.subject.session || null, app.page, app.compareOther || null, null, portfolioPerformanceMode, null, portfolioUpdate);
   }
   taskReaders.add(rereadPortfolioPerformance);
   function resetComparison() {
     ++comparisonGeneration;
     comparison = null; comparisonStatus = 'empty'; comparisonError = ''; comparisonText = ''; comparisonKey = null;
-  }
-  // Discovery for the opened book, started when the report area is shown; one request per book
-  // unless explicitly refreshed. A response is kept only while that book is still open.
-  async function discoverRiskLinks(task, force = false) {
-    if (!task || (!force && riskLinks.task === task)) return false;
-    if (source?.subject?.task_id === task && source.subject.source_kind === 'INSTALLED_RESULT') {
-      riskLinks = {task, links: [], error: ''}; return true;
-    }
-    const requestState = {task, links: null, error: ''};
-    riskLinks = requestState;
-    const settled = (next) => { if (riskLinks === requestState && source?.subject?.task_id === task) riskLinks = next; };
-    try {
-      const value = await pageRead('/api/experiments/risk-links?' + new URLSearchParams({task_id: task}));
-      settled({task, links: value.links || [], refusals: value.refused_links || [], error: ''});
-    } catch (reason) {
-      if(reason.name==='AbortError'){if(riskLinks===requestState)riskLinks={task:null,links:null,error:''};return false;}
-      settled({task, links: null, error: String(reason?.message || reason)});
-    }
-    return true;
   }
   /* The saved result of one installed Portfolio replay Task, through the owners the Host's own
    * artifact resolver uses: the Portfolio index names each result with the Task that first produced
@@ -940,8 +900,7 @@ const Data = (() => {
     if (entry.kind === 'TASK_RECORD' && entry.task_id) return LiveTasks.open(entry.task_id);
     if(entry.review_publication_hash && entry.book) { if (push) objectEntry('review:' + entry.review_publication_hash); return navigate('evidence', {review_selector: JSON.stringify(entry.book), review_publication: entry.review_publication_hash}); }
     if(entry.kind==='CONTINUOUS_UPDATE' && entry.book) { if(push)objectEntry('update:'+entry.book.update_publication_hash); return navigate('evidence', {review_selector: JSON.stringify(entry.book), review_publication: ''}); }
-    const studyPage={'factor.screening-development':'factor','alpha.model-development':'alpha','risk.covariance-development':'risk'}[entry.kind];
-    if(studyPage && entry.task_id) { if (push) objectEntry('study:' + entry.task_id); return LiveStudy.open(entry.task_id,studyPage); }
+    if(LiveStudy.placed(entry.kind) && entry.task_id) return LiveStudy.show(entry.kind,entry.task_id,push);
     if (['portfolio.policy-development','INSTALLED_RESULT'].includes(entry.kind) && entry.status === 'SUCCEEDED') {
       if (push) objectEntry('book:' + entry.task_id);
       return openPortfolio(entry.task_id, portfolioSession || entry.book?.portfolio_session, app.page === 'compare' ? 'compare' : 'portfolio', null, null, 'historical', navigationGeneration); // Compare's list opens the study in Compare
@@ -1043,10 +1002,7 @@ const Data = (() => {
   const todayAgain = () => { homeVersion++; refresh(); };
   return {
     example: EXAMPLE, addressOf, holds, read: pageRead, readShared: read, visitPage, leavePage, post, route, offers, posts, navigationIntent, navigationCurrent, beginNavigation, uniqueRows, readDocument:pageDocument, postDocument:(path,payload)=>request(path,payload),
-    currentGoal, today, todayAsked, todayAgain, reviewOf, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
-    riskLinks: (task) => (task && riskLinks.task === task ? riskLinks.links : null), riskLinkRefusals: (task) => (task && riskLinks.task === task ? riskLinks.refusals || [] : []), get riskLinksError() { return riskLinks.error; },
-    discoverRiskLinks: async (task) => { if (await discoverRiskLinks(task)) refresh(); },
-    refreshRiskLinks: async (task) => { await discoverRiskLinks(task, true); refresh(); },
+    currentGoal, today, todayAsked, todayAgain, reviewOf, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, compare, exportComparison, exportStudy,
     get status() { return status; }, get error() { return error; },
     get ready() { return status === 'ready'; },
     get workspaceStatus() { return workspaceStatus; }, get workspaceError() { return workspaceError; }, get lost() { return host.lost; }, here, behind, seen, hear,
@@ -1073,8 +1029,6 @@ const Data = (() => {
     notice: () => t(get('notice', '')), now: () => get('now', ''),
     setWorking, clocks: () => ({data: workingInputs().market_through || workingInputs().data_through || '', feature: workingInputs().panel_through || '',
       input: inputVersions.find((v) => v.binding_hash === source?.subject?.input_hash)?.date || ''}),
-    universe: () => get('universe', {eligible: null, total: null, quarantine: null, definition: ''}),
-    series: () => get('series', []), metrics: () => get('metrics', {}), metricAbsences: () => get('metricAbsences', {}), benchmarkMetrics: () => get('benchmarkMetrics', {}),
     performanceMode: () => portfolioPerformanceMode, acceptedMode: () => accepted.mode, portfolioUpdate: () => portfolioUpdate, forwardPerformance, rollingPerformance,
     holdings: () => get('holdings', []), sessions: () => get('sessions', []), cro: () => get('cro', null),
     portfolioReading: () => Boolean(portfolioReading()), portfolioSession: () => portfolioReading()?.session || source?.subject?.session || app.session,

@@ -22,9 +22,11 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, NamedTuple, TypeGuard
 from uuid import uuid4
 
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.plugin_child import NEXT
 from alphalattice.control.task_control.strategy_child import NO_ROOM, SLOW, UNANSWERED, UNHELD
 from alphalattice.control.task_control.strategy_guard import (
@@ -51,7 +53,7 @@ from alphalattice.control.task_control.strategy_learning import (
 )
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.kernel.files import replace_with_retry
-from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from alphalattice.kernel.identity import BLAKE3_TAG, blake3_digest, blake3_filename
 
 INVALID = "strategy_file.invalid"
 NOT_CHECKED = "strategy_file.not_checked"
@@ -133,8 +135,9 @@ class Kind[F: AuthoredFile]:
     """What to change for the refusals that are its own."""
     read: Callable[[bytes], F]
     """Reads what a file says of itself, without running it."""
-    may_say: frozenset[str] = frozenset()
-    """What its top may say besides."""
+    may_say: Mapping[str, str | None] = MappingProxyType({})
+    """What its top may say besides. One that names what `day` then has is read only of a file
+    that asks `day` for it, so a name of a file's own keeps its meaning."""
 
     @property
     def absent(self) -> str:
@@ -148,7 +151,7 @@ class Kind[F: AuthoredFile]:
 
     def shown(self, name: str) -> str:
         """Where the file of a name stands in its workspace."""
-        return f"{self.folder}/{name}.py"
+        return f"{self.folder}/{file_name(name)}.py"
 
     @property
     def learn(self) -> str:
@@ -164,6 +167,11 @@ class Top(NamedTuple):
     universe: str
     said: Mapping[str, object]
     fit: ast.FunctionDef | None
+
+
+def file_name(value: str) -> str:
+    """The name a Python file is looked up by. A tagged file identity is exact."""
+    return value if value.startswith(BLAKE3_TAG) else value.removesuffix(".py")
 
 
 def refusal_words(refused: StrategyRefused, file: str, kind: Kind[Any]) -> dict[str, str]:
@@ -196,10 +204,12 @@ def read_top(source: bytes, kind: Kind[Any]) -> Top:
     except (ValueError, RecursionError, MemoryError) as error:
         raise StrategyRefused(INVALID, f"it is not Python: {error}") from error
     needed = {**_COMMON, **kind.says}
+    asked_of = {None, *(node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute))}
+    may_say = {name for name, asks in kind.may_say.items() if asks in asked_of}
     said: dict[str, object] = {}
     for node in tree.body:
         for target, value in _assigned(node):
-            if target in needed or target == "fit_every" or target in kind.may_say:
+            if target in needed or target == "fit_every" or target in may_say:
                 if target in said:
                     raise StrategyRefused(INVALID, f"`{target}` is set twice", node.lineno)
                 said[target] = _plain(target, value, node.lineno, needed)
@@ -215,7 +225,14 @@ def read_top(source: bytes, kind: Kind[Any]) -> Top:
     name, universe = said["name"], said["universe"]
     if not isinstance(name, str) or not name.strip() or len(name) > 80 or not name.isprintable():
         raise wrong("name", "a line of at most 80 characters", _COMMON["name"])
-    if not isinstance(universe, str) or not _LIST.fullmatch(universe):
+    if isinstance(universe, str) and ":" in universe:
+        try:
+            named = read_list(universe)
+        except ValueError as error:
+            raise StrategyRefused(INVALID, f"`universe` {error}") from error
+        assert named is not None  # it has a colon
+        universe = named.line
+    elif not isinstance(universe, str) or not _LIST.fullmatch(universe):
         raise wrong("universe", "a list's name", _COMMON["universe"])
     return Top(name, universe, said, functions.get("fit"))
 
@@ -282,16 +299,35 @@ def wrong(name: str, what: str, shown: str) -> StrategyRefused:
 def keep(folder: Path, file: AuthoredFile) -> Path:
     """Keep the bytes a check passed in `folder`, under their hash: written whole or not at
     all."""
-    path = _kept_path(folder, file.hash)
-    if not path.is_file() or path.read_bytes() != file.source:
+    return _written(_kept_path(folder, file.hash), file.source)
+
+
+def keep_named(folder: Path, source: bytes) -> None:
+    """Keep in `folder` the bytes a request named, whatever a check will say of them (`kept`)."""
+    _written(_kept_path(folder, identity(source)), source)
+
+
+def _written(path: Path, body: bytes) -> Path:
+    if not path.is_file() or path.read_bytes() != body:
         path.parent.mkdir(parents=True, exist_ok=True)
         staged = path.with_name(f"{uuid4()}.partial")
         try:
-            staged.write_bytes(file.source)
+            staged.write_bytes(body)
             replace_with_retry(staged, path)
         finally:
             staged.unlink(missing_ok=True)
     return path
+
+
+def keep_beside(folder: Path, file: AuthoredFile, body: bytes) -> None:
+    """Keep what the last check of a file bound beside the bytes it passed."""
+    _written(_kept_path(folder, file.hash).with_suffix(".bound.json"), body)
+
+
+def kept_beside(folder: Path, file: AuthoredFile) -> bytes | None:
+    """What the last check of these bytes bound; None where it bound nothing."""
+    path = _kept_path(folder, file.hash).with_suffix(".bound.json")
+    return path.read_bytes() if path.is_file() else None
 
 
 def kept[F: AuthoredFile](folder: Path, file_hash: str, kind: Kind[F]) -> F:
@@ -348,7 +384,9 @@ __all__ = [
     "Top",
     "identity",
     "keep",
+    "keep_beside",
     "kept",
+    "kept_beside",
     "read_learns",
     "read_top",
     "refusal_words",

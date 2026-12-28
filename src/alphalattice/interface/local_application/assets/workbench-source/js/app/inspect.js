@@ -1,142 +1,6 @@
-/* Inspection without leaving the page: Focus mode, the read-only proof lens, Quick Open,
- * chart observations and the research map. */
+/* Inspection without leaving the page: Focus mode, the facts and the record of what is shown, Quick Open and the research map. */
 const Inspect = (() => {
-  const S = {observation: Data.series().length - 1, window: null, focus: false, lens: null, lensReturn: null, commandIndex: 0};
-
-  /* ---- chart window and observation cursor (portfolio) ----
-   * The navigator under the chart is the whole published series in miniature with the reader's
-   * window on it: two handles, a pannable middle, presets by calendar. The chart above draws the
-   * rows in the window; the observation cursor is one row, moved on the chart or by keyboard.
-   * Neither changes the holdings date, the book or a value. */
-  const PRESETS = [['3m', '3M', 3], ['1y', '1Y', 12], ['3y', '3Y', 36]];
-  const MIN_SPAN = 2;
-  function presetsFor(rows = Data.series()) {
-    const n = rows.length;
-    if (n < 2) return [];
-    const first = rows[0].date, last = rows[n - 1].date;
-    const months = (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + (Number(last.slice(5, 7)) - Number(first.slice(5, 7)));
-    const ranges = PRESETS.filter(([, , span]) => months > span).map(([key, label]) => [key, label]);
-    return ranges.length ? [...ranges, ['all', 'All']] : [];
-  }
-  function clampWindow(a, b, n) {
-    a = Math.max(0, Math.min(n - MIN_SPAN, Math.round(a)));
-    b = Math.max(a + MIN_SPAN - 1, Math.min(n - 1, Math.round(b)));
-    return [a, b];
-  }
-  function chartWindow(n = Data.series().length) {
-    if (!n) return [0, 0];
-    if (!S.window) return [0, n - 1];
-    return clampWindow(S.window[0], S.window[1], n);
-  }
-  /* A preset window by calendar from the last observation: the first row on or after that date. */
-  function presetWindow(key, rows = Data.series()) {
-    const n = rows.length;
-    if (!n || key === 'all') return [0, n - 1];
-    const last = rows[n - 1].date, y = Number(last.slice(0, 4)), m = Number(last.slice(5, 7)), d = Number(last.slice(8, 10));
-    let start;
-    if (key === 'ytd') start = `${y}-01-01`;
-    else {
-      const months = {'1m': 1, '3m': 3, '6m': 6, '1y': 12, '3y': 36}[key] || 12;
-      const date = new Date(Date.UTC(y, m - 1 - months, Math.min(d, 28)));
-      start = date.toISOString().slice(0, 10);
-    }
-    let a = rows.findIndex((r) => r.date >= start);
-    if (a < 0) a = 0;
-    return clampWindow(a, n - 1, n);
-  }
-  const presetActive = (key, rows, a, b) => { const [pa, pb] = presetWindow(key, rows); return pa === a && pb === b; };
-  /* Readings of the rows in the window: the change of the published index from just before the
-   * first row to the last, for the study and the benchmark, and the deepest fall of the index
-   * from a peak inside the window. Arithmetic on the owner's rows; the tiles above stay the
-   * owner's whole-report values. */
-  function windowReadings(rows, a, b) {
-    const finite = (z) => z !== null && z !== undefined && Number.isFinite(z);
-    const base = (key) => (a > 0 ? rows[a - 1]?.[key] : 100);
-    const change = (key) => { const s = base(key), e = rows[b]?.[key]; return finite(s) && finite(e) && s > 0 ? (e / s - 1) * 100 : null; };
-    const fall = (key) => { let peak = base(key), worst = 0; if (!finite(peak) || peak <= 0) return null; for (let i = a; i <= b; i++) { const v = rows[i][key]; if (!finite(v)) return null; if (v > peak) peak = v; worst = Math.min(worst, v / peak - 1); } return worst * 100; };
-    const study = change('value'), bench = change('benchmark');
-    return {study, bench, excess: finite(study) && finite(bench) ? study - bench : null, drawdown: fall('value'), sessions: b - a + 1};
-  }
-  function readingsMarkup(rows, a, b) {
-    const r = windowReadings(rows, a, b);
-    const tone = (v) => (v === null ? '' : v > 0 ? 'pos' : v < 0 ? 'neg' : '');
-    const cell = (label, value, cls = '') => html`<div class="reading"><small>${label}</small><b class="${cls}">${value}</b></div>`;
-    return html`${cell(t('Study'), signed(r.study), tone(r.study))}${cell(t('Benchmark'), signed(r.bench), tone(r.bench))}${cell(t('Excess'), signed(r.excess, 'pp'), tone(r.excess))}${cell(t('Deepest fall'), r.drawdown === null ? '' : num(r.drawdown, 'percent'))}<div class="reading"><small>${t('trading|Sessions')}</small><b>${count(r.sessions)}${infoMark(t(a > 0 || b < rows.length - 1 ? 'Readings of the published rows in this window, {from} — {to}: the index change from just before its first row; the tiles above stay the owner\'s whole-report values.' : 'Readings of the whole published series; the tiles above are the owner\'s whole-report values, not recomputed here.', {from: rows[a].date, to: rows[b].date}))}</b></div>`; // the readings' explanation is their (i)
-  }
-  /* The whole series in miniature, in a 1000×40 box (stretched to the rail): the study index and
-   * the benchmark. Two dozen segments per hundred rows are enough for a strip this small. */
-  function miniPath(rows, key) {
-    const finite = (z) => z !== null && z !== undefined && Number.isFinite(z);
-    const vs = rows.map((r) => r[key]), flat = vs.filter(finite);
-    if (!flat.length) return '';
-    const lo = Math.min(...flat), hi = Math.max(...flat), span = Math.max(1e-9, hi - lo), n = rows.length;
-    const every = Math.max(1, Math.floor(n / 400));
-    let d = '', open = false;
-    for (let i = 0; i < n; i += every) {
-      const v = vs[i];
-      if (!finite(v)) { open = false; continue; }
-      d += (open ? 'L' : 'M') + ((i / Math.max(1, n - 1)) * 1000).toFixed(1) + ' ' + (36 - ((v - lo) / span) * 32).toFixed(1);
-      open = true;
-    }
-    return d;
-  }
-  function observationDock() {
-    const rows = Data.series();
-    if (!rows.length) return '';
-    const n = rows.length, [a, b] = chartWindow(n);
-    return html`<div class="chart-navigator" data-navigator aria-label="${t('Chart window')}"><div class="navigator-rail" data-rail><svg class="navigator-svg" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path class="navigator-benchmark" d="${miniPath(rows, 'benchmark')}"/><path class="navigator-series" d="${miniPath(rows, 'value')}"/></svg><div class="navigator-shade start" data-shade-start></div><div class="navigator-shade end" data-shade-end></div><div class="navigator-window" data-window><button type="button" class="navigator-handle" data-handle="start" role="slider" aria-label="${t('Window start')}" aria-valuemin="0" aria-valuemax="${n - 1}" aria-valuenow="${a}" aria-valuetext="${rows[a].date}"></button><button type="button" class="navigator-handle" data-handle="end" role="slider" aria-label="${t('Window end')}" aria-valuemin="0" aria-valuemax="${n - 1}" aria-valuenow="${b}" aria-valuetext="${rows[b].date}"></button></div><i class="navigator-cursor" data-cursor aria-hidden="true"></i></div><div class="navigator-foot"><span class="mono" data-window-start>${rows[a].date}</span><span class="mono" data-window-end>${rows[b].date}</span></div><div class="window-readings" data-readings>${readingsMarkup(rows, a, b)}</div><p>${t('{n} observations · the window and the cursor read the chart; neither changes holdings.', {n: count(n)})}</p></div>`;
-  }
-  /* Set the window (null means all) and redraw what depends on it, in place. */
-  function setWindow(a, b) {
-    const n = Data.series().length;
-    if (!n) return;
-    const [wa, wb] = clampWindow(a, b, n);
-    S.window = wa === 0 && wb === n - 1 ? null : [wa, wb];
-    if (S.observation < wa || S.observation > wb) S.observation = Math.max(wa, Math.min(wb, S.observation));
-    if (typeof Portfolio !== 'undefined') Portfolio.redrawChart();
-  }
-  const resetWindow = () => { S.window = null; };
-  function syncObservation() {
-    const rows = Data.series(), r = rows[S.observation];
-    if (!r) return;
-    const cursor = $('[data-navigator] [data-cursor]');
-    if (cursor) cursor.style.left = ((S.observation / Math.max(1, rows.length - 1)) * 100).toFixed(3) + '%';
-    const target = $('#performanceChart [data-chart]');
-    if (target) {
-      const [a, b] = chartWindow(rows.length), cross = target.closest('svg').querySelector('[data-cross]');
-      if (S.observation < a || S.observation > b) cross.setAttribute('opacity', '0');
-      else {
-        const w = +target.dataset.width, l = +target.dataset.left, rr = +target.dataset.right;
-        const x = chartX(S.observation - a, b - a + 1, l, w - l - rr, target.dataset.chart === 'daily');
-        cross.setAttribute('x1', x);
-        cross.setAttribute('x2', x);
-        cross.setAttribute('opacity', '1');
-      }
-    }
-    refreshLens();
-  }
-  function selectObservation(i) {
-    S.observation = Math.max(0, Math.min(Data.series().length - 1, i));
-    syncObservation();
-  }
-  const PROOF_NAMES = {knowledge: 'Knowledge boundary', declaration: 'Declaration changes', observation: 'Observation source', coverage: 'Review coverage', annual: 'Return, with its scope', vol: 'Volatility, with its scope', drawdown: 'Drawdown, with its scope', sharpe: 'Sharpe, with its scope', sortino: 'Sortino, with its scope'};
-  const proofBody = (key) => LiveViews.proofBody(key, S.observation);
-  const PROOF_KEYS = ['knowledge', 'declaration', 'observation', 'coverage', 'annual', 'vol', 'drawdown', 'sharpe', 'sortino'];
-  const proofSections = () => app.page === 'performance' && Data.subject() ? PROOF_KEYS.filter((k) => k === 'knowledge' || k === 'observation' || k in (Data.metrics() || {}) || LiveViews.metricAbsence(k)).map((k) => ({key: k, title: t(PROOF_NAMES[k]), body: proofBody(k)})) : [];
-  function openLens(key) {
-    if (!PROOF_NAMES[key]) return false;
-    closeDialog();
-    const opened = openFacts();
-    const section = $(`#inspector [data-facts="${key}"]`);
-    if (section) { section.scrollIntoView({block: 'start', behavior: 'instant'}); section.classList.add('ui-arrived'); }
-    return opened;
-  }
-  const closeLens = () => false;
-  function refreshLens() {
-    // the observation section follows the pointer without repainting the whole tab
-    const host = $('#inspector [data-facts="observation"]');
-    if (host && Window.inspectorMode() === 'facts') host.innerHTML = html`<h3>${t(PROOF_NAMES.observation)}</h3>${proofBody('observation')}`;
-  }
+  const S = {focus: false, commandIndex: 0};
 
   /* ---- focus mode ---- */
   function toggleFocus() {
@@ -197,7 +61,6 @@ const Inspect = (() => {
     lit();
   }
   function openQuick() {
-    closeLens(false);
     const key = (keys, word) => html`<span>${keys.map(keycap)}${find(word)}</span>`;
     openPalette(html`<div class="quick-search">${icon('search')}<label class="sr-only" for="quickInput">${find('ask')}</label><input id="quickInput" autocomplete="off" placeholder="${find('ask')}" aria-controls="quickResults" role="combobox" aria-expanded="true" aria-autocomplete="list"></div><div id="quickResults" role="listbox" aria-label="${find('ask')}"></div><p class="quick-keys">${key(['↑', '↓'], 'move')}${key(['Enter'], 'open')}${key(['Esc'], 'close')}</p>`, () => openQuick());
     S.commandIndex = 0;
@@ -383,7 +246,7 @@ const Inspect = (() => {
   const study = {has: () => LiveStudy.hasFacts(), sections: () => LiveStudy.factsSections()};
   const glossary = {has: () => true, sections: () => [glossarySection()]};
   const book = {has: () => Boolean(Data.raw()?.declaration), sections: () => [...LiveHoldings.facts(), ...LiveViews.bookFactsSections()]};
-  const FACTS = {factor: study, alpha: study, risk: study, portfolio: book, performance: book, overview: {has: () => Data.today().value?.status === 'TODAY', sections: () => LiveToday.facts(Data.today().value)},
+  const FACTS = {factor: study, portfolio: book, overview: {has: () => Data.today().value?.status === 'TODAY', sections: () => LiveToday.facts(Data.today().value)},
     evidence: {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.overviewFacts()), glossarySection()]}, 'evidence-stream': {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.sourcesFacts()), glossarySection()]}, 'evidence-reading': {has: () => true, sections: () => [...LiveReview.readingFacts(), glossarySection()]}, report: {has: () => true, sections: () => [...LiveReview.reportFacts(), glossarySection()]}, handoff: {has: () => true, sections: () => [...LiveReview.handoffFacts(), glossarySection()]}, 'team-evidence': glossary, ...Object.fromEntries(['goal', 'goal-conversation', 'goal-results'].map((page) => [page, {has: () => LiveGoals.hasFacts(), sections: () => [...LiveGoals.factsSections(), glossarySection()]}]))};
   const hasFacts = () => Boolean(FACTS[app.page]?.has());
   const studyTask = () => hashParams().get('study') || '';
@@ -391,8 +254,8 @@ const Inspect = (() => {
   const RECORD = {
     tasks: {has: () => Boolean(hashParams().get('task')), body: () => LiveActivity.recordOf(hashParams().get('task'))},
     handoff: {has: () => LiveReview.boundTasks().length > 0, body: () => LiveReview.handoffRecord()},
-    factor: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())}, alpha: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())}, risk: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())},
-    portfolio: bookRecord, performance: bookRecord,
+    factor: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())}, 'risk-analysis': {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())},
+    portfolio: bookRecord,
     team: {has: () => Boolean(LiveTeam.summary?.().session), body: () => LiveTeam.recordOf(LiveTeam.summary().session)}, 'team-evidence': {has: () => Boolean(LiveTeam.summary?.().session), body: () => LiveTeam.recordOf(LiveTeam.summary().session)},
   };
   const hasRecord = () => Boolean(RECORD[app.page]?.has());
@@ -465,8 +328,8 @@ const Inspect = (() => {
     selectAddressMode('facts');
     return Window.openInspector({mode: 'facts', readHeader: () => panelHeader('facts'), title: h.title, kind, tabs: tabRow, body: sections(list), onClose: () => { S.factsId = ''; replaceHash({facts: ''}); }, by: by || (Window.inspectorOpen() ? null : ['facts', ''])});
   }
-  // the page's own facts first; the identities they stand on, and each figure's proof, after them
-  const factsList = () => hasFacts() ? [...FACTS[app.page].sections(), {title: t('Research context'), body: LiveViews.proofBody('context', S.observation)}, ...proofSections()] : [];
+  // the page's own facts first; the identities they stand on after them
+  const factsList = () => hasFacts() ? [...FACTS[app.page].sections(), {title: t('Research context'), body: LiveViews.proofBody()}] : [];
   function refreshFacts() {
     if (Window.inspectorMode() === 'facts' && !S.factsId && hasFacts()) Window.setInspectorBody(sections(factsList()));
   }
@@ -490,7 +353,7 @@ const Inspect = (() => {
   function researchMap() {
     const node = (page, name, sub, ic) => link(html`${icon(ic)}<span><strong>${t(name)}</strong><small>${t(sub)}</small></span>`, page, 'map-node');
     const prepare = html`${node('data', 'Data', 'Working copy', 'data')}${node('inputs', 'Feature', 'Versioned inputs', 'cube')}${node('factor', 'Factor', 'Saved decision', 'lab')}${node('foundation', 'Foundation', 'Immutable handoff', 'archive')}`;
-    const models = html`${node('alpha', 'Alpha modeling', 'Candidate research', 'branch')}${node('risk', 'Risk modeling', 'Parallel diagnostic branch', 'evidence')}`;
+    const models = html`${node('alpha', 'Alpha modeling', 'Candidate research', 'branch')}${node('risk-analysis', 'workbench.tools.book_risk', 'Parallel diagnostic branch', 'evidence')}`;
     const outputs = html`${node('portfolio', 'Portfolio', 'Historical book', 'portfolio')}${node('evidence', 'Evidence', 'Book-specific', 'file')}${node('evidence', 'CRO Review', 'Independent review', 'review')}${node('report', 'Report', 'Limits included', 'file')}`;
     openDialog(t('Research map · capabilities'), t('From inputs to evidence.'), html`<div class="map-section"><div class="map-section-label"><b>${t('01 / PREPARE')}</b>${t('Research inputs')}</div><div class="map-nodes">${prepare}</div></div><div class="map-connector" aria-hidden="true">↓</div><div class="map-section"><div class="map-section-label"><b>${t('02 / MODEL')}</b>${t('Parallel branches')}</div><div class="map-nodes parallel">${models}</div></div><div class="map-connector" aria-hidden="true">↓</div><div class="map-section"><div class="map-section-label"><b>${t('03 / REVIEW')}</b>${t('Evidence and report')}</div><div class="map-nodes">${outputs}</div></div><p class="map-caption">${t('This is the product workflow, not the selected result’s lineage. Alpha and Risk are parallel upstream branches. A report-only Risk attachment is not a sizing input; exact participation is recorded in provenance.')}</p>`, '', false, () => researchMap());
     $('#dialog').classList.add('research-map-dialog');
@@ -500,25 +363,7 @@ const Inspect = (() => {
     get focus() {
       return S.focus;
     },
-    get lens() {
-      return S.lens;
-    },
-    get observation() {
-      return S.observation;
-    },
     viewed,
-    observationDock, presetsFor,
-    syncObservation,
-    selectObservation,
-    window: chartWindow,
-    setWindow,
-    resetWindow,
-    presetWindow,
-    presetActive,
-    readingsMarkup,
-    openLens,
-    closeLens,
-    refreshLens,
     openPanel,
     openPanelTab,
     openFacts,

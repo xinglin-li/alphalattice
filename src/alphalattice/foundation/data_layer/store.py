@@ -2935,6 +2935,7 @@ def collect_unheld(
         tick = timedelta(microseconds=1)
         age = governance.UNHELD // tick if days is None else days * (timedelta(days=1) // tick)
         before = max(0, log.clock() - age)
+        governance.let_go_judged(log, max(0, log.clock() - governance.JUDGED // tick))
         with log.unit():
             found = governance.unheld(log.read, before)
             found += [one for one in governance.past_their_cap(log.read) if one not in found]

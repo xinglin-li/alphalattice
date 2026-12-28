@@ -11,6 +11,7 @@ kept is every kind's (`file_exam`).
 from __future__ import annotations
 
 import ast
+import json
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from io import StringIO
@@ -19,7 +20,11 @@ from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
-from alphalattice.control.task_control.authored_file import AuthoredFile, keep
+from alphalattice.capabilities.portfolio_backtesting.name_limit import (
+    PartShares,
+    within_limit,
+)
+from alphalattice.control.task_control.authored_file import AuthoredFile, keep, keep_beside
 from alphalattice.control.task_control.file_exam import (
     DAYS,
     Asked,
@@ -32,10 +37,8 @@ from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import (
     STRATEGY,
-    PartShares,
     StrategyFile,
     checked_shares,
-    within_limit,
 )
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
@@ -209,7 +212,7 @@ def new_strategy(
         raise ValueError(f"strategy_new.start_unknown:{start}") from error
     else:
         try:
-            text = _copy(STRATEGY.read(source), start, name)
+            text = copied(STRATEGY.read(source), start, name)
             STRATEGY.read(text.encode())
         except StrategyRefused as error:
             raise ValueError(f"strategy_new.start_unknown:{start}") from error
@@ -218,12 +221,12 @@ def new_strategy(
 
 def came_from(file: AuthoredFile) -> str | None:
     """The hash of the workspace's file this one was copied from, as its top says it."""
-    said = _said(file.source).get(_FROM)
-    value = said.value if said is not None else None
+    line = said(file.source).get(_FROM)
+    value = line.value if line is not None else None
     return value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else None
 
 
-def _said(source: bytes) -> dict[str, ast.Assign | ast.AnnAssign]:
+def said(source: bytes) -> dict[str, ast.Assign | ast.AnnAssign]:
     """Each name a file's top sets, with the statement that sets it."""
     return {
         target.id: node
@@ -234,13 +237,13 @@ def _said(source: bytes) -> dict[str, ast.Assign | ast.AnnAssign]:
     }
 
 
-def _copy(file: StrategyFile, start: str, name: str) -> str:
+def copied(file: StrategyFile, start: str, name: str) -> str:
     """Copy the strategy with its new check command and the exact source revision."""
-    said = _said(file.source)
+    top = said(file.source)
     lines = StringIO(file.source.decode("utf-8-sig"), newline=None).readlines()
     parent = f'{_FROM} = "{file.hash}"'
-    if (older := said.get(_FROM)) is None:
-        lines.insert(said["name"].lineno - 1, f"{parent}  # {STRATEGY.shown(start)} as it stood\n")
+    if (older := top.get(_FROM)) is None:
+        lines.insert(top["name"].lineno - 1, f"{parent}  # {STRATEGY.shown(start)} as it stood\n")
     else:
         first, last = older.lineno - 1, older.end_lineno
         assert last is not None and older.end_col_offset is not None
@@ -280,23 +283,52 @@ def check_example(
     return file
 
 
+def _bound_nowhere(file: StrategyFile) -> Mapping[str, str]:
+    name = next(iter(file.tables))
+    raise StrategyRefused("strategy.table_unknown", f"the table {name}: no table is kept here")
+
+
 def check_strategy(
     workspace: Path,
     name: str,
     factors: Collection[str],
     *,
+    bind: Callable[[StrategyFile], Mapping[str, str]] = _bound_nowhere,
     child: Callable[[bytes, Path], Asked] = StrategyChild,
 ) -> dict[str, Any]:
     """`strategy check`: run a strategy's file on made-up days, stopping at the first fault
-    (`file_exam.check_file`).
+    (`file_exam.check_file`), and keep which rows of its tables it was checked on.
 
     Args:
         workspace: The workspace whose `strategies/<name>.py` is checked.
         name: The file's name, without `.py`.
         factors: The factors a day gives.
+        bind: What the rows of each kept table a file names hash to now, once it may read them;
+            a file that names one is refused when omitted.
         child: Runs the file; its own guarded child when omitted.
     """
-    return check_file(workspace, STRATEGY, name, lambda file: _exam(file, factors, child))
+
+    return check_file(workspace, STRATEGY, name, examined(workspace, factors, bind, child))
+
+
+def examined(
+    workspace: Path,
+    factors: Collection[str],
+    bind: Callable[[StrategyFile], Mapping[str, str]],
+    child: Callable[[bytes, Path], Asked] = StrategyChild,
+) -> Callable[[StrategyFile], dict[str, Any]]:
+    """A strategy's exam (`file_exam.passed`), which keeps the rows a file was checked on."""
+
+    def exam(file: StrategyFile) -> dict[str, Any]:
+        if not file.tables:
+            return _exam(file, factors, child)
+        bound = dict(bind(file))
+        found = _exam(file, factors, child)
+        checked = make_confined_parents(workspace, f"{STRATEGY.checked}/any").parent
+        keep_beside(checked, file, json.dumps(bound).encode())
+        return found | {"tables": bound}
+
+    return exam
 
 
 def _exam(
@@ -304,7 +336,8 @@ def _exam(
 ) -> dict[str, Any]:
     """Ask the file for each of its parts in turn, each told what it holds by then."""
     # Every part has its turn, and the first is asked again with what it holds.
-    days = sample_days(factors, max(DAYS, strategy.parts + 1), scores=SCORES)
+    count = max(DAYS, strategy.parts + 1)
+    days = sample_days(factors, count, scores=SCORES, tables=strategy.tables)
     held = [PartShares({}, {})] * strategy.parts
     given = [held[0]]
     cut = 0
@@ -363,5 +396,8 @@ __all__ = [
     "answer",
     "came_from",
     "check_strategy",
+    "copied",
+    "examined",
     "new_strategy",
+    "said",
 ]

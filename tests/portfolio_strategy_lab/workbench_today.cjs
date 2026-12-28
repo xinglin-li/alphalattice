@@ -31,7 +31,7 @@ run('workbench_today',async()=>{
   await check('the overview leads with the strategy\'s line beside the index: the last day\'s return, and how the line was judged over which days',async()=>{
     const r=reader(),markup=await r.open(),lead=r.card(markup,'strategy');
     assert.ok(words(markup).startsWith('Trend Rebound All Since launch Open strategy +0.8% on 12-22 \u00b7 S&P 500 \u22120.6%'),words(markup));
-    assert.ok(lead.endsWith('Trend Rebound +70.0% S&P 500 +40.0% 2024-04 2026-12 Not assessed 2024-04-02 to 2026-12-22 Backtest \u00b7 after costs'),lead);
+    assert.ok(lead.endsWith('Trend Rebound +70.0% S&P 500 +40.0% 2024-04 2026-12 Trend Rebound +70.0% S&P 500 +40.0% Not assessed 2024-04-02 to 2026-12-22 Backtest \u00b7 after costs'),lead);
     assert.ok(/class="plot-line is-ours /.test(markup)&&/class="plot-line is-index /.test(markup),'two lines over the same days');
     assert.equal(r.head(markup,'actions'),'Open report');assert.ok(r.head(markup,'state').includes('2026-12-23'),'the day stands beside it');
   });
@@ -41,6 +41,11 @@ run('workbench_today',async()=>{
     const of=(page,html)=>markupNodes(html).filter(n=>n.tag==='a').map(n=>new URLSearchParams((n.attrs.href||'').slice(1))).filter(to=>to.get('page')===page),r=reader({hash:'#page=overview&strategy=try-9',strategies,day:{...RAN,book_task_id:'try-9',strategy:'Calm names',file:true}}),own=await r.open();
     assert.ok(words(own).startsWith('Calm names '),words(own).slice(0,80));assert.deepEqual([...new Set(of('portfolio',own).map(to=>[to.get('strategy'),to.get('book')].join()))],['try-9,']);
     const held=reader({hash:HELD+'&strategy=try-9',strategies,day:{...RAN,book_task_id:'try-9',strategy:'Calm names',file:true}});let opened=0;held.p.Data.openPortfolio=()=>{opened++;};assert.ok(words(await held.open()).includes('Calm names'));assert.equal(opened,0,'there is no whole book to read after it');
+  });
+  await check('a day on a list of the file\'s own names it beside the strategy, on the holdings and the rebalance, and says that the risk is measured on the workspace\'s',async()=>{
+    const list={line:'largest: 100',said:'That day the list came to 100 companies, 99 of them held here.'},on=async(hash,day)=>String(await reader({hash,day}).open());
+    for(const hash of [HELD,REBALANCE]){const own=await on(hash,{...RAN,list});assert.ok(words(own).includes('Trend Rebound largest: 100'),words(own).slice(0,200));assert.ok(own.includes(list.said));assert.ok(!(await on(hash,RAN)).includes('largest: 100'));}
+    assert.match(await on(HELD,{...RAN,list}),/measured on the workspace&#39;s own list, not on largest: 100|measured on the workspace's own list, not on largest: 100/);assert.doesNotMatch(await on(HELD,RAN),/workspace(&#39;|')s own list/);
   });
   await check('a new workspace is one line and what to say to the agent; while its first prices come it is the agent\'s line and what has come so far, and none of the record',async()=>{
     const TASK='00000000-0000-0000-0000-000000000001',stages=['freeze_sources','prepare_data','prepare_features','publish_inputs','verify_inputs'],none={status:'NO_BOOK',date:null},unprepared={status:'INITIALIZATION_REQUIRED',task_id:null,inputs:[],profile:'us-current-index-research',sources:['yfinance'],limits:[]};
@@ -172,7 +177,7 @@ run('workbench_today',async()=>{
   const opened=(answers={},{hash='#page=overview&card=watch:ADI',day=RAN}={})=>{
     const asked=[],r=reader({hash,day,inspectorDom:true,first:{'/api/workbench/company':COMPANY,'/api/workbench/review':REVIEW,...answers}}),read=r.p.Data.read;r.p.Data.read=async url=>{asked.push(url);return read(url);};
     r.p.Window.redrawInspector=(head,body)=>{r.c.inspector.innerHTML=[head.title,head.lead,head.facts,head.tools,head.under,body].map(String).join('');};
-    const at=()=>String(r.c.inspector.innerHTML),heads=()=>[...at().matchAll(/<header class="part-head">([^]*?)<\/header>/g)].map(([,head])=>words(head)),part=name=>words(at().split(`class="panel-section" aria-label="${name}"`)[1]?.split('</header>')[1]?.split('</section>')[0]||'');
+    const at=()=>String(r.c.inspector.innerHTML),heads=()=>[...at().matchAll(/<header class="card-head">([^]*?)<\/header>/g)].map(([,head])=>words(head)),part=name=>words(at().split(`class="panel-section page-card" aria-label="${name}"`)[1]?.split('</header>')[1]?.split('</section>')[0]||'');
     return {...r,asked,at,heads,part,strip:()=>words(at().split('class="panel-measures">')[1]?.split('</dl>')[0]||''),about:()=>words(at().split('class="panel-about">')[1]?.split('</aside>')[0]||''),show:async()=>{for(let i=0;i<4;i++){r.page();await settle();}return at();}};
   };
   await check('a company opens on what it weighs and came to, its price beside the index, why it is held, each time it was held, its industry, its filings and its review; what it is stands beside them',async()=>{
@@ -181,7 +186,7 @@ run('workbench_today',async()=>{
     assert.equal(r.strip(),'Weight 1.45% \u22120.50 Share of risk 2.1% Past year +22.7% S&P 14.7% Held for 3 days Since entry \u22122.4% from Dec 21');
     assert.deepEqual(r.heads(),['Price','Reason held When chosen Now','Each time it was held 2','Risk','Industry peers','Filings 3','Review 2']);
     const nodes=markupNodes(markup),ends=nodes.filter(n=>n.tag==='small'&&hasClass(n,'plot-ended')).length;assert.equal(ends,2);assert.ok(r.part('Price').includes('ADI +1.5%')&&r.part('Price').includes('S&P 500 +1.0%'),'both from the same close to the last: '+r.part('Price'));assert.ok(r.part('Price').startsWith('+0.5% Excess over S&P 500'),r.part('Price'));
-    assert.equal(r.part('Reason held'),'momentum fell from No. 28 to No. 74, out of the top 70, so 1 of its 3 parts lets it go momentum 28 \u2192 74 reversal 9 \u2192 past 517 1 35 in 70 out 517');
+    assert.equal(r.part('Reason held'),'momentum fell from No. 28 to No. 74, out of the top 70, so 1 of its 3 parts lets it go momentum 28 \u2192 74 reversal 9 \u2192 past 517 1 35 in 70 out 517 1 517');
     assert.deepEqual(nodes.filter(n=>hasClass(n,'page-road')).map(n=>[/--move-now:([\d.]+)%/.exec(n.attrs.style)[1],hasClass(n,'is-ground')]).map(([now,ground])=>[Math.round(now),ground]),[[35,true],[100,true]],'a place past the last stands at the end of the line');
     assert.ok(r.part('Each time it was held').startsWith('+0.8% each on average; 1 of 2 rose \u00b7 Held for real from Dec 21'),r.part('Each time it was held'));
     assert.deepEqual(nodes.filter(n=>hasClass(n,'plot-bar')).map(n=>/is-(gain|loss)/.exec(n.attrs.class)[1]),['gain','loss'],'the oldest first');
@@ -398,6 +403,16 @@ run('workbench_today',async()=>{
     const first=reader({day});assert.ok(/On hold 1\b/.test(first.card(await first.open(),'changes')),'the first page counts it beside the changes');
     const held=reader({hash:HELD,day});assert.ok(!rowsOf(await held.open(),'held').some(cells=>cells[0].includes('KDP')));
     const one=opened({},{hash:REBALANCE+'&card=moved:KDP',day}),said=words(await one.show());assert.ok(said.includes('Keurig Dr Pepper')&&said.includes('Planned to open at 0.50% on 12-22; not filled'),said.slice(0,300));
+  });
+  await check('a day that met its owner\'s limits says each before the trades it changed; a day that met none has no such part',async()=>{
+    const limits=[{limit:'largest_name',value:'10%',words:'It changed CCL from 12% to 10%.'}],r=reader({hash:REBALANCE,day:{...RAN,limits}}),markup=await r.open(),said=r.card(markup,'limits');
+    assert.ok(said.startsWith('Your limits One company, at most It changed CCL from 12% to 10%. 10%'),said);
+    assert.ok(markup.indexOf('data-part="limits"')<markup.indexOf('Carnival'),'before the trades');
+    const own={...RAN,limits,limits_moved:'Your limits were changed after this day was planned.',limits_entered:{title:'Your limits, at the open on Dec 23',limits:[{...limits[0],words:'It changed HAS from 11% to 10%.'}]}},q=reader({hash:REBALANCE,day:own}),both=await q.open();
+    assert.ok(q.card(both,'limits').endsWith('Your limits were changed after this day was planned.'),'the settings moved since: '+q.card(both,'limits'));
+    assert.ok(q.card(both,'limits-entered').startsWith('Your limits, at the open on Dec 23 One company, at most It changed HAS from 11% to 10%. 10%'),'the entry\'s own facts beside the estimate: '+q.card(both,'limits-entered'));
+    for(const none of [{},{limits:[],limits_moved:'',limits_entered:null}])assert.ok(!(await reader({hash:REBALANCE,day:{...RAN,...none}}).open()).includes('data-part="limits'));
+    const still={...RAN,limits,holdings:RAN.holdings.map(x=>({...x,move:'kept'})),counts:{held:RAN.counts.held}};assert.ok((await reader({hash:REBALANCE,day:still}).open()).includes('data-part="limits"'),'a day whose every trade was held back still says so');
   });
   await check('a book no score chooses gives no reasons; a day that changed nothing and a first day each say so in a line',async()=>{
     const other=await reader({hash:REBALANCE,day:{...RAN,rule:null,holdings:HOLDINGS.map(row=>({...row,reason:'',ranks:''}))}}).open();

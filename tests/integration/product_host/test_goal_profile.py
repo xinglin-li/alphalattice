@@ -4,6 +4,7 @@ import inspect
 import json
 import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest.mock import DEFAULT, Mock
 from uuid import UUID, uuid4
 
@@ -15,6 +16,7 @@ from alphalattice.control.product_host.publication.goals import session_work_dec
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.task_control.runner import TaskHeartbeatReader
 from alphalattice.control.task_control.timing import record_stage_spans, stage_spans_path
+from alphalattice.control.workspace_runtime.verified_facts import FILE_FACTS, FILE_TRUST
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
@@ -193,6 +195,13 @@ def test_profile_aligns_two_hosts_without_charging_the_scripted_date_jump(
         second.stop()
 
 
+def _stored(workspace: Path) -> dict[Path, bytes]:
+    """Every stored input, without the two journals of files already verified: a read of a file
+    that has stood long enough adds its line there."""
+    kept = {workspace / FILE_FACTS, workspace / FILE_TRUST}
+    return {p: p.read_bytes() for p in workspace.rglob("*.json*") if p not in kept}
+
+
 @pytest.mark.parametrize("kind,namespace", [("FIRST_USE", "research"), ("RESEARCH", "portfolio")])
 @pytest.mark.parametrize("clock_declared", [True, False])
 @pytest.mark.parametrize("live", [Mock(return_value=NOW)], indirect=True, ids=["now"])
@@ -213,7 +222,7 @@ def test_host_profile_scopes_unions_reads_once_and_writes_nothing(
     monkeypatch.setattr(live.operations, "heartbeats", TaskHeartbeatReader(runtime, runtime))
     log = live.activity._reads
     assert log is not None
-    before_bytes = {p: p.read_bytes() for p in live.workspace.rglob("*.json*")}
+    before_bytes = _stored(live.workspace)
     before = log.head_ordinal(), registry.tasks()
     calls, original = [], LogObservations.observations_after
 
@@ -245,7 +254,7 @@ def test_host_profile_scopes_unions_reads_once_and_writes_nothing(
     assert calls[0] == 0 and calls == sorted(set(calls))
     assert answer == read()
     assert before == (log.head_ordinal(), registry.tasks())
-    assert before_bytes == {p: p.read_bytes() for p in live.workspace.rglob("*.json*")}
+    assert before_bytes == _stored(live.workspace)
     assert "UNPAIRED_RPC" not in {gap["code"] for gap in answer["gaps"]}
     assert (
         "CLOCK_DOMAINS_UNALIGNED" in {gap["code"] for gap in answer["gaps"]}

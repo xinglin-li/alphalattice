@@ -151,7 +151,7 @@
     "name": "earlier",
     "kind": "object",
     "required": false,
-    "meaning": "What a research is handed unasked: up to three earlier `works` nearest its question, those that failed first, each its `id`, `question`, how it ended (`came_to`), its `conclusion`, what it `taught` with each lesson's state or why there was `nothing_new`, and the `open_steps` a goal can take up; `lessons`, where an opening asked again has any, are those near this goal by now; `detail` says that they are no evidence, what of the search did not answer and how many ended goals have no review; `left_out` counts the lines that did not fit."
+    "meaning": "What a research is handed unasked: up to three earlier `works` nearest its question, those the person dropped first and then those that failed, each its `id`, `question`, how it ended (`came_to`), where the person dropped it that `word` and what they `said`, its `conclusion`, what it `taught` with each lesson's state or why there was `nothing_new`, and the `open_steps` a goal can take up; `lessons`, where an opening asked again has any, are those near this goal by now; `detail` says that they are no evidence, what of the search did not answer and how many ended goals have no review; `left_out` counts the lines that did not fit."
    },
    {
     "name": "end_asks",
@@ -9467,7 +9467,7 @@
     "name": "left_out",
     "kind": "array",
     "required": true,
-    "meaning": "Each sentence to tell the person: a company a data fault kept from being judged, why, and what was done. What a rule settled otherwise stays in this record, unsaid."
+    "meaning": "Each sentence to tell the person: a company a data fault kept from being judged, why, what was done, and the exact request to take back a price exclusion the person decided, when available."
    },
    {
     "name": "delegations",
@@ -9678,6 +9678,40 @@
     "kind": "string",
     "required": false,
     "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   }
+  ]
+ },
+ "DATA_ISSUE_REOPEN": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "REOPENED: the person's standing price exclusion was withdrawn."
+   },
+   {
+    "name": "symbol",
+    "kind": "string",
+    "required": true,
+    "meaning": "The company whose price decision was withdrawn."
+   },
+   {
+    "name": "withdrawal_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The record of the person's withdrawal, by its id."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": true,
+    "meaning": "The request that reads the current data issues."
+   },
+   {
+    "name": "attributed_goal_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The open goal the Host counted this request toward, when one applies."
    }
   ]
  },
@@ -10242,6 +10276,24 @@
     "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
    },
    {
+    "name": "limits_met",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the day or held something back: one row for each `limit` met, with its `value` as a share of the book and `words`, what it changed by company and share and what goes on. Tell the person each."
+   },
+   {
+    "name": "limits_met_at_entry",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the entry that is held now: the `session` it was made on, and `met`, rows as those of limits_met, on that open's own prices. limits_met of the day before was the estimate of it."
+   },
+   {
+    "name": "limits_moved",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the owner's limits are others now than those this day was planned under: the one sentence to tell the person."
+   },
+   {
     "name": "provisional_data",
     "kind": "object",
     "required": false,
@@ -10600,6 +10652,24 @@
     "kind": "array",
     "required": false,
     "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
+   },
+   {
+    "name": "limits_met",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the day or held something back: one row for each `limit` met, with its `value` as a share of the book and `words`, what it changed by company and share and what goes on. Tell the person each."
+   },
+   {
+    "name": "limits_met_at_entry",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the entry that is held now: the `session` it was made on, and `met`, rows as those of limits_met, on that open's own prices. limits_met of the day before was the estimate of it."
+   },
+   {
+    "name": "limits_moved",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the owner's limits are others now than those this day was planned under: the one sentence to tell the person."
    },
    {
     "name": "provisional_data",
@@ -11789,7 +11859,7 @@
     "name": "generations",
     "kind": "array",
     "required": true,
-    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), and how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record)."
+    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record), and of the kept tables strategies read, how many it has the rows of and which it left out, by name and why (`strategy_tables`; none where no strategy reads one)."
    },
    {
     "name": "machine_backups",
@@ -11847,7 +11917,7 @@
     "name": "generations",
     "kind": "array",
     "required": true,
-    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), and how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record)."
+    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record), and of the kept tables strategies read, how many it has the rows of and which it left out, by name and why (`strategy_tables`; none where no strategy reads one)."
    },
    {
     "name": "machine_backups",

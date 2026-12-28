@@ -4,7 +4,7 @@ description: Use the AlphaLattice CLI for research questions in everyday words a
 ---
 
 # AlphaLattice Research
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
 
@@ -30,7 +30,7 @@ in one line: `alphalattice direction keep --said "<sentence>"`. [What is a direc
 not](references/goals.md), under "The person's directions". A research goal's opening hands you those that
 stand under `directions`: follow each, or say at the end why not. After them come the earlier
 works nearest its question under
-`earlier`, those that failed first, so run no recall before it. They are earlier
+`earlier`, those the person dropped first and then those that failed, so run no recall before it. They are earlier
 conclusions: they say what to test or avoid, never that a try passes. For dated work run
 `alphalattice experience recall --query "<sentence>"` with its cutoff as `--known-at` instead. When asked
 about earlier research, go directly to the [history
@@ -67,6 +67,19 @@ version's own name, and two versions never share one. Write the next version fro
 `strategy new <name> --like my-idea`: the copy knows the try it was changed from, and
 `--change` says the one thing changed, what it is now and what it was before:
 a change in another version's words is refused. `--considered` says what you weighed and left out.
+Several values of one idea are named at once, before the first runs, never one after another:
+`strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3` (up to thirty, each written as a
+file), or `strategy judge one two three`. One Task judges them with the app closed; the same command
+gives the table so far, and `in_words` is the sentence to say. Set each file's `universe`
+when the person names another supported list. Compare a version with its own list and
+give its verdict, try count and judged dates with any return you cite.
+When a table you kept scores each name a day, as `Ranks` in its column `rise`, write no code for it:
+`alphalattice strategy new my-ranks --from-table Ranks --score rise --names 20 --days weekly`
+writes the file that holds the highest, and its scorecard says that rule in one sentence.
+Check and judge the new file. Before daily use, check that the table has a recipe the
+Host can run again. A table taken from a file or script can be judged on its saved rows.
+Read `strategy limits` for workspace limits. Follow `strategy set-limit`'s decision offer
+when setting, widening or removing a cap, or resuming purchases after a drawdown.
 Judge every version asked for in this same turn, then submit the goal with the conclusion
 in the scorecards' own words, what you considered and did not run, and what it taught.
 
@@ -79,7 +92,7 @@ At first use and any refusal naming a missing dependency, follow Open the worksp
 Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. Printed bundle and committee member commands run in Bash and PowerShell. Use ALPHALATTICE_SHELL (posix or powershell) for your own offered commands.
 
 <!-- message: host.start.terminal.guide -->
-On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. Only without a Terminal panel route should Claude Code offer the command for the person's terminal. On Windows Codex, start the Host only with the alphalattice MCP tool `serve_workspace` (in code mode, `tools.mcp__alphalattice__serve_workspace({})`), called with the `mcp_tool` arguments a refused serve names. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.
+On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. Only without a Terminal panel route should Claude Code offer the command for the person's terminal. On Windows Codex, start the Host only with the alphalattice MCP tool `serve_workspace` (in code mode, `tools.mcp__alphalattice__serve_workspace({})`), called with the `mcp_tool` arguments a refused serve names. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder. If `serve_workspace` returns `ALREADY_SERVING`, use its Workbench link. If it refuses a checkout's start because its installation is inside the project, give the person the command in the reply to run from their own terminal.
 
 The app may ask the person to approve that one line.
 
@@ -174,7 +187,7 @@ Each command's exact form; the [Command contract](references/operating.md) cover
 - `alphalattice problem report --output "<workspace>/output/<session>/report.json"`: Writes a redacted local problem report; show it and ask before sending it.
 - `alphalattice goal list`: Goals newest first, a page at a time (`--cursor` with the page's `next_cursor`), each with its kind and state: a `FIRST_USE` goal in state `COMPLETE` makes a dated sentence that date's Daily.
 - `alphalattice tryout run --sentence "Show me a five-minute trial."`: Opens the project's five-minute trial, or goes on with it, from the person's exact sentence; follow each step it offers to the report.
-- `alphalattice first-use prepare --sentence "<their own words>" --date 2026-10-09`: Opens the first use from the person's exact sentence, never translated or reworded, and prepares numerical inputs through the preceding formation session's information cutoff; activation publishes the requested date's positions once that information is available, or holds until then; follow a calendar or source refusal's exact offered recovery. The declared current universe and Sector stay retrospective, with observation times recorded; historical membership is not claimed. With `--dir`, the same call goes on to the review's preparation, so it is waited for once. It starts on the Nasdaq-100 with one strategy file; `--list large`, only where the person asks for the S&P 500 or trained models, starts on about 500 companies.
+- `alphalattice first-use prepare --sentence "<their own words>" --date 2026-10-09`: Opens the first use from the person's exact sentence, never translated or reworded, and prepares numerical inputs through the preceding formation session's information cutoff; activation publishes the requested date's positions once that information is available, or holds until then; follow a calendar or source refusal's exact offered recovery. The declared current universe and Sector stay retrospective, with observation times recorded; historical membership is not claimed. Without `--dir`, the road continues and prepares the review in `output/first-use/review`. It starts on the Nasdaq-100 with one strategy file; `--list large`, only where the person asks for the S&P 500 or trained models, starts on about 500 companies.
 - `alphalattice preparation preview`: While a preparation runs, what the person can already see: its universe, then a preliminary market view over the listings loaded so far; say it is preliminary, never an input.
 - `alphalattice strategy build`: On the large list, runs the strategy's required Alpha and Risk studies on their defaults, then prepares and installs it.
 - `alphalattice strategy-book controls --package <package>`: The installed strategy's activation, book, horizon and review standing.

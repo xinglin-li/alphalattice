@@ -22,6 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final, cast
@@ -2568,12 +2569,14 @@ def _cannot_store(*_args: Any, **_named: Any) -> None:
     raise OSError("no room")
 
 
-def _begun_on_a_goal(service: Any, *, reads_only: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+def _begun_on_a_goal(
+    service: Any, *, reads_only: bool, kind: str = "RESEARCH"
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """A goal, and a review begun on it by a lead whose session may only read, or may write."""
     declaration = {
         "title": "Review",
         "objective": "The book's Evidence, reviewed.",
-        "kind": "RESEARCH",
+        "kind": kind,
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
     lead = RequestProvenance("codex", "lead-thread", reads_only=reads_only)
@@ -2583,6 +2586,134 @@ def _begun_on_a_goal(service: Any, *, reads_only: bool) -> tuple[dict[str, Any],
         return goal, _run(service, **_inputs(service, "analysts-on-a-goal"))
     finally:
         REQUEST_PROVENANCE.reset(token)
+
+
+@pytest.mark.proves("product_host.a_read_only_readers_answer_is_the_hosts_to_write")
+@pytest.mark.parametrize(
+    "case",
+    ["changed", "missing", "received", "same", "no-thread", "other-goal", "unreadable", "reading"],
+)
+def test_first_use_names_a_restart_only_for_an_unreceived_acceptance(
+    host: Any, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A legacy folder gets a way on without filing other words or disturbing a receipt."""
+    from alphalattice.control.product_host.composition import committee
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE
+    from alphalattice.protocols.actor_execution.answers import answer_digest
+
+    service = host()
+    _sub_agents_read(service)
+    if case == "no-thread":
+        begun = _run(service, **_inputs(service, "review-without-a-thread"))
+        _begun_on_a_goal(service, reads_only=False, kind="FIRST_USE")
+    else:
+        _, begun = _begun_on_a_goal(service, reads_only=False, kind="FIRST_USE")
+    folder, *_ = _answer_the_briefs(service, begun["checkpoint"])
+    kept = folder / "answer.json"
+    answer = json.loads(kept.read_text("utf-8"))
+    digest = answer_digest(answer)
+    road = begun["road_id"]
+    operations = service.session.operations
+    state = operations.roads.ledger.read(road)
+    update = str(uuid4())
+    operations.roads.ledger.amended(road, {**state.inputs, "update_task_id": update})
+    bundle = EvidenceReviewBundles(service.review).agent_bundle(str(folder))
+    assert bundle is not None
+    store = operations.goals.store
+    thread = committee.thread_of(store, committee.thread_id(bundle.record_hash))
+
+    if case == "no-thread":
+        assert thread is None
+    elif case != "reading":
+        assert thread is not None
+        reader = REQUEST_PROVENANCE.set(RequestProvenance("codex", "reader"))
+        try:
+            with monkeypatch.context() as legacy:
+                legacy.setattr(operations.roads, "receive", lambda *_, **__: True)
+                sent = _execute(
+                    service,
+                    "AGENT_ANSWER_SUBMIT",
+                    bundle_directory=str(folder),
+                    agent_answer=answer,
+                    committee_key=thread.key("ANALYST"),
+                )
+            assert sent["status"] == "ACCEPTED", sent
+        finally:
+            REQUEST_PROVENANCE.reset(reader)
+        assert committee.accepted_digest(store, bundle) == digest
+
+    if case == "received":
+        operations.roads.ledger.answered(road, str(folder), digest, {}, accepted=answer)
+    if case == "missing":
+        kept.unlink()
+    elif case not in {"same", "unreadable", "reading"}:
+        answer["notes"] = "The folder holds different words."
+        kept.write_text(json.dumps(answer), encoding="utf-8")
+
+    before = operations.roads.ledger.read(road)
+    action = {"road": "evidence-review", "bundle_directory": str(folder)}
+    other = None
+    if case == "other-goal":
+        other, _ = _begun_on_a_goal(service, reads_only=False)
+    lead = REQUEST_PROVENANCE.set(
+        RequestProvenance("codex", "lead-thread", goal_id=other["goal_id"] if other else None)
+    )
+    try:
+        with monkeypatch.context() as fault:
+            if case == "unreadable":
+                read_bytes = Path.read_bytes
+
+                def sharing_refusal(path: Path) -> bytes:
+                    if path == kept:
+                        raise PermissionError("answer file is in use")
+                    return read_bytes(path)
+
+                fault.setattr(Path, "read_bytes", sharing_refusal)
+            elif case == "reading":
+
+                def no_thread_read(*_args: Any) -> Any:
+                    pytest.fail("the reader has not filed an answer")
+
+                fault.setattr(committee, "thread_of", no_thread_read)
+            found = _execute(service, "ROAD_PROPOSE", **action)
+        if case in {"changed", "missing"}:
+            assert found["failure_code"] == "road.review_restart_required", found
+            assert "data already saved" in found["detail"]
+            requests = found["next_requests"]
+            assert set(requests) == {"cancel", "review"}
+            assert requests["cancel"] == {"operation": "ROAD_CANCEL", "road_id": road}
+            restart = requests["review"]["road_inputs"]
+            assert (restart["strategy_package_id"], restart["update_task_id"]) == (
+                state.inputs["strategy_package_id"],
+                update,
+            )
+            directory = Path(restart["bundle_directory"])
+            assert directory.is_relative_to(Path(service.session.workspace))
+            assert not directory.exists()
+            chinese = ANSWER_LANGUAGE.set("zh")
+            try:
+                translated = _execute(service, "ROAD_PROPOSE", **action)
+            finally:
+                ANSWER_LANGUAGE.reset(chinese)
+            assert "无需重新获取数据" in translated["detail"]
+            assert translated["next_requests"] == requests
+        else:
+            assert found["status"] == "ROAD_PROPOSED", found
+            assert set(found["next_requests"]) == {"run"}
+    finally:
+        REQUEST_PROVENANCE.reset(lead)
+    after = operations.roads.ledger.read(road)
+    assert (after.checkpoint, after.received, after.ended) == (
+        before.checkpoint,
+        before.received,
+        before.ended,
+    )
+    assert committee.accepted_digest(store, bundle) == (
+        None if case in {"no-thread", "reading"} else digest
+    )
 
 
 def _handed(service: Any, folder: Path, answer: Any, **changed: Any) -> dict[str, Any]:
@@ -4239,6 +4370,83 @@ def _first_use_at_its_book(scripted: Any, folder: Path, **more: str) -> tuple[An
     assert roads.given(road, {"update_task_id": host.update}) is None
     host.settle()  # its walks done: it holds at its install until that install's end
     return host, roads, road
+
+
+@pytest.mark.proves("product_host.a_dates_road_names_the_road_that_files_its_carry")
+def test_restart_of_an_unreceived_combined_first_use_reaches_the_dated_cro(
+    scripted: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Follow the offered cancel and review, then file the new road's book and date answers."""
+    from alphalattice.control.product_host.composition import committee
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.protocols.actor_execution.answers import AnswerVerdict
+
+    host, roads, old = _first_use_at_its_book(scripted, tmp_path / "ws" / "review")
+    host.observer.session_worked = lambda _session: None
+    host.states[host.update] = host.states[host.install] = "SUCCEEDED"
+    roads.task_moved(host.install)
+    held = _ran(roads, old, None)
+    assert (held["status"], held["step"]) == ("JUDGEMENT", "briefs"), held
+    folder = held["checkpoint"]["answer_folders"][0]
+    goal = SimpleNamespace(goal_id=uuid4(), state="OPEN")
+    host.goals.store.first_use = lambda: goal
+    digest = "blake3:" + "1" * 64
+    bundle = SimpleNamespace(role="ANALYST", record_hash="blake3:" + "2" * 64)
+    thread = SimpleNamespace(
+        goal_id=goal.goal_id,
+        opened={"session": ["codex", "lead-thread"]},
+        messages=[
+            {"id": "M2", "kind": "ANSWER", "answer_digest": digest},
+            {"id": "M3", "kind": "ACCEPTANCE", "reply_to": "M2"},
+        ],
+    )
+    monkeypatch.setattr(EvidenceReviewBundles, "agent_bundle", lambda *_: bundle)
+    monkeypatch.setattr(
+        EvidenceReviewBundles,
+        "filed_answers",
+        lambda *_: iter([SimpleNamespace(verdict=AnswerVerdict.ACCEPTED, answer_digest=digest)]),
+    )
+    monkeypatch.setattr(committee, "thread_of", lambda *_: thread)
+    monkeypatch.setattr(committee, "accepted_digest", lambda *_: digest)
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
+    try:
+        offered = roads.propose("evidence-review", None, folder, caller="EXTERNAL_AUTOMATION")[
+            "next_requests"
+        ]
+        assert offered["cancel"]["operation"] == "ROAD_CANCEL"
+        assert roads.cancel(offered["cancel"]["road_id"])["status"] == "ROAD_CANCELLED"
+        restart = offered["review"]
+        assert restart["operation"] == "ROAD_RUN"
+        send = partial(
+            roads.run,
+            road=restart["road"],
+            road_id=None,
+            decision=None,
+            checkpoint=None,
+            wake=None,
+            wait_seconds=20,
+            caller="EXTERNAL_AUTOMATION",
+        )
+        answer = send(given=restart["road_inputs"])
+        # Its reply lost, the same request is sent again once the road's folder stands.
+        Path(restart["road_inputs"]["bundle_directory"]).mkdir(parents=True, exist_ok=True)
+        again = send(given=restart["road_inputs"])
+        other = send(given={**restart["road_inputs"], "update_task_id": "another-update"})
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert again["road_id"] == answer["road_id"] != old, again
+    assert other["failure_code"] == "road.inputs_invalid:update_task_id", other
+    assert answer["checkpoint"]["book_listings"]
+    assert restart["road_inputs"]["book_task_id"] == host.book
+    for _ in range(2):
+        if answer["checkpoint"].get("cro_bundle"):
+            break
+        _read_and_send(roads, answer)
+        host.settle()
+        answer = _ran(roads, answer["road_id"], _offered_run(answer)["road_checkpoint"])
+    assert answer["checkpoint"]["cro_bundle"]
 
 
 def _link(link: Path, target: Path) -> None:

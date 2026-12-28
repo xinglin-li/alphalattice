@@ -251,6 +251,25 @@ def test_a_day_without_positions_is_told_why_in_one_sentence(facts, zh, en):
     assert told == [{"said": zh, "why": "", "ask": ""}, {"said": en, "why": "", "ask": ""}]
 
 
+@pytest.mark.proves("local_application.a_day_says_what_the_limits_did_at_its_open")
+def test_what_the_limits_changed_of_the_entry_is_said_under_its_own_day():
+    """The day's own rows are the estimate of its next entry; the one that is held has its own,
+    and none where nothing was changed of it."""
+
+    def under(*changed):
+        rows = [{"limit": "largest_name", "listing_id": "x", **one} for one in changed]
+        return {"limits": {"largest_name": 0.10004}, "changed": rows}
+
+    entered = {"session": "2026-12-23", "limits": under({"asked": 0.12, "given": 0.10004})}
+    page = _page("en", limits=under(), limits_entered=entered, labels={"x": "CCL"})
+    assert page["limits"] == []
+    assert page["limits_entered"]["title"] == "Your limits, at the open on Dec 23"
+    [row] = page["limits_entered"]["limits"]
+    assert (row["value"], row["words"]) == ("10.004%", "It changed CCL from 12% to 10%.")
+    still = _page(limits_entered=entered | {"limits": under()}, labels={"x": "CCL"})
+    assert still["limits_entered"] is None
+
+
 @pytest.mark.proves("local_application.a_day_says_what_its_entry_could_not_buy")
 def test_what_the_entry_before_could_not_buy_has_its_row_and_its_place_in_the_counts():
     """The day before named it among its holdings, so the two days' counts differ by it too; a

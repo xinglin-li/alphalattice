@@ -1,5 +1,5 @@
-/* How each strategy at work has gone since it went to work, beside the range its own history gives: the table Strategies opens on,
- * the two cards of the one in view, and what the first page says of one below its history. All of it is the Host's one answer
+/* How each strategy at work has gone since it went to work, beside the range its own history gives: the table of them once
+ * there are two, the line or the card of the one in view, and what the first page says of one below its history. All of it is the Host's one answer
  * (`/api/strategy/watch`), the same an agent reads: no figure and no state is worked out here. */
 const LiveWatch = (() => {
   const all = {}, one = {}, BELOW = 'BELOW_ITS_HISTORY', PLACES = ['strategies', 'overview']; // every strategy at work, and the one in view with its days
@@ -28,6 +28,7 @@ const LiveWatch = (() => {
     USUAL: () => Board.state('seen', say('usual')), [BELOW]: (v) => Board.state('watch', since(v)),
     TOO_FEW_DAYS: (v) => Board.state('short', say('few', {needed: count(v.days.needed)})), NOT_READABLE: (v) => Board.state('lost', why(v.reason)),
   };
+  const SHORT = new Set(['TOO_FEW_DAYS', 'NOT_READABLE']); // what has no days to draw against its history
   const share = (part) => Number.isFinite(part) ? signedShare(part) : '', range = (usual) => usual ? say('range', {low: signedShare(usual.low), high: signedShare(usual.high)}) : '';
   /* The days that are none of its own, by why, so that few days beside a longer run are explained. */
   const uncounted = ({not_counted: others}) => Object.keys(others).length ? say('uncounted', {days: Object.entries(others).map(([kind, n]) => say('uncounted_' + kind.toLowerCase(), {n: count(n)})).join(' \u00b7 ')}) : '';
@@ -45,38 +46,69 @@ const LiveWatch = (() => {
   const nameOf = (x, id) => x?.name || (labelOf(id) ? labelWords(labelOf(id)) : id); // one whose backtest was not read has its label, or the name it runs by
 
   /* ---- those at work, the one below its history first: by their own answer, whether or not a backtest of them was read ---- */
+  /* One alone has no list where the page leads to it: what the list would say stands under its name (`line`) and in its card. A column
+   * that no row fills is not there. */
+  const unread = () => read(all).error ? Board.card('at_work', {name: say('at_work'), ic: 'layers'}, Board.unread(say('not_read'), 'watch-again')) : '';
   function table(strategies, here) {
     const {value, error} = read(all), known = new Map(strategies.map((x) => [x.runs_as, x])), idOf = (row) => row.strategy_package_id;
     const rows = value ? [...value].sort((a, b) => (b.state === BELOW) - (a.state === BELOW)) : strategies.filter((x) => x.forward).map((x) => ({strategy_package_id: x.runs_as}));
-    if (!rows.length && !error) return '';
-    const told = (of) => (row) => value ? of(row) : Board.bar(), figure = (key, word, of, rest) => ({key, word, say: told(of), width: 'number', ...rest});
-    return Board.card('at_work', {name: say('at_work'), ic: 'layers'}, error ? Board.unread(say('not_read'), 'watch-again') : DataTable.render('at_work', {label: say('at_work'), rows, key: idOf, here: rows.length > 1 ? here?.runs_as : '', plain: true, ...(rows.some((row) => row.refused_day) && {under: refusedDay}),
+    if (error) return rows.length < 2 && here?.forward ? '' : unread(); // the one in view says so itself
+    if (rows.length < 2 && rows.every((row) => idOf(row) === here?.runs_as || known.has(idOf(row)))) return '';
+    const figure = (key, word, of, rest) => rows.some((row) => !value || of(row)) && {key, word, say: (row) => value ? of(row) : Board.bar(), width: 'figures', ...rest};
+    return Board.card('at_work', {name: say('at_work'), ic: 'layers'}, DataTable.render('at_work', {label: say('at_work'), rows, key: idOf, here: here?.runs_as, plain: true, ...(rows.some((row) => row.refused_day) && {under: refusedDay}),
       open: (row) => way(known.get(idOf(row)), idOf(row)),
       columns: [{key: 'name', word: say('name'), width: 'rest', say: (row) => nameOf(known.get(idOf(row)), idOf(row))},
-        figure('days', say('days'), (row) => row.days ? count(row.days.counted) : '', {width: 'figures'}), figure('month', say('month'), (row) => share(row.last_month?.excess), {width: 'figures', under: (row) => row.last_month?.usual ? html`${say('range_word')}<br>${range(row.last_month.usual)}` : ''}), figure('range', say('range_word'), (row) => range(row.last_month?.usual), {width: 'figures', least: 2}),
-        figure('fall', say('fall'), (row) => share(row.fall?.now), {width: 'figures', under: (row) => row.fall ? say('deepest_is', {value: share(row.fall.deepest_of_history)}) : ''}), figure('deepest', say('deepest'), (row) => share(row.fall?.deepest_of_history), {width: 'figures', least: 2}), {key: 'state', word: say('state'), say: told((row) => STATES[row.state](row))}]}));
+        figure('days', say('days'), (row) => row.days ? count(row.days.counted) : ''), figure('month', say('month'), (row) => share(row.last_month?.excess), {under: (row) => row.last_month?.usual ? html`${say('range_word')}<br>${range(row.last_month.usual)}` : ''}), figure('range', say('range_word'), (row) => range(row.last_month?.usual), {least: 2}),
+        figure('fall', say('fall'), (row) => share(row.fall?.now), {under: (row) => row.fall ? say('deepest_is', {value: share(row.fall.deepest_of_history)}) : ''}), figure('deepest', say('deepest'), (row) => share(row.fall?.deepest_of_history), {least: 2}), figure('state', say('state'), (row) => STATES[row.state](row), {width: undefined})].filter(Boolean)}));
   }
 
-  /* ---- the one in view: its excess in the range its history gives, and its fall beside the deepest of that history ---- */
-  function cards(x) {
+  /* ---- the one in view ---- */
+  /* Until days enough are counted it is one line under its name: what came of those there are, what they are held against, when its
+   * history begins to be, and the way to `each` of them. The day the schedule could not run stands there too, where no list says it. */
+  function line(x, each = '') {
     if (!x.forward) return '';
-    const {value, error} = read(one, x.runs_as), name = say('since'), v = value?.[0], pair = (...both) => html`<div class="page-cards">${both}</div>`;
-    if (error) return Board.card('since', {name, ic: 'rise'}, Board.unread(say('not_read'), 'watch-again'));
-    if (!value) return pair(Board.card('since', {name, ic: 'rise'}, Board.held()), Board.card('since_fall', {name: say('fall_since'), ic: 'below'}, Board.held()));
+    const {value, error} = read(one, x.runs_as), v = value?.[0], said = (parts, end = '') => html`<div class="page-said" data-part="since">${parts.filter((part) => !isBlank(part)).map((part, i) => html`${i ? ' \u00b7 ' : ''}${part}`)}${end}</div>`;
+    if (error) return said([say('not_read'), btn(t('Try again'), 'watch-again', '', 'text-btn')]);
+    if (!value) return said([Board.bar()]);
     if (!v) return '';
-    if (v.reason) return Board.card('since', {name, ic: 'rise'}, notRead(say('unknown'), {body: v.reason}));
-    const {course, days, since_work: came, fall} = v, few = v.state === 'TOO_FEW_DAYS', at = course.findIndex((one) => one.day === v.below_since);
-    const line = (key, word, of, rest) => Chart.lines(`watch-${key}:${x.key}`, {days: course.map((one) => one.day), lines: [{kind: 'ours', name: word, values: course.map(of)}], draws: 'level', words: Chart.parts, label: word, ended: false, ...rest});
-    const usual = few ? null : {name: say('range_word'), low: course.map((one) => one.usual.low), high: course.map((one) => one.usual.high)}, rest = isBlank(uncounted(days)) ? '' : html`<span>${uncounted(days)}</span>`, against = say('against_' + v.benchmark.toLowerCase()), beside = html`<span class="plot-beside">${usual ? Chart.ground(usual.name, say('range_what')) : ''}<span>${against}</span>${rest}</span>`;
-    const told = few ? days.counted ? t('workbench.page.watch_few_days', {n: count(days.counted), needed: count(days.needed)}) : say('no_days', {needed: count(days.needed)}) : v.below_since ? since(v) : say('usual_days', {n: count(days.counted)});
-    if (!came) return Board.card('since', {name, ic: 'rise'}, html`<p>${told}</p>${rest ? html`<p>${rest}</p>` : ''}`); // no figure yet, so the sentence is the answer
-    const own = Board.card('since', {name, ic: 'rise', value: share(came.excess), note: told}, line('excess', say('excess'), (one) => one.excess, {usual, since: at >= 0 ? {at, name: say('from', {day: v.below_since.slice(5)})} : null, ...(course.length > 1 ? {beside} : {mark: {value: 0, name: against}, beside: rest})}));
-    return few ? own : pair(own, Board.card('since_fall', {name: say('fall_since'), ic: 'below', value: share(fall.now), note: say('fall_note')}, line('fall', say('fall_since'), (one) => one.fall, {mark: {value: fall.deepest_of_history, name: say('deepest_is', {value: share(fall.deepest_of_history)})}})));
+    const listed = read(all).value?.length > 1, refused = listed ? '' : refusedDay(v), {days, since_work: came, fall} = v;
+    if (v.reason) return html`${refused ? said([refused]) : ''}${notRead(say('unknown'), {body: v.reason})}`;
+    if (v.state !== 'TOO_FEW_DAYS') return refused ? said([refused]) : '';
+    return said([say('since'), came && html`${say('excess')} <b class="num">${share(came.excess)}</b> ${against(v)}`, came && fall && html`${say('fall')} <b class="num">${share(fall.now)}</b>`,
+      days.counted ? t('workbench.page.watch_few_days', {n: count(days.counted), needed: count(days.needed)}) : say('no_days', {needed: count(days.needed)}),
+      listed || !fall ? '' : say('deepest_fall', {value: share(fall.deepest_of_history)}), uncounted(days), refused], each);
+  }
+  const against = (v) => say('against_' + v.benchmark.toLowerCase());
+  /* From then on its card stands before its backtest: its excess in the range its history gives, and under it its fall beside the deepest
+   * of that history. The list knows before the days are read whether they come. */
+  function card(x, tools = '') {
+    if (!x.forward) return '';
+    const {value, error} = read(one, x.runs_as), v = value?.[0], known = value ? v : read(all).value?.find((row) => row.strategy_package_id === x.runs_as), name = say('since');
+    if (error || !known || SHORT.has(known.state)) return '';
+    if (!v) return Board.card('since', {name, ic: 'rise'}, Board.held());
+    const {course, days, since_work: came, fall} = v, at = course.findIndex((one) => one.day === v.below_since), rest = uncounted(days);
+    const under = {name: say('fall_since'), unit: `${say('fall_since')} \u00b7 ${say('fall_note')}`, values: course.map((one) => one.fall), mark: {value: fall.deepest_of_history, name: say('deepest_is', {value: share(fall.deepest_of_history)})}};
+    const usual = {name: say('range_word'), low: course.map((one) => one.usual.low), high: course.map((one) => one.usual.high)};
+    const beside = html`<span class="plot-beside">${Chart.ground(usual.name, say('range_what'))}<span>${against(v)}</span>${rest ? html`<span>${rest}</span>` : ''}</span>`;
+    return Board.card('since', {name, ic: 'rise', tools, value: share(came.excess), note: v.below_since ? STATES[v.state](v) : say('usual_days', {n: count(days.counted)})}, Chart.lines(`watch:${x.key}`, {days: course.map((one) => one.day), lines: [{kind: 'ours', name: say('excess'), values: course.map((one) => one.excess)}], draws: 'level', words: Chart.parts, label: name, ended: false, usual, since: at >= 0 ? {at, name: say('from', {day: v.below_since.slice(5)})} : null, under, beside}));
+  }
+
+  /* What stands beside that card among the facts, where no list says it: its days, unless the card does, and its last month in its range. */
+  function facts(x) {
+    const v = x.forward && read(one, x.runs_as).value?.[0], month = v && v.last_month, said = v && !SHORT.has(v.state) && !(read(all).value?.length > 1);
+    return {title: say('since'), rows: said ? [[say('days'), v.below_since && count(v.days.counted)], [say('month'), month && html`${share(month.excess)}${month.usual ? html`<br>${say('range_word')} <span class="num">${range(month.usual)}</span>` : ''}`]].filter(([, value]) => value) : []};
   }
 
   /* Those below their history, for what the first page says is worth a look; none while they are read. */
   const below = (strategies) => (read(all).value || []).filter((row) => row.state === BELOW).map((row) => { const x = strategies.find((one) => one.runs_as === row.strategy_package_id); return {name: nameOf(x, row.strategy_package_id), said: STATES[BELOW](row), at: '', way: way(x, row.strategy_package_id)}; });
   /* Whether one runs by this name: undefined while that is not known. */
   const runs = (id) => { const {value} = read(all); return value ? value.some((row) => row.strategy_package_id === id) : undefined; };
-  return {table, cards, below, runs, nameOf, again: () => { again++; patchMain(); }};
+  /* The one at work that no strategy of the page is, by the name it runs as: a page opened without a choice is its own. Undefined
+   * while that is not known. */
+  function sole(strategies) {
+    const {value, error} = read(all);
+    if (!value) return error || strategies.some((x) => x.forward) ? '' : undefined;
+    return value.length === 1 && !strategies.some((x) => x.runs_as === value[0].strategy_package_id) ? value[0].strategy_package_id : '';
+  }
+  return {table, unread, line, card, facts, below, runs, sole, nameOf, again: () => { again++; patchMain(); }};
 })();

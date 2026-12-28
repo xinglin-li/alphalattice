@@ -53,6 +53,7 @@ NEVER = "FOUR_COMPONENT_BOOK"
 """Installed, and no book was saved of it."""
 VOLUME = "factor.session_dollar_volume"
 """The capability that every release has built in."""
+TRIED = {"at": "2026-12-01T10:00:00+00:00", "passed": False}
 LOST = {"status": "REFUSED", "feature_plan_hash": "blake3:" + "b" * 64}
 CHINESE = range(0x4E00, 0x9FFF)
 
@@ -97,7 +98,7 @@ def host(bench: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Simpl
         _formula("untried", "NOT_ACTIVE"),
     ]
     monkeypatch.setattr(FeatureExtensions, "standing", lambda _self: (formulas, [LOST]))
-    own = [{"model_id": "MY_SCORES", "state": "NOT_ACTIVE", "next_requests": {}}]
+    own = [{"model_id": "MY_SCORES", "state": "NOT_ACTIVE", "next_requests": {}, "trial": TRIED}]
     monkeypatch.setattr(ModelExtensions, "standing", lambda _self: own)
     signal = PluginListing(
         capability="mine.signal",
@@ -262,6 +263,7 @@ def test_a_model_stands_where_a_strategy_of_this_host_is_made_of_it(host: Simple
         "MY_SCORES",
     ]
     assert models["dynamic_panel_lightgbm"]["name"] == "LightGBM"
+    assert models["MY_SCORES"]["trial"] == TRIED
     said = _read(host, "zh")["model"]
     assert said["dynamic_panel_lightgbm"]["asks"] == [
         "用 LightGBM 模型学习全部因子\uff0c检验对此后一个月收益的预测\u3002",

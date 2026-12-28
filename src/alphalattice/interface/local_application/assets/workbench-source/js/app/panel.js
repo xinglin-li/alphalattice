@@ -75,23 +75,22 @@ const Panel = (() => {
   /* Its steps as a tree, each with its time in grey. `all`: {key, ic, name, time, deep, kind}, `deep` how far in it stands and
    * `kind` its state, which its icon wears as in a table. */
   const tree = (label, all, chosen) => html`<ol class="panel-tree" aria-label="${label}">${all.map((x) => html`<li style="--deep:${x.deep || 0}">${btnAttrs(html`${icon(x.ic || 'list')}<span class="panel-step"><span data-tip="@overflow">${x.name}</span>${x.time ? html`<small class="num">${x.time}</small>` : ''}</span>`, 'panel-part', x.key, `panel-node${x.kind ? ' is-' + x.kind : ''}`, x.key === chosen ? 'aria-current="step"' : '')}</li>`)}</ol>`;
-  /* What it is, in groups parted by a line, each under its title: a grey name at the left, its value beside it. */
-  const facts = (groups) => html`<div class="panel-facts">${groups.filter((x) => x?.rows.length).map(({title, rows}) => html`<section class="panel-group">${title ? html`<h3>${title}</h3>` : ''}${kv(rows)}</section>`)}</div>`;
+  /* What it is, in groups parted by a line, each under its title: a grey name at the left, its value beside it, or a `body` of its
+   * own. */
+  const holds = (x) => Boolean(x?.body || x?.rows?.length);
+  const facts = (groups) => html`<div class="panel-facts">${groups.filter(holds).map(({title, rows, body}) => html`<section class="panel-group">${title ? html`<h3>${title}</h3>` : ''}${body || kv(rows)}</section>`)}</div>`;
   /* What it did beside what it is; where the two have no room side by side, the facts stand under it. */
-  const beside = (main, groups) => html`<div class="panel-beside${groups?.some((x) => x?.rows.length) ? '' : ' is-alone'}"><div class="panel-main">${main}</div>${groups?.some((x) => x?.rows.length) ? html`<aside class="panel-about">${facts(groups)}</aside>` : ''}</div>`;
-  /* A part of what it did: its name, how many it holds, what is `said` beside the name, its own action, and what it holds. In the
-   * drawer it is a card, whose head folds it (`shut`: it starts so); one folded by hand stays so on the next thing, one that holds
-   * nothing is its head alone, with a 0, and what is `said` is the answer that stands in its head while it is folded. On a page of
-   * its own (`own`) it stands under its name: words plain, and a card round a table, a picture or
-   * figures, and what is said always beside the name. */
-  const folded = new Map();
+  const beside = (main, groups, cls = '') => html`<div class="panel-beside${cls && ' ' + cls}${groups?.some(holds) ? '' : ' is-alone'}"><div class="panel-main">${main}</div>${groups?.some(holds) ? html`<aside class="panel-about">${facts(groups)}</aside>` : ''}</div>`;
+  /* A part of what it did: its name, its mark (`ic`), how many it holds, its own action, and what it holds. In the drawer and beside
+   * a list it is a card, with the head every card has, and one that holds nothing is its head alone, with a 0. On a page of its own
+   * (`own`) it stands under its name, which has no mark: words plain, and a card round a table, a picture or figures, and what is
+   * `said` beside the name. */
   let paged = false;
   function own(draw) { paged = true; try { return draw(); } finally { paged = false; } }
-  function section(title, body, {n = null, tools = '', said = '', shut = false} = {}) {
-    const key = textOf(title), none = isBlank(body), still = none || paged, closed = !paged && (folded.get(key) ?? shut), counted = none ? n ?? 0 : n;
-    const face = html`${still ? '' : icon('chevron')}<span>${title}</span>${counted === null ? '' : html`<span class="page-count num">${count(counted)}</span>`}`, told = said && (paged || closed && !none) ? html`<span class="part-said"${paged ? '' : html` data-tip="@overflow"`}>${said}</span>` : '';
-    return html`<section class="panel-section${paged ? ' is-own' : ''}" aria-label="${key}"><header class="part-head"><h3>${still ? face : btnAttrs(html`${face}${told}`, 'panel-fold', key, 'part-fold', html`aria-expanded="${!closed}"`)}</h3>${still ? told : ''}${tools ? html`<span class="page-tools">${tools}</span>` : ''}</header>${none || closed ? '' : html`<div class="part-holds">${body}</div>`}</section>`;
+  function section(title, body, {ic = '', n = null, tools = '', said = ''} = {}) {
+    const none = isBlank(body), counted = none ? n ?? 0 : n, holds = none ? '' : html`<div class="part-holds">${body}</div>`;
+    if (!paged) return html`<section class="panel-section page-card" aria-label="${textOf(title)}"><header class="card-head"><h3>${ic ? icon(ic) : ''}${title}</h3>${Board.beside(counted, tools)}</header>${holds}</section>`;
+    return html`<section class="panel-section is-own" aria-label="${textOf(title)}"><header class="part-head"><h3><span>${title}</span>${Board.beside(counted)}</h3>${said ? html`<span class="part-said">${said}</span>` : ''}${Board.beside(null, tools)}</header>${holds}</section>`;
   }
-  function fold(key, button) { folded.set(key, button.getAttribute('aria-expanded') === 'true'); patchMain(); }
-  return {follow, step, keys, parts, part, choose, tree, facts, beside, section, own, fold};
+  return {follow, step, keys, parts, part, choose, tree, facts, beside, section, own};
 })();

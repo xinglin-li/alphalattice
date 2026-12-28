@@ -26,6 +26,7 @@ import numpy as np
 from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 from alphalattice.capabilities.validation.chance import error_of, kept_together, spoken_from
 from alphalattice.capabilities.validation.screening_statistics import spearman_rank_correlation
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.model_authoring import model_child, scores
 from alphalattice.control.task_control.model_file import ModelFile
 from alphalattice.control.task_control.strategy_guard import ANSWER, StrategyRefused
@@ -41,6 +42,11 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
 from alphalattice.foundation.feature_engine.runtime.strategy_training import returns_that_followed
 from alphalattice.investment.alpha_research.evaluation.metrics import HELD_NAMES, RankReading
 from alphalattice.investment.alpha_research.experiments.policies import load_alpha_metric_policy
+from alphalattice.investment.portfolio_strategy_lab.application.list_trial import (
+    by_the_whole,
+    lacking,
+    list_facts,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import (
     AskedDay,
     DaysRun,
@@ -169,12 +175,17 @@ def judge_model(
         known_us = kept.known_us
         sessions = closed_sessions(trial.first, trial.last, known_us=known_us)
         days = sessions[: -model.ahead - 1]
-        asked = days_asked(workspace, catalog, days, known_us, lived)
+        of = read_list(trial.universe)
+        over = days if of is None else sessions  # a named list was entered over its whole span
+        asked, on = days_asked(workspace, catalog, over, known_us, lived, trial)
         stood = partial(as_they_stood, workspace, now_us=known_us, lived=lived)
         listings = tuple(sorted({name for day in days for name in asked.members[day]}))
         returns = open_returns(workspace, listings, sessions, known_us=known_us)
         followed = returns_that_followed(returns, 0, len(days), model.ahead)
-        learning = learning_of(workspace, catalog, model, days, folder, known_us, lived)
+        learning = learning_of(
+            *(workspace, catalog, model, days, folder, known_us, lived),
+            across=by_the_whole(trial),
+        )
         run = ModelRun(model, days, asked, kept, folder, child=model_child, learning=learning)
         reading = RankReading(load_alpha_metric_policy())
         with run:
@@ -188,6 +199,10 @@ def judge_model(
             again = run.ask_again()
             learned = learned_by(run.fits, keep, stood)
         read_from = {"known_us": known_us, **versions}
+        listed = {}
+        if of is not None and on is not None:
+            lacks = lacking(workspace, catalog, on, known_us, lived)
+            listed["judged_on"] = list_facts(of, on, lacks)
         return facts(model, days, read, prices_through=trial.last) | {
             "file": model.hash,
             "judge": JUDGE,
@@ -195,6 +210,7 @@ def judge_model(
             "read_from": read_from,
             "days_read": stood(days),
             "days_asked_again": again,
+            **listed,
             **learned,
         }
 

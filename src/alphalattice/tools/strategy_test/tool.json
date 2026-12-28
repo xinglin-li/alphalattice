@@ -124,6 +124,7 @@
       "fits_read",
       "members_without_a_price",
       "priced",
+      "judged_on",
       "costs"
     ],
     "glyph": "judge",

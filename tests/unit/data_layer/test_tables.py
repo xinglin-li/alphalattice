@@ -20,7 +20,7 @@ def test_a_name_takes_the_same_steps_again_and_refuses_others(tmp_path):
     text = json.dumps({"steps": STEPS, "card": []})
     log = SimpleNamespace(
         read=lambda sql, _args: (
-            [("a1", None, 3, "c", text, None, False)] if "event_text" in sql else [("gone",)]
+            [("a1", None, 3, "c", text, None, 1, False)] if "event_text" in sql else [("gone",)]
         )
     )
     assert tables.held(log, tmp_path, "w1", "gaps").body is None

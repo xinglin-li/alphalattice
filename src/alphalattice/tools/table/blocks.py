@@ -7,7 +7,7 @@ days a few share, or the names of a day. None says in which order they are used.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Final
 
@@ -39,7 +39,7 @@ from alphalattice.foundation.feature_engine.producers.factors.formula_language i
 )
 from alphalattice.protocols.plugin_contract.readers import FactorDay, NotHeld
 
-from .frame import DAY, NAME, Column, Panel, Shape, Table, hidden
+from .frame import DAY, LIST_FROM, NAME, Column, Panel, Shape, Table, hidden
 
 MONTHS: Final = 30
 JUDGED_FROM: Final = MONTHS * 21
@@ -167,6 +167,7 @@ def transform(found: Table, new: Mapping[str, str], market: Panel) -> Table:
             known=max((one.known or 0 for one in of), default=0),
             spans=max((one.spans for one in of), default=0),
             hides=hidden(told, read),
+            made_by=told.made_by(read),
         )
         made[name] = _worked(tree, leaves, sectors), card
         told = found.with_panels(made)
@@ -287,14 +288,17 @@ def left(found: Table, column: str, of: Sequence[str], name: str) -> Table:
             continue
         parts = [np.ones((int(seen.sum()), 1))]
         parts += [_centred(number[day][seen]) for number in numbers]
-        parts += [_groups(word[day][seen]) for word in words]
+        for word in words:
+            codes = word[day][seen]
+            parts.append(_groups(codes, np.unique(codes)))
         beside = np.hstack(parts)
         if len(beside) < 2 * beside.shape[1]:
             continue
         slope, *_ = np.linalg.lstsq(beside, values[day][seen], rcond=None)
         rest[day, seen] = values[day][seen] - beside @ slope
     own = found.column(column)
-    card = Column(np.empty(0), own.known, own.spans, hidden(found, [column, *of]))
+    source = [column, *of]
+    card = Column(np.empty(0), own.known, own.spans, hidden(found, source), found.made_by(source))
     return found.with_panels({name: (rest, card)})
 
 
@@ -304,10 +308,152 @@ def _centred(values: Panel) -> Panel:
     return centred[:, None]
 
 
-def _groups(codes: NDArray[np.int64]) -> Panel:
-    """A column for each group but the first."""
-    found = np.unique(codes)
-    return np.asarray(codes[:, None] == found[None, 1:], dtype=np.float64)
+def _groups(codes: NDArray[np.int64], levels: NDArray[np.int64]) -> Panel:
+    """The indicator columns, with the first level as the reference."""
+    return np.asarray(codes[:, None] == levels[None, 1:], dtype=np.float64)
+
+
+@dataclass(frozen=True, slots=True)
+class _Regressor:
+    values: Panel | NDArray[np.int64]
+    slopes: Panel | None = None
+    labels: NDArray[Any] | None = None
+    by_level: dict[int, dict[int, float]] = field(default_factory=dict)
+
+    def record(self, day: int, codes: NDArray[np.int64] | None, fit: Panel) -> None:
+        if codes is None:
+            assert self.slopes is not None
+            self.slopes[day] = fit[0]
+            return
+        self.by_level.setdefault(int(codes[0]), {})[day] = 0.0
+        for code, value in zip(codes[1:], fit, strict=True):
+            self.by_level.setdefault(int(code), {})[day] = float(value)
+
+    def means(self, spans: int) -> dict[str, Any]:
+        if self.slopes is not None:
+            return _slope_summary(self.slopes, spans)
+        if not self.by_level:
+            return {"reference": None, "levels": {}}
+        assert self.labels is not None
+        reference, *others = sorted(self.by_level)
+        base = self.by_level[reference]
+        daily = np.full(len(self.values), np.nan)
+        levels = {}
+        for level in others:
+            values = self.by_level[level]
+            shared = list(values.keys() & base.keys())
+            daily[shared] = [values[day] - base[day] for day in shared]
+            levels[str(self.labels[level])] = _slope_summary(daily if shared else None, spans)
+            daily[shared] = np.nan
+        return {"reference": str(self.labels[reference]), "levels": levels}
+
+
+def _regressor(found: Table, name: str) -> _Regressor:
+    if found.driver(name).number:
+        return _Regressor(found.panel(name), slopes=np.full(len(found.sessions), np.nan))
+    codes, labels = found.labelled(name)
+    return _Regressor(codes, labels=labels)
+
+
+def _explained(parts: Sequence[Panel], at: int) -> float:
+    """The highest in-sample R² among the columns of this named term."""
+    own = parts[at]
+    if not own.shape[1]:
+        return np.nan
+    others = np.hstack([*parts[:at], *parts[at + 1 :]])
+    fitted, *_ = np.linalg.lstsq(others, own, rcond=None)
+    total = np.square(own - own.mean(axis=0)).sum(axis=0)
+    residual = np.square(own - others @ fitted).sum(axis=0)
+    unexplained = np.divide(residual, total, out=np.zeros_like(total), where=total > 0)
+    return float(1.0 - unexplained.min())
+
+
+def _slope_summary(daily: Panel | None, spans: int) -> dict[str, Any]:
+    if daily is None or not np.isfinite(daily).any():
+        return {"value": None, "error": None, "days": 0}
+    mean = judged(daily, spans)
+    return {"value": mean.value, "error": mean.error, "days": mean.days}
+
+
+def regress(found: Table, signal: str, controls: Sequence[str], outcome: str) -> Told:
+    """Daily standardized cross-sectional slopes and their means over exchange sessions."""
+    spans = found.outcome(outcome).spans
+    if not found.driver(signal).number:
+        raise NotHeld("table.regress_signal_number", asked=signal)
+    names = [signal, *controls]
+    terms = [_regressor(found, name) for name in names]
+    returns = found.panel(outcome)
+    complete = np.isfinite(returns)
+    for term in terms:
+        complete &= np.isfinite(term.values) if term.labels is None else term.values >= 0
+    unadjusted = np.full(len(returns), np.nan)
+    explained = np.full((len(returns), len(terms)), np.nan)
+    skipped = {"too_few_names": 0, "flat_outcome": 0, "rank_deficient": 0}
+    for day, rows in enumerate(complete):
+        count = int(rows.sum())
+        if count < LIST_FROM:
+            skipped["too_few_names"] += 1
+            continue
+        samples = [term.values[day, rows] for term in terms]
+        levels = [
+            None if term.labels is None else np.unique(sample)
+            for term, sample in zip(terms, samples, strict=True)
+        ]
+        width = 1 + sum(1 if codes is None else len(codes) - 1 for codes in levels)
+        if count < 2 * width:
+            skipped["too_few_names"] += 1
+            continue
+        target = returns[day, rows]
+        if target.min() == target.max():
+            skipped["flat_outcome"] += 1
+            continue
+        columns = [
+            _centred(sample) if codes is None else _groups(sample, codes)
+            for sample, codes in zip(samples, levels, strict=True)
+        ]
+        parts = [np.ones((count, 1)), *columns]
+        design = np.hstack(parts)
+        explained[day] = [_explained(parts, at) for at in range(1, len(parts))]
+        target = _centred(target)[:, 0]
+        slopes, _, rank, _ = np.linalg.lstsq(design, target, rcond=None)
+        if rank < design.shape[1]:
+            skipped["rank_deficient"] += 1
+            continue
+        daily_signal = design[:, 1]
+        unadjusted[day] = (daily_signal @ target) / (daily_signal @ daily_signal)
+        start = 1
+        for term, column, codes in zip(terms, columns, levels, strict=True):
+            end = start + column.shape[1]
+            term.record(day, codes, slopes[start:end])
+            start = end
+    collinear = [
+        name
+        for name, days in zip(names, explained.T, strict=True)
+        if np.isfinite(days).any() and np.nanmedian(days) >= 0.99
+    ]
+    if collinear:
+        raise NotHeld("table.regress_collinear", asked=collinear)
+    daily_slope = terms[0].slopes
+    assert daily_slope is not None
+    baseline = _slope_summary(unadjusted, spans)
+    slope = judged(daily_slope, spans) if np.isfinite(daily_slope).any() else None
+    share_left = slope.value / baseline["value"] if slope and baseline["value"] else None
+    return _told(
+        {
+            "shape": found.shape,
+            "outcome": outcome,
+            "spans": spans,
+            "on": signal,
+            "units": "daily_outcome_sd_per_daily_predictor_sd",
+            "slope": slope,
+            "unadjusted": baseline,
+            "share_left": share_left,
+            "controls": {
+                name: term.means(spans) for name, term in zip(controls, terms[1:], strict=True)
+            },
+            "days_left_out": skipped,
+        }
+    )
 
 
 def join(found: Table, second: Table, columns: Sequence[str]) -> Table:
@@ -334,7 +480,7 @@ def join(found: Table, second: Table, columns: Sequence[str]) -> Table:
             if at < len(panel):
                 given = (there >= 0) & np.isfinite(said[row])
                 panel[at, there[given]] = said[row, given]
-        card = Column(np.empty(0), hides=hidden(second, [column]))
+        card = Column(np.empty(0), hides=hidden(second, [column]), made_by=second.made_by([column]))
         made[column] = _carried(panel), card
     return found.with_panels(made)
 
@@ -743,7 +889,9 @@ def in_groups(found: Table, column: str, count: int, name: str) -> Table:
     least = IN_A_GROUP if found.shape is Shape.LIST else 1
     single = found.shape is Shape.ONE
     place = among_its_past(values, count) if single else grouped(values, count, least)
-    card = Column(np.empty(0), one.known, one.spans, hidden(found, [column]))
+    card = Column(
+        np.empty(0), one.known, one.spans, hidden(found, [column]), found.made_by([column])
+    )
     return found.with_panels({name: (np.where(place < 0, np.nan, place + 1.0), card)})
 
 
@@ -781,11 +929,13 @@ def describe(found: Table, column: str) -> dict[str, Any]:
         for at in (0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
         if min(at, 1.0 - at) * len(seen) >= 5
     }
-    told["lowest"], told["highest"] = float(seen.min()), float(seen.max())
-    if found.shape is Shape.ONE and len(seen) > 1:
-        past = seen[:-1]
-        told["last"] = float(seen[-1])
-        told["last_above"] = int((past < seen[-1]).sum())
+    ordered = seen if one.whole_precision is None else one.values[np.isfinite(values)]
+    number = float if one.whole_precision is None else int
+    told["lowest"], told["highest"] = number(ordered.min()), number(ordered.max())
+    if found.shape is Shape.ONE and len(ordered) > 1:
+        past = ordered[:-1]
+        told["last"] = number(ordered[-1])
+        told["last_above"] = int((past < ordered[-1]).sum())
         told["before_it"] = len(past)
     return told
 
@@ -794,10 +944,10 @@ def coverage(
     found: Table,
     expected: Table,
     *,
-    sessions: NDArray[np.datetime64],
-    names: Sequence[str],
-    priced: NDArray[np.bool_],
-    through: np.datetime64,
+    sessions: NDArray[np.datetime64] | None = None,
+    names: Sequence[str] = (),
+    priced: NDArray[np.bool_] | None = None,
+    through: np.datetime64 | None = None,
     ahead: int = 0,
     listed: Mapping[str, str] | None = None,
     market_exits: Mapping[str, date] | None = None,
@@ -851,38 +1001,49 @@ def coverage(
     extra = both["_merge"] == "right_only"
     matched = both["_merge"] == "both"
     wanted = both.loc[~extra].copy()
-    rows = np.searchsorted(sessions, wanted[DAY].to_numpy(dtype="datetime64[D]"))
     symbols = wanted["asked_name"].to_numpy(dtype=str)
-    columns = np.searchsorted(np.asarray(names), wanted[key].to_numpy(dtype=str))
-    if (rows >= len(sessions)).any() or (sessions[rows] != wanted[DAY].to_numpy()).any():
-        raise NotHeld("table.coverage_prices_not_held")
-    finish = rows + ahead
-    runs_out = finish >= len(sessions)
-    bound = np.minimum(finish, len(sessions) - 1)
-    not_ended = runs_out | (sessions[bound] > through)
-    gone = np.zeros(len(wanted), dtype=bool)
-    if "market_exit" in wanted and ahead:
-        ends = wanted["market_exit"].to_numpy(dtype="datetime64[D]")
-        gone = (
-            ~priced[bound, columns]
-            & (ends > sessions[rows])
-            & (ends <= sessions[bound])
-            & (ends <= through)
-        )
     absent = ~matched[~extra].to_numpy()
-    missing_outcome = np.zeros(len(wanted), dtype=bool)
-    if outcome is not None:
-        missing_outcome = (
-            ~np.isfinite(outcome[rows, columns])
-            if outcome.ndim == 2
-            else ~wanted["has_outcome"].eq(True).to_numpy(dtype=bool)
-        )
     losses = ("NO_ROW", "NO_PRICE", "LEFT_MARKET", "NOT_YET_ENDED", "NO_PRICE_AT_END", "NO_OUTCOME")
-    reasons = np.select(
-        [absent, ~priced[rows, columns], gone, not_ended, ~priced[bound, columns], missing_outcome],
-        losses,
-        default="PRESENT",
-    )
+    if priced is None:
+        reasons = np.where(absent, "NO_ROW", "PRESENT")
+    else:
+        assert sessions is not None and through is not None
+        rows = np.searchsorted(sessions, wanted[DAY].to_numpy(dtype="datetime64[D]"))
+        columns = np.searchsorted(np.asarray(names), wanted[key].to_numpy(dtype=str))
+        if (rows >= len(sessions)).any() or (sessions[rows] != wanted[DAY].to_numpy()).any():
+            raise NotHeld("table.coverage_prices_not_held")
+        finish = rows + ahead
+        runs_out = finish >= len(sessions)
+        bound = np.minimum(finish, len(sessions) - 1)
+        not_ended = runs_out | (sessions[bound] > through)
+        gone = np.zeros(len(wanted), dtype=bool)
+        if "market_exit" in wanted and ahead:
+            ends = wanted["market_exit"].to_numpy(dtype="datetime64[D]")
+            gone = (
+                ~priced[bound, columns]
+                & (ends > sessions[rows])
+                & (ends <= sessions[bound])
+                & (ends <= through)
+            )
+        missing_outcome = np.zeros(len(wanted), dtype=bool)
+        if outcome is not None:
+            missing_outcome = (
+                ~np.isfinite(outcome[rows, columns])
+                if outcome.ndim == 2
+                else ~wanted["has_outcome"].eq(True).to_numpy(dtype=bool)
+            )
+        reasons = np.select(
+            [
+                absent,
+                ~priced[rows, columns],
+                gone,
+                not_ended,
+                ~priced[bound, columns],
+                missing_outcome,
+            ],
+            losses,
+            default="PRESENT",
+        )
     wanted["reason"] = pd.Categorical(reasons)
     totals = wanted.groupby([DAY, "reason"], sort=True, observed=True).size().unstack(fill_value=0)
     day_counts = [

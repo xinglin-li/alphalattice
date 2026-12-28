@@ -850,16 +850,19 @@ const LiveResearch = (() => {
   }
   /* Where this draft comes from, as recorded references. Links reopen the exact object; the
    * origin travels in the route, so reload, back and forward keep the same source. */
-  const STUDY_PAGES={'factor.screening-development':'factor','alpha.model-development':'alpha','risk.covariance-development':'risk','portfolio.policy-development':'portfolio'};
+  function originLink() {
+    const [page,key]=LiveStudy.placed(S.kind) || [S.kind==='portfolio.policy-development' ? 'portfolio' : 'history','book'];
+    return openLink(t('Open origin study'),page,{session:'',[key]:S.origin});
+  }
   const openLink=(label,page,extra)=>link(html`${label} ${icon('arrow')}`,page,'button compact',extra);
   function sourceRows() {
     const h=S.handoff;
     const rows=[[t('Exact input'),S.input ? html`${S.input} · ${cutoffOf(S.binding)}` : t('Select an input')]];
-    if(h?.kind==='alpha_candidate') rows.push([t('Alpha candidate'),html`${t('candidate')} ${mono(String(h.candidate_id || '').replace(/^alpha-candidate-/,''),SHORT.id)} · ${t('Task')} ${mono(h.task_id,SHORT.id)} ${openLink(t('Open Alpha study'),'alpha',{study:h.task_id})}`]);
+    if(h?.kind==='alpha_candidate') rows.push([t('Alpha candidate'),html`${t('candidate')} ${mono(String(h.candidate_id || '').replace(/^alpha-candidate-/,''),SHORT.id)} · ${t('Task')} ${mono(h.task_id,SHORT.id)} ${openLink(t('Open Alpha study'),'alpha',{card:h.task_id})}`]);
     else if(h?.kind==='foundation') rows.push([t('Foundation admission'),html`${mono(h.foundation_admission_hash,SHORT.hash)} ${openLink(t('Open Foundation'),'foundation',{foundation:h.foundation_admission_hash})}`]);
     else if(h?.kind==='factor') rows.push([t('Factor decision'),html`${t('Task')} ${mono(h.task_id,SHORT.id)} · ${t('the saved curation decision')} ${openLink(t('Open Factor study'),'factor',{study:h.task_id})}`]);
     else if(h?.kind==='features') rows.push([t('Prepared research features'),mono(h.feature_preparation_hash)]);
-    if(S.origin) rows.push([t('Continued from'),html`${t('Task')} ${mono(S.origin,SHORT.id)} ${STUDY_PAGES[S.kind]==='portfolio' ? openLink(t('Open origin study'),'portfolio',{book:S.origin,session:''}) : openLink(t('Open origin study'),STUDY_PAGES[S.kind] || 'history',{study:S.origin})}`]);
+    if(S.origin) rows.push([t('Continued from'),html`${t('Task')} ${mono(S.origin,SHORT.id)} ${originLink()}`]);
     if(!h && !S.origin) rows.push([t('Source'),t('Authored directly from the selected input; no saved study is referenced.')]);
     return rows;
   }

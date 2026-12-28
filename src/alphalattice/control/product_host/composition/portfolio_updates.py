@@ -55,6 +55,7 @@ from alphalattice.control.task_control.contracts import (
     WorkItemDefinition,
     failure_code_from,
 )
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.runner import (
     StageDisposition,
     StageExecutionResult,
@@ -67,7 +68,9 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
 from alphalattice.foundation.data_layer.history_forward_record import record_book, record_outcome
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.foundation.market_data_ops.storage.coverage import written_names
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
@@ -87,12 +90,16 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     advance_decision_state,
     continue_issued_observations,
     first_undecided,
+    line_at_close,
     require_proposal_position,
     source_revision_impact,
     update_claim,
     verify_issued_continuation,
 )
-from alphalattice.investment.portfolio_strategy_lab.application.file_book import old_answer
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
+    old_answer,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     recipe_hashes_match,
 )
@@ -101,6 +108,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
 
+from ..limits.owner_limits import NOTHING_SET, Bound, bound_now, day_rules
 from .plain_refusals import refused
 
 PLAN_FIELDS = ("decision_updates", "score_inputs")
@@ -128,6 +136,8 @@ def _implementation_hash() -> str:
                 "control/product_host/composition/portfolio_updates.py",
                 "control/product_host/composition/strategy_score_inputs.py",
                 "investment/portfolio_strategy_lab/application/decision_updates.py",
+                "investment/portfolio_strategy_lab/application/limited_day.py",
+                "capabilities/portfolio_backtesting/name_limit.py",
                 "investment/portfolio_strategy_lab/application/tranche_book_execution.py",
                 "investment/portfolio_strategy_lab/application/calibration.py",
                 "investment/portfolio_strategy_lab/policies/tranche_book.py",
@@ -169,6 +179,10 @@ class PortfolioUpdatePlan(BaseModel):  # type: ignore[misc]
     raw_market_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
     prior_market_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
     prior_raw_market_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    limits: OwnerLimits | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What the owner of the money limited every strategy's book to; None with nothing set."""
+    opened_again: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The settled day the person last let this book buy again from, where its fall is limited."""
 
     @classmethod
     def create(cls, **values: object) -> Self:
@@ -470,9 +484,12 @@ class PortfolioUpdateApplication:
                 since = first_undecided(value, history[-1] if history else None)
                 listed = self._names_since(since, market, universe)
                 names = market.listing_scope(universe, listing_ids=listed)
-            value = value.on_todays_names(
-                {v.listing_id: v.symbol for v in names}, source_hash=universe.revision_sha256
-            )
+            labels = {v.listing_id: v.symbol for v in names}
+            if isinstance(value, PortfolioFileCheckpoint):
+                of = read_list(value.universe)  # a hand may name a company of no list here
+                written = () if of is None else of.names
+                labels = written_names(written, market, universe) | labels
+            value = value.on_todays_names(labels, source_hash=universe.revision_sha256)
             self.store.publish_decision_checkpoint(value)
         return value
 
@@ -768,6 +785,7 @@ class PortfolioUpdateApplication:
             if previous is None
             else self.raw_basis(previous).content_hash,
             implementation_hash=_implementation_hash(),
+            **bound_now(package_id)._asdict(),
         )
         self.store.content.publish_model(
             category="decision-plans", value=plan, identity_field="plan_hash"
@@ -810,6 +828,7 @@ class PortfolioUpdateApplication:
         checkpoint = self._checkpoint(plan.strategy_package_id)
         if (
             plan.workspace_manifest_hash != manifest_fields_hash(self.manifest, PLAN_FIELDS)
+            or (plan.limits, plan.opened_again) != bound_now(plan.strategy_package_id)
             or plan.catalog_hash != self.application.resolver.strategy_catalog_hash
             or plan.checkpoint_hash != checkpoint.content_hash
             or not is_current(IMPLEMENTATION_ROLE, plan.implementation_hash, _implementation_hash())
@@ -1032,6 +1051,7 @@ class PortfolioUpdateApplication:
                     value = publish_decision_successor(
                         self.store,
                         MarketDataRepository(self.session.workspace),
+                        bound=Bound(plan.limits, plan.opened_again),
                         checkpoint=self._checkpoint(plan.strategy_package_id),
                         previous=previous,
                         prepared=prepared,
@@ -1350,10 +1370,17 @@ def publish_decision_successor(
     basis: LocalQAMarketSnapshot | None,
     plan_hash: str,
     published_at: datetime,
+    bound: Bound = NOTHING_SET,
 ) -> PortfolioUpdatePublication:
     """Advance the issued book on its sealed observations and commit the successor, with its
-    report, under {checkpoint, parent}; `raw` is the current raw snapshot `observed` continues
-    and `basis` the previous publication's raw basis."""
+    report, under {checkpoint, parent}; `raw` is the current raw snapshot `observed` continues,
+    `basis` the previous publication's raw basis and `bound` the owner's settings, as the plan has
+    them."""
+    prior = _prior_checkpoint(store, previous, checkpoint)
+    line = line_at_close(
+        checkpoint=checkpoint, previous=previous, observed=observed, previous_checkpoint=prior
+    )
+    history = () if bound.limits is None else store.decision_history(checkpoint.history_hash)
     value = advance_decision_state(
         checkpoint=checkpoint,
         previous=previous,
@@ -1361,7 +1388,9 @@ def publish_decision_successor(
         observed=observed,
         plan_hash=plan_hash,
         published_at=published_at,
-        previous_checkpoint=_prior_checkpoint(store, previous, checkpoint),
+        previous_checkpoint=prior,
+        line=line,
+        rules=day_rules(market, bound, checkpoint, history, line, observed.through),
         revised_source_hash=None if raw == observed else raw.content_hash,
         source_revision=publication_revision(
             store, market, basis=basis, current=raw, previous=previous, continued=observed

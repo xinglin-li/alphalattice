@@ -16,6 +16,7 @@ from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Final
 
+from alphalattice.interface.local_application.limit_words import limit_words
 from alphalattice.interface.local_application.person_report import (
     Language,
     day_words,
@@ -53,7 +54,8 @@ def today_page(
         names: Each company's name on this page, by its ticker.
 
     Returns:
-        `result`, the last settled day with both figures and the line, and `waits`, what stands in
+        `list`, for a file on a list of its own, what that list came to on the day; `result`, the
+        last settled day with both figures and the line, and `waits`, what stands in
         its place: the close that brings the first one or, once that has passed, how far the
         prices go and that an update brings it (`owed`); `top` with how far it moved; `moved`, how
         much the day turned over, how much each kind of change moved and what went `across` from
@@ -64,8 +66,10 @@ def today_page(
         how `heavy` its risk; `sectors`, what each industry holds and held and how far it stands
         from its part of the list, and `apart`, how far they stand from it in all; and
         `reviewed_as`, the companies to watch and how many holdings stand at each level, or None
-        before it is delivered; and `put_off`, each company the entry before was to buy and could
-        not, with why and since when, which `counts` has among what the day before was to hold.
+        before it is delivered; `put_off`, each company the entry before was to buy and could
+        not, with why and since when, which `counts` has among what the day before was to hold;
+        `limits`, each of the owner's limits the day met, with what it changed; and
+        `limits_entered`, those the entry that is held met on its own open, None with none.
     """
     result, first, sectors = facts["result"], facts["first"], facts["sectors"]
     chosen, by_sector = facts["chosen"], _sectors(day, sectors, facts["listed"])
@@ -74,12 +78,16 @@ def today_page(
     owed = not result and facts["due"] <= now
     put_off = _put_off(facts["put_off"], sectors, names, language)
     word, at = ("owed", facts["picked"]) if owed else ("first", first)
+    on_list = facts.get("list")
     return {
+        **({} if on_list is None else {"list": _list(on_list, language)}),
         "result": _result(result, language),
         "waits": "" if result else _word(word, language, day=day_words(at, language)),
         "owed": owed,
         "counts": _counts(day["counts"], len(put_off)),
         "put_off": put_off,
+        "limits": limit_words(facts.get("limits"), facts.get("labels", {}), language),
+        "limits_entered": _limits_entered(facts, language),
         "top": {**day["top"], "points": _points(day["top"]["now"], day["top"]["before"])},
         "moved": _moved(day) | {"across": _across(by_sector)} if day["compared"] else None,
         "picked": facts["picked"],
@@ -135,6 +143,15 @@ def day_without(day: str, facts: Mapping[str, Any], language: Language) -> dict[
         "why": (why_said(stopped, "day", language) or "") if why == "stopped" else "",
         "ask": _word("without.ask", language, name=waits) if waits else "",
     }
+
+
+def _limits_entered(facts: Mapping[str, Any], language: Language) -> dict[str, Any] | None:
+    """What the owner's limits changed of the entry that is held, under the day it was made."""
+    entered = facts.get("limits_entered")
+    if entered is None or not (rows := limit_words(entered["limits"], facts["labels"], language)):
+        return None
+    title = _word("limits_entered", language, day=day_words(entered["session"], language))
+    return {"title": title, "limits": rows}
 
 
 def _put_off(
@@ -208,6 +225,22 @@ def _reason(row: Mapping[str, Any], ranks: Mapping[str, Any], language: Language
     return _word(f"reason.{key}", language, score=score_word(score, language), rank=rank)
 
 
+def _list(on_list: Mapping[str, Any], language: Language) -> dict[str, str]:
+    """The list a file names as it was that day: what it came to, who stays out, and why the book
+    stays as it was where the list fell short."""
+    out = sorted({*on_list["not_held"], *on_list["lacking"]})
+    names = ("、" if language == "zh" else ", ").join(out)
+    held = on_list["held"]
+    said = [_word("list_came", language, companies=held + len(on_list["not_held"]), held=held)]
+    if on_list["told"]:
+        said.append(_word("list_told", language, day=on_list["told"]))
+    if names:
+        said.append(_word("list_out", language, names=names))
+    if on_list["short"]:
+        said.append(_word("list_short", language))
+    return {"line": on_list["line"], "said": ("" if language == "zh" else " ").join(said)}
+
+
 def _result(result: Mapping[str, Any] | None, language: Language) -> dict[str, Any] | None:
     if result is None:
         return None
@@ -224,7 +257,12 @@ def _result(result: Mapping[str, Any] | None, language: Language) -> dict[str, A
         **{side: days[-1][side] for side in ("ours", "index", "excess")},
         "days": days,
         "total": {**_beside(line[-1]), "since": line[0]["date"]} if len(line) > 2 else None,
-        "names": [_word("line_ours", language), _word("line_index", language)],
+        "names": [
+            _word("line_ours", language),
+            _word("line_list", language, list=result["against"])
+            if "against" in result
+            else _word("line_index", language),
+        ],
         "line": line,
     }
 

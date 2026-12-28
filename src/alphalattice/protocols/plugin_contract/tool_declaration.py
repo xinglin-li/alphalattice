@@ -156,11 +156,11 @@ class ToolPage(DomainModel):
     icon: _Word
 
 
-type Effect = Literal["READ_ONLY", "KEEPS_A_PREDICTION", "KEEPS_A_TABLE"]
+type Effect = Literal["READ_ONLY", "KEEPS_A_PREDICTION", "KEEPS_A_TABLE", "COUNTS_PAIR_LOOKS"]
 """What a tool leaves behind. `KEEPS_A_PREDICTION`: the Host writes down each forecast it gave,
 once, so the market can mark it. `KEEPS_A_TABLE`: the Host keeps the rows it made for seven days
-under the name asked for, and counts each look at what came after. Neither asks for a yes, and
-neither may write anything else."""
+under the name asked for, and counts each look at what came after. `COUNTS_PAIR_LOOKS`: the Host
+counts each pair once under the current goal or session. Each may write only what it declares."""
 
 
 class ToolSpec(DomainModel):

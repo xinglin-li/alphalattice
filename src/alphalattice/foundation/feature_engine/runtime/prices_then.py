@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.foundation.feature_engine.runtime.past_rows import Builds, builds
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     closed_sessions,
+    named_list,
     workspace_manifest,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -41,18 +43,33 @@ def moved(made: Builds, at_us: int, first: date, last: date) -> Moved:
 
 
 def moved_since(
-    workspace: Path, catalog: FeatureCatalog, at_us: int, first: date, last: date
+    workspace: Path,
+    catalog: FeatureCatalog,
+    at_us: int,
+    first: date,
+    last: date,
+    *,
+    universe: str = LIST,
 ) -> Moved:
-    """`moved`, for a judge that read `catalog`'s factors of the workspace's list from `first` to
+    """`moved`, for a judge that read `catalog`'s factors of the list `universe` from `first` to
     `last` at the moment: by the builds of the companies on the list then, on any of those days. A
     build no record shows done, begun by the moment, counts as published then."""
     market = MarketDataRepository(workspace)
-    listed = MarketDataRepository(market.database, cutoff_us=at_us).membership_schedule(
-        LIST,
-        sessions=closed_sessions(first, last, known_us=at_us),
-        fallback_listing_ids=tuple(one.listing_id for one in workspace_manifest(market).listings),
-    )
-    of = catalog.binding.catalog_hash, listed.union
+    sessions = closed_sessions(first, last, known_us=at_us)
+    if (named := read_list(universe)) is not None:
+        listings = named_list(workspace, named, sessions, now_us=at_us, lived={}).union
+    else:
+        manifest = workspace_manifest(market)
+        listings = (
+            MarketDataRepository(market.database, cutoff_us=at_us)
+            .membership_schedule(
+                LIST,
+                sessions=sessions,
+                fallback_listing_ids=tuple(one.listing_id for one in manifest.listings),
+            )
+            .union
+        )
+    of = catalog.binding.catalog_hash, listings
     with market.database.read_transaction(bind_relations=False) as read:
         return moved(builds(read, at_us, of=of), at_us, first, last)
 

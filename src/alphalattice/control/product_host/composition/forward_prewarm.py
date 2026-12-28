@@ -12,6 +12,7 @@ from uuid import UUID
 from alphalattice.control.product_host.composition.task_kinds import (
     PORTFOLIO_UPDATE_TASK_KIND,
     STRATEGY_JUDGE_TASK_KIND,
+    STRATEGY_SET_TASK_KIND,
 )
 from alphalattice.control.product_host.maintenance.signals import (
     MaintenanceBackgroundHost,
@@ -58,7 +59,8 @@ def _load_successors(_operations: PortfolioResearchOperations) -> None:
 
 def _load_statistics(operations: PortfolioResearchOperations) -> None:
     """What a strategy's file is judged by takes a second to load: only where one was."""
-    if operations.workspace_session.task_control_registry.has_tasks(STRATEGY_JUDGE_TASK_KIND):
+    has = operations.workspace_session.task_control_registry.has_tasks
+    if has(STRATEGY_JUDGE_TASK_KIND) or has(STRATEGY_SET_TASK_KIND):
         import scipy.special  # noqa: F401  # lazy: a second to load
 
 

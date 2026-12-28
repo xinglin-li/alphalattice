@@ -475,6 +475,7 @@ MARKET_TABLES: Final = (
     "remediation_execution",
     "feature_input_admission",
     "listing_quarantine",
+    "listing_quarantine_withdrawal",
     "feature_input_agent_case",
     "feature_input_provider_deferred",
     "current_universe_onboarding",
@@ -1299,6 +1300,13 @@ def create_market_profile(connection: Any) -> None:
     )
 
 
+def declare_quarantine_withdrawals(connection: duckdb.DuckDBPyConnection) -> None:
+    """Allow existing quarantine rows to carry the person's withdrawal record."""
+    connection.execute(
+        "ALTER TABLE listing_quarantine ADD COLUMN IF NOT EXISTS withdrawal_json VARCHAR"
+    )
+
+
 def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
     """Declare each table of the market store beside its profile's, by which a workspace is
     made and a backup of one is restored.
@@ -1702,6 +1710,7 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
         "continuation_json VARCHAR",
     ):
         connection.execute(f"ALTER TABLE listing_quarantine ADD COLUMN IF NOT EXISTS {definition}")
+    declare_quarantine_withdrawals(connection)
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS feature_input_agent_case (

@@ -356,6 +356,21 @@ class GoalStore:
             return None
         return None if goal is None else goal.declaration
 
+    def parent(self, revision: Goal) -> Goal | None:
+        """Read the preceding sealed revision of this goal."""
+        if revision.parent_hash is None:
+            return None
+        parent = self.load(revision.parent_hash)
+        if parent.goal_id != revision.goal_id or parent.revision != revision.revision - 1:
+            raise ValueError("goal.revision_chain_invalid")
+        return parent
+
+    def at(self, revision: Goal | None, at_us: int) -> Goal | None:
+        """Read this goal's revision at the given instant, through the chain held by that head."""
+        while revision is not None and round(revision.recorded_at.timestamp() * 1_000_000) > at_us:
+            revision = self.parent(revision)
+        return revision
+
     def head(self, goal_id: UUID) -> Goal | None:
         """A goal's current revision, or nothing when no such goal was opened."""
         path = self.content.root / "heads" / f"{goal_id}.json"

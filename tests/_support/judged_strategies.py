@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts import waits
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -21,6 +22,8 @@ from alphalattice.control.product_host.maintenance.data_update import bind_exist
 from alphalattice.control.task_control.authored_file import keep
 from alphalattice.control.task_control.model_file import MODEL, read_model
 from alphalattice.control.task_control.strategy_file import STRATEGY, read_strategy
+from alphalattice.foundation.data_layer import history, scripts
+from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from tests.portfolio_strategy_lab.host_requests import _json
@@ -63,9 +66,12 @@ def served(
         yield ready
 
 
-def written(live: LocalPortfolioWebSession, name: str, body: str, above: str = "") -> None:
-    """A checked file of the workspace's own list in one part, each name at most a fifth."""
-    top = f'name = "{name}"\nuniverse = "{LIST}"\nparts = 1\nlargest_name = 0.2\n\n'
+def written(
+    live: LocalPortfolioWebSession, name: str, body: str, above: str = "", universe: str = LIST
+) -> None:
+    """A checked file of a list, the workspace's own unless another is named, in one part, each
+    name at most a fifth."""
+    top = f'name = "{name}"\nuniverse = "{universe}"\nparts = 1\nlargest_name = 0.2\n\n'
     source = f"{above}{top}def positions(day):\n{body}"
     folder = live.session.workspace / STRATEGY.folder
     folder.mkdir(exist_ok=True)
@@ -74,9 +80,11 @@ def written(live: LocalPortfolioWebSession, name: str, body: str, above: str = "
     keep(live.session.workspace / STRATEGY.checked, read_strategy(source.encode()))
 
 
-def written_model(live: LocalPortfolioWebSession, name: str, body: str, ahead: int = 5) -> None:
-    """A checked model's file of the workspace's own list, which learns nothing."""
-    top = f'name = "{name}"\nuniverse = "{LIST}"\nahead = {ahead}\n\n'
+def written_model(
+    live: LocalPortfolioWebSession, name: str, body: str, ahead: int = 5, universe: str = LIST
+) -> None:
+    """A checked model's file of the workspace's own list, or another, which learns nothing."""
+    top = f'name = "{name}"\nuniverse = "{universe}"\nahead = {ahead}\n\n'
     source = f"{top}def scores(day):\n{body}".encode()
     checked = live.session.workspace / MODEL.checked
     checked.mkdir(parents=True, exist_ok=True)
@@ -123,3 +131,14 @@ def stopped(status: dict[str, Any]) -> Any:
 
 EQUAL = "    return dict.fromkeys(day.names, 1 / len(day.names))\n"
 SLOWLY = "    time.sleep(0.02)\n" + EQUAL
+
+
+def script_asked_for_prices(session: str) -> None:
+    """What a session's script and its one call leave (`test_script_run` runs such a file)."""
+    log, workspace = ledger()
+    run, trace = uuid4().hex[:16], uuid4().hex
+    whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
+    text = {"name": "search.py", "text": "script.data_ask(...)"}
+    scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
+    call = {"phase": "started", "trace": trace, "parent_span": run, "workspace": workspace}
+    log.record(telemetry.SPAN_CLI_CALL, ("cli", None), {telemetry.COMMAND: "data ask"}, **call)

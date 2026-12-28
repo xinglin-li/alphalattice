@@ -1835,11 +1835,18 @@ def _shape_repair(
         sent["reply_to"] = eligible[0] if len(eligible) == 1 else None
     if outcomes is None:
         sent["outcome"] = None
+    outcome_needed = (
+        f"outcome: {', '.join(sorted(outcomes))}"
+        if outcomes is not None and message.outcome not in outcomes
+        else ""
+    )
     missing = []
-    if answers is not None and sent["reply_to"] is None:
+    if answers is not None and (
+        sent["reply_to"] is None or (outcome_needed and message.reply_to not in eligible)
+    ):
         missing.append(f"reply_to: {', '.join(eligible)}")
-    if outcomes is not None and message.outcome not in outcomes:
-        missing.append(f"outcome: {', '.join(sorted(outcomes))}")
+    if outcome_needed:
+        missing.append(outcome_needed)
     if missing:
         return ends("choose", " / ".join(missing))
     role = member["committee_role"]

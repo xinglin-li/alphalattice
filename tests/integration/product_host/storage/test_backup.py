@@ -7,17 +7,18 @@ import json
 import shutil
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, NamedTuple
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.project_layout import WORKSPACE_LOCK_NAME
-from alphalattice.control.product_host.composition import entry
+from alphalattice.control.product_host.composition import agent_tables, entry
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -41,12 +42,15 @@ from alphalattice.control.product_host.storage.backup import (
     WorkspaceBackupError,
     WorkspaceBackups,
 )
+from alphalattice.control.product_host.strategies import kept_tables
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer import carried_record, history
+from alphalattice.foundation.data_layer import carried_record, carried_tables, history, tables
 from alphalattice.foundation.data_layer.history import own_root
+from alphalattice.foundation.data_layer.history_file_tries import entry_of
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
+from alphalattice.foundation.feature_engine.runtime import strategy_tables
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -75,6 +79,8 @@ from tests.integration.market_data_ops.runtime.test_asked_names import (
     Source,
 )
 from tests.integration.market_data_ops.storage.test_world import DAYS, NEW, _written, bars
+from tests.integration.product_host.strategies import test_kept_tables as strategies
+from tests.integration.product_host.strategies.test_kept_tables import prices as prices
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     _manifest,
@@ -115,6 +121,7 @@ def _host(workspace: Path, root: Path, name: str = "w1") -> Iterator[Any]:
             database = workspace / "market-data.duckdb"
             for store in (database, workspace / "asked-names.duckdb"):
                 world.publish_pending(store, name)
+            carried_tables.admit(workspace, name)
             world_companies.admit_companies(database, name, {})  # as a statement tells world first
             yield history.store()
         finally:
@@ -960,3 +967,155 @@ def _killed(*_: object) -> None:
 def _lifecycles(machine: Path) -> list[tuple[str, str]]:
     with read_committed_log(machine) as log:
         return log.execute("SELECT task_id, lifecycle FROM workspace_task ORDER BY 1").fetchall()
+
+
+@pytest.fixture
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """A Host on a workspace of no list, whose log a backup reads; `close` ends it."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.setattr(agent_tables, "free_floor_shortfall", lambda _root: 0)
+    days = (strategies.DAYS[0], strategies.LAST)
+    monkeypatch.setattr(kept_tables, "sessions_held", lambda _: days)  # it has no prices
+    with ExitStack() as stack:
+        stack.enter_context(_host(workspace, tmp_path / "data"))
+        yield SimpleNamespace(
+            goals=SimpleNamespace(attributed_goal=lambda _sent: None),
+            workspace_session=SimpleNamespace(workspace=workspace),
+            close=stack.close,
+        )
+
+
+def _stood(log: Any, root: Path, trial: str) -> tuple[Any, ...]:
+    """What a try's table is on a log: its rows, its steps, and whose hold it has."""
+    (content,) = entry_of(log, trial).params["tables"].values()
+    made = tables.found(log.read, root, "w1", "T", content=content)
+    holds = "SELECT root_id FROM live_ref WHERE artifact_id = ? AND root_kind = 'pin'"
+    tries = {str(one) for (one,) in log.read(holds, (made.artifact,))}
+    body = None if made.body is None else made.body.read_bytes()
+    pinned = tables.pinned(log.read, made.artifact)
+    return body, made.steps, made.card, made.named_us, made.through, trial in tries, pinned
+
+
+@pytest.mark.proves("product_host.a_table_strategy_goes_on_after_a_restore")
+@pytest.mark.parametrize("beside", [False, True], ids=["another-computer", "beside-the-original"])
+def test_a_strategy_made_from_a_table_is_judged_again_and_asked_its_next_day_after_a_restore(
+    host: Any, prices: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, beside: bool
+) -> None:
+    """Two files on one table bring its rows once, each still its company's by the list known when
+    they were made, and a table no strategy names stays out. A backup or a first open cut off at
+    the tables is finished by the next."""
+    monkeypatch.setattr(kept_tables, "bearers", strategy_tables.bearers)
+    named = strategies.listed(str(strategies.DAYS[0]), one="KO", two="NVDA")
+    strategies.registered(named)
+    workspace = host.workspace_session.workspace
+    backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
+    strategies.kept(host)
+    strategies.kept(host, "Other", source="SELECT 2")
+    assert backups.create(reason="REQUEST").strategy_tables is None
+    asked = {
+        strategies.deployed(host, one): one
+        for one in (strategies.file(), strategies.file(within=1))
+    }
+    kept_tables.keep_for_good(entry_of(strategies.opened()[0], next(iter(asked))).params["tables"])
+    log, root, _ = strategies.opened()
+    stood = {trial: _stood(log, root, trial) for trial in asked}
+    with monkeypatch.context() as cut:
+        cut.setattr(carried_tables, "body_name", _cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            backups.create(reason="REQUEST")
+    assert len(backups.generations()) == 1
+
+    generation = backups.create(reason="REQUEST")
+    told = backups.restore(tmp_path / "restored")["strategy_tables"]
+
+    names = [one.path for one in generation.entries if one.path.startswith("strategy-tables/")]
+    assert len(names) == 2 and "strategy-tables/tables.json" in names
+    left = [{"name": "Other", "why": "NO_STRATEGY"}]
+    assert (
+        generation.strategy_tables
+        == {"held": 1, "left_out": left}
+        == {k: told[k] for k in ("held", "left_out")}
+    )
+    host.close()
+    opened = tmp_path / "restored", tmp_path / ("data" if beside else "another")
+    if not beside:
+        with monkeypatch.context() as cut:
+            cut.setattr(tables, "pin", _cut_off)
+            with pytest.raises(KeyboardInterrupt), _host(*opened):
+                pass
+    with _host(*opened):
+        log, root, _ = strategies.opened()
+        assert {trial: _stood(log, root, trial) for trial in asked} == stood
+        ((count,),) = log.read(
+            "SELECT count(*) FROM event WHERE type = 'table.made' AND subject_id = 't'", ()
+        )
+        assert count == 1
+        assert not (tmp_path / "restored" / carried_tables.FOLDER).exists()
+        host.workspace_session.workspace = tmp_path / "restored"
+        prices.days = strategies.DAYS
+        if not beside:
+            strategies.registered(named)  # as the Host's open does, long after the rows were made
+        now, called = log.clock(), {"one": "KO", "two": "NVDA"}
+        for trial, file in asked.items():
+            contents = entry_of(log, trial).params["tables"]
+            judge = kept_tables.of_a_try(tmp_path / "restored", file, contents)
+            work = kept_tables.of_the_day(host, file, trial, strategies.LAST, now)
+            for held, day in ((judge, strategies.DAYS[1]), (work, strategies.LAST)):
+                assert (
+                    held is not None and held.missed({day: ("one", "two")}, called)["T"].names == {}
+                )
+
+
+@pytest.mark.proves("product_host.a_table_strategy_goes_on_after_a_restore")
+@pytest.mark.parametrize("why", ["LET_GO", "PAST_THE_BOUND", "DAMAGED"])
+def test_a_table_whose_rows_a_backup_cannot_give_is_named_and_the_rest_comes(
+    host: Any, prices: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    """Its steps come, so asking for it by name makes it again; until then its strategy waits."""
+    workspace = host.workspace_session.workspace
+    backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
+    strategies.kept(host)
+    lacks = strategies.deployed(host, strategies.file())
+    prices.off = 1.0
+    strategies.kept(host)
+    stands = strategies.deployed(host, strategies.file())
+    log, root, _ = strategies.opened()
+    (content,) = entry_of(log, lacks).params["tables"].values()
+    made = tables.found(log.read, root, "w1", "T", content=content)
+    steps, size = made.steps, made.body.stat().st_size
+    if why == "LET_GO":
+        log.record("artifact.collected", ("artifact", made.artifact), workspace="w1")
+        made.body.unlink()
+    if why == "PAST_THE_BOUND":
+        monkeypatch.setattr(carried_tables, "MOST_BYTES", 2 * size - 1)
+    generation = backups.create(reason="REQUEST")
+    if why == "DAMAGED":
+        (body,) = [one for one in generation.entries if one.digest == _digest(log, made.artifact)]
+        backups.objects.path(body.digest).write_bytes(b"other bytes")
+
+    told = backups.restore(tmp_path / "restored")["strategy_tables"]
+
+    assert (told["held"], told["left_out"]) == (1, [{"name": "T", "why": why}])
+    host.close()
+    with _host(tmp_path / "restored", tmp_path / "another"):
+        log, root, _ = strategies.opened()
+        body, came, *_ = _stood(log, root, lacks)
+        assert body is None and came == steps
+        contents = entry_of(log, lacks).params["tables"]
+        with pytest.raises(DataError) as refused:
+            kept_tables.of_a_try(tmp_path / "restored", strategies.file(), contents)
+        assert refused.value.failure.code == "strategy.table_let_go"
+        contents = entry_of(log, stands).params["tables"]
+        assert kept_tables.of_a_try(tmp_path / "restored", strategies.file(), contents) is not None
+
+
+def _cut_off(*_: Any, **__: Any) -> Any:
+    raise KeyboardInterrupt
+
+
+def _digest(log: Any, artifact: str) -> str:
+    ((digest,),) = log.read(
+        "SELECT content_digest FROM artifact WHERE artifact_id = ?", (artifact,)
+    )
+    return str(digest)

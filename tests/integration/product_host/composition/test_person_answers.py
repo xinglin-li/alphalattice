@@ -1102,13 +1102,14 @@ def test_where_two_run_the_answer_says_which_one_goes(
     live: Any, strategies: _Strategies, road: str
 ) -> None:
     """A workspace that already runs two keeps both until the person names the one that goes;
-    a yes that names neither, or one that does not run, starts nothing."""
+    a yes that names neither, one that does not run, or that an installed strategy runs beside
+    them, starts nothing."""
     strategies.runs = ("pair", "ridge")
     agent = Agent(live)
     question = _deploy(agent)
     assert set(question["choices"]) == {"replace_pair", "replace_ridge", "NO"}
     said = {"question": None, "words": "Ridge goes.", "question_id": question["question_id"]}
-    for wrong in ({}, {"strategy_replaced": "another"}):
+    for wrong in ({}, {"strategy_replaced": "another"}, {"strategy_beside": True}):
         sent = {"operation": "STRATEGY_DEPLOY", "strategy_name": "file"} | wrong
         refused = agent.send(said, **sent)
         assert refused["failure_code"] == "person_confirmation.beyond_its_question", refused

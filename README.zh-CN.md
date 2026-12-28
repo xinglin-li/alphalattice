@@ -88,12 +88,12 @@
 <details>
 <summary>从终端手动启动</summary>
 
-在这个文件夹里打开 PowerShell，运行下方命令。它会[从 PyPI 安装 0.3.2](https://pypi.org/project/alphalattice/0.3.2/)，按锁定版本安装依赖并启动本地服务。打开终端显示的工作台链接，使用期间不要关闭终端。
+在这个文件夹里打开 PowerShell，运行下方命令。它会[从 PyPI 安装 0.3.3](https://pypi.org/project/alphalattice/0.3.3/)，按锁定版本安装依赖并启动本地服务。打开终端显示的工作台链接，使用期间不要关闭终端。
 
 macOS 和 Linux 用户请看[安装说明](docs/public-source/install.md)。完整命令见[运行手册（英文）](.agents/skills/alphalattice-research/references/operating.md)。
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 </details>
@@ -107,13 +107,13 @@ If the user asks you to install or use AlphaLattice, follow these steps in the f
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-0.3.2-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.2 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.2-py3-none-any.whl') else 'RUN IT AGAIN')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-0.3.3-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.3 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.3-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
 2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.2 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.3 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
@@ -167,6 +167,8 @@ uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3
 ```
 
 你的 AI 把每个版本写成一个 Python 文件。AlphaLattice 用历史行情逐日回测，和等权持有整个股票池比较，再判断超额收益能不能排除运气。试过的版本越多，要求的证据也越强。页首的示例使用 2017–2025 年的行情，八个版本都跑赢了股票池，但都没有强到可以排除运气。检验过的策略，你同意一次，它就按自己的交易日随每日更新运行，实际表现会和它的历史范围放在一起对照。
+
+可以把多个版本一次交给智能体：按你给的取值生成策略文件，或使用已有文件。AlphaLattice 逐个检验，列出每个版本的结论、检验次数和日期范围。名单可以是工作区的原名单，也可以是其中的指数、行业、自选代码或成交额排名。表格里已有一列评分时，可以直接生成策略。详见[策略文件与多版本检验](docs/public-source/extending.md#a-strategy-of-your-own)。
 
 ### 加一个你自己的因子
 
@@ -242,6 +244,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 - **每天联网须经你同意。** 只问一次，授权持续到你叫停为止。默认每家公司最多下载 3 份公告，每份不超过 20 MB，合计最多 600 份、3 GB。
 - **规则处理不了的数据问题，涉及你持有或即将持有的公司时，由你决定。** 每次更新默认按规则自行处理最多 10 个数据问题，涉及的股票不超过 2%。超出后，其他公司由 AI 在目标未结束时选择处理办法；查不清你的持仓时，也会来问你。
 - **投委会可以拒绝为整个组合背书**，也能把决定留给你。它改不了数字。
+- **为策略设定上限。** 个股、行业、单日增持与减持的上限约束每次调仓。回撤超过上限后暂停增持，经你同意才恢复。记录写明上限改变了哪些调整，当前设置用 `strategy limits` 查看。
 - **你随时可以叫停。** 直接让 AI 停掉策略，或在**设置**页关闭**每日更新**。让 AI 关闭联网，更新也会随之停止。
 - 需要你确认的事项见[这份清单（英文）](AGENTS.md#what-only-a-person-decides)。
 
@@ -265,11 +268,12 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 | **回测** | 策略的每次检验，以及 t 值要过的临界值。检验次数越多，临界值越高 |
 | **因子检验** | 检验过的因子、各自的 t 值，以及哪些过了临界值 |
 | **模型** | 每个模型用于哪些策略，评分与后来的涨跌是否一致 |
-| **策略** | 每个策略的收益、回撤、换手和成本 |
+| **策略** | 策略与基准的走势、回撤、换手和成本。检验结论、检验次数和日期范围见评分卡。 |
 | **持仓**和**调仓** | 各股权重，当天新增、增持、减持和退出了什么；点击公司查看历次持仓及变动原因 |
 | **风险提示** | 投委会的结论和需要关注的公司，附公告原文 |
 | **风险分析** | 组合风险来自哪些公司和行业、哪些公司同涨同跌，以及历次大跌对当前持仓的影响 |
 | **研究记录** | 每项工作的结论、步骤和耗时。点开是它的报告，也能逐步查看过程 |
+| **评估** | 等你审阅的研究、因子检验和回测。采纳、重做或弃用，可附一句说明，原话会转达给你的 AI |
 | **团队** | 由哪些成员和技能完成研究，每个版本改了什么，以及该版本下完成的研究 |
 | **插件** | AlphaLattice 的全部组成：工具、策略、因子、模型、数据源与知识，每一项都写明可以怎么问，以及能读取、写入和访问什么 |
 | **数据** | 行情和公告更新到哪一天，是否完整 |
@@ -284,16 +288,16 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 - 使用自己的 **Claude Code 或 Codex** 账号，用量另行计费。
 - **首次使用**会下载 Python 3.14、锁定版本的依赖、行情和公告。下载其他内容前会先问你。
 - **后台服务的内存预算为 10 GB。** 请给系统和编程工具另留内存，并为程序、数据和工作区预留磁盘空间。
-- **工作区的数据和结果**可备份并恢复到新文件夹。默认保留最近 7 份备份，详见[数据和维护（英文）](docs/public-source/data-and-care.md)。
+- **工作区的数据和结果**可以备份，并恢复到新文件夹。已检验策略所用的表格随备份保存，缺少的会在恢复结果里列出。默认保留最近 7 份，详见[数据和维护（英文）](docs/public-source/data-and-care.md)。
 
 ## 时间和费用
 
-以下是 0.3.2 在一台 Windows 台式机上的实测结果，每种情况各跑一次，测量时机器上还有其他工作。最后一行是 0.3.0 的结果，这次没有重测。费用按服务商公开标价折算。
+以下是 0.3.3 在一台 Windows 台式机上的实测结果，每种情况各跑一次，测量时机器上还有其他工作。最后一行是 0.3.0 的结果，这次没有重测。费用按服务商公开标价折算。
 
 | 任务 | Claude Code（Haiku） | Codex（GPT-6 Luna） |
 | --- | --- | --- |
-| 首次研究，含投委会报告（纳斯达克 100） | 9.0 分钟，$0.49 | 14.5 分钟，$0.11 |
-| 日常更新，含持仓复核 | 3.5 分钟，$0.30 | 5.2 分钟，$0.06 |
+| 首次研究，含投委会报告（纳斯达克 100） | 9.6 分钟，$0.48 | 17.0 分钟，$0.15 |
+| 日常更新，含持仓复核 | 2.7 分钟，$0.26 | 5.9 分钟，$0.07 |
 | 一个问题，八个策略版本的检验 | 11.4 分钟，$0.32 | 14.9 分钟，$0.05 |
 
 后台服务的内存预算为 10 GB。各次测量的条件见[发行说明（英文）](docs/public-source/release-notes.md)。
@@ -318,11 +322,11 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 如需在 MLflow 或其他 OpenTelemetry 接收端查看已结束研究的步骤，请在启动 Host 前设置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`。有关导出字段及接收端配置，见[隐私说明（英文）](docs/public-source/privacy.md#optional-trace-export)。
 
-## 0.3.2：现已提供
+## 0.3.3：现已提供
 
-**当前版本为 0.3.2。** 在空文件夹里就能问任何一只美股、基金或指数，不用先选名单。AI 可以对整张名单提出自己的问题，也可以运行自己写的脚本；换一个应用或新开对话，能从上次停下的地方接着做。备份会保存全部研究记录。详见 [0.3.2 发行说明（英文）](docs/public-source/release-notes.md#032)。
+**当前版本为 0.3.3。** 一次请求最多可以检验一个想法的三十个版本，名单可以是指数、行业或自己列出的公司，关掉应用也会继续；每个版本都按总共试过的次数来判断，试得越多，要求越严。单只个股、单个行业、单日调整和最大回撤的上限设定一次，所有策略的调仓都按它执行。研究完成后可以采纳、重做或弃用，智能体会收到你的原话。详见 [0.3.3 发行说明（英文）](docs/public-source/release-notes.md#033)。
 
-从 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-from-031)可沿用原数据和工作区。0.2.10 至 0.2.12 的数据请[先升级到 0.2.13（英文）](docs/public-source/upgrading.md#upgrade-from-0212)。更早版本请[新建文件夹（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，旧工作区仍用原版本打开。
+从 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-from-032)可沿用原数据和工作区。0.2.10 至 0.2.12 的数据请[先升级到 0.2.13（英文）](docs/public-source/upgrading.md#upgrade-from-0212)。更早版本请[新建文件夹（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，旧工作区仍用原版本打开。
 
 ## 文档
 
@@ -344,11 +348,10 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 ## 路线图
 
-当前版本为 0.3.2。
+当前版本为 0.3.3。
 
 接下来要做的：
 
-- **下一版：策略自带名单。** 名单可以是一个指数、一个行业、手写的代码，或成交额最大的若干只；一次提交一批版本，关掉应用也会逐个检验；用一张表里的评分生成策略；为持仓设定上限。
 - **更多市场。** 先是港股，再到其他市场。
 - **收益从哪里来。** 拆分市场、行业和选股各自的贡献，找出策略从哪天起失效。
 - **再往后：** 经你同意后读取新闻，一个组合里放多个策略。
@@ -375,4 +378,4 @@ AlphaLattice 提供研究结果，不发交易指令，也不下单。历史研�
 
 软件采用 [Apache-2.0](LICENSE) 许可。第三方材料见 [NOTICE](NOTICE)。下载的数据和模型各有[独立条款（英文）](docs/public-source/third-party-and-data.md)，软件许可不授予数据使用权。
 
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`

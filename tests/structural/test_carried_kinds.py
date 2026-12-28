@@ -21,11 +21,13 @@ SRC = Path(__file__).parents[2] / "src"
 TABLED: Final = {
     "alphalattice.control.product_host.composition.roads": ("_EVENTS",),
     "alphalattice.foundation.data_layer.directions": ("_DEFINITIONS",),
+    "alphalattice.foundation.data_layer.history_file_sets": ("SET_ENTERED", "SET_ENDED"),
     "alphalattice.foundation.data_layer.history_startup": ("STEPS", "FACTS"),
     "alphalattice.foundation.data_layer.history_work_facts": ("_DEFINITIONS",),
     "alphalattice.foundation.data_layer.log": (),  # a later version of a kind that is registered
     "alphalattice.foundation.data_layer.scripts": ("_DEFINITIONS",),
     "alphalattice.foundation.data_layer.upgrade": ("PROGRESS", "INPUT_FACTS"),
+    "alphalattice.foundation.data_layer.work_words": ("_DEFINITIONS",),
     "alphalattice.foundation.market_data_ops.storage.world": ("UNIVERSE_EVENTS",),
 }
 """The modules that register by a variable the kinds of a table of theirs, or a few they name."""

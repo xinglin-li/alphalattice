@@ -21,6 +21,8 @@ from typing import Any, Final, NamedTuple
 from alphalattice.foundation.data_layer import project
 from alphalattice.foundation.data_layer.history_file_results import TryResult, try_result
 from alphalattice.foundation.data_layer.history_file_tries import (
+    BACKUP_FILE_COUNT,
+    HELD_TO,
     METHOD,
     STARTS,
     require_goal,
@@ -36,16 +38,22 @@ _QUESTION: Final = (
     " LEFT JOIN event_text x ON x.seq = e.seq WHERE g.goal_id = ?"
 )
 """A goal's title and question as they stood at an event, and when it was opened."""
-_BEGUN: Final = f"SELECT json_group_array(json_array(seq, files)) FROM ({STARTS})"
+BEGUN: Final = f"SELECT json_group_array(json_array(seq, files)) FROM ({STARTS})"
 _TRIES: Final = (
     "SELECT json_group_array(json_object("
     "'trial_id', t.trial_id, 'file', json_extract(r.params, '$.file'),"
+    " 'model_file', json_extract(r.params, '$.costs') = '{}',"
     " 'label', json_extract(t.context, '$.label'), 'idea', x.text,"
     " 'parent', json_extract(t.context, '$.parent'),"
     " 'joined', h.hypothesis_id <> t.hypothesis_id, 'asked_us', e.recorded_us,"
     " 'asked_seq', e.seq, 'state', t.state, 'ended_seq', t.ended_seq,"
+    " 'ended_us', (SELECT ended.recorded_us FROM event ended WHERE ended.seq = t.ended_seq),"
+    " 'search_name', json_extract(e.attrs, '$.search_name'),"
+    " 'search_overrun_reason', json_extract(e.attrs, '$.search_overrun_reason'),"
+    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id')},"
     " 'started_seq', (SELECT min(b.seq) FROM event b WHERE b.type = 'trial'"
-    " AND b.subject_id = t.trial_id AND b.phase = 'started')))"
+    " AND b.subject_id = t.trial_id AND b.phase = 'started'),"
+    f" 'held_to', {HELD_TO}))"
     " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq JOIN event_text x ON x.seq = e.seq"
     " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
     " JOIN trial t ON t.trial_id = coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id'))"
@@ -114,6 +122,14 @@ class ResearchTry(NamedTuple):
     """How many files the store had tried when it started, itself among them; None until then."""
     result: TryResult | None
     """What it came to; None while it is open, and when a person stopped it."""
+    ended_us: int | None = None
+    asked_seq: int = 0
+    ended_seq: int | None = None
+    search_name: str | None = None
+    search_overrun_reason: str | None = None
+    model_file: bool = False
+    """A model's file has no trade costs in its recipe."""
+    files_from_backup: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,10 +154,12 @@ def research(
     goal: str | None,
     *,
     known_us: int | None = None,
+    through_close: bool = False,
     apart: Collection[str] = (),
 ) -> Research:
-    """The research of `goal` in `workspace`, as the log stood at `known_us`, or stands. A study
-    whose method is in `apart` answers no question and is left out.
+    """The research of `goal` in `workspace`, as the log stood at `known_us`, or stands. With
+    `through_close`, its own closing event also bounds the read. A study whose method is in
+    `apart` answers no question and is left out.
 
     Raises:
         DataError: The workspace held no such goal then.
@@ -152,8 +170,15 @@ def research(
             (known_us, known_us),
         ).fetchone()[0]
         require_goal(con, workspace, goal, until)
+        if through_close and goal is not None:
+            (closed,) = con.execute(
+                "SELECT closed_seq FROM goal WHERE goal_id = ? AND workspace_id = ?",
+                (goal, workspace),
+            ).fetchone()
+            if closed is not None:
+                until = min(until, closed)
         method = project.lineage(con, "method", METHOD)
-        begun = begun_by(json.loads(con.execute(_BEGUN, (method,)).fetchone()[0]))
+        begun = begun_by(json.loads(con.execute(BEGUN, (method,)).fetchone()[0]))
         asked = json.loads(con.execute(_TRIES, (goal, workspace, method, until)).fetchone()[0])
         known = (as_known(row, begun, until) for row in sorted(asked, key=itemgetter("asked_seq")))
         tries = tuple(
@@ -227,17 +252,26 @@ def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) ->
         row[seq] is not None and row[seq] <= until for seq in ("started_seq", "ended_seq")
     )
     said = {name: row[name] for name in ("trial_id", "file", "label", "idea", "parent")}
+    origin = row.get("files_from_backup") if started else None
     return ResearchTry(
         **said,
         joined=bool(row["joined"]),
         asked_us=row["asked_us"],
         state=row["state"] if ended else "running" if started else "registered",
-        files_then=begun(row["started_seq"]) if started else None,
+        files_then=origin or row.get("held_to") or begun(row["started_seq"]) if started else None,
         result=None,
+        ended_us=row.get("ended_us") if ended else None,
+        asked_seq=row.get("asked_seq", 0),
+        ended_seq=row["ended_seq"] if ended else None,
+        search_name=row.get("search_name"),
+        search_overrun_reason=row.get("search_overrun_reason"),
+        model_file=bool(row.get("model_file")),
+        files_from_backup=origin,
     )
 
 
 __all__ = [
+    "BEGUN",
     "Idea",
     "Research",
     "ResearchTry",

@@ -29,6 +29,10 @@ class RequestFields(RequestFieldModel):
     """The chosen option's hash as offered; a changed option is refused."""
     data_issue_grant_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """A person's recorded grant for a data decision, by its hash."""
+    data_issue_symbol: str | None = Field(default=None, min_length=1, max_length=80)
+    """The company whose current price exclusion the person takes back, by its symbol."""
+    data_issue_quarantine_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
+    """The exact standing exclusion selected from the issues list, when one was offered."""
     storage_plan_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """The storage clean-up plan to confirm, by the hash its PLAN answered."""
     source_name: str | None = Field(

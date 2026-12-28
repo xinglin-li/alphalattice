@@ -52,6 +52,8 @@ body[data-page] .team-half[aria-pressed="true"] { position: relative; border-col
 .team-text > .team-pair del.loss { background: color-mix(in srgb, var(--fall) var(--tint-soft), transparent); color: var(--text); }
 .team-same > summary { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-4); border-block: 1px solid var(--line); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); cursor: pointer; }
 .team-same:first-child > summary { border-top: 0; }
+.team-same:first-child > summary, .team-same:last-child:not([open]) > summary { padding-block: var(--space-3); } /* at the text's own edge, as its first and last lines */
+.team-same[open]:last-child > .team-pair:last-child > div { padding-bottom: var(--space-3); }
 .team-same:last-child:not([open]) > summary { border-bottom: 0; }
 .team-same:not([open]) > summary > .icon { transform: rotate(-90deg); }
 .team-same > summary:hover { background: var(--over); }
@@ -60,4 +62,8 @@ body[data-page] .team-half[aria-pressed="true"] { position: relative; border-col
   .team-versions > ol { max-height: calc(5.5 * (var(--style-text-leading) + var(--space-2))); overflow-y: auto; }
   body[data-page] .team-face { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); padding-block: var(--space-1); }
   .team-face > b:only-child { grid-column: 1 / -1; }
+}
+@container reading-lane (width < 450px) {
+  body[data-page] .team-face { grid-template-columns: minmax(0, 1fr); } /* its day goes under its name */
+  .team-head { flex-wrap: wrap; }
 }

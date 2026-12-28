@@ -237,8 +237,9 @@ def test_less_than_a_year_is_told_as_it_came_and_never_as_a_year():
 @pytest.mark.proves("local_application.a_strategys_card_says_its_figures_by_their_own_names")
 def test_a_shorter_span_is_offered_where_the_backtest_is_longer_and_starts_from_nothing():
     spans = _card()["spans"]
-    assert [span["name"] for span in spans] == ["1Y", "All"]
-    year, whole = (span["line"] for span in spans)
+    assert [span["name"] for span in spans] == ["3M", "1Y", "All"]
+    quarter, year, whole = (span["line"] for span in spans)
+    assert (quarter[0]["date"], quarter[-1]["date"]) == ("2026-09-22", whole[-1]["date"])
     assert (year[0]["ours"], year[0]["index"]) == (0.0, 0.0)
     before = next(point for point in whole if point["date"] == year[0]["date"])
     assert year[-1]["ours"] == pytest.approx(
@@ -246,7 +247,50 @@ def test_a_shorter_span_is_offered_where_the_backtest_is_longer_and_starts_from_
     )
     assert year[0]["date"] == whole[-1]["date"].replace("2026", "2025")
     leap = _card(line=_line(date(2027, 2, 1), 394))["spans"]
-    assert leap[0]["line"][0]["date"] == "2027-02-28", "the leap day's year began a day before"
+    assert leap[1]["line"][0]["date"] == "2027-02-28", "the leap day's year began a day before"
+    spring = _card(line=_line(date(2027, 1, 1), 151))["spans"]
+    assert spring[0]["line"][0]["date"] == "2027-02-28", "three months before a day 31"
+
+
+@pytest.mark.proves("local_application.a_strategys_card_says_its_figures_by_their_own_names")
+def test_what_else_its_record_holds_stands_beside_its_rules_and_what_it_does_not_is_left_out():
+    """A figure against a benchmark of the run's own stands only where the run brought one, and the
+    data only where it goes on past the last day or left a company out."""
+
+    def told(card):
+        return {row["name"]: row["value"] for row in card["read"]}
+
+    bare = _card(through="2026-12-22", figures=FIGURES | {"sortino": None})
+    assert bare["read"] == [], "nothing is said of what stands already or was not recorded"
+    assert not {"Cost per side", "Execution"} & {row["name"] for row in bare["built"]}
+    whole = _strategy(
+        figures=FIGURES | {"sortino": 1.4},
+        side=5.0,
+        fills="NEXT_COMMON_SESSION_OFFICIAL_OPEN",
+        relative={"information_ratio": 0.42, "tracking_error": 0.171, "beta": 1.08}
+        | {"zero_cash_jensen_alpha": -0.021, "benchmark_relative_return": 0.27, "sharpe": 9.0},
+        through="2026-12-23",
+        left_out=3,
+        began="2026-12-24",
+        until="2027-11-19",
+    )
+    [card] = strategy_page([whole], "en")["strategies"]
+    assert told(card) == {
+        "Sortino": "1.40",
+        "Information ratio": "0.42",
+        "Tracking error": "17.1%",
+        "Beta": "1.08",
+        "Jensen's alpha": "\u22122.1%",
+        "Return over its benchmark": "+27.0%",
+        "Data through": "2026-12-23",
+        "Companies left out": "3 stocks",
+        "In use since": "2026-12-24",
+        "Runs until": "2027-11-19",
+    }
+    built = {row["name"]: row["value"] for row in card["built"]}
+    assert (built["Cost per side"], built["Execution"]) == ("0.05%", "next session's open")
+    young = _card(figures=FIGURES | {"sortino": 1.4}, sessions=251, line=[])
+    assert told(young) == {}, "less than a year has no Sortino ratio"
 
 
 @pytest.mark.proves("local_application.a_strategys_card_says_its_figures_by_their_own_names")

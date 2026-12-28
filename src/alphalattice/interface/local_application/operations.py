@@ -217,6 +217,12 @@ GRAMMAR: Final[dict[str, Command]] = {
         "data_issue_case_token",
     ),
     "DATA_ISSUE_REVOKE": Command("issue", "revoke", "Revokes a data-issue grant by its hash."),
+    "DATA_ISSUE_REOPEN": Command(
+        "issue",
+        "reopen",
+        "Takes back a person's decision to set a company aside for its price.",
+        "data_issue_symbol",
+    ),
     "DATA_UPDATE_PLAN": Command(
         "data-update",
         "plan",
@@ -954,6 +960,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "record_id",
         effect="reads",
     ),
+    "RECORD_JUDGE": Command(
+        "record",
+        "judge",
+        "Records the person's word on a finished research, factor test or backtest, that it is "
+        "adopted, to be redone or dropped; it changes no result, starts nothing and is told to "
+        "their agent.",
+        "record_id",
+    ),
     "EXPERIENCE_READ": Command(
         "experience",
         "list",
@@ -1128,8 +1142,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_JUDGE": Command(
         "strategy",
         "judge",
-        "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, "
-        "accepts a declared span ending at least a month later, and resumes a stopped run.",
+        "Judges a checked strategy or model file, or up to thirty versions of a strategy as one "
+        "set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month "
+        "of new days.",
         "strategy_file",
     ),
     "STRATEGY_REPRODUCE": Command(
@@ -1145,6 +1160,19 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Compares settled results with each running strategy's historical range to show when "
         "a sustained shortfall began, with daily results for a named strategy.",
         effect="reads",
+    ),
+    "STRATEGY_LIMITS": Command(
+        "strategy",
+        "limits",
+        "Shows the owner's limits on every strategy's book, with each one's last change, and the "
+        "strategies that buy nothing because of a fall.",
+        effect="reads",
+    ),
+    "STRATEGY_LIMITS_SET": Command(
+        "strategy",
+        "set-limit",
+        "Proposes a limit on every strategy's book, or that a strategy buys again after a fall: "
+        "asks the person one question and does it on their yes; a narrower limit needs none.",
     ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
@@ -1430,9 +1458,11 @@ FLAGS: Final[dict[str, str]] = {
     "strategy_chance": "chance",
     "strategy_idea": "idea",
     "strategy_label": "label",
+    "strategy_vary": "vary",
     "strategy_trial": "trial",
     "strategy_change": "change",
     "strategy_considered": "considered",
+    "search_overrun_reason": "search-overrun-reason",
     "agent_role": "role",
     "agent_session": "session-id",
     "analysis_context_hash": "context",
@@ -1509,6 +1539,9 @@ FLAGS: Final[dict[str, str]] = {
     "record_state": "state",
     "record_words": "words",
     "record_export": "export",
+    "record_word": "word",
+    "record_said": "said",
+    "record_replaces": "replaces",
     "person_sentence": "sentence",
     "experience_hypothesis": "hypothesis",
     "experience_method": "method",
@@ -1542,6 +1575,9 @@ FLAGS: Final[dict[str, str]] = {
     "decision_id": "decision",
     "decision_answer": "answer",
     "strategy_replaced": "in-place-of",
+    "strategy_beside": "beside",
+    "limit_removed": "remove",
+    "limit_opens": "open-again",
     "table_names": "names",
     "table_list": "list",
     "table_fields": "fields",

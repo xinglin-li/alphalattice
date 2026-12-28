@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from itertools import batched, groupby
@@ -25,16 +25,20 @@ import numpy as np
 from alphalattice.capabilities.data.calendar import load_calendar_schedule
 from alphalattice.capabilities.data.errors import DataError, DataQualityError
 from alphalattice.capabilities.validation.screening_statistics import sector_ranks
+from alphalattice.control.task_control.file_list import OWN_LIST, FileList
 from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, measured_sectors
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
+from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList, members_of
 from alphalattice.foundation.feature_engine.runtime.past_rows import (
     Builds,
+    ReadAt,
     SectorsAt,
     Written,
     builds,
     built_by,
     holds_rows,
     past_rows,
+    rows_held,
     sectors_at,
     written_since,
 )
@@ -55,7 +59,7 @@ if TYPE_CHECKING:
 
 RETURNS: Final = 252
 """How many scheduled sessions' returns a day holds, its own the last."""
-LIST: Final = "us-current-index-research"
+LIST: Final = OWN_LIST
 """The workspace's own list, whose names a day holds."""
 _BATCH: Final = 64
 """Sessions of factor rows read at once."""
@@ -141,6 +145,7 @@ def strategy_days(
     *,
     now_us: int,
     lived: Mapping[date, int],
+    on: NamedList | None = None,
 ) -> Iterator[StrategyDay]:
     """Each of `days`, in their order, with `catalog`'s factors, as known at its moment
     (`moments`).
@@ -151,11 +156,49 @@ def strategy_days(
         days: Closed sessions.
         now_us: The request's own moment, in microseconds.
         lived: The moment of each day's own book (`lived_days`).
+        on: The list a file names (`named_list`), whose names the days hold; None for the
+            workspace's own.
 
     Raises:
         DataError: A day is no closed session, has no factor values, or can no longer be read
             as it was known; the refusal names the day and the input.
     """
+    for read in _days_read(workspace, catalog, days, now_us=now_us, lived=lived, on=on):
+        yield read.on(read.ready.run.members)
+
+
+def read_day(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    day: date,
+    *,
+    now_us: int,
+    besides: Collection[str] = (),
+) -> DayRead:
+    """One closed session as known at the moment `strategy_days` reads it at, read once for every
+    list: the names of the workspace's own on that day, and those `besides`, by their listings.
+
+    Raises:
+        DataError: As `strategy_days`.
+    """
+    market = MarketDataRepository(workspace)
+    known = known_at(workspace, (day,), now_us=now_us, lived={})
+    own = _members(market, workspace_manifest(market), (day,), known[day])
+    everyone = tuple(sorted({*own.members(day), *besides}))
+    on = NamedList({day: everyone}, {})
+    (read,) = _days_read(workspace, catalog, (day,), now_us=now_us, lived={}, on=on)
+    return replace(read, own=own)
+
+
+def _days_read(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    on: NamedList | None,
+) -> Iterator[DayRead]:
     market = MarketDataRepository(workspace)
     manifest = workspace_manifest(market)
     begins, _through = _held(market, manifest)
@@ -164,7 +207,7 @@ def strategy_days(
     asked = groupby(days, key=lambda day: known[day][0])
     for batch in batched(((at, tuple(own)) for at, own in asked), world_reads.MOMENTS):
         runs, refused = _until_refused(
-            _Run.of(market, manifest, begins, own, moment) for moment, own in batch
+            _Run.of(market, manifest, begins, own, moment, on) for moment, own in batch
         )
         if runs:
             yield from _read(market, manifest, feature, runs, known, now_us)
@@ -180,7 +223,7 @@ class _Run:
     known_us: int
     scheduled: tuple[date, ...]
     """The sessions closed by the moment, from before the first day's returns to the last day."""
-    members: MembershipSchedule
+    members: MembershipSchedule | NamedList
 
     @classmethod
     def of(
@@ -190,6 +233,7 @@ class _Run:
         begins: date,
         days: tuple[date, ...],
         known_us: int,
+        on: NamedList | None,
     ) -> _Run:
         scheduled = closed_sessions(
             days[0] - timedelta(days=RETURNS * 3 // 2 + 30), days[-1], known_us=known_us
@@ -205,7 +249,12 @@ class _Run:
                 f" {days[0].isoformat()}",
                 code="strategy_days.no_factor_values",
             )
-        return cls(days, known_us, scheduled, _members(market, manifest, days, known_us))
+        members: MembershipSchedule | NamedList = (
+            _members(market, manifest, days, known_us)
+            if on is None
+            else replace(on, members={day: on.members[day] for day in days})
+        )
+        return cls(days, known_us, scheduled, members)
 
 
 def _until_refused[T](items: Iterable[T]) -> tuple[list[T], DataError | None]:
@@ -226,7 +275,7 @@ def _read(
     runs: Sequence[_Run],
     known: Mapping[date, tuple[int, bool]],
     now_us: int,
-) -> Iterator[StrategyDay]:
+) -> Iterator[DayRead]:
     """The runs' days: one read of the market and the sectors for all their moments, and one of
     factor rows for each stretch of days."""
     listings = tuple(sorted({name for run in runs for name in run.members.union}))
@@ -259,7 +308,7 @@ def _read(
                 feature, manifest, connection, stretch, listings, now_us, held=held_rows
             )
         for (day, run), factors in zip(stretch, values, strict=False):
-            yield run.day(day, factors, feature, listings, lived=known[day][1])
+            yield DayRead(day, run, factors, feature, listings, known[day][1])
         if unread is not None:
             raise unread
     if refused is not None:
@@ -313,6 +362,8 @@ class _Ready:
             )
         ((_, sector),) = self.sectors.slices((day,))
         named = tuple(sector.get(listing) for listing in order)
+        members = self.run.members
+        across = isinstance(members, NamedList) and members.across
         last = bisect_right(self.run.scheduled, day)
         return StrategyDay(
             DayTable(
@@ -321,7 +372,7 @@ class _Ready:
                 sectors=named,
                 factor_ids=tuple(catalog.factor_ids),
                 factors=own,
-                ranks=sector_ranks(own, measured_sectors(named)),
+                ranks=sector_ranks(own, ("",) * len(order) if across else measured_sectors(named)),
                 sessions=self.run.scheduled[last - RETURNS : last],
                 returns=self.returns[last - RETURNS : last, columns],
                 score_ids=(),
@@ -336,6 +387,31 @@ class _Ready:
                 code=catalog.binding.formula_implementation_hash,
             ),
         )
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class DayRead:
+    """One closed session with all that was read of its names: the table of any list of them is
+    taken from it, and nothing is read again."""
+
+    day: date
+    ready: _Ready
+    factors: FloatArray
+    """By each of `listings` and by factor."""
+    feature: FeatureStateRepository
+    listings: tuple[str, ...]
+    lived: bool
+    own: MembershipSchedule | None = None
+    """The workspace's own list on that day, where it was read for every list (`read_day`)."""
+
+    def on(self, members: MembershipSchedule | NamedList) -> StrategyDay:
+        """The day of one list, all of whose names were read."""
+        ready = replace(self.ready, run=replace(self.ready.run, members=members))
+        return ready.day(self.day, self.factors, self.feature, self.listings, lived=self.lived)
+
+    def holds(self, names: Collection[str]) -> bool:
+        """Whether each of `names`, by its listing, was read."""
+        return set(names) <= set(self.listings)
 
 
 type _Stretch = list[tuple[date, _Ready]]
@@ -377,8 +453,15 @@ def known_at(
     workspace: Path, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
 ) -> dict[date, int]:
     """The moment `strategy_days` reads each day at, in microseconds."""
-    known = _moments(MarketDataRepository(workspace), days, now_us=now_us, lived=lived)
-    return {day: at for day, (at, _lived) in known.items()}
+    return dict(read_at(workspace, days, now_us=now_us, lived=lived).known)
+
+
+def read_at(
+    workspace: Path, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+) -> ReadAt:
+    """The same moments, with the builds that say so."""
+    made, known = _moments_read(MarketDataRepository(workspace), days, now_us=now_us, lived=lived)
+    return ReadAt({day: at for day, (at, _lived) in known.items()}, made)
 
 
 def as_they_stood(
@@ -394,9 +477,15 @@ def as_they_stood(
 def _moments(
     market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
 ) -> dict[date, tuple[int, bool]]:
+    return _moments_read(market, days, now_us=now_us, lived=lived)[1]
+
+
+def _moments_read(
+    market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+) -> tuple[Builds, dict[date, tuple[int, bool]]]:
     with market.database.read_transaction(bind_relations=False) as connection:
         made = builds(connection, now_us)
-    return moments(made, days, now_us=now_us, lived=lived)
+    return made, moments(made, days, now_us=now_us, lived=lived)
 
 
 def moments(
@@ -450,18 +539,82 @@ def _held(market: MarketDataRepository, manifest: UniverseManifest) -> tuple[dat
 
 
 def listed(
-    workspace: Path, sessions: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+    workspace: Path,
+    sessions: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    at: ReadAt | None = None,
 ) -> dict[date, tuple[str, ...]]:
     """Who was on the workspace's list on each of `sessions`, in order, by the market's own
-    listings: the names `strategy_days` gives those days."""
+    listings: the names `strategy_days` gives those days. Their moments (`read_at`) are read where
+    they are not given."""
     market = MarketDataRepository(workspace)
-    manifest = workspace_manifest(market)
+    at = at or read_at(workspace, sessions, now_us=now_us, lived=lived)
+    return _listed(market, workspace_manifest(market), sessions, at.known)
+
+
+def _listed(
+    market: MarketDataRepository,
+    manifest: UniverseManifest,
+    sessions: Sequence[date],
+    known: Mapping[date, int],
+) -> dict[date, tuple[str, ...]]:
     members: dict[date, tuple[str, ...]] = {}
-    known = _moments(market, sessions, now_us=now_us, lived=lived)
-    for known_us, asked in groupby(sessions, key=lambda day: known[day][0]):
+    for known_us, asked in groupby(sessions, key=known.__getitem__):
         days = tuple(asked)
         members |= _members(market, manifest, days, known_us).members_by_session(days)
     return members
+
+
+def named_list(
+    workspace: Path,
+    of: FileList,
+    sessions: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    across: bool = False,
+) -> NamedList:
+    """The list a file names, on each of `sessions`, in order, as known at each one's moment, with
+    those moments (`NamedList.at`) for whoever reads more of its days.
+
+    Raises:
+        DataError: `strategy_judge.list_not_held`: the store holds no such index or industry.
+    """
+    market = MarketDataRepository(workspace)
+    manifest = workspace_manifest(market)
+    at = read_at(workspace, sessions, now_us=now_us, lived=lived)
+    own = _listed(market, manifest, sessions, at.known)
+    found = members_of(of, own, at.known, market, manifest, closed_sessions)
+    return replace(found, across=across, at=at)
+
+
+def factors_held(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    listings: Sequence[str],
+    sessions: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    at: ReadAt | None = None,
+) -> NDArray[np.bool_]:
+    """On which of `sessions`, in order, each listing had `catalog`'s factors at the moment
+    `strategy_days` reads the day at. Those moments are read where they are not given `at` once
+    for a list that holds the sessions."""
+    market = MarketDataRepository(workspace)
+    parts = FeatureStateRepository(market.database, installed_catalog=catalog)
+    at = at or read_at(workspace, sessions, now_us=now_us, lived=lived)
+    with market.database.read_transaction(bind_relations=False) as connection:
+        return rows_held(
+            connection,
+            listings=listings,
+            parts=tuple(parts._resolve_catalog_layer().part_hashes),
+            known={day: at.known[day] for day in sessions},
+            now_us=now_us,
+            made=at.made,
+        )
 
 
 def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, str | None]:
@@ -470,10 +623,18 @@ def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, st
     market = MarketDataRepository(workspace)
     members = _members(market, workspace_manifest(market), (session,), known_us)
     names = members.members_by_session((session,))[session]
-    with market.database.read_transaction(bind_relations=False) as connection:
-        sectors = sectors_at(connection, names, (known_us,))[known_us]
-    ((_, named),) = sectors.history(frozenset(names)).slices((session,))
+    ((_, named),) = sectors_over(workspace, names, known_us=known_us).slices((session,))
     return {listing: named.get(listing) for listing in names}
+
+
+def sectors_over(workspace: Path, listings: Sequence[str], *, known_us: int) -> SectorHistory:
+    """The sector of each of `listings` on every session, as known at the moment; one of none is
+    left out."""
+    with MarketDataRepository(workspace).database.read_transaction(
+        bind_relations=False
+    ) as connection:
+        sectors = sectors_at(connection, listings, (known_us,))[known_us]
+    return sectors.history(frozenset(listings))
 
 
 def open_returns(
@@ -746,17 +907,23 @@ def _departure(kept: DayTable, read: DayTable) -> str | None:
 __all__ = [
     "LIST",
     "RETURNS",
+    "DayRead",
     "DayRevisions",
     "StrategyDay",
     "close_returns",
     "closed_sessions",
+    "factors_held",
     "first_difference",
     "known_at",
     "listed",
     "lived_days",
     "moments",
+    "named_list",
     "open_returns",
     "own_list_since",
+    "read_at",
+    "read_day",
+    "sectors_over",
     "sessions_held",
     "strategy_days",
     "workspace_manifest",

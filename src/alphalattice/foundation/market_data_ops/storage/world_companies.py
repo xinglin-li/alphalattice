@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
+
+import numpy as np
 
 from alphalattice.capabilities.data.calendar import us_session_day_window
 from alphalattice.control.workspace_runtime.database import open_workspace_database
@@ -24,8 +26,12 @@ from alphalattice.foundation.data_layer.store import KNOWN, newest
 from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
 from alphalattice.kernel import storage
 
+from . import world_reads
 from .world import (
+    DISPLAY_ALIAS,
+    LATEST,
     MARKET_OBSERVED,
+    _log_rows,
     _record_admission_summary,
     asked_listing,
     world_listing,
@@ -46,6 +52,12 @@ _PUBLISHED: Final = (
     " WHERE event.type = 'admission' AND json_extract(event.attrs, '$.dataset') = ?"
     " AND published.key IN (SELECT value FROM json_each(?)) GROUP BY published.key"
 )
+_TOLD: Final = (
+    "SELECT max(published.value) FROM event"
+    " JOIN json_each(event.attrs, '$.published_lists') AS published"
+    " WHERE event.type = 'admission' AND json_extract(event.attrs, '$.dataset') = ?"
+    " AND published.key = ? AND event.occurred_us <= ?"
+)
 _LEGACY_PUBLICATIONS: Final = (
     "SELECT json_extract(attrs, '$.lists_as_of') FROM event"
     " WHERE type = 'admission' AND json_extract(attrs, '$.dataset') = ?"
@@ -65,23 +77,11 @@ def admit_companies(
     port = history.store()
     if port is None or not database.is_file():
         return None
-    with closing(open_workspace_database(database, read_only=True)) as connection:
-        profiles, providers, bases = _columns(
-            connection.sql(
-                "SELECT market_profile_id, provider, daily_price_basis FROM market_profile"
-                " ORDER BY 1"
-            )
-        )
-        symbols, held_as = _columns(
-            connection.sql("SELECT display_symbol, listing_id FROM listing")
-        )
-    if not providers:
-        return None
     # A company world has no listing of yet is left out of the mark too: once its prices come it
     # stands, the mark differs, and it is named.
-    stands = _standing(port)
-    known_as = zip(symbols, (world_listing(one) for one in held_as), strict=True)
-    listings = {symbol: listing for symbol, listing in known_as if listing in stands}
+    (profiles, providers, bases), listings = _workspace(database, port)
+    if not providers:
+        return None
     asked = {
         "basis": dict(zip(providers, bases, strict=True)),
         "names": {listings[one]: names[one] for one in names if one in listings},
@@ -148,6 +148,108 @@ def name_asked(profile: MarketProfile, names: Mapping[str, str]) -> None:
             _name(port, lake, lineage, {asked_listing(one): names[one] for one in names}, known)
 
 
+def indexes() -> tuple[str, ...]:
+    """The index lists the store holds, each by its name."""
+    rows = _log_rows(
+        "SELECT substr(name, ?) FROM definition_lineage"
+        " WHERE family = 'universe' AND name LIKE ? ORDER BY name",
+        (len(LIST) + 1, f"{LIST}%"),
+    )
+    return tuple(name for (name,) in rows)
+
+
+class IndexDays(NamedTuple):
+    """An index on some days, by the store's own listings."""
+
+    members: dict[date, frozenset[str]]
+    symbols: dict[str, str]
+    """What each of its companies is called today."""
+    known_from: date | None
+    """The first of the days that has its own members, where those first known stand in on others;
+    None where every day has its own, or none has."""
+    stood_in: int
+    """On how many of the days they stand in."""
+    read_from: dict[date, tuple[date, int]]
+    """Of which day each one's members are, and the moment they are read at."""
+
+
+class Unlisted(NamedTuple):
+    """What the workspace's newest list of an index names and world has no listing of."""
+
+    symbols: tuple[str, ...]
+    day: date
+    """The session day the list is of."""
+    read_us: int
+    """When it was read, in microseconds."""
+
+
+def index_days(index: str, known: Mapping[date, int]) -> IndexDays:
+    """Who was in `index` on each of `known`'s days, as known at the day's moment, in
+    microseconds. Before the store first knew the index, or for a day before its first members,
+    those first members stand in, which is said of each day by itself."""
+    port = history.store()
+    assert port is not None  # it holds the index
+    with storage.cursor(port.lake) as cursor:
+        rows = cursor.execute(
+            "SELECT m.listing_id::VARCHAR AS listing, m.valid_from AS since,"
+            " coalesce(m.valid_to, DATE '9999-12-31') AS until,"
+            " epoch_us(m.known_asof) AS known,"
+            f" coalesce(epoch_us(m.visible_to), {LATEST}) AS gone,"
+            " coalesce(a.symbol, m.listing_id::VARCHAR) AS symbol"
+            " FROM universe_member_versions m"
+            " LEFT JOIN (SELECT listing_id, arg_max(symbol, valid_from) AS symbol"
+            f" FROM provider_symbol_asof({LATEST}) WHERE provider_id = ? GROUP BY listing_id) a"
+            " USING (listing_id) WHERE m.universe_id = ? AND NOT m.retracted"
+            " AND m.visible_to IS DISTINCT FROM TIMESTAMPTZ '-infinity'",
+            [
+                port.log.require_lineage("provider", DISPLAY_ALIAS),
+                port.log.require_lineage("universe", LIST + index),
+            ],
+        ).fetchnumpy()
+    since, until = (rows[name].astype("datetime64[D]") for name in ("since", "until"))
+    learned = int(min(rows["known"], default=0))
+    members: dict[date, frozenset[str]] = {}
+    stood_in, own = 0, list[date]()
+    read_from: dict[date, tuple[date, int]] = {}
+    for session, at in known.items():
+        seen = (rows["known"] <= max(at, learned)) & (max(at, learned) < rows["gone"])
+        day = np.datetime64(session, "D")
+        on = max([day, *np.sort(since[seen])[:1]])
+        members[session] = frozenset(rows["listing"][seen & (since <= on) & (on < until)])
+        read_from[session] = on.item(), max(at, learned)
+        if at < learned or day < on:
+            stood_in += 1
+        else:
+            own.append(session)
+    called = dict(zip(rows["listing"], rows["symbol"], strict=True))
+    known_from = min(own) if stood_in and own else None
+    return IndexDays(members, called, known_from, stood_in, read_from)
+
+
+def list_told_on(index: str, known_us: int) -> date | None:
+    """The day of the newest list of `index` that the store had taken by a moment, in microseconds;
+    None where it did not record the day of the lists it took then."""
+    told = [stamp for (stamp,) in _log_rows(_TOLD, (COMPANIES, index, known_us)) if stamp]
+    return us_session_day_window(_utc_stamp(told[0]))[0].date() if told else None
+
+
+def unlisted(database: Path, index: str) -> Unlisted | None:
+    """The companies of the workspace's newest list of `index` that world has no listing of, by
+    symbol, which `index_days` cannot name; None where the workspace holds no list of it."""
+    port = history.store()
+    assert port is not None  # it holds the index
+    (profiles, _, _), listings = _workspace(database, port)
+    rosters, observed = _rosters(database, profiles)
+    if index not in rosters:
+        return None
+    read = _utc_stamp(observed[index])
+    return Unlisted(
+        tuple(sorted(rosters[index] - listings.keys())),
+        us_session_day_window(read)[0].date(),
+        world_reads.cutoff(read),
+    )
+
+
 def _utc_stamp(value: str) -> datetime:
     stamp = datetime.fromisoformat(value)
     return (stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=UTC)).astimezone(UTC)
@@ -197,10 +299,37 @@ def _columns(relation: Any) -> list[list[Any]]:
     ]
 
 
+def _workspace(database: Path, port: Any) -> tuple[list[list[Any]], dict[str, str]]:
+    """The workspace's profiles, each one's provider and price basis; and the world listing of each
+    of its companies world holds, by symbol."""
+    with closing(open_workspace_database(database, read_only=True)) as connection:
+        profiles = _columns(
+            connection.sql(
+                "SELECT market_profile_id, provider, daily_price_basis FROM market_profile"
+                " ORDER BY 1"
+            )
+        )
+        symbols, held_as = _columns(
+            connection.sql("SELECT display_symbol, listing_id FROM listing")
+        )
+    stands = _standing(port)
+    known_as = zip(symbols, (world_listing(one) for one in held_as), strict=True)
+    return profiles, {symbol: listing for symbol, listing in known_as if listing in stands}
+
+
 def _lists(
     database: Path, profiles: list[str], listings: Mapping[str, str]
 ) -> tuple[dict[str, list[str]], dict[str, str]]:
     """Each index's companies by world listing and the observation they come from."""
+    rosters, observed = _rosters(database, profiles)
+    return {
+        index: sorted({listings[one] for one in symbols if one in listings})
+        for index, symbols in rosters.items()
+    }, observed
+
+
+def _rosters(database: Path, profiles: list[str]) -> tuple[dict[str, set[str]], dict[str, str]]:
+    """Each index's companies by symbol, by its newest list here, and when that was read."""
     lists: dict[str, set[str]] = {}
     observed: dict[str, str] = {}
     readiness = WorkspaceReadinessRepository(database.parent)
@@ -222,9 +351,9 @@ def _lists(
         for one in document["candidates"]:
             for source in one["source_memberships"]:
                 index = str(source["index"])
-                if observed[index] == stamps[index] and one["symbol"] in listings:
-                    lists[index].add(listings[one["symbol"]])
-    return {name: sorted(members) for name, members in lists.items()}, observed
+                if observed[index] == stamps[index]:
+                    lists[index].add(str(one["symbol"]))
+    return lists, observed
 
 
 def _define_basis(provider: str, basis: str) -> None:

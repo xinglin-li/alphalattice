@@ -90,6 +90,7 @@ en = "Factor analysis"
 zh = "因子分析"
 ids = [
   "rank-correlation", "sorted-groups", "decile-spread", "beyond-known-factors",
+  "fama-macbeth-regression",
   "cross-section-residual", "regime-difference",
 ]
 
@@ -118,6 +119,7 @@ zh = "相关性与风险来源"
 ids = [
   "daily-correlation", "market-beta", "slopes-over-time", "factor-tilts",
   "principal-directions", "correlation-groups", "when-the-market-falls", "lead-and-lag",
+  "engle-granger",
 ]
 
 [groups.what-may-come]
@@ -136,6 +138,11 @@ zh = "案例与复现"
 
 [[pages]]
 path = "index.md"
+group = "start"
+kind = "prose"
+
+[[pages]]
+path = "guide/what-it-does.md"
 group = "start"
 kind = "prose"
 

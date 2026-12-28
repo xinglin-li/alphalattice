@@ -48,7 +48,7 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import InitVar, dataclass, field, replace
 from email.message import Message
@@ -505,6 +505,11 @@ class LocalWebApplication:
         default=None, repr=False
     )
     """What an answer tells the Codex session that asked, to settle once it is sent."""
+    person_words: (
+        Callable[[str, str], tuple[dict[str, object], Callable[[], None]] | None] | None
+    ) = field(default=None, repr=False)
+    """What the person said of finished work that no app's session was told of yet, by the vendor
+    and the session that asks: the fields its answer carries, and the step that records it."""
     ingress: threading.BoundedSemaphore = field(
         default_factory=lambda: threading.BoundedSemaphore(INGRESS_CAPACITY), init=False, repr=False
     )
@@ -895,6 +900,18 @@ class LocalWebApplication:
             offer = self._mint_workbench_offer(answer if closing else None)
         return {**answer, "workbench": offer}
 
+    def _with_person_words(
+        self, answer: object, who: RequestProvenance | None
+    ) -> tuple[object, Callable[[], None] | None]:
+        """The answer with what the person said of finished work, where its command shows that to
+        its session and no session was told of it yet; and the step that records the telling."""
+        if self.person_words is None or who is None or not who.hears_person:
+            return answer, None
+        if not (who.vendor and who.session) or not isinstance(answer, dict):
+            return answer, None
+        said = self.person_words(who.vendor, who.session)
+        return (answer, None) if said is None else ({**answer, **said[0]}, said[1])
+
     def _spent_offer(self, key: str) -> bool:
         """Whether a key is an offered launch key, spent as it opens the Workbench once."""
         with self._offers:
@@ -1020,6 +1037,7 @@ class LocalWebApplication:
         )
         notice = BINDING_NOTICE.set(None)
         wake_fields: dict[str, object] = {}
+        recorded: Callable[[], None] | None = None
         try:
             who = admitted.provenance
             reflection_read = operation == "REFLECTION_READ"
@@ -1068,6 +1086,7 @@ class LocalWebApplication:
                     }
                 ):
                     answer = self._offer_workbench(answer, admitted.provenance, operation=operation)
+                    answer, recorded = self._with_person_words(answer, admitted.provenance)
         except LocalWebError as error:
             return self._refuse(
                 HTTPStatus.BAD_REQUEST,
@@ -1133,14 +1152,15 @@ class LocalWebApplication:
             )
 
             answer = {**answer, "yaml": rewrite_in_declaration_dialect(answer["yaml"])}
-        session = self._codex_session(admitted)
+        session, settled = self._codex_session(admitted), None
+        if session is not None and self.session_told is not None and isinstance(answer, dict):
+            settled = self.session_told(session, answer)
+        steps = [step for step in (settled, recorded) if step is not None]
         return LocalWebResponse(
             HTTPStatus.OK,
             answer_bytes(answer),
             "application/json; charset=utf-8",
-            told=None
-            if session is None or self.session_told is None or not isinstance(answer, dict)
-            else self.session_told(session, answer),
+            told=partial(_each, steps) if steps else None,
         )
 
     def _refuse(
@@ -1248,6 +1268,11 @@ def _accepts_problem(accept: list[str]) -> bool:
         ):
             return True
     return False
+
+
+def _each(steps: Sequence[Callable[[], None]]) -> None:
+    for step in steps:
+        step()
 
 
 def _problem_response(response: LocalWebResponse) -> LocalWebResponse:

@@ -14,8 +14,8 @@ import io
 import json
 import os
 import pickle
+import shlex
 import shutil
-import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -34,15 +34,20 @@ import yaml
 from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
+from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.control.product_host.composition import (
     data_question,
     strategy_documents,
     strategy_judge_task,
 )
+from alphalattice.control.product_host.composition import (
+    entry as application_entry,
+)
 from alphalattice.control.product_host.composition.goal_opening import could_first_say_it
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.research_authoring import earlier_strategy_tries
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
@@ -55,8 +60,13 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
-from alphalattice.foundation.data_layer import history, scripts, tables
-from alphalattice.foundation.data_layer.history_file_results import file_result
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
+from alphalattice.foundation.data_layer import history, tables
+from alphalattice.foundation.data_layer.history_file_results import (
+    StrategyEntry,
+    StrategySource,
+    file_result,
+)
 from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -68,6 +78,8 @@ from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBa
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application import cli, cli_contract
+from alphalattice.interface.local_application.answers import answer_problem
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
@@ -76,7 +88,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits im
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.door import Door
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.judged_strategies import (
     ENTRY,
@@ -86,6 +98,7 @@ from tests._support.judged_strategies import (
     began,
     finished,
     judge,
+    script_asked_for_prices,
     stopped,
     written,
     written_model,
@@ -94,6 +107,7 @@ from tests._support.judged_strategies import served as served
 from tests.integration.portfolio_strategy_lab.application.test_strategy_run import Answer, Child
 from tests.integration.product_host.test_accepted_answer_conversation import open_goal
 from tests.integration.task_control.test_strategy_authoring import Here
+from tests.portfolio_strategy_lab.cli_support import _inprocess_cli
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _cli
 from tests.workspace_maintenance.data_update_support import data_update_session
@@ -225,6 +239,29 @@ BEST = (
 )
 
 
+RISE = (
+    "SELECT day, symbol, round(sum(total_return) OVER twenty, 12) AS rise FROM price"
+    " WINDOW twenty AS (PARTITION BY symbol ORDER BY day ROWS 19 PRECEDING)"
+    " QUALIFY count(total_return) OVER twenty = 20"
+)
+"""What each name rose over twenty sessions, once it has traded for as many."""
+BY_HAND = """name = "The same by hand"
+universe = "us-current-index-research"
+parts = 1
+largest_name = 1.0
+
+
+def positions(day):
+    before, now = day.returns.index[-2:]
+    if before.isocalendar()[:2] == now.isocalendar()[:2]:
+        return day.held
+    rise = day.returns.tail(20).sum(min_count=20).dropna().round(12)
+    order = list(rise.sort_values(ascending=False, kind="stable").index)
+    stay = [name for name in order[:5] if name in day.held]
+    return dict.fromkeys((stay + [n for n in order if n not in stay])[:3], 0.25)
+"""
+
+
 class InThisProcess(Exchange):
     """A file asked in this process, by the same messages and with one thread as its own child:
     for a claim that is not of that child, which takes seconds to start."""
@@ -259,6 +296,110 @@ class InThisProcess(Exchange):
         self._may_run = False
 
 
+@pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
+@pytest.mark.parametrize(
+    ("case", "requested", "expected"),
+    [
+        ("same-name", "old", "newer"),
+        ("same-name", "strategies/old.py", "older"),
+        ("renamed", "renamed.py", "older"),
+        ("id", "older", "older"),
+        ("foreign", "other-workspace-id", "strategy_judge.changed_from_unknown"),
+        ("own", "current.py", "strategy_judge.changed_from_self"),
+        ("gone-scorecard", None, "worse"),
+        ("positive-lead", None, "ahead"),
+        ("first", None, None),
+        ("goal-and-loose", None, "failed"),
+        ("long-report", None, "worse"),
+    ],
+    ids=[
+        "same-name-newest",
+        "qualified",
+        "renamed",
+        "id",
+        "foreign",
+        "own",
+        "gone-scorecard",
+        "positive-lead",
+        "first",
+        "goal-and-loose",
+        "long-report",
+    ],
+)
+def test_prior_strategy_tries_by_file_and_result(
+    tmp_path: Path,
+    case: str,
+    requested: str | None,
+    expected: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resolve names against real workspace files and project retained ledger rows."""
+    folder = tmp_path / "strategies"
+    nested = folder / "variants"
+    nested.mkdir(parents=True)
+    (folder / "old.py").write_bytes(b"older content")
+    (nested / "old.py").write_bytes(b"newer content")
+    sources = [
+        StrategySource("newer", blake3_digest(b"newer content"), 2, "failed"),
+        StrategySource("older", blake3_digest(b"older content"), 1, "completed"),
+    ]
+    older = StrategyEntry("older", "loose", "more cash", "completed", 0.2, -0.08, 0.004, 1008)
+    newer = StrategyEntry("newer", "goal", "less cash", "failed", 0.4, None, None, None)
+    rows = [newer, older]
+    if case == "renamed":
+        (folder / "old.py").rename(folder / "renamed.py")
+    if requested is not None:
+        if case in {"foreign", "own"}:
+            with pytest.raises(
+                earlier_strategy_tries.EarlierTryRefused, match=str(expected)
+            ) as refused:
+                earlier_strategy_tries.predecessor(
+                    tmp_path, sources, requested, "current", "current"
+                )
+            assert refused.value.code == expected
+        else:
+            (folder / "unrelated.py").write_bytes(b"unrelated")
+            read = earlier_strategy_tries.verified_file_digest
+            opened = []
+
+            def only_named(path: Path) -> str:
+                opened.append(path.relative_to(folder).as_posix())
+                assert path.name != "unrelated.py"
+                return read(path)
+
+            monkeypatch.setattr(earlier_strategy_tries, "verified_file_digest", only_named)
+            chosen = earlier_strategy_tries.predecessor(
+                tmp_path, sources, requested, "current", "current"
+            )
+            assert chosen.trial == expected
+            if case == "id":
+                assert not opened
+            if requested == "strategies/old.py":
+                assert opened == ["old.py"]
+        return
+    limited = [older._replace(label="试" * 60, change="改" * 300) for _ in range(9)]
+    selected = {
+        "first": [],
+        "gone-scorecard": [older],
+        "positive-lead": [older._replace(lead=0.0001)],
+        "goal-and-loose": rows,
+        "long-report": limited,
+    }[case]
+    summary = earlier_strategy_tries.tried_before(selected)
+    size = len(summary["tries"])
+    assert size <= 5 and size + summary["omitted"] == len(selected)
+    assert len(json.dumps(summary, ensure_ascii=False)) <= 1200
+    if case == "long-report":
+        assert 0 < size < 5
+    if expected is None:
+        assert summary["tries"] == []
+    else:
+        assert summary["tries"][0]["outcome"] == expected
+        assert [one["chance"] for one in summary["tries"]] == [
+            one.chance for one in selected[:size]
+        ]
+
+
 @pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
 @pytest.mark.parametrize(
     ("operation", "before", "asks"),
@@ -276,6 +417,29 @@ def test_only_the_first_request_that_could_say_the_question_is_told_so(
     operation: str, before: tuple[str, ...], asks: bool
 ) -> None:
     assert could_first_say_it(operation, before) is asks
+
+
+@pytest.mark.proves("composition.a_research_is_read_back_whole")
+def test_the_strategy_strip_counts_strategy_files_only() -> None:
+    common = {"asked_at": "2026-12-27", "word_today": "better"}
+    files = [
+        common | {"file": "strategy", "word_today": "cannot be told from luck"},
+        common | {"file": "another strategy"},
+        common | {"file": "model", "kind": "model"},
+        common | {"method": "factor"},
+    ]
+    row = strategy_judge_task._row(
+        {
+            **dict.fromkeys(("goal_id", "title", "question", "began_at", "lesson")),
+            "tries": files,
+            "to_test": [],
+            "tried": 4,
+            "passed": 3,
+            "passed_today": 3,
+        }
+    )
+    assert (row.get("strategy_tests"), row.get("strategy_tests_passed_today")) == (2, 1)
+    assert (row["tried"], row["passed_today"]) == (4, 3)
 
 
 class TestOnOneHost:
@@ -332,17 +496,6 @@ class TestOnOneHost:
         client = asking(live, None)
         written(live, "chosen", f"    # by a script\n{EQUAL}")
 
-        def script_asked_for_prices() -> None:
-            """What a script's run and its one call leave (`test_script_run` runs such a file)."""
-            log, workspace = ledger()
-            run, trace = uuid4().hex[:16], uuid4().hex
-            whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
-            text = {"name": "search.py", "text": "script.data_ask(...)"}
-            scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
-            call = {"phase": "started", "trace": trace, "parent_span": run, "workspace": workspace}
-            asked = {telemetry.COMMAND: "data ask"}
-            log.record(telemetry.SPAN_CLI_CALL, ("cli", None), asked, **call)
-
         def judged(**more: object) -> Mapping[str, Any]:
             asked = {"operation": "STRATEGY_JUDGE", "strategy_file": "chosen"} | ENTRY
             return client.request(asked | more)
@@ -351,7 +504,7 @@ class TestOnOneHost:
             return counted(ledger()[0]).files
 
         before, owed = tried(), "strategy_judge.script_tries_needed"
-        script_asked_for_prices()
+        script_asked_for_prices(session)
         assert judged()["failure_code"] == owed and tried() == before
         # an entry that is wrong for another reason has got past the question
         wrong = {"strategy_label": "a label\nof two lines"}
@@ -393,7 +546,8 @@ class TestOnOneHost:
         assert (since["sessions"], since["judged"], since["needed"]) == (0, 0, 504)
         assert "at_costs" not in card  # a span too short for a word has no error to show
         kept = document(live, card["trial"])
-        assert len(kept["daily"]["traded_more"]) == card["span"]["sessions"]
+        for daily in ("traded_more", "largest_name", "largest_sector", "traded"):
+            assert len(kept["daily"][daily]) == card["span"]["sessions"]
         # a copy that carries an older date adds no day
         copy = live.session.workspace / f"strategies/.checked/{blake3_filename(kept['file'])}.py"
         long_ago = utc_now() - timedelta(days=300)
@@ -401,6 +555,118 @@ class TestOnOneHost:
         assert judge(live, "equal")["since_written"] == since
         assert _json(live, f"/api/workbench/try?trial={card['trial']}")["since_written"] == since
         assert not (live.session.workspace / "strategies/.judging" / card["trial"]).exists()
+
+    @pytest.mark.proves("composition.a_tables_column_is_a_strategy_by_one_command")
+    def test_a_column_is_the_same_strategy_as_the_rule_written_by_hand(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Every day of the two books is one, though one read a kept table and the other the day's
+        own returns, and the scorecard says the rule in both languages."""
+        for child in ("FileRun", "StrategyChild"):
+            here = partial(FileRun, child=InThisProcess) if child == "FileRun" else InThisProcess
+            monkeypatch.setattr(strategy_trial, child, here)
+        folder = live.session.workspace
+        ask = {"operation": "ANALYZE_TABLE", "rows_from": RISE, "steps": [], "save_as": "Ranks"}
+        with monkeypatch.context() as listless:  # the fixture's lists name no day they are of
+            listless.setattr(WorkspaceReadinessRepository, "load", lambda *_: None)
+            made = LocalResearchClient(folder).request(ask)
+        assert made["status"] == "ANALYZE_TABLE", made
+        rule = ("--names", "3", "--keep", "5", "--largest", "0.25")
+        new = ("strategy", "new", "best", "--from-table", "Ranks", "--score", "rise", *rule)
+        assert _cli(live, *new)[1]["data"]["status"] == "WRITTEN"
+        assert _cli(live, "strategy", "check", "best")[1]["data"]["status"] == "PASSED"
+        keep(folder / STRATEGY.checked, read_strategy(BY_HAND.encode()))
+        (folder / "strategies" / "by-hand.py").write_bytes(BY_HAND.encode())
+
+        goal = asking(live, None).request(
+            {
+                "operation": "GOAL_OPEN",
+                "goal_declaration": {
+                    "title": "Try the table's ranks.",
+                    "objective": "Judge the rule on the declared rows.",
+                    "kind": "RESEARCH",
+                    "criteria": [{"criterion_id": "ranks", "text": "Read the ranks."}],
+                    "search": {
+                        "versions": 1,
+                        "lead_that_matters": 1,
+                        "ends_when": "The ranks have been judged.",
+                        "names": ["best.py"],
+                    },
+                },
+            }
+        )["goal_id"]
+        client = asking(live, goal)
+        judgment = {"operation": "STRATEGY_JUDGE", "strategy_file": "best", **ENTRY}
+        first = client.request(judgment)
+        assert first["search"]["over_limit"] == first["search"]["versions_left"] == 0
+        finished(live, first)
+        read = client.request({"operation": "STATUS", "task_id": first["task_id"]})["search"]
+        assert read["version_kind"] == "named_beforehand"
+        ours, theirs = document(live, first["trial"]), sealed(live, "by-hand")
+        again = judge(live, "best")  # it has ended, so its scorecard answers at once
+
+        assert (again["status"], answer_problem("STRATEGY_JUDGE", again)) == ("JUDGED", None)
+        assert again["tables"] == ours["tables"]
+        assert again["rule"].items() >= ours["rule"].items() and again["rule"]["in_words"]["en"]
+        assert ours["daily"]["strategy"] == pytest.approx(theirs["daily"]["strategy"], abs=1e-12)
+        assert ours["last_book"]["parts"] == theirs["last_book"]["parts"]
+        assert ours["tables"]["Ranks"]["days_without_a_row"] == 0
+        log, workspace = ledger()
+        kept_rows = tables.held(log, history.data_root(), workspace, "Ranks")
+        assert kept_rows is not None and ours["tables"]["Ranks"]["content"] == kept_rows.content
+        assert (ours["rule"]["names"], ours["rule"]["keep"], ours["rule"]["score"]) == (
+            3,
+            5,
+            "rise",
+        )
+        assert "rule" not in theirs
+
+        # Retain changed rows under the same steps, as when a table is updated.
+        changed = ask | {
+            "rows_from": RISE.replace("round(sum", "-round(sum"),
+            "save_as": "NewRanks",
+        }
+        with monkeypatch.context() as listless:
+            listless.setattr(WorkspaceReadinessRepository, "load", lambda *_: None)
+            made = asking(live, None).request(changed)
+        assert made["status"] == "ANALYZE_TABLE", made
+        other = tables.held(log, history.data_root(), workspace, "NewRanks")
+        assert other is not None and other.body is not None and other.content is not None
+        assert other.content != kept_rows.content
+        new_body = tmp_path / "ranks.parquet"
+        shutil.copyfile(other.body, new_body)
+        tables.keep(
+            log,
+            history.data_root(),
+            workspace,
+            "Ranks",
+            source=new_body,
+            steps=kept_rows.steps,
+            card=other.card,
+            content=other.content,
+            rows=other.rows,
+            through=other.through,
+        )
+        assert _cli(live, "strategy", "check", "best")[1]["data"]["status"] == "PASSED"
+        refused = client.request(judgment)
+        assert refused.get("failure_code") == "strategy_judge.search_overrun_reason_required", (
+            refused
+        )
+
+        reason = "Check whether the opposite ranks change the result."
+        extra = client.request(judgment | {"search_overrun_reason": reason})
+        assert extra["trial"] != first["trial"]
+        assert extra["search"]["over_limit"] == 1
+        assert extra["search"]["overrun_reason"] == reason
+        finished(live, extra)
+        read = client.request({"operation": "STATUS", "task_id": extra["task_id"]})["search"]
+        assert (read["over_limit"], read["version_kind"], read["overrun_reason"]) == (
+            1,
+            "after_a_result",
+            reason,
+        )
+        search = research(live, f"goal_id={goal}")["search"]
+        assert (search["versions_left"], search["over_limit"], search["owed"]) == (0, 1, [])
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_made_of_two_earlier_ones_is_told_whose_lead_it_has(
@@ -410,9 +676,10 @@ class TestOnOneHost:
         the worst: of its lead almost nothing is its own, the best is named first with its half,
         and the page that opens it says the same. Each was set against those judged before it."""
 
+        # A quarter each: three that made up the whole list would be told by a file that holds it.
         def every(start: int) -> Answer:
             return lambda day, held, asked: dict.fromkeys(
-                day.names[start::3], min(0.2, 1 / len(day.names[start::3]))
+                day.names[start::4], min(0.2, 1 / len(day.names[start::4]))
             )
 
         def judged(name: str, rule: Answer) -> dict[str, Any]:
@@ -422,7 +689,7 @@ class TestOnOneHost:
             card: dict[str, Any] = finished(live, judge(live, name, **entered))["scorecard"]
             return card
 
-        cards = [judged(f"third-{at}", every(at)) for at in range(3)]
+        cards = [judged(f"quarter-{at}", every(at)) for at in range(3)]
         led = [card["lead"]["yearly"] for card in cards]
         best, worst = led.index(max(led)), led.index(min(led))
 
@@ -434,7 +701,7 @@ class TestOnOneHost:
         found = card["before_it"]
         assert abs(found["yearly"]) < 0.01 < led[best]
         shown = found["shown_by"][0]
-        assert (shown["trial"], shown["name"]) == (cards[best]["trial"], f"third-{best}")
+        assert (shown["trial"], shown["name"]) == (cards[best]["trial"], f"quarter-{best}")
         assert shown["yearly"] == pytest.approx(led[best] / 2, abs=0.01)
         assert not any(one["better"] for one in found["shown_by"])  # their span is too short
         before = [one["before_it"]["judged"] for one in (*cards, card)]
@@ -499,7 +766,10 @@ class TestOnOneHost:
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_judged_file_keeps_its_model_and_names_what_was_not_said(
-        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+        self,
+        live: LocalPortfolioWebSession,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """The model is its Session's own reading. An answer is never held back for what its agent
         left out."""
@@ -508,12 +778,98 @@ class TestOnOneHost:
         written(live, "silent", EQUAL, above="# silent\n")
         written(live, "told", EQUAL, above="# told\n")
 
-        silent = judge(live, "silent", **ENTRY)
+        silent = judge(live, "silent", **(ENTRY | {"strategy_label": "source try"}))
         parent = finished(live, silent)["scorecard"]["trial"]
+        monkeypatch.setattr(
+            strategy_authoring,
+            "check_strategy",
+            lambda *_, **__: {"status": "PASSED", "universe": LIST},
+        )
+        checked = application_entry.plugin(live.session.workspace, ("strategy", "check"), "told")
+        assert any(one["label"] == "source try" for one in checked["tried_before"]["tries"])
         dropped = [{"idea": "Hold ten names.", "why": "The list has too few."}]
-        more = {"changed_from": parent, "strategy_considered": dropped}
+        more = {"changed_from": "silent.py", "strategy_considered": dropped}
         unsaid = judge(live, "told", **ENTRY, **more, person_sentence=QUESTION)
+        assert unsaid["changed_from"]["trial"] == parent
+        assert unsaid["changed_from"]["entered_at"].endswith("+00:00")
+        assert any(
+            one["label"] == "source try" and one["chance"] == ENTRY["strategy_chance"]
+            for one in unsaid["tried_before"]["tries"]
+        )
         finished(live, unsaid)
+
+        strategy_path = live.session.workspace / STRATEGY.shown("silent")
+        entered_source = strategy_path.read_bytes()
+        strategy_path.write_bytes(
+            entered_source + b"\n# An edit whose bytes have not been entered.\n"
+        )
+        written(live, "retry", EQUAL, above="# a new version for the named research\n")
+        named_goal = open_goal(live, "Compare a strategy with its earlier try")
+        monkeypatch.setattr(cli_contract, "shell", lambda: "posix")
+        cli_workspace = ["--workspace", str(live.session.workspace), "--view", "full"]
+        capsys.readouterr()
+        cli.main(
+            [
+                *cli_workspace,
+                "--goal",
+                named_goal,
+                "strategy",
+                "judge",
+                "retry",
+                "--idea",
+                str(ENTRY["strategy_idea"]),
+                "--label",
+                str(ENTRY["strategy_label"]),
+                "--chance",
+                str(ENTRY["strategy_chance"]),
+                "--changed-from",
+                "silent.py",
+                "--considered",
+                json.dumps(dropped),
+            ],
+            serve=lambda _: 99,
+        )
+        edited = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert edited["failure_code"] == "strategy_judge.changed_from_unknown"
+        nearest = edited["data"]["nearest_tries"]
+        assert next(one for one in nearest if one["trial"] == parent) == {
+            "name": read_strategy(entered_source).name,
+            "trial": parent,
+            "entered_at": unsaid["changed_from"]["entered_at"],
+            "outcome": next(
+                one["outcome"]
+                for one in unsaid["tried_before"]["tries"]
+                if one["label"] == "source try"
+            ),
+        }
+        predecessor = nearest[0]["trial"]
+        offer = edited["next_requests"]["judge"]
+        assert offer == {
+            "operation": "STRATEGY_JUDGE",
+            "strategy_file": "retry",
+            **ENTRY,
+            "changed_from": predecessor,
+            "strategy_considered": dropped,
+        }
+        retry = shlex.split(edited["next_commands"]["judge"])
+        assert retry[retry.index("strategy") :][:3] == ["strategy", "judge", "retry"]
+        assert retry[retry.index("--changed-from") + 1] == predecessor
+        assert "--sentence" not in retry
+        carried_goal = retry[retry.index("--goal") + 1]
+        assert carried_goal == named_goal
+        cli.main([*cli_workspace, *retry[retry.index("--goal") :]], serve=lambda _: 99)
+        replayed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert not replayed.get("failure_code"), replayed
+        approved = replayed["data"]
+        assert approved["changed_from"]["trial"] == predecessor
+        [(saved_goal, saved_parent)] = ledger()[0].read(
+            "SELECT h.goal_id, json_extract(t.context, '$.parent')"
+            " FROM trial t JOIN hypothesis h USING (hypothesis_id) WHERE t.trial_id = ?",
+            (approved["trial"],),
+        )
+        assert (saved_goal, saved_parent) == (named_goal, predecessor)
+        finished(live, approved)
+        strategy_path.write_bytes(entered_source)
 
         assert silent["not_given"] == ["--considered"] and unsaid["not_given"] == ["--change"]
         assert "`--considered " in silent["detail"] and "`--change`" not in silent["detail"]
@@ -526,12 +882,22 @@ class TestOnOneHost:
             (unsaid["trial"],),
         )
         assert (model, json.loads(said)["considered"]) == ("opus", dropped)
-        goal, more = open_goal(live, "Two versions"), more | {"strategy_change": "was one, now two"}
+        goal = open_goal(live, "Two versions")
+        own = asking(live, goal).request(
+            {"operation": "STRATEGY_JUDGE", "strategy_file": "silent", **ENTRY, **more}
+        )
+        assert own["failure_code"] == "strategy_judge.changed_from_self"
+        more["strategy_change"] = "was one, now two"
         first, second = (
             asking(live, goal).request(
-                {"operation": "STRATEGY_JUDGE", "strategy_file": name, **ENTRY, **more}
+                {
+                    "operation": "STRATEGY_JUDGE",
+                    "strategy_file": name,
+                    **ENTRY,
+                    **(more | {"changed_from": source}),
+                }
             )
-            for name in ("silent", "told")
+            for name, source in (("silent", "told.py"), ("told", "silent.py"))
         )
         assert first["status"] != "REFUSED"
         assert second["failure_code"] == "data_layer.file_change_repeated"
@@ -916,6 +1282,127 @@ class TestOnOneHost:
         assert shown["gaps"] == after["gaps"]
         assert [gap["stage"] for gap in after["gaps"]] == ["RISK"]
 
+    @pytest.mark.proves("composition.a_search_conclusion_names_its_judged_version")
+    def test_a_search_conclusion_names_its_judged_version(
+        self,
+        live: LocalPortfolioWebSession,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A real CLI opens, judges and closes a goal against its live ledger and sealed record."""
+        answers_here(monkeypatch, equal)
+        full_span = strategy_trial.judged_span
+
+        def short_span(*args, **kwargs):
+            span = full_span(*args, **kwargs)
+            days = closed_sessions(
+                span.last - timedelta(days=20), span.last, known_us=kwargs["now_us"]
+            )
+            return replace(span, first=days[0])
+
+        monkeypatch.setattr(strategy_trial, "judged_span", short_span)
+        filename = "search-registered"
+        written(live, filename, EQUAL, above="# search declared before the file ran\n")
+        form = tmp_path / "search.json"
+        form.write_text(
+            json.dumps(
+                {
+                    "title": "Which version answered?",
+                    "objective": "Compare named versions.",
+                    "kind": "RESEARCH",
+                    "criteria": [{"criterion_id": "find", "text": "Read the version."}],
+                    "search": {
+                        "versions": 2,
+                        "lead_that_matters": 1,
+                        "ends_when": "The versions have run.",
+                        "names": [f"{filename}.py", "search-still-owed"],
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, opened, _ = _inprocess_cli(
+            live.workspace, "goal", "open", "--file", str(form), capsys=capsys
+        )
+        assert code == 0, opened
+        goal = opened["data"]["goal_id"]
+        code, judged, _ = _inprocess_cli(
+            live.workspace,
+            "--goal",
+            goal,
+            "strategy",
+            "judge",
+            filename,
+            "--idea",
+            "Hold them all.",
+            "--label",
+            "Equal",
+            "--chance",
+            "0.5",
+            "--considered",
+            "[]",
+            "--search-overrun-reason",
+            "The first version still fits.",
+            capsys=capsys,
+        )
+        assert (code, judged["status"]) == (3, "ADMITTED"), judged
+        sent = judged["data"]
+        assert sent["search"]["versions_left"] == 1
+        assert "overrun_reason" not in sent["search"]
+        finished(live, sent)
+        read = asking(live, goal).request({"operation": "STATUS", "task_id": sent["task_id"]})
+        assert read["search"]["owed"] == ["search-still-owed"]
+        assert read["search"]["versions_left"] == 1
+        assert read["search"]["version_kind"] == "named_beforehand"
+
+        reader = asking(live, None)
+        shown = reader.request({"operation": "GOAL_SHOW", "goal_id": goal})
+        declaration = dict(shown["goal"]["declaration"])
+        search = declaration.pop("search")
+        revised = reader.request(
+            {
+                "operation": "GOAL_REVISE",
+                "goal_id": goal,
+                "goal_hash": shown["goal"]["goal_hash"],
+                "goal_declaration": declaration,
+                "change_reason": "Restate the declaration.",
+            }
+        )
+        assert revised["status"] == "GOAL_SAVED", revised
+        current = reader.request({"operation": "GOAL_SHOW", "goal_id": goal})
+        assert current["goal"]["declaration"]["search"] == search
+        ending = current["next_requests"]["complete"]
+        submission = ending["goal_submission"]
+        (cited,) = submission["references"]
+        submission |= {
+            "outcome": "ACHIEVED",
+            "summary": "The first version was measured.",
+            "criteria": [
+                {"criterion_id": "find", "answer": "MET", "evidence": [cited["reference_id"]]}
+            ],
+            "considered": [],
+            "taught": {"nothing_new": "The first result is already known."},
+        }
+        turn = asking(live, None).request(ending)
+        (missing,) = turn["missing"]
+        assert missing["code"] == "goal.search_rests_on_required"
+        assert missing["tries"] == [{"file": filename, "trial": sent["trial"]}]
+
+        ending["goal_submission"]["rests_on"] = sent["trial"]
+        form.write_text(json.dumps(ending), encoding="utf-8")
+        code, closed, _ = _inprocess_cli(
+            live.workspace, "request", "--file", str(form), capsys=capsys
+        )
+        assert (code, closed["status"]) == (0, "COMPLETE"), closed
+        conclusion = closed["data"]["search_conclusion"]
+        assert (conclusion["rests_on"], conclusion["file"]) == (sent["trial"], filename)
+        assert conclusion["version_kind"] == "named_beforehand"
+        assert conclusion["meets_lead"] is False
+        assert filename in conclusion["sentence"]
+        saved = asking(live, None).request({"operation": "GOAL_SHOW", "goal_id": goal})
+        assert saved.get("search_conclusion") == conclusion
+
     @pytest.mark.proves("composition.a_research_is_read_back_whole")
     def test_a_try_judged_in_another_folder_is_said_to_be_there(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1210,9 +1697,12 @@ def own(
         service.stop()
 
 
-def slowly(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
-    """The same, slowly enough for a Host to end in the middle."""
-    time.sleep(0.05)
+def until_the_stop(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
+    """The same for nine days. The tenth has no answer: it waits for the Host's stop, which ends
+    the run there on a machine of any speed."""
+    if asked > 9:
+        waits.wait_until(lambda _: stop_requested(), timeout=60, what="the Host's stop")
+        checkpoint()
     return equal(day, held, asked)
 
 
@@ -1306,10 +1796,10 @@ def test_a_host_started_again_goes_on_with_the_judgement_it_was_stopped_in(
     scorecard of a file that answers the same and was left alone."""
     workspace = own.session.workspace
     written(own, "unstopped", EQUAL)
-    written(own, "restarted", SLOWLY, above="import time\n")
+    written(own, "restarted", EQUAL)
     answers_here(monkeypatch, equal)
     alone = sealed(own, "unstopped")
-    answers_here(monkeypatch, slowly)
+    answers_here(monkeypatch, until_the_stop)
     admitted = judge(own, "restarted", **ENTRY)
     answers = answered(own, admitted)
     learned(workspace, date.fromisoformat(alone["span"]["last"]))

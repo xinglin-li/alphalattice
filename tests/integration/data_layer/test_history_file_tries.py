@@ -19,11 +19,12 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.foundation.data_layer import create_data_root, history
+from alphalattice.foundation.data_layer import create_data_root, history, inputs, tables
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer.history_file_tries import BriefAnswer, FileFault
 from alphalattice.foundation.data_layer.log import HostLog, replay, verify_whole
 from alphalattice.interface.local_application import trial_history
+from alphalattice.kernel.identity import blake3_digest
 from alphalattice.protocols.actor_execution.contracts import ActorKind
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
 
@@ -321,7 +322,7 @@ def test_a_try_goes_on_after_its_process_was_killed(root, state):
 
 
 @pytest.mark.proves("data_layer.tried_files_are_counted_once")
-def test_only_a_new_file_or_list_adds_to_the_count(log):
+def test_only_a_new_file_or_list_adds_to_the_count(root, log):
     """A failed file counts; a renewal, a new judge, another workspace, a run begun again after
     the person stopped one and an entry never started add nothing."""
     assert tries.counted(log) == (0, None, None)
@@ -353,3 +354,25 @@ def test_only_a_new_file_or_list_adds_to_the_count(log):
     started = [row[0] for row in log.read(starts)]
     assert tries.counted(log) == (3, started[0], started[-1])
     assert [tries.counted(log, trial).files for trial in (first, failed)] == [1, 2]
+
+    def rows(version: bytes) -> dict[str, tries.TableRead]:
+        body = root.parent / version.decode()
+        body.write_bytes(version)
+        digest = blake3_digest(version)
+        inputs.keep_file(root, log, tables.TABLE, body, digest)
+        return {"Ranks": tries.TableRead(digest, inputs.kept_file(log.read, tables.TABLE, digest))}
+
+    log.record("goal.set", ("goal", "g1"), {"title": "Try different ranks."}, workspace="w1")
+    one = replace(ENTRY, goal="g1", search=tries.SearchEntry(1, None), tables=rows(b"A"))
+    same = _begun(log, one)
+    tries.complete(log, "w1", same, actor=AGENT)
+    assert tries.enter(log, "w1", one, actor=AGENT).trial_id == same
+    assert tries.counted(log).files == 4
+
+    changed = replace(one, tables=rows(b"B"))
+    with pytest.raises(DataError, match="exceeds the declared limit"):
+        tries.enter(log, "w1", changed, actor=AGENT)
+    changed = replace(changed, search=tries.SearchEntry(1, "Try the new ranks."))
+    extra = _begun(log, changed)
+    assert extra != same
+    assert tries.counted(log).files == 5

@@ -42,6 +42,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_ACTIVATION_TASK_KIND,
     STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_REPRODUCE_TASK_KIND,
+    STRATEGY_SET_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
@@ -359,6 +360,8 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body |= self.judge_task.status(record, projection, self.goals)
         if projection.task_kind == STRATEGY_REPRODUCE_TASK_KIND:
             body |= self.reproduce_task.reproduced(record, projection)
+        if projection.task_kind == STRATEGY_SET_TASK_KIND:
+            body |= self.set_task.set_status(record, projection, self.goals)
         if not body.get("next_requests"):
             body.update(self._onward(record))
         return body

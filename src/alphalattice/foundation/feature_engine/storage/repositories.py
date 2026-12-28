@@ -109,6 +109,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     _utc_aware,
     _utc_naive,
     awaits_first_data,
+    declare_quarantine_withdrawals,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
@@ -5587,7 +5588,7 @@ class PanelStateRepository(WorkspaceRepository):
                                coalesce(cleared, CAST(cleared_at AS DATE)) - 1
                            ) AS last_session
                     FROM source
-                    WHERE effective IS NOT NULL OR lifecycle = 'ACTIVE'
+                    WHERE effective IS NOT NULL OR lifecycle IN ('ACTIVE', 'WITHDRAWN')
                 )
                 SELECT listing_id, first_session, last_session, quarantine_hash AS evidence_hash,
                        list_concat(
@@ -5763,6 +5764,53 @@ class PanelStateRepository(WorkspaceRepository):
         finally:
             connection.close()
 
+    def _withdraw_listing_quarantine(
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        quarantine_hash: str,
+        withdrawal_id: str,
+        withdrawn_at: datetime,
+        effective_session: date,
+    ) -> bool:
+        """Keep the person's withdrawal record with the choice it ends."""
+        withdrawal = json.dumps(
+            {
+                "withdrawal_id": withdrawal_id,
+                "quarantine_hash": quarantine_hash,
+                "reason": "PERSON_WITHDREW",
+                "withdrawn_at": withdrawn_at.isoformat(),
+                "effective_session": effective_session.isoformat(),
+            }
+        )
+        with storage.transaction(connection):
+            if "withdrawal_json" not in dict(table_columns(connection, "listing_quarantine")):
+                declare_quarantine_withdrawals(connection)
+            ended = storage.first(
+                connection.execute(
+                    """UPDATE listing_quarantine AS held
+                       SET lifecycle = 'WITHDRAWN', cleared_at = ?, cleared_effective_session = ?,
+                           withdrawal_json = CASE WHEN held.quarantine_hash = ? THEN ? END
+                       FROM listing_quarantine AS chosen
+                       WHERE chosen.quarantine_hash = ? AND chosen.lifecycle = 'ACTIVE'
+                         AND held.lifecycle = 'ACTIVE'
+                         AND held.listing_id = chosen.listing_id
+                         AND held.execution_receipt_hash = chosen.execution_receipt_hash
+                         AND held.created_at <= ?
+                         AND (held.effective_session IS NULL OR held.effective_session <= ?)
+                       RETURNING held.quarantine_hash""",
+                    [
+                        _utc_naive(withdrawn_at),
+                        effective_session,
+                        quarantine_hash,
+                        withdrawal,
+                        quarantine_hash,
+                        _utc_naive(withdrawn_at),
+                        effective_session,
+                    ],
+                )
+            )
+        return ended is not None
+
     def clear_listing_quarantine(
         self,
         *,
@@ -5772,12 +5820,27 @@ class PanelStateRepository(WorkspaceRepository):
         effective_session: date | None = None,
         qualification_domain: QualificationDomain | None = None,
         taken_back: bool = False,
+        person_withdrawal_id: str | None = None,
     ) -> bool:
-        """Clear by immutable identity after deterministic requalification; `taken_back`, undo the
-        clearance made at that instant (under that receipt, where it is known), whose update was
-        cancelled before any Panel held it. Answers whether anything changed."""
+        """End the quarantine by evidence or record a person's dated withdrawal.
+
+        `taken_back` undoes a clearance whose update was cancelled before any Panel held it.
+        Returns whether the quarantine changed.
+        """
+        if person_withdrawal_id is not None and (
+            effective_session is None
+            or qualification_receipt_hash is not None
+            or qualification_domain is not None
+            or taken_back
+        ):
+            raise ValueError("a person's withdrawal requires its own dated ending")
         connection = self._connect()
         try:
+            if person_withdrawal_id is not None:
+                assert effective_session is not None
+                return self._withdraw_listing_quarantine(
+                    connection, quarantine_hash, person_withdrawal_id, cleared_at, effective_session
+                )
             if taken_back:
                 return self._take_back_clearance(
                     connection, quarantine_hash, qualification_receipt_hash, cleared_at
@@ -5792,7 +5855,7 @@ class PanelStateRepository(WorkspaceRepository):
             )
             if row is None:
                 raise ValueError("listing quarantine does not exist")
-            if row[0] == "CLEARED":
+            if row[0] != "ACTIVE":
                 return False
             if (
                 qualification_domain is not None

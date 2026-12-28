@@ -25,11 +25,22 @@ html body[data-page] #main .reader-title > h2 { min-width: 0; margin: 0; font-si
 .reader-body > * { max-width: var(--reading-text); }
 .reader-body > .reader-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: calc(var(--reading-text) + var(--panel-about)); }
 .reader-body .panel-facts { top: 0; }
-.reader-body .panel-facts .facts-properties { grid-template-columns: fit-content(var(--panel-key)) minmax(0, 1fr); }
 /* A state's word stands out from what is said beside it. */
 .reader-word, .reader-state > .state-mark { color: var(--text); }
 .reader-parts .panel-main:has(> .panel-section) { gap: var(--space-4); }
 .reader-body .reader-parts > p { margin: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+/* Beside a finished work the person says what becomes of it: their sentence, the three words in a row, and where it goes. Both stand
+ * side by side down to a page of 640 px, and its figures keep to the room of their own column. */
+.is-review > .panel-main { container: reading-lane / inline-size; }
+@container reading-lane (640px <= width < 800px) {
+.is-review { grid-template-columns: minmax(0, 1fr) var(--panel-about); }
+.is-review > .panel-main { padding: 0 var(--space-6) 0 0; }
+.is-review > .panel-about { padding: 0 0 0 var(--space-6); border-top: 0; border-left: 1px solid var(--line); }
+}
+.review-word { display: grid; gap: var(--space-3); }
+.review-word > :is(p, textarea) { width: 100%; margin: 0; }
+.review-words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+body[data-page] .review-words > [aria-pressed="true"] { border-color: var(--accent); background: var(--chosen); }
 /* Two of its parts share a row where both have room. */
 .reader-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--reading-part)), 1fr)); gap: var(--space-4); }
 .reader-body > .ph + .ph { margin-top: var(--space-3); }

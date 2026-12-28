@@ -34,6 +34,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.limits.owner_limits import moved_since
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     confined,
     factor_input_paths,
@@ -71,6 +72,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     safe_failure_code,
 )
+from alphalattice.interface.local_application.limit_words import entered_under, limit_words
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import read_to_words
 from alphalattice.interface.local_application.portfolio_research import (
@@ -203,6 +205,14 @@ def position_rows(
         if (day := value.provisional_session) is not None:
             words = catalog_words()["report.provisional"]["en"].format(date=day)
             body["provisional_data"] = {"session": day.isoformat(), "words": words}
+        limits = (raw.get("pending_proposal") or {}).get("limits")
+        if met := limit_words(limits, labels, "en"):
+            body["limits_met"] = met
+        entered = entered_under(raw)
+        if entered and (met := limit_words(entered["limits"], labels, "en")):
+            body["limits_met_at_entry"] = {"session": entered["session"], "met": met}
+        if moved := moved_since(raw.get("pending_proposal"), "en"):
+            body["limits_moved"] = moved
         body["review_selector"] = {
             "update_task_id": body["task_id"],
             "update_publication_hash": value.review_name,
@@ -275,21 +285,23 @@ def position_summary(
     }
 
 
-def installed_source_binding(workspace: Path, manifest: ResearchWorkspaceManifest) -> str | None:
-    """The research input the installed strategy's lifecycle authority was built on, if kept.
+def installed_source(
+    workspace: Path, manifest: ResearchWorkspaceManifest
+) -> LifecyclePortfolioAuthority | None:
+    """The installed strategy's lifecycle authority, which names the research input it was built on.
 
     Args:
         workspace: The Host's workspace.
         manifest: Its research workspace manifest.
 
     Returns:
-        The input's binding hash, or None when no installed authority is kept.
+        The authority, or None when none is kept or can be read.
     """
     try:
         installed = installed_authority(workspace, manifest)
     except (ValueError, OSError, KeyError):
         return None
-    return None if installed is None else str(installed[1].input_binding_hash)
+    return None if installed is None else installed[1]
 
 
 def installed_authority(
@@ -407,10 +419,11 @@ def installed_temporal_statements(
     Returns:
         The statements, none when the installed input or its Panel is not kept.
     """
-    binding = installed_source_binding(workspace, manifest)
-    if binding is None:
+    if (source := installed_source(workspace, manifest)) is None:
         return ()
-    scope = binding_temporal_scope(workspace, binding, window_start=start, window_end=end)
+    scope = binding_temporal_scope(
+        workspace, str(source.input_binding_hash), window_start=start, window_end=end
+    )
     return tuple(scope.get("statements", ())) if scope.get("status") == "RECORDED" else ()
 
 
@@ -1018,10 +1031,13 @@ def date_risk(
     without them is uncovered. Where none derive, the Risk stands at the first session that
     surface serves, dated, with the sessions before the positions. A strategy file's book, where
     no strategy is installed, reads the workspace's own list. Where nothing fits, NOT_EVALUATED
-    names why. Nothing is written.
+    names why. A file on a list of its own is measured on the workspace's list all the same, since
+    a list of its own may be too short for the model: `measured_on` names it. Nothing is written.
     """
+    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
+    on = {} if asked.get("judged_on") is None else {"measured_on": LIST}
     try:
-        return _evaluated(workspace, manifest, readback, positions)
+        return _evaluated(workspace, manifest, readback, positions) | on
     except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
         return _unevaluated(safe_failure_code(str(error)) or "risk_research.date_risk_unavailable")
 

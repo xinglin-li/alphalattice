@@ -20,7 +20,7 @@ const ALL=[FILE,CUT,GOING,MANY,LEFT,STALE,HELD,BROKE,FIRST],COUNTS={research:3,b
 const listing=(entries,more)=>({status:'RECORD',total:entries.length,counts:COUNTS,next:null,entries,...more});
 const trial=(key,t,yearly,more)=>({trial:key,label:'momentum',name:key,state:'completed',word_today:t>2.8?'better':'cannot be told from luck',t,mark_today:2.8,from:'2017-12-22',to:'2025-12-18',lead:{yearly,error:yearly/t},deepest_fall:-0.3,todays_members:true,...more});
 const DID_NOT_RUN={word:'did not run',word_today:'did not run',t:undefined,mark_today:undefined,lead:undefined,deepest_fall:undefined,failed:{code:'task_control.strategy_failed',what:"line 15: KeyError: 2017",change:'x'}};
-const whole=(row,more)=>({...row,status:'RECORD_ENTRY',rests_on:[],not_done:[],found:[],taught:[],next:[],to_test:[],stopped:null,by:null,lists:[],span:null,best:null,process:null,tries_list:[],next_requests:{},...more});
+const whole=(row,more)=>({...row,status:'RECORD_ENTRY',rests_on:[],not_done:[],found:[],taught:[],next:[],to_test:[],stopped:null,by:null,lists:[],span:null,best:null,process:null,sets:[],tries_list:[],next_requests:{},...more});
 /* A try opened, as its own read answers it. */
 const BOOKS=({yearly=0.25,last=[0,4.4]}={})=>({days:['2017-12-22','2025-12-18'],came_to:{strategy:last,list:[0,2.1]},ahead:last[1]-2.1,strategy:{yearly_return:yearly,sharpe:1.19,deepest_fall:-0.3},list:{yearly_return:0.16,sharpe:0.86,deepest_fall:-0.36},years:[{year:2025,sessions:250,strategy:0.3,list:0.1}],months:[{month:'2025-12',strategy:0.01,list:0}],basis_points_a_side:5,last_book:{session:'2025-12-18',cash:0,names:[{listing_id:'a',ticker:'AAA',weight:1}]},says:null,said_before:null});
 
@@ -74,9 +74,9 @@ run('workbench_record',async()=>{
     assert.deepEqual(rows(await reader({'/api/workbench/record':listing(all)}).open()).map(row=>row[1]),['Under way 2 tests, none passed','Not assessed 5 tests, none passed, best annual excess \u22126.5%','Passed 1 test, 1 passed, annual excess +2.0%','Insufficient sample 3 tests','Undetermined 4 tests, best annual excess +14.5%','Answered D came to something.']);
   });
   await check('one quiet line beside the filters says how the works ended, how many tests they made, and what was lost where every goal is on screen',async()=>{
-    const quiet=markup=>/<p class="table-said">([^]*?)<\/p>/.exec(markup)?.[1]||'',tried={'/api/workbench/researches':{researches:[{goal_id:idOf(6),tried:13,passed_today:2},{goal_id:null,tried:2,passed_today:1}]}},r=reader(tried),markup=await r.open();
-    assert.equal(quiet(markup),'Finished 4 \u00b7 Under way 1 \u00b7 Open 1 \u00b7 Stopped 2 \u00b7 Dropped 1 \u00b7 15 tests, 3 passed \u00b7 Wasted steps 2 (54 s)');assert.ok(!markup.includes('page-strip'),'no tiles stand over the rows');
-    assert.ok(quiet(await r.press('record-kind','day')).endsWith('15 tests, 3 passed'),'a part of the works says nothing of what they all lost');
+    const quiet=markup=>/<p class="table-said">([^]*?)<\/p>/.exec(markup)?.[1]||'',tried={'/api/workbench/researches':{researches:[{goal_id:idOf(6),tried:13,passed_today:2,strategy_tests:9,strategy_tests_passed_today:1},{goal_id:null,tried:2,passed_today:1,strategy_tests:2,strategy_tests_passed_today:1}]}},r=reader(tried),markup=await r.open();
+    assert.equal(quiet(markup),'Finished 4 \u00b7 Under way 1 \u00b7 Open 1 \u00b7 Stopped 2 \u00b7 Dropped 1 \u00b7 11 tests, 2 passed \u00b7 Wasted steps 2 (54 s)');assert.ok(!markup.includes('page-strip'),'no tiles stand over the rows');
+    assert.ok(quiet(await r.press('record-kind','day')).endsWith('11 tests, 2 passed'),'a part of the works says nothing of what they all lost');
     assert.equal(quiet(await reader({...tried,'/api/workbench/record?states=':{status:'refused'}}).open()),'','without the record there is no line');
   });
   await check('no two rows bear one name: where they would, each says in grey when it was begun',async()=>{
@@ -89,7 +89,7 @@ run('workbench_record',async()=>{
     const r=reader({'/api/workbench/record':listing(all)}),[a,b,c]=rows(await r.open()).map(row=>row[1]);assert.deepEqual([a,b,c],['Answered '+all[0].conclusion,'Answered '+all[1].conclusion,'Failed '+line],'the list draws them whole, and a factor test begins with its verdict');
     const until=(text,parts,free,fits)=>{const tries=r.in('DataTable').shorter(text,parts,free);let said,ok;for(;;){const {value,done}=tries.next(ok);if(done)return [...said];said=value;ok=fits(...value);}};
     assert.deepEqual(until('8 tests',2,false,()=>true),[2,'8 tests']);assert.deepEqual(until('8 tests',3,false,n=>n<3),[2,'8 tests']);assert.deepEqual(until('8 tests',2,false,()=>false),[1,'8 tests'],'a figure is never cut');
-    const room=most=>(n,text)=>text.length<=most;assert.deepEqual(until(all[0].conclusion,1,true,room(130)),[1,line+' \u2026']);
+    const room=most=>(n,text)=>text.length<=most;assert.deepEqual(until(all[0].conclusion,1,true,room(130)),[1,line],'a whole sentence needs no points');
     for(const most of [40,77,130]){const [,text]=until(all[1].conclusion,1,true,room(most));assert.match(text,/^(winners )+\u2026$/);assert.ok(text.length<=most&&text.length+'winners '.length>most,'as many words as fit '+most);}
     vm.runInContext("I18N.set('zh-CN');",r.c);assert.deepEqual(until('\u516b\u4e2a\u7248\u672c\u5747\u672a\u901a\u8fc7\uff0c\u4e0d\u80fd\u8ba4\u5b9a\u66f4\u597d\u3002',1,true,room(10)),[1,'\u516b\u4e2a\u7248\u672c\u5747\u672a\u901a\u8fc7\u2026'],'no comma is left before the cut');
   });

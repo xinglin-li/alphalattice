@@ -28,6 +28,7 @@ from pydantic import (
     model_validator,
     with_config,
 )
+from pydantic.fields import FieldInfo
 from pydantic.main import BaseModel as _SchemaModel
 
 from alphalattice.protocols.plugin_contract.tool import AnswerWarning
@@ -108,6 +109,47 @@ class TaskStorageStatus(_SchemaModel):
     """Named reasons for usage or reclaim estimates that could not be measured."""
 
 
+class VersionsJudged(_Answer):
+    """A set of versions as it stands, in the order they were named."""
+
+    model_config = ConfigDict(extra="forbid")
+    set: str
+    """The set, by its id."""
+    label: str
+    """What the set was called when it was named."""
+    idea: str
+    """The one idea it tries."""
+    chance: float
+    """The chance its agent gave each version to beat holding the list."""
+    of: int
+    """How many versions are tried: one its check refused is none, since no price was read for
+    it."""
+    done: int
+    """How many of them have come to an end."""
+    passed: int
+    """How many are better than the list by more than luck gives, held to the bar of the whole
+    set."""
+    ends_at: str | None = None
+    """When the last one ends by the pace so far; null before one of them has ended or while the
+    set stands stopped, and absent once all have."""
+    in_words: list[str]
+    """What came of it, for the person who asked: how many passed and which stands first among
+    them, and how far it is."""
+    notes: list[str]
+    """What to read the table with: which versions were refused, had begun before the set or were
+    judged by other prices."""
+    lines: dict[str, str]
+    """What each line that varies is called."""
+    rows: list[dict[str, Any]]
+    """Each version: its `number`, the `name` of its file, the `title` a person knows it by, what
+    it `varies` and how each value is `said`, its `trial` and its
+    `state` (`waiting`, `running`, `judged`, `failed`, `refused` by its check, `never_ran` or
+    `cut_short` in a set that was ended, or `unread`); of a judged one its `word`, its `lead` a
+    year over holding the list with its error and the lead it needed, its deepest fall, its costs
+    a year, its average cash, and when its prices were known. `files_counted` is the bar it is held
+    to, and `judged_before` marks one that had begun before the set and was not run again."""
+
+
 class TaskStatusAnswer(_Answer):
     """One Task as Task Control projects it: its kind, lifecycle and verified stages."""
 
@@ -163,6 +205,8 @@ class TaskStatusAnswer(_Answer):
     scorecard: dict[str, Any] | None = None
     """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
     it."""
+    versions: VersionsJudged | None = None
+    """The table of a set of versions so far, as `strategy judge` answers with it."""
     reproduced: dict[str, Any] | None = None
     """What a kept verdict came to when it was worked out again. `reproduced` is `SAME`, with its
     `word`; `DIFFERENT`, with each fact that `differs`, as it was `kept` and as it is `again`, in
@@ -690,6 +734,8 @@ class ExperienceResearchAnswer(_Answer):
     files_tried_in_all: int
     """How many files this machine had tried by then, for every research: the count a bar rises
     with."""
+    search: dict[str, Any] | None = None
+    """The declared search, including named versions still owed."""
     lesson: dict[str, Any] | None
     """The newest note saved on the research, one of its tries or the Task that ran one: its first
     lesson, else its conclusion; when it was saved, and the experience it stands in. Null when none
@@ -722,14 +768,17 @@ class RecordRow(_Answer):
 
     model_config = ConfigDict(extra="forbid")
     id: str
-    """Its goal's, its day's Task's or its try's uuid. A person sees its last eight characters, and
-    `record show` takes either."""
+    """Its goal's, its day's Task's, its set's or its try's uuid. A person sees its
+    last eight characters, and `record show` takes either."""
     kind: str
     """`research`, `backtest`, `factor` or `day`."""
     title: str | None
     """Its goal's or its file's title; a day's strategy and session."""
     asked: str | None
     """What was asked, in the words it was asked in; null where nothing was written."""
+    search: dict[str, Any] | None = None
+    """The search it declared before its first look: how many versions, the lead that would matter
+    and what would end it; null where none was declared."""
     conclusion: str | None
     """What it came to: its submission's summary, a day's verdict, else its review's conclusion,
     else the word its file's result gets today; null where none was written."""
@@ -778,6 +827,39 @@ class RecordListAnswer(_Answer):
     """The page's entries."""
 
 
+class RecordWord(_Answer):
+    """The person's word on a finished work. It changes no result."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    """The word's own id, which a later word names as the one it replaces."""
+    word: str
+    """`adopted`, `redo` or `dropped`."""
+    said: str | None
+    """What they added, as they wrote it."""
+    said_at: str
+    """When they gave it."""
+    stage: str
+    """`untold` until an app's session was told of it, `told`, or `settled`: a word to redo by the
+    work that takes it up, any other as soon as it is told."""
+    redone_by: str | None
+    """The work opened after it that names this one as its parent."""
+
+
+class RecordJudgeAnswer(_Answer):
+    """The person's word as it is recorded."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`JUDGED`."""
+    id: str
+    """The work's id."""
+    judged: RecordWord
+    """The word that stands on it now."""
+    detail: str
+    """What to tell the person."""
+
+
 class RecordEntryAnswer(RecordRow):
     """One entry whole."""
 
@@ -801,6 +883,8 @@ class RecordEntryAnswer(RecordRow):
     directions: list[dict[str, Any]] = Field(default_factory=list)
     """Each direction of the person's its conclusion answered for: its `id`, their words (`said`),
     whether it was `followed`, and `why` not. No report carries it."""
+    judged: RecordWord | None = None
+    """The person's word on it; null where they gave none. No report carries it."""
     next: list[str]
     """What its submission says comes next."""
     steps: list[dict[str, str | None]]
@@ -847,6 +931,9 @@ class RecordEntryAnswer(RecordRow):
     (`change`), and the lines that differ (`difference`), null where one of the two files is no
     longer kept; and why it was `left` in one sentence, null for the best one and for one that has
     no result."""
+    sets: list[VersionsJudged] = Field(default_factory=list)
+    """Each set of versions it named, the last first, as `strategy judge` answers with it; their
+    tries stand in `tries_list` too."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The reads that open the entry's own record, and the one that writes its report."""
     html: str | None = None
@@ -1075,6 +1162,91 @@ class StrategyWatchAnswer(_Answer):
     """Each strategy at work; none where nothing runs."""
 
 
+class EarlierStrategySource(_Answer):
+    """The earlier strategy try the submitted file was changed from."""
+
+    model_config = ConfigDict(extra="forbid")
+    trial: str
+    """The resolved try ID."""
+    entered_at: str
+    """When the earlier try was entered, in UTC."""
+
+
+class EarlierStrategyTry(_Answer):
+    """A prior entry on the same list, from its retained record."""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str
+    """The label its author entered."""
+    change: str
+    """What it varied, or its stated idea when it did not name a change."""
+    outcome: str
+    """One word for the outcome the retained record supports."""
+    chance: float = Field(ge=0, le=1)
+    """The chance its author gave it before it ran."""
+
+
+class EarlierStrategyTries(_Answer):
+    """Worse and failed tries first, with the newest first among otherwise equal tries."""
+
+    model_config = ConfigDict(extra="forbid")
+    tries: list[EarlierStrategyTry] = Field(max_length=5)
+    """The earlier tries shown, including loose tries and tries for goals."""
+    omitted: int = Field(ge=0)
+    """How many earlier tries did not fit the number or character budget."""
+
+
+class OwnersLimit(_Answer):
+    """One limit on every strategy's book."""
+
+    model_config = ConfigDict(extra="forbid")
+    limit: str
+    """`largest_name`, `largest_sector`, `traded_a_day` or `deepest_fall`."""
+    value: float | None
+    """Its value as a share of one strategy's book; null while it is not set."""
+    last_change: dict[str, Any] | None = None
+    """When it was last changed (`at`), what it `was`, `by` whom, a `person` or an `agent` that
+    made it narrower, and `who`: the program, or `workbench` for the page."""
+
+
+class StoppedStrategy(_Answer):
+    """A strategy that buys nothing because its book fell past the deepest fall."""
+
+    model_config = ConfigDict(extra="forbid")
+    strategy: str
+    """The strategy, by the id its days are kept under."""
+    name: str
+    """What a person calls it."""
+    fall: float
+    """How far its book stands under its highest value, as a share, on the day it stopped or the
+    last one it was past the limit."""
+    since: str
+    """The day of that highest value."""
+    through: str
+    """The settled day the fall was read on."""
+    next_requests: dict[str, Any]
+    """`open_again`: the request that asks the person whether it may buy again."""
+
+
+class StrategyLimitsAnswer(_Answer):
+    """The owner's limits on every strategy's book, or the question that sets one."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`READ`, `LIMITS_SET`, `UNCHANGED`, or `PERSON_DECISION_REQUIRED` with the question."""
+    limits: list[OwnersLimit] | None = None
+    """The four, in the order they are shown."""
+    stopped: list[StoppedStrategy] | None = None
+    """The running strategies that buy nothing until the person's yes."""
+    terms: dict[str, Any] | None = None
+    """What a yes is a yes to: the limits as they stood and the changes, or the strategy and its
+    fall."""
+    person_questions: list[dict[str, Any]] | None = None
+    """The one question to put to the person, as written."""
+    attributed_goal_id: str | None = None
+    """The open goal the change was asked in."""
+
+
 class StrategyReproduceAnswer(_Answer):
     """The Task that works a kept verdict out again, whose status says what it came to, or
     `CANNOT` with what is missing."""
@@ -1100,6 +1272,36 @@ class StrategyReproduceAnswer(_Answer):
     """The read that follows it."""
 
 
+class StrategySetAnswer(_Answer):
+    """A set of versions named together, with its table so far and the Task that judges it."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`JUDGED` once every version has run, else how the Task was admitted."""
+    set: str
+    """The set, by its id."""
+    versions: VersionsJudged | None = None
+    """Its table; absent until its versions are checked and entered."""
+    detail: str | None = None
+    """What the open question the versions are of asks next."""
+    next_action: str | None = None
+    """`JUDGE_THE_NEXT_VERSION_OR_CLOSE` while that question is open."""
+    next_commands: dict[str, str] | None = None
+    """The commands that end that question: `close` writes its end to fill in, `send` sends it."""
+    question_missing: str | None = None
+    """That the person's own question is not kept with this work, and how to hand it over."""
+    attributed_goal_id: str | None = None
+    """The open goal whose research the versions are tries of."""
+    search: dict[str, Any] | None = None
+    """The declared search, its remaining versions, and the reason for an overrun."""
+    task_id: str | None = None
+    """The Task to follow while they are judged; `task cancel` ends the set where it stands."""
+    lifecycle: str | None = None
+    """That Task's state."""
+    next_requests: dict[str, Any] | None = None
+    """The read that follows it, with the table so far."""
+
+
 class StrategyJudgeAnswer(_Answer):
     """A judged file's scorecard, or the Task that judges it."""
 
@@ -1112,6 +1314,10 @@ class StrategyJudgeAnswer(_Answer):
     """What a model's file calls itself."""
     trial: str
     """The try, by its id: a file changed from this one names it."""
+    changed_from: EarlierStrategySource | None = None
+    """The resolved source of the change, when the entry named one."""
+    tried_before: EarlierStrategyTries | None = None
+    """The first answer's short account of the workspace's earlier tries on this list."""
     not_given: list[str] | None = None
     """What the request left unsaid that only its agent knows, by the option that says it. The file
     is judged all the same, and nobody can say it later."""
@@ -1125,6 +1331,8 @@ class StrategyJudgeAnswer(_Answer):
     """That the person's own question is not kept with this work, and how to hand it over."""
     attributed_goal_id: str | None = None
     """The open goal whose research the try is one of."""
+    search: dict[str, Any] | None = None
+    """The declared search, its remaining versions, and the reason for an overrun."""
     task_id: str | None = None
     """The Task to follow while the file is judged."""
     lifecycle: str | None = None
@@ -1165,6 +1373,10 @@ class StrategyJudgeAnswer(_Answer):
     """The sessions since the file is first known to have stood here as it is, which nobody could
     have fitted it to: how many there were, how many of them it was judged on and how many a figure
     is `needed` of; from there on its lead over those, for a model its ranking, with the error."""
+    limits_met: list[dict[str, Any]] | None = None
+    """For a strategy's file, each limit that is set now with the `days` of the span on which its
+    book was past it. No limit changed a day it was judged on; `days` is null where its verdict was
+    kept before that was asked."""
     first_names: dict[str, Any] | None = None
     """For a model, what the names it put first earned above the rest over those sessions, before
     costs, and that number's error; none on a list with no more names than those."""
@@ -1214,9 +1426,21 @@ class StrategyJudgeAnswer(_Answer):
     """What a trade cost."""
     members_without_a_price: dict[str, int] | None = None
     """Each member that could not be bought on some of its days, and on how many."""
+    judged_on: dict[str, Any] | None = None
+    """The list the file names, where it is not the workspace's own: its `line`, how many names a
+    day, whether they are ranked inside their industries or across the `list`, whether today's
+    knowledge chose them, and those of it the workspace does not hold, with on how many days."""
     priced: dict[str, Any] | None = None
     """On a list read on each day's own members, the share of their days with a price, by year too,
     and each company `without` one on some of its days, with on how many."""
+    tables: dict[str, dict[str, Any]] | None = None
+    """Each kept table the file read, by name: what its rows hash to (`content`), how many sessions
+    after its day a row was `known`, the first day one counts on (`begins`), and the companies of
+    the list it was `without` on some of their days, with on how many and what share that is."""
+    rule: dict[str, Any] | None = None
+    """For a file that is a rule over a table's column, the rule as it was judged and `in_words`, in
+    each language; and on how many days it held fewer names than it asks for, with the cash they
+    left."""
     not_measured: list[str] | None = None
     """What this scorecard does not say."""
     market: str | None = None
@@ -1270,11 +1494,11 @@ class ExperienceRecordAnswer(_Answer):
     """The note, by its event id."""
     verdict: str
     """The verdict recorded: success, failure or inconclusive."""
-    input_tokens: int
+    input_tokens: int | None
     """Model input tokens the reviewed run's traces used."""
-    output_tokens: int
+    output_tokens: int | None
     """Model output tokens the reviewed run's traces used."""
-    cost_usd: float
+    cost_usd: float | None
     """The reviewed run's model cost, in US dollars."""
     seconds: float
     """The reviewed run's elapsed seconds, each trace's first start to its last end."""
@@ -1287,6 +1511,8 @@ class ExperienceRecordAnswer(_Answer):
     that this work may find something of, each with its state: verified, unverified or broken."""
     detail: str | None = None
     """What to say of the earlier lessons, where there are any."""
+    usage_notice: str | None = None
+    """Which usage figures the reviewed run did not report, where any are missing."""
 
 
 class ExperienceAboutAnswer(_Answer):
@@ -1541,6 +1767,12 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
         __doc__="The goal bound and where its work stands, or, named none, the works to take.",
         root=(models["GOAL_TAKE"] | GoalsToTakeAnswer, ...),
     )
+    models["STRATEGY_JUDGE"] = create_model(
+        "StrategyJudgeForms",
+        __base__=RootModel,
+        __doc__="A judged file's scorecard or its Task, or, of several versions, their table.",
+        root=(StrategyJudgeAnswer | StrategySetAnswer, ...),
+    )
     return models
 
 
@@ -1584,6 +1816,7 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "RESEARCH_HISTORY": ResearchHistoryAnswer,
     "RECORD_LIST": RecordListAnswer,
     "RECORD_SHOW": RecordEntryAnswer,
+    "RECORD_JUDGE": RecordJudgeAnswer,
     "EXPERIENCE_READ": ExperienceAnswer,
     "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
     "EXPERIENCE_CLASS": ExperienceClassAnswer,
@@ -1602,13 +1835,26 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "STRATEGY_DAYS": StrategyDaysAnswer,
     "EVIDENCE_SEARCH": FilingSearchAnswer,
     "EVIDENCE_QUOTE": FilingSentencesAnswer,
-    "STRATEGY_JUDGE": StrategyJudgeAnswer,
     "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
     "STRATEGY_WATCH": StrategyWatchAnswer,
+    "STRATEGY_LIMITS": StrategyLimitsAnswer,
+    "STRATEGY_LIMITS_SET": StrategyLimitsAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),
 }
 """Each operation and the model of its answer: every operation the Host answers."""
+
+
+def answer_fields(operation: str) -> dict[str, FieldInfo]:
+    """The fields of an operation's answer: of each form it has, where it has several."""
+    model = ANSWERS.get(operation)
+    if model is None:
+        return {}
+    fields = model.model_fields
+    if "root" not in fields:
+        return dict(fields)
+    forms = get_args(fields["root"].annotation)
+    return {name: field for form in forms for name, field in form.model_fields.items()}
 
 
 def collection_answer_fields(operation: str) -> tuple[str, ...]:
@@ -1619,18 +1865,10 @@ def collection_answer_fields(operation: str) -> tuple[str, ...]:
     record map. Detail/readback arrays and ordinary object fields are excluded.
     """
     table = command_table()
-    model = ANSWERS.get(operation)
-    if operation not in table["reads"] or operation not in table["collections"] or model is None:
+    if operation not in table["reads"] or operation not in table["collections"]:
         return ()
     arrays = []
-    fields = model.model_fields
-    if "root" in fields:
-        fields = {
-            name: field
-            for variant in get_args(fields["root"].annotation)
-            for name, field in variant.model_fields.items()
-        }
-    for name, field in fields.items():
+    for name, field in answer_fields(operation).items():
         annotation = field.annotation
         if get_origin(annotation) is not list:
             candidates = [value for value in get_args(annotation) if value is not type(None)]

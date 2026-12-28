@@ -21,6 +21,7 @@ from alphalattice.interface.local_application.labels import by_name
 from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.record_report import step_word, why_said
+from alphalattice.interface.local_application.strategy_lines import change_said, titled
 from alphalattice.interface.local_application.strategy_page import model_name, worded
 
 STEPS: Final = 500
@@ -188,6 +189,7 @@ _TASK_TILE: Final[Mapping[str, str]] = {
     "research_strategy_preparation": "strategy",
     "strategy_activation": "strategy",
     "strategy_reproduce": "backtest",
+    "strategy_set": "backtest",
     "portfolio_public_development_replay": "backtest",
     "portfolio_public_watermark_advancement": "positions",
     "portfolio_decision_update": "positions",
@@ -340,15 +342,20 @@ class ProcessPage:
             language: The language of the words; an author's stay as written.
         """
         self.work, self.kept, self.told, self.language = work, kept, told, language
-        calls: Sequence[Mapping[str, Any]] = () if trace is None else trace["calls"]
+        made: Sequence[Mapping[str, Any]] = () if trace is None else trace["calls"]
+        # what its conversation went on to do once it had ended is no step of it
+        until = work.ended_us
+        calls = [call for call in made if until is None or call["started_us"] <= until]
         self.calls = _scripts_as_one(calls, {one["run"]: one for one in kept["scripts"]})
         self.lost = lost_steps(self.calls)
         self.at: dict[str, _Step] = {}
         self.tried = self._tried()
-        self.judges: dict[str, list[Mapping[str, Any]]] = {one["trial"]: [] for one in self.tried}
+        asked = {one["trial"]: one["asked_us"] for one in self.tried}
+        self.judges: dict[str, list[Mapping[str, Any]]] = {trial: [] for trial in asked}
         self.own_tasks: list[Mapping[str, Any]] = []
         for task in kept["tasks"]:
-            self.judges.get(task["trial"], self.own_tasks).append(task)
+            if (task["ended_us"] or asked.get(task["trial"], 0)) >= asked.get(task["trial"], 0):
+                self.judges.get(task["trial"], self.own_tasks).append(task)
         self.pauses = self._paused()
         self.root = self._whole()
 
@@ -358,7 +365,7 @@ class ProcessPage:
         """When it stood still: each stretch of more than half an hour with no record in it while
         no call, no Task and no file ran, as when its agent's app had used up its allowance. What
         has no end on record may be running still, so none is found after it began."""
-        kept, ended = self.kept, self.work.ended_us
+        kept, opened, ended = self.kept, self.work.opened_us, self.work.ended_us
         ran = [(one["started_us"], one["ended_us"]) for one in self.calls]
         ran += [
             (one["began_us"] or one["asked_us"], one["ended_us"])
@@ -366,10 +373,10 @@ class ProcessPage:
         ]
         said = [one["at_us"] for name in ("handed", "asked", "notes") for one in kept[name]]
         said += [_said_at(line) for line in self.told.said]
-        records = [*ran, *((at, at) for at in said)]
+        records = [(opened, opened), *ran, *((at, at) for at in said)]
         if ended is not None:
             records.append((ended, ended))
-        pauses, until = [], self.work.opened_us
+        pauses, until = [], min(at for at, _ in records)
         for at, end in sorted(records, key=itemgetter(0)):
             if at - until > _PAUSE_US:
                 pauses.append((until, at))
@@ -384,8 +391,10 @@ class ProcessPage:
         return (ended - began - paused) / 1e6, paused / 1e6
 
     def paused_seconds(self) -> float:
-        """The seconds of its pauses, which no figure of its time holds."""
-        return sum(end - at for at, end in self.pauses) / 1e6
+        """The seconds of its pauses from its opening to its end, which no figure of its time
+        holds."""
+        last = self.pauses[-1][1] if self.pauses else self.work.opened_us
+        return self._seconds(self.work.opened_us, self.work.ended_us or last)[1]
 
     # ---- the steps ----
 
@@ -482,10 +491,17 @@ class ProcessPage:
         return homes
 
     def _tried(self) -> list[Mapping[str, Any]]:
-        """The strategy files tried, each by its own name with what it came to."""
+        """The strategy files tried, each by its own name with what it came to. One that had ended
+        when this work asked for it ran in an earlier one, and took none of this one's time."""
         named = {one["trial"]: one for one in self.work.tries}
         return [
-            {**one, **named[one["trial"]]} for one in self.kept["tries"] if one["trial"] in named
+            {**one, **named[one["trial"]]}
+            | {
+                moment: one[moment] and max(one[moment], one["asked_us"])
+                for moment in ("began_us", "ended_us")
+            }
+            for one in self.kept["tries"]
+            if one["trial"] in named
         ]
 
     def _group(
@@ -576,11 +592,11 @@ class ProcessPage:
         ran = [self._task(task) for task in self.judges[one["trial"]]]
         if ran:
             began, ended = ran[0].began, ran[-1].ended
-        step = _Step(one["trial"], one["name"], "backtest", began, ended)
+        step = _Step(one["trial"], titled(one["name"]), "backtest", began, ended)
         step.under = ran
         facts = []
         if one["change"]:
-            step.takes.append(self._said(one["change"], self._word("agent")))
+            step.takes.append(self._said(change_said(one["change"]), self._word("agent")))
         if one["chance"] is not None:
             chance = {"label": self._word("fact.chance"), "value": f"{100 * one['chance']:.0f}%"}
             facts.append(chance)

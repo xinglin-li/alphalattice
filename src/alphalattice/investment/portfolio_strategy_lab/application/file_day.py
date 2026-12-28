@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import Field
 
@@ -14,6 +14,16 @@ from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 _WHOLE = 1e-9
 """How far above one rounding may take a day's shares, as in the file's own check."""
+
+LIST_SHORT: Final = frozenset(
+    {
+        "strategy_judge.list_not_held",
+        "strategy_judge.list_not_prepared",
+        "strategy_judge.list_too_short",
+        "strategy_judge.list_without_industries",
+    }
+)
+"""Why a file is not asked for a day: what the list it names lacks, by its judge's own rules."""
 
 type Shares = tuple[tuple[str, float], ...]
 """Each name above zero, in the order of its listing, with its share of the part."""
@@ -27,6 +37,11 @@ class NoAnswer:
     words: str
     line: int | None = None
     """The line of the file it happened on, where there is one."""
+
+    @property
+    def of_the_list(self) -> bool:
+        """Whether the list the file names fell short, so that the file was not asked."""
+        return self.code in LIST_SHORT
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +58,29 @@ class Learnt:
     """What the file did wrong then, as a person reads it."""
 
 
+@dataclass(frozen=True, slots=True)
+class DayList:
+    """What the list a file names came to on one day, as its judge reads it."""
+
+    line: str
+    """The list, in the file's own words."""
+    members: str
+    """Those of its companies the workspace holds, as one identity."""
+    held: int
+    """How many they are."""
+    not_held: tuple[str, ...] = ()
+    """Its companies the workspace does not hold, which stay out of the book."""
+    lacking: tuple[str, ...] = ()
+    """Those it holds and has no price or no factor of that day."""
+    told: date | None = None
+    """The day of the index list this was read from; None for any other list."""
+
+    @property
+    def companies(self) -> int:
+        """How many companies the list names."""
+        return self.held + len(self.not_held)
+
+
 class FileDayAnswer(_Contract):
     """One file's answer for one session. The estimate and the settlement both start from it.
 
@@ -56,7 +94,8 @@ class FileDayAnswer(_Contract):
     entry: str = Field(min_length=1)
     """The try those bytes were judged under."""
     day_hash: str = Field(pattern=BLAKE3_PATTERN)
-    """The day's table as the file was given it."""
+    """The day's table as the file was given it; the workspace's own where the file was not asked,
+    since the list it names fell short."""
     known_us: int = Field(ge=0)
     """The moment, in microseconds, whose versions of the inputs that table was read from."""
     formation_session: date
@@ -75,6 +114,8 @@ class FileDayAnswer(_Contract):
     no_answer: NoAnswer | None = None
     learned: Learnt | None = None
     """What a file that learns was asked with; None for one that does not."""
+    judged_on: DayList | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The list the file names, as it was that day; None where it is the workspace's own."""
     content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @property
@@ -107,4 +148,4 @@ def _are_shares(shares: Shares) -> bool:
     )
 
 
-__all__ = ["FileDayAnswer", "Learnt", "NoAnswer", "Shares"]
+__all__ = ["LIST_SHORT", "DayList", "FileDayAnswer", "Learnt", "NoAnswer", "Shares"]

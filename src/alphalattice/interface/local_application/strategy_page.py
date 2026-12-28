@@ -4,6 +4,7 @@ record does not hold is left out, never explained, and less than a year has no y
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -16,16 +17,22 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
 from alphalattice.interface.local_application.labels import label
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.strategy_lines import titled
 
 _OPENED: Final = (
     *("total", "beyond"),
     *("annual", "excess", "sharpe", "drawdown", "volatility", "turnover"),
 )
-_YEARLY: Final = frozenset({"annual", "excess", "sharpe", "volatility"})
+_YEARLY: Final = frozenset({"annual", "excess", "sharpe", "sortino", "volatility"})
 """The figures that are of a year; over less than one, what the days came to stands instead."""
 _YEAR, _MONTH = len("2026"), len("2026-12")
-_YEARS: Final = (1, 3, 5)
-"""The spans a card's picture offers, in years, each only where the backtest is longer."""
+_SPANS: Final = (("months", 3), ("years", 1), ("years", 3), ("years", 5))
+"""The spans a card's picture offers, each only where the backtest is longer."""
+_AGAINST: Final = (
+    *("information_ratio", "tracking_error", "beta"),
+    *("zero_cash_jensen_alpha", "benchmark_relative_return"),
+)
+"""What a run that brought a benchmark of its own measured against it, as its record names it."""
 _FEWEST_MONTHS: Final = 3
 """The fewest months that say how steadily it was ahead."""
 
@@ -57,6 +64,7 @@ class Strategy:
         cost: What trading cost it a year, as a fraction; None where its record does not say.
         named: What its own file names it; empty for one that is no file.
         against: What it stands beside: the index, or for a file its own list held.
+        on_list: The list a file names, as a sentence says it; empty where it is the workspace's.
         word: What its judge says of it today; `too_few` for a file whose list has too few years
             to judge, and `none` for one not judged yet and for an installed strategy and a study
             of one's own policy, which never are.
@@ -66,6 +74,17 @@ class Strategy:
         waits: What the judgement of a file waits for, by the key of its words; empty for none.
         robust: What stands beside that word and never moves it: its lead had trading cost more,
             and the days since its bytes were first recorded.
+        side: What a trade was judged to cost a side, in basis points; None where its record does
+            not say.
+        fills: When what it decided is traded, by the name its run has for it.
+        relative: What its run measured against a benchmark of its own (`_AGAINST`).
+        through: The last session of the data its run was given.
+        left_out: How many companies of that data its run left out.
+        began: The day it went to work; empty for one that does not run.
+        until: The last session its models reach; empty where nothing ends it.
+        rule: Of a file that is a rule over a table's column, what it declares, with its sentence
+            `in_words` by language; None of any other.
+        tables: The kept tables a file reads, by name.
     """
 
     key: str
@@ -88,11 +107,21 @@ class Strategy:
     cost: float | None
     named: str = ""
     against: Literal["index", "list"] = "index"
+    on_list: str = ""
     word: str = "none"
     priced: Mapping[str, Any] | None = None
     shut: str = ""
     waits: str = ""
     robust: Mapping[str, Any] = field(default_factory=dict)
+    side: float | None = None
+    fills: str | None = None
+    relative: Mapping[str, float | None] = field(default_factory=dict)
+    through: str = ""
+    left_out: int = 0
+    began: str = ""
+    until: str = ""
+    rule: Mapping[str, Any] | None = None
+    tables: Sequence[str] = ()
 
 
 def strategy_page(strategies: Sequence[Strategy], language: Language) -> dict[str, Any]:
@@ -105,7 +134,7 @@ def strategy_page(strategies: Sequence[Strategy], language: Language) -> dict[st
     Returns:
         `strategies`: each one's name, state and figures (`opened`, each with a `note` of what it
         stands beside), how it was `judged` and the days they are of, what it does in a sentence
-        (`said`), how it is `built`, what its judge `read` and did not, its lines by span, what
+        (`said`), how it is `built`, what else its record holds (`read`), its lines by span, what
         each year and month came to (`periods`), how steadily it was ahead: `monthly`, and
         `rolling`, the year up to each day, the name of what it stands `against`, whether it is a
         strategy `file`, of a file what stands beside its word (`at_costs`, `since_written`),
@@ -139,7 +168,9 @@ def _card(one: Strategy, language: Language) -> dict[str, Any]:
         "name": _name(one, language),
         "state": one.state,
         "standing": _word(one.state, language),
-        "against": _word(one.against, language),
+        "against": _word("list_named", language, list=one.on_list)
+        if one.on_list
+        else _word(one.against, language),
         **({"file": True} if one.named else {}),
         **one.robust,
         "judged": _judged(one),
@@ -315,7 +346,7 @@ def model_name(component: str, language: Language) -> str | None:
 
 def _name(one: Strategy, language: Language) -> str:
     if one.named:
-        return one.named
+        return titled(one.named)
     if one.package:
         return strategy_name(one.package, language)
     return _word("study", language, day=_day(one.saved, language))
@@ -349,7 +380,11 @@ def _known(kind: str, names: Sequence[str | None], language: Language) -> list[s
 def _said(one: Strategy, language: Language) -> str:
     """What it does, in one sentence: what it picks and by what measure, how it weighs them, how
     often it changes and when one leaves. A rule its record does not hold is a clause left out. A
-    strategy file not judged yet says that its rules are its own to read."""
+    strategy file not judged yet says that its rules are its own to read, and one that is a rule
+    over a table's column says that rule."""
+    if one.rule is not None:
+        said: str = one.rule["in_words"]["zh-CN" if language == "zh" else "en"]
+        return said.replace("`", "")  # an agent's mark for a name, which no page shows
     if one.held is None:
         return _word("said.file", language)
     measures = _known("score", one.scores, language)
@@ -385,15 +420,20 @@ def _built(one: Strategy, language: Language) -> list[dict[str, Any]]:
     traded, paid = one.figures.get("turnover"), one.cost
     said = {
         "signals": " + ".join(_known("score", one.scores, language)),
+        "tables": ", ".join(one.tables),
         "picks": "" if one.picks is None else _word("picked", language, n=one.picks),
         "leaves": "" if one.leaves is None else _word("left", language, n=one.leaves),
         "weighs": "".join(_known("weights", [one.weights], language)),
-        "trades": ""
+        "trades": _word(f"trades.{one.rule['days']}", language)
+        if one.rule is not None
+        else ""
         if not one.parts
         else _word("daily", language)
         if one.parts == 1
         else _word("parts", language, n=one.parts),
+        "fills": "".join(_known("fills", [one.fills], language)),
         "turnover": "" if traded is None else _figure("turnover", traded),
+        "side": "" if one.side is None else f"{one.side / 100:g}%",
         "costs": ""
         if paid is None or one.sessions < TRADING_SESSIONS_PER_YEAR
         else f"{100 * paid:.1f}%",
@@ -407,10 +447,18 @@ def _built(one: Strategy, language: Language) -> list[dict[str, Any]]:
 
 
 def _read(one: Strategy, language: Language) -> list[dict[str, str]]:
-    """What a file's judge read and did not: the share of its members' days with a price, whose
-    were missing, and the last year, which stays shut to it; before there is one, what it waits
-    for."""
-    said = {}
+    """What else its record holds: its Sortino ratio, what its run measured against a benchmark of
+    its own, the data it was given beyond its last day and what it left out of it, and from when to
+    when it runs. Of a file, the share of its members' days with a price, whose were missing, and
+    the last year, which stays shut to its judge; before there is one, what it waits for."""
+    against = {name: one.relative.get(name) for name in _AGAINST}
+    held = {"sortino": _told(one).get("sortino"), **against}
+    said = {name: _measured(name, value) for name, value in held.items() if value is not None}
+    if one.through > one.last:
+        said["through"] = one.through
+    if one.left_out:
+        said["left_out"] = _word("held", language, n=one.left_out)
+    said |= {"began": one.began, "until": one.until}
     if one.priced is not None:
         said["priced"] = f"{one.priced['share']:.1%}"
         missing = (company["ticker"] for company in one.priced["without"])
@@ -424,6 +472,14 @@ def _read(one: Strategy, language: Language) -> list[dict[str, str]]:
         for part, value in said.items()
         if value
     ]
+
+
+def _measured(name: str, value: float) -> str:
+    """A ratio to two places, and any other as a share of the money, with its sign where it may
+    be a loss."""
+    if name in {"sortino", "information_ratio", "beta"}:
+        return _figure("sharpe", value)
+    return f"{100 * value:.1f}%" if name == "tracking_error" else _moved(100 * value)
 
 
 def _basis(one: Strategy, language: Language) -> list[str]:
@@ -440,19 +496,19 @@ def _spans(one: Strategy, language: Language) -> list[dict[str, Any]]:
         return []
     last = date.fromisoformat(one.line[-1]["date"])
     spans = []
-    for years in _YEARS:
-        since = _years_before(last, years)
+    for unit, n in _SPANS:
+        since = _months_before(last, n if unit == "months" else 12 * n)
         inside = [point for point in one.line if point["date"] >= since]
         if 2 < len(inside) < len(one.line):
             line = [_since(point, inside[0]) for point in inside]
-            spans.append({"name": _word("years", language, n=years), "line": line})
+            spans.append({"name": _word(unit, language, n=n), "line": line})
     return [*spans, {"name": _word("all", language), "line": list(one.line)}]
 
 
-def _years_before(day: date, years: int) -> str:
-    """The same day so many years earlier, a leap day as the day before it."""
-    leap = day.month == 2 and day.day == 29
-    return day.replace(year=day.year - years, day=28 if leap else day.day).isoformat()
+def _months_before(day: date, months: int) -> str:
+    """The same day so many months earlier, or that month's last where it has no such day."""
+    year, month = divmod(12 * day.year + day.month - 1 - months, 12)
+    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1])).isoformat()
 
 
 def _since(point: Mapping[str, Any], first: Mapping[str, Any]) -> dict[str, Any]:

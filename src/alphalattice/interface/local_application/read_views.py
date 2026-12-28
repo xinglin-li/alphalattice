@@ -117,8 +117,9 @@ def summary_display(
         "full_answer": pointer,
         "omitted_sections": [],
     }
-    if "workbench" in answer:
-        shown["workbench"] = answer["workbench"]
+    for told in ("person_review", "workbench"):
+        if told in answer:
+            shown[told] = answer[told]
     views = ("next_requests", "next_commands", "next_templates")
     skip = (*views, "data", *shown)
     for key, value in answer.items():

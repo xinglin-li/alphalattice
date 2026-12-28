@@ -162,7 +162,7 @@ def saved(
         known = beside.given() if isinstance(beside, Opening) else {}
         opened(goal, caller, known)
     elif len(goal.statements) > len(prior.statements):
-        return noted(str(goal.goal_id), goal.statements[-1])
+        return noted(str(goal.goal_id), goal.statements[-1], caller)
     elif goal.state != "OPEN":
         closed(goal)
     elif _said(goal) != _said(prior):
@@ -178,8 +178,11 @@ def opened(
     recovering: bool = False,
 ) -> None:
     """A goal id is its declaration's and opener's digest, so a goal the history already holds
-    (another workspace's same declaration, or a workspace made again) is not recorded twice."""
+    (another workspace's same declaration, or a workspace made again) is not recorded twice. The
+    work it follows stands on this event alone: a later one would read as a work opened later."""
     goal_id, (said, text) = str(goal.goal_id), _said(goal)
+    if goal.declaration.parent_goal_id is not None:
+        known = {**known, "parent": str(goal.declaration.parent_goal_id)}
     begin = partial(
         history.record_new,
         "SELECT 1 FROM goal WHERE goal_id = ?",
@@ -503,20 +506,17 @@ def _actor(caller: str) -> tuple[str, str]:
     return ("person" if caller == "HUMAN" else "agent", caller)
 
 
-def noted(goal_id: str, statement: GoalStatement) -> str | None:
-    """A conclusion as the history's conclusion; the person's response to one as feedback."""
-    subject = ("goal", goal_id)
+def noted(goal_id: str, statement: GoalStatement, caller: str) -> str | None:
+    """A conclusion as the history's conclusion; a response to one as feedback. Whoever sent the
+    statement said it, under the name it gives."""
+    subject, actor = ("goal", goal_id), (_actor(caller)[0], statement.attribution)
     if statement.kind == "HYPOTHESIS":
         return str(
-            history.record_hypothesis(
-                goal_id, statement.statement_id, statement.text, statement.attribution
-            )
+            history.record_hypothesis(goal_id, statement.statement_id, statement.text, actor)
         )
     elif statement.kind == "CONCLUSION":
-        actor = ("agent", statement.attribution)
         history.record("conclusion.drawn", subject, text=statement.text, actor=actor)
     elif statement.kind == "PM_RESPONSE" and statement.disposition in _ADOPTED:
         adopted = {"adopted": _ADOPTED[statement.disposition]}
-        actor = ("person", statement.attribution)
         history.record("feedback.given", subject, adopted, text=statement.text, actor=actor)
     return None

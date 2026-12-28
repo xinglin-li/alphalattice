@@ -428,6 +428,18 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "fama73": {
+  "authors": [
+   "Fama",
+   "MacBeth"
+  ],
+  "year": 1973,
+  "title": "Risk, Return, and Equilibrium: Empirical Tests",
+  "journal": "Journal of Political Economy",
+  "doi": "10.1086/260061",
+  "read": "the publisher's bibliographic record and abstract",
+  "on": "2026-12-27"
+ },
  "frazzini": {
   "authors": [
    "Frazzini",
@@ -874,6 +886,18 @@
   "doi": "10.1093/rfs/hhs066",
   "read": "abstract",
   "on": "2026-12-25"
+ },
+ "engle-granger87": {
+  "authors": [
+   "Engle",
+   "Granger"
+  ],
+  "year": 1987,
+  "title": "Co-Integration and Error Correction: Representation, Estimation, and Testing",
+  "journal": "Econometrica",
+  "doi": "10.2307/1913236",
+  "read": "least-squares estimator and residual-test passages",
+  "on": "2026-12-27"
  },
  "newey87": {
   "authors": [

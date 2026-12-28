@@ -16,6 +16,7 @@ const bodies={
   '/api/workspace/data-issues/preview':{status:'PREVIEW',claim:'NO_DATA_TRUTH_OR_CURRENT_READINESS_CLAIM',
     next_requests:{confirm:{operation:'DATA_ISSUE_CONFIRM',data_issue_case_token:'case',data_issue_evidence_hash:'evidence',data_issue_option_id:'quarantine',data_issue_option_hash:'option'}}},
   '/api/workspace/data-issues/confirm':{status:'DECISION_RECORDED'},
+  '/api/workspace/data-issues/reopen':{status:'REOPENED',symbol:'ONE'},
   '/api/workspace/storage':{status:'AVAILABLE',display:{},inputs:[],pending_cleanup:[]},
   '/api/workspace/storage/plan':{status:'CONFIRMATION_REQUIRED',plan_hash:'cleanup',targets:{'old.parquet':'hash'}},
   '/api/workspace/storage/confirm':{status:'COMPLETED'},
@@ -201,6 +202,32 @@ c.objectRow=publicBuilders.objectRow;
   issues.next_requests={'preview:case:quarantine':{...offered['preview:case:quarantine'],operation:'DATA_UPDATE_RUN'}};await w.refresh();
   const foreign=posts.length;w.changed('case','quarantine');await w.preview('issue','case');assert.equal(posts.length,foreign,'a request off the fixed routes is refused locally');
   issues.next_requests=offered;await w.refresh();
+  {
+    const sent=posts.length, reopen={data_issue_symbol:'ONE',data_issue_quarantine_hash:'blake3:'+'a'.repeat(64)};
+    bodies['/api/workspace/data-issues']={issues:[],left_out:[
+      {symbols:['ONE'],companies:['Company One'],why:'Price in doubt',
+        next_requests:{'reopen:ONE':{operation:'DATA_ISSUE_REOPEN',...reopen}}},
+    ]};
+    await w.refresh();
+    assert.ok(String(w.page()).includes('workspace-reopen:ONE'));
+    const priorWords=c.t, words=library.words(root), titles=[];
+    try {
+      for(const language of ['en','zh-CN']) {
+        words.I18N.set(language);c.t=words.t;
+        await w.preview('reopen','ONE');
+        assert.ok(modal.title.includes('ONE'),modal.title);
+        titles.push(modal.title);
+      }
+      assert.notEqual(titles[0],titles[1]);
+      assert.equal(posts.length,sent);
+      await w.commit();
+    } finally {
+      c.t=priorWords;
+    }
+    assert.deepEqual(posts.slice(sent),[['/api/workspace/data-issues/reopen',reopen]]);
+    bodies['/api/workspace/data-issues']=issues;
+    await w.refresh();
+  }
   bodies['/api/workspace/data-issues'].continuations=[{operation:'DATA_UPDATE_RUN',endpoint:'https://foreign.example/run',payload:{}}];
   const unsafe=posts.length;await w.preview('continue','0');assert.equal(posts.length,unsafe,'foreign continuation is refused locally');
   c.app.page='inputs';await w.refresh();await w.preview('capture');const afterCapture=posts.length;

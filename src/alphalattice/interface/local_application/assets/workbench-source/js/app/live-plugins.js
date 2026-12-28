@@ -84,5 +84,5 @@ const LivePlugins = (() => {
     await Data.refreshDecisions();
     render();
   }
-  return {pages, all: () => S.body ? S.body.capabilities || [] : S.error ? [] : null, ensure, leave, refresh, form, run, answer};
+  return {pages, leave, refresh, form, run, answer};
 })();

@@ -35,6 +35,16 @@ def execute(
                     delegated_by=operations._data_decisions(caller),
                 ),
             )
+        case "DATA_ISSUE_REOPEN":
+            assert request.data_issue_symbol is not None
+            return cast(
+                dict[str, object],
+                operations.data_issues.reopen(
+                    symbol=request.data_issue_symbol,
+                    quarantine_hash=request.data_issue_quarantine_hash,
+                    direct_person=call.direct_person,
+                ),
+            )
         case "DATA_ISSUE_REVOKE":
             assert request.data_issue_grant_hash is not None
             return cast(

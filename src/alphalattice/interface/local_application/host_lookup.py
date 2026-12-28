@@ -21,11 +21,15 @@ from alphalattice.interface.local_application.cli_contract import (
     ClientRefusal,
     agent_session,
     client_failure,
+    entry,
+    join,
+    shell,
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import WorkspaceAbsence
 from alphalattice.interface.local_application.thin_cli import (
     DELIVERY_LOST,
+    HostContact,
     connect_current_host,
 )
 
@@ -34,6 +38,31 @@ LATE_HOST_PROBE_SECONDS: Final = 3.0
 
 WORKSPACE_SCAN_LIMIT: Final = 64
 """Maximum project workspaces checked; overflow is reported as partial."""
+
+
+def link_command(workspace: Path) -> str:
+    """Offer a fresh Workbench link in the serving workspace."""
+    return join([*entry(workspace, full=True), "workbench", "link"], shell())
+
+
+def serving_answer(contact: HostContact) -> dict[str, Any] | None:
+    """Answer with the confirmed Host and its Workbench link, where one was issued."""
+    record, profile = contact.record, contact.host
+    if record is None or profile is None:
+        return None
+    message = "host.serving"
+    answer: dict[str, Any] = {
+        "status": "ALREADY_SERVING",
+        "next_action": "USE_THE_SERVING_HOST",
+        "workspace": record["workspace"],
+        "host": profile,
+        "message_id": message,
+        "detail": str(worded(message)).format(**profile),
+        "next_commands": [link_command(Path(record["workspace"]))],
+    }
+    if contact.workbench is not None:
+        answer["workbench"] = contact.workbench
+    return answer
 
 
 def workspace_absence_recovery(absence: WorkspaceAbsence, detail: str) -> tuple[str, Path | None]:

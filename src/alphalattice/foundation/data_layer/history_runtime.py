@@ -1575,7 +1575,7 @@ def hypothesis_goal(hypothesis: str, *, expected_goal: str | None = None) -> str
         return goal
 
 
-def record_hypothesis(goal_id: str, name: str, text: str, attribution: str) -> str:
+def record_hypothesis(goal_id: str, name: str, text: str, actor: tuple[str, str]) -> str:
     """Return the one recorded Host-issued id for a goal statement, including on retry."""
     with _once:
         log = _open.get("log")
@@ -1590,7 +1590,7 @@ def record_hypothesis(goal_id: str, name: str, text: str, attribution: str) -> s
             (_open["workspace"], goal_id, name),
         )
         if rows:
-            if len(rows) != 1 or rows[0][1] != text or rows[0][2] != attribution:
+            if len(rows) != 1 or rows[0][1] != text or rows[0][2] != actor[1]:
                 raise ValueError("goal.duplicate_identifier")
             return str(rows[0][0])
         hypothesis_id = str(uuid7())
@@ -1599,7 +1599,7 @@ def record_hypothesis(goal_id: str, name: str, text: str, attribution: str) -> s
             ("hypothesis", hypothesis_id),
             {"goal_id": goal_id, "statement_id": name},
             text=text,
-            actor=("agent", attribution),
+            actor=actor,
         )
         log.flush()
         return hypothesis_id
@@ -1848,11 +1848,17 @@ def take_table(
 
 
 def read_table(
-    *, statement: str, to: Path, at_most: int, waits: Callable[[], str | None] = lambda: None
+    *,
+    statement: str,
+    to: Path,
+    at_most: int,
+    waits: Callable[[], str | None] = lambda: None,
+    cutoff_us: int | None = None,
+    exact: bool = True,
 ) -> dict[str, Any] | None:
-    """Every row of one agent SELECT over the market's views, written as Parquet at `to`, a file
-    in the store's staging, by the process that read them (`sql_read.table`); None if
-    unavailable."""
+    """Every row of one agent SELECT over the market's views, as they stand or as they were known
+    at a cutoff, written as Parquet at `to`, a file in the store's staging, by the process that
+    read them (`sql_read.table`); None if unavailable."""
     return _search_memory(
         "table",
         lambda read: int(read["rows"]),
@@ -1860,7 +1866,20 @@ def read_table(
         file=to,
         at_most=at_most,
         waits=waits,
+        cutoff_us=cutoff_us,
+        exact=exact,
     )
+
+
+def older_listings(cutoff_us: int) -> dict[str, list[str]]:
+    """Each symbol of `price` as known at a cutoff that a named list's older prices stand under,
+    with their listings (`past_members.older_listings`); none while the history is not open."""
+    opened = _reader()
+    if opened is None:
+        return {}
+    opened[1].flush()
+    found: dict[str, list[str]] = opened[0].read("older_listings", cutoff_us=cutoff_us)
+    return found
 
 
 def read_surface(*, waits: Callable[[], str | None] = lambda: None) -> dict[str, Any] | None:
@@ -2295,28 +2314,28 @@ def goal_trace(
     workspace: str | None = None,
 ) -> dict[str, Any] | None:
     """A goal's waterfall and time breakdown, read from the log: each CLI call `workspace` (else
-    the Host's) recorded naming the goal or made by one of `sessions` (those that worked for it),
-    each whole, its end as its start, and one that names another goal is that goal's alone; and the
-    steps under each call, its agents' gaps split by their conversations' `native` records
+    the Host's) recorded naming the goal, or made by one of `sessions` (those that worked for it)
+    naming none while the goal was the one it worked for, each whole (`breakdown.whole_calls`);
+    and the steps under each call, its agents' gaps split by their conversations' `native` records
     where there are any (`breakdown.goal_trace`). A session working in another workspace on the
     same log adds nothing. None outside a Host."""
     log = _open.get("log")
     if log is None:
         return None
     where = workspace or _open["workspace"]
-    named = sorted(set(sessions)) or [""]  # a session id is never empty
+    asked_from = sorted(set(sessions)) or [""]  # a session id is never empty
     columns = (
-        "type, phase, span_id, trace_id, parent_span_id, actor_id, occurred_us, started_us, attrs"
+        "seq, type, phase, span_id, trace_id, parent_span_id, actor_id, occurred_us, started_us,"
+        " attrs"
     )
     calls = [
         dict(row)
         for row in log.read(
             f"SELECT {columns} FROM event WHERE type = '{telemetry.SPAN_CLI_CALL}'"
             f" AND workspace_id = ? AND (json_extract(attrs, '$.\"{telemetry.GOAL_ID}\"') = ?"
-            f" OR json_extract(attrs, '$.\"{telemetry.GOAL_ID}\"') IS NULL"
-            f" AND json_extract(attrs, '$.\"{telemetry.GEN_AI_CONVERSATION_ID}\"') IN"
-            f" ({', '.join('?' * len(named))})) ORDER BY seq",
-            (where, goal_id, *named),
+            f" OR json_extract(attrs, '$.\"{telemetry.GEN_AI_CONVERSATION_ID}\"') IN"
+            f" ({', '.join('?' * len(asked_from))})) ORDER BY seq",
+            (where, goal_id, *asked_from),
         )
     ]
     traces = sorted({row["trace_id"] for row in calls})
@@ -2333,7 +2352,15 @@ def goal_trace(
             ),
         )
     steps = [row for row in rows if row["type"] != telemetry.SPAN_CLI_CALL]
-    calls = whole_calls(goal_id, calls, rows)
+    named = sorted(
+        {goal_id, *(json.loads(row["attrs"]).get(telemetry.GOAL_ID) or "" for row in calls)}
+    )
+    goals = log.read(
+        "SELECT goal_id, set_seq, closed_seq FROM goal"
+        " WHERE goal_id IN (SELECT value FROM json_each(?)) ORDER BY set_seq",
+        (json.dumps(named),),
+    )
+    calls = whole_calls(goal_id, calls, rows, goals)
     return traced_goal(calls, steps, native=native)
 
 

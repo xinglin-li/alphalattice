@@ -1055,6 +1055,13 @@ class LocalPortfolioWebSession:
         )
         self.forward_prewarm.attach(self.dispatcher)
         self.operations.day_shown = self.forward_prewarm.wake
+
+        def remake_table(*asked: Any, **how: Any) -> None:
+            from . import tool_calls  # lazy: only for the day of a file that names tables
+
+            tool_calls.remake_table(self.operations, *asked, **how)
+
+        self.operations.remake_table = remake_table
         attach_native_usage(self, self.operations, activity)
         web_application = build_local_web_application(operations=self.operations, activity=activity)
         web_application.workbench_session = self.operations.goals.workbench_session
@@ -1663,6 +1670,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/research-history", "RESEARCH_HISTORY"),
     ("GET", "/api/record", "RECORD_LIST"),
     ("GET", "/api/record/entry", "RECORD_SHOW"),
+    ("POST", "/api/record/word", "RECORD_JUDGE"),
     ("GET", "/api/experience", "EXPERIENCE_READ"),
     ("GET", "/api/experience-brief", "EXPERIENCE_BRIEF"),
     ("GET", "/api/experience-class", "EXPERIENCE_CLASS"),
@@ -1723,6 +1731,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/workspace/data-issues/confirm", "DATA_ISSUE_CONFIRM"),
     ("POST", "/api/workspace/data-issues/delegate", "DATA_ISSUE_DELEGATE"),
     ("POST", "/api/workspace/data-issues/revoke", "DATA_ISSUE_REVOKE"),
+    ("POST", "/api/workspace/data-issues/reopen", "DATA_ISSUE_REOPEN"),
     ("POST", "/api/workspace/preparation/plan", "WORKSPACE_PREPARE_PLAN"),
     ("POST", "/api/workspace/preparation/confirm", "WORKSPACE_PREPARE_CONFIRM"),
     ("GET", "/api/workspace/storage/cap", "STORAGE_CAP_SHOW"),
@@ -1778,6 +1787,8 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/strategy/judge", "STRATEGY_JUDGE"),
     ("POST", "/api/strategy/reproduce", "STRATEGY_REPRODUCE"),
     ("GET", "/api/strategy/watch", "STRATEGY_WATCH"),
+    ("GET", "/api/strategy/limits", "STRATEGY_LIMITS"),
+    ("POST", "/api/strategy/limits", "STRATEGY_LIMITS_SET"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),
     ("POST", "/api/feature-research/activate", "FEATURE_ACTIVATE"),
@@ -1962,6 +1973,7 @@ def build_local_web_application(
     if activity is not None:
         web.wake_delivery = activity.wake_delivery
         web.session_asking, web.session_told = activity.session_asking, activity.session_told
+        web.person_words = activity.person_words
         from ..workbench.shown import serve_shown_pages  # lazy: a served Host alone
 
         serve_shown_pages(web, activity, operations)
@@ -2093,6 +2105,12 @@ def build_local_web_application(
         from .record_operations import read_workbench_record  # lazy: the entries' records, on use
 
         return operations.work_notes.shown(read_workbench_record(operations, query))
+
+    @web.route("GET", "/api/workbench/words")
+    def _workbench_words(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..evaluation.words import read_workbench_words  # lazy: the works' own records, on use
+
+        return read_workbench_words(operations, query)
 
     @web.route("GET", "/api/workbench/team")
     def _workbench_team(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
@@ -2822,41 +2840,24 @@ def _native_session_event(
         goal = operations.goals.attributed_goal(parent_provenance)
         goal_id = None if goal is None else str(goal.goal_id)
 
-        def publish(document: dict[str, Any]) -> dict[str, Any]:
-            with (
-                operations.workspace_session.mutation_gate.hold(),
-                operations.goals.store.lock,
-            ):
-                current = operations.goals.attributed_goal(parent_provenance)
-                current_id = None if current is None else str(current.goal_id)
-                caller_goal = operations.goals.attributed_goal(provenance)
-                if (
-                    current_id != goal_id
-                    or (goal_id is None and caller_goal is not None)
-                    or NativeResearchBinding.read(
-                        selected_project, session=(binding.host, binding.session_id)
-                    )
-                    != binding
-                ):
-                    return _native_session_refusal("native_bridge.event_scope_invalid")
-                token = REQUEST_PROVENANCE.set(
-                    RequestProvenance(
-                        vendor=provenance.vendor,
-                        session=provenance.session,
-                        goal_id=goal_id,
-                        delegation=provenance.delegation,
-                    )
+        def stands() -> bool:
+            current = operations.goals.attributed_goal(parent_provenance)
+            caller_goal = operations.goals.attributed_goal(provenance)
+            return (
+                (None if current is None else str(current.goal_id)) == goal_id
+                and (goal_id is not None or caller_goal is None)
+                and NativeResearchBinding.read(
+                    selected_project, session=(binding.host, binding.session_id)
                 )
-                try:
-                    return operations.execute(
-                        validate_request_document(
-                            {"operation": "EVENT_DECLARE", "event": document}
-                        ).to_operation_request(),
-                        caller="EXTERNAL_AUTOMATION",
-                    )
-                finally:
-                    REQUEST_PROVENANCE.reset(token)
+                == binding
+            )
 
+        under = RequestProvenance(
+            vendor=provenance.vendor,
+            session=provenance.session,
+            goal_id=goal_id,
+            delegation=provenance.delegation,
+        )
         # Only a milestone's read of the caller's own Session enters here.
         if request.event != {"source": "native_usage_read"} or (
             provenance.vendor,
@@ -2867,7 +2868,8 @@ def _native_session_event(
             project,
             binding,
             workspace_id=operations.workspace_manifest.workspace_id,
-            publish=publish,
+            publish=lambda documents: operations.file_usage(documents, under, stands=stands),
+            filed=operations.usage_filed,
             goal_id=goal_id,
         )
     except NativeBridgeError as error:

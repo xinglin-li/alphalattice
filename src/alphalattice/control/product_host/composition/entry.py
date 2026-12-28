@@ -24,7 +24,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     restored_and_unopened,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, declare, override
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, override
 from alphalattice.kernel.config import current as process_config
 
 if TYPE_CHECKING:
@@ -91,7 +91,7 @@ def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -
 
 
 def plugin(
-    workspace: Path, command: tuple[str, str], name: str, **chosen: str
+    workspace: Path, command: tuple[str, str], name: str, **chosen: Any
 ) -> dict[str, object]:
     """Write or check a workspace's own code, with no Host and no confirmation: a plugin
     (`plugin new`, `plugin library`, `plugin record`, `plugin verify`), a strategy or a model
@@ -117,7 +117,7 @@ def plugin(
 
 
 def _own_file(
-    workspace: Path, command: tuple[str, str], name: str, **chosen: str
+    workspace: Path, command: tuple[str, str], name: str, **chosen: Any
 ) -> dict[str, object]:
     """Write or check a strategy's file or a model's. A model's name stands for one model alone:
     one the product has is refused."""
@@ -139,7 +139,8 @@ def _own_file(
 
     noun, verb = command
     _bound_module(model_authoring.__name__, strategy_authoring.__name__)
-    if named_workspace_id(workspace) is None:
+    named_workspace = named_workspace_id(workspace)
+    if named_workspace is None:
         return {
             "status": "FAILED",
             noun: name,
@@ -156,12 +157,48 @@ def _own_file(
     }
     if noun == "model" and name in build_installed_alpha_model_catalog().adapter_ids:
         raise ValueError(f"model_new.name_taken:{name}")
+    rule = chosen.pop("rule", None)
+    if rule is not None:
+        with _its_tables(workspace) as (own, root, ident):
+            rule = own.Rule(**rule)
+            return dict(own.new_by_rule(workspace, name, factors, rule, root=root, ident=ident))
     if verb == "new":
         written = model_authoring.new_model if noun == "model" else strategy_authoring.new_strategy
         return dict(written(workspace, name, factors, **chosen))
     if noun == "model":
         return dict(model_authoring.check_model_file(workspace, name, factors))
-    return dict(strategy_authoring.check_strategy(workspace, name, factors))
+
+    def bind(file: Any) -> dict[str, str]:
+        with _its_tables(workspace) as (own, root, ident):
+            return dict(own.bound_now(root, ident, file))
+
+    answer = dict(strategy_authoring.check_strategy(workspace, name, factors, bind=bind))
+    if answer["status"] == "PASSED":
+        from alphalattice.control.product_host.research_authoring import (  # lazy: after check
+            earlier_strategy_tries,
+        )
+        from alphalattice.foundation.data_layer.root import data_root  # lazy: a passed file check
+
+        answer["tried_before"] = earlier_strategy_tries.tried_before_check(
+            data_root(), named_workspace, str(answer["universe"])
+        )
+    return answer
+
+
+@contextmanager
+def _its_tables(workspace: Path) -> Iterator[tuple[Any, Path, str]]:
+    """The owner of what a strategy reads of kept tables, with the root and the workspace whose
+    tables they are, for a command with no Host."""
+    from .research_workspace import named_workspace_id  # lazy: as above
+
+    _install_storage_driver()
+    with workspace_read_binding(workspace):
+        from alphalattice.control.product_host.strategies import (  # lazy: as above
+            kept_tables,
+        )
+
+        _bound_module(kept_tables.__name__)
+        yield kept_tables, data_root(), str(named_workspace_id(workspace))
 
 
 def _install_storage_driver() -> None:
@@ -510,7 +547,7 @@ def _run(argv: list[str] | None, *, example: bool) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.2",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.3",
                         ]
                     ),
                     "interpreter": sys.executable

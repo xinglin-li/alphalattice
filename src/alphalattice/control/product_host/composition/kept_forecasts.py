@@ -6,7 +6,11 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
-from alphalattice.capabilities.data.calendar import exchange_calendar, next_us_session
+from alphalattice.capabilities.data.calendar import (
+    exchange_calendar,
+    next_us_session,
+    nth_us_session_after,
+)
 from alphalattice.foundation.data_layer import history, history_forward_record
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.kernel.clock import utc_now
@@ -22,9 +26,9 @@ def _opened() -> tuple[HostLog, str]:
 
 def session_after(_operations: object, day: date, count: int) -> date:
     """The exchange's session `count` sessions after a day."""
-    for _ in range(count):
-        day = next_us_session(day)
-    return day
+    if count <= 1:
+        return next_us_session(day) if count == 1 else day
+    return nth_us_session_after(day, count)
 
 
 def _at_us(day: date, bell: Literal["open", "close"]) -> int:

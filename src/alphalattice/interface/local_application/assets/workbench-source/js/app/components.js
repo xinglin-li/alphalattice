@@ -270,7 +270,7 @@ function picker(id, choices, {placeholder = '', disabled = false, action = 'pick
   const items = html`${pickerItems(shown, {action, multiple, chosen, selected})}${pickerMore(more)}${foot ? html`<p class="menu-more">${foot}</p>` : ''}`;
   const labelled = labelId ? html` aria-labelledby="${labelId} ${id}"` : html` aria-label="${label}"`;
   const faceCls = kind === 'theme' ? 'ui-field picker-trigger theme-select' : kind === 'text' ? 'ui-field picker-trigger picker-text' : kind === 'chip' ? 'filter-chip-main picker-trigger picker-chip' : kind === 'switch' ? 'icon-btn compact picker-trigger picker-switch' : 'ui-field picker-trigger';
-  const faceWords = kind === 'switch' ? icon('chevron') : html`<span class="picker-trigger-label">${title}</span><span class="picker-chevron" aria-hidden="true">${icon('chevron')}</span>`; // a switch is the chevron beside a name the head already says (E1)
+  const faceWords = kind === 'switch' ? icon('chevron') : html`<span class="picker-trigger-label" data-tip="@overflow">${title}</span><span class="picker-chevron" aria-hidden="true">${icon('chevron')}</span>`; // a switch is the chevron beside a name the head already says (E1)
   return html`<div class="picker-anchor" data-picker-id="${id}">${btnAttrs(faceWords, 'picker-menu', '', faceCls, html`id="${id}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${popupId}"${labelled}${held ? ' disabled' : ''}${attrs ? html` ${attrs}` : ''}`)}<div class="menu menu-fixed picker-pop" id="${popupId}" role="dialog" aria-labelledby="${labelId || id}" data-picker-kind="${kind}"${multiple ? ' data-picker-multiple="true"' : ''} popover="manual" hidden>${context ? html`<p class="menu-context">${context}</p>` : ''}${searchable ? html`<div class="menu-search">${icon('search')}<input type="search" role="combobox" aria-expanded="true" aria-controls="${listId}" aria-autocomplete="list" placeholder="${t('Filter…')}" data-picker-search-input></div>` : ''}<div class="menu-list" id="${listId}" role="listbox"${multiple ? ' aria-multiselectable="true"' : ''}${labelId ? html` aria-labelledby="${labelId}"` : html` aria-label="${label}"`}>${items}<p class="menu-empty" hidden>${t('No matching choices')}</p></div></div></div>`;
 }
 /* A subject choice: a label and a picker that reads as a word, on the header's subject line. */
@@ -1171,7 +1171,7 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   // a lede that is the whole meta leaves nothing: an empty remainder is no box (B1: it lowered two book tabs' tabs by the context's gap)
   const after = m ? String(meta).slice(m[0].length).trim() : '';
   const rest = m ? (after ? raw(after) : '') : typeof meta === 'string' ? '' : meta;
-  const identity=details.id ? html`<span class="object-id"><code>${details.id}</code>${btnAttrs(icon('copy'),'copy-text',details.id,'icon-btn code-copy',html`aria-label="${t('Copy object ID')}" data-tip="${t('Copy object ID')}"`)}</span>` : '';
+  const identity=details.id ? html`<span class="object-id"><code data-tip="@overflow">${details.id}</code>${btnAttrs(icon('copy'),'copy-text',details.id,'icon-btn code-copy',html`aria-label="${t('Copy object ID')}" data-tip="${t('Copy object ID')}"`)}</span>` : '';
   // a record opened from a list steps through that list — its position and the pair
   const step = typeof Inspect !== 'undefined' && Inspect.stepping ? Inspect.stepping() : null;
   const stepper = step ? html`<span class="object-step"><b class="num">${count(step.index + 1)} / ${count(step.total)}</b>${btnAttrs(icon('chevron'),'step-prev','','icon-btn compact step-up',html`aria-label="${t('Previous record in the list')}" data-tip="${t('Previous record in the list')}" data-tip-key="["${step.prev ? '' : html` aria-disabled="true"`}`)}${btnAttrs(icon('chevron'),'step-next','','icon-btn compact',html`aria-label="${t('Next record in the list')}" data-tip="${t('Next record in the list')}" data-tip-key="]"${step.next ? '' : html` aria-disabled="true"`}`)}</span>` : '';
@@ -1437,13 +1437,10 @@ function sourceRows(rows) {
 }
 
 /* ---- charts ---- */
-/* The rows behind each drawn chart, by id, for the pointer, keyboard and navigator readers. The
- * Portfolio chart draws the opened book's series inside the reader's window; an overlay (the
- * comparison) registers its own rows and lines. Nothing is recomputed: the published index and
- * daily returns are drawn as returned, the window only chooses which rows are in view. */
+/* The rows behind each drawn chart, by id, for the pointer and the keyboard. Nothing is recomputed: the rows are drawn as they
+ * were given. */
 const CHART_ROWS = new Map();
 const chartGeometry = (compact = false) => ({w: param(innerWidth < BREAKPOINTS.window.phone ? 'chart-width-narrow' : 'chart-width'), h: param(compact ? 'chart-module' : 'chart-featured'), pad: {l: param('chart-pad-left'), r: param('chart-pad-right'), t: param('chart-pad-top'), b: param('chart-pad-bottom')}});
-const PORTFOLIO_LINES = [{key: 'value', daily: 'daily', cls: 'series', label: 'Study'}, {key: 'benchmark', daily: 'benchmarkDaily', cls: 'benchmark', label: 'Benchmark'}];
 const finiteValue = (z) => z !== null && z !== undefined && Number.isFinite(z);
 /* An observation's place along a plot: a day's bar in the middle of its own slot, a line's point from edge
  * to edge, and one alone in the middle -- never on the axis. */
@@ -1462,14 +1459,12 @@ function niceStep(range) {
   const raw = Math.max(1e-9, range) / 4, mag = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= raw) || 10 * mag;
 }
-function chart(kind = 'indexed', compact = false, spec = null) {
+function chart(kind, compact, spec) {
   const isDaily = kind === 'daily';
   const {w, h, pad} = spec?.geometry || chartGeometry(compact); // a card may draw at its own size so its labels keep their scale
-  const id = spec?.id || 'portfolio';
-  const all = spec?.rows || Data.series();
+  const {id, rows: all, lines} = spec;
   if (!all.length) return emptyState(t('No published observations'));
-  const lines = spec?.lines || PORTFOLIO_LINES;
-  const [a, b] = spec?.window || (id === 'portfolio' && typeof Inspect !== 'undefined' ? Inspect.window(all.length) : [0, all.length - 1]);
+  const [a, b] = spec.window || [0, all.length - 1];
   CHART_ROWS.set(id, {rows: all, lines, window: [a, b], kind, tick: spec?.tick, axis: spec?.axis, value: spec?.value, note: spec?.note, title: spec?.title, label: spec?.label}); // a chart may say its own ticks, values, reading note and what it is (law 17: a variance figure is never announced as returns)
   const n = b - a + 1;
   const values = lines.map((line) => all.slice(a, b + 1).map((r) => (isDaily ? r[line.daily] : r[line.key])));
@@ -1503,15 +1498,7 @@ function chart(kind = 'indexed', compact = false, spec = null) {
       : html`<path class="${line.cls}" d="${path(values[k])}"/>${seriesMarks(line.cls, values[k], x, y)}`));
   const label = spec?.label || t('Published historical returns; read-only chart.');
   const windowed = a > 0 || b < all.length - 1;
-  // (Stocks' price label): the study's last value on the axis, in the series' ink, over a
-  // ground patch so a tick under it is not read twice; the featured indexed chart only
-  let lastLabel = '';
-  if (!compact && !isDaily && id === 'portfolio') {
-    const k = lines.findIndex((line) => line.cls !== 'benchmark'), zs = k >= 0 ? values[k] : [];
-    let i = zs.length - 1; while (i >= 0 && !finiteValue(zs[i])) i--;
-    if (i >= 0) { const ly = y(zs[i]), text = fmt(zs[i]); const chip = param('chart-tick-gap') - param('chart-chip-inset'), tall = param('chart-chip-height'); lastLabel = html`<rect class="chart-last-ground" x="${w - pad.r + chip}" y="${ly - tall / 2}" width="${pad.r - chip}" height="${tall}" rx="${param('chart-chip-inset')}"/><text class="chart-last" x="${w - pad.r + param('chart-tick-gap')}" y="${ly + param('chart-text-shift')}" text-anchor="start">${text}</text>`; }
-  }
-  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">{{title_open}}${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}${lastLabel}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('Inspect published observations. Arrow keys select a date. Enter opens source details.')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
+  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">{{title_open}}${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('workbench.page.chart_by_keys')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
 }
 /* A chart's viewBox takes its box's aspect: the box owns the height (`--chart-module`,
  * `--chart-featured`) and the page owns the width, so after a render (and on resize) each chart
@@ -1527,7 +1514,7 @@ function fitCharts(root = document) {
     const [, , w, h] = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
     const width = Math.round(box.width), height = Math.round(box.height);
     if (Math.abs(width - w) <= 8 && Math.abs(height - h) <= 8) continue;
-    const id = target.dataset.chartId || 'portfolio', spec = CHART_ROWS.get(id);
+    const id = target.dataset.chartId, spec = CHART_ROWS.get(id);
     if (!spec) continue;
     const compact = wrap.classList.contains('chart-module');
     wrap.outerHTML = markupOf(chart(spec.kind, compact, {id, rows: spec.rows, lines: spec.lines, window: spec.window, tick: spec.tick, axis: spec.axis, value: spec.value, note: spec.note, title: spec.title, label: spec.label, geometry: {w: width, h: height, pad: chartGeometry().pad}}));
@@ -1987,6 +1974,7 @@ const CODE_WORDS = {
   DATA_ISSUE_DELEGATE: "Grant data decision",
   DATA_ISSUE_PREVIEW: "Preview data decision",
   DATA_ISSUE_REVOKE: "Revoke data grant",
+  DATA_ISSUE_REOPEN: "workbench.page.reopen_go",
   DATA_UPDATE_READBACK: "Read data update",
   EVENT_DECLARE: "Declare event",
   EVIDENCE_CONTINUE: "Continue source reading",
@@ -2077,7 +2065,7 @@ const CODE_WORDS = {
   REFLECTION_READ: "observation.reflection_read",
   RESEARCH_HISTORY: "Research history",
   RECORD_LIST: "record.label.list",
-  RECORD_SHOW: "record.label.show",
+  RECORD_SHOW: "record.label.show", RECORD_JUDGE: "record.label.judge",
   EXPERIENCE_READ: "experience.label.trials",
   EXPERIENCE_CLASS: "experience.label.class",
   EXPERIENCE_RECALL: "experience.label.recall",
@@ -2126,6 +2114,7 @@ const CODE_WORDS = {
   STRATEGY_DEACTIVATE: "Stop strategy forward",
   STRATEGY_DEPLOY: "strategy_deploy.label.deploy",
   STRATEGY_JUDGE: "strategy_judge.label.judge",
+  STRATEGY_LIMITS: "workbench.page.settings_limits", STRATEGY_LIMITS_SET: "owner_limits.label.set",
   STRATEGY_REPRODUCE: "strategy_reproduce.label.run",
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",
@@ -2278,7 +2267,7 @@ const CODE_WORDS = {
   NO_FINDING_IN_SCOPE: 'No finding in scope', CONCERNS_NOT_ADJUDICATED: 'Concerns not adjudicated', NO_ADVERSE_ISSUE: 'No adverse issue', ISSUE_NOTED_WITHIN_LIMITS: 'Issue noted within limits', EVIDENCE_GAP: 'Evidence gap', HUMAN_REVIEW_REQUIRED: 'Human review required', ISSUE_STANDS: 'Issue stands',
   NO_MATERIAL_OBJECTION: 'No material objection', ACCEPT_WITH_LIMITS: 'Accept with limits', REQUEST_EVIDENCE_REFRESH: 'Request an evidence refresh', MATERIAL_OBJECTION: 'Material objection', RECONSIDER_CANDIDATE: 'Reconsider the candidate',
   COMPLETE: 'complete', PARTIAL: 'partial', UNIQUE_CURRENT: 'the one current analysis', DEVELOPMENT_RESULT: 'Development result', INSTALLED_RESULT: 'Installed result',
-  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', strategy_reproduce: 'strategy_reproduce.label.run', years_behind: 'workbench.page.work_years_behind', reported_figures: 'workbench.page.work_reported_figures', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
+  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', strategy_reproduce: 'strategy_reproduce.label.run', strategy_set: 'strategy_set.label.judge', years_behind: 'workbench.page.work_years_behind', reported_figures: 'workbench.page.work_reported_figures', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
   'research_workspace.manifest_from_newer_build': 'Written by a newer build', // R13 (B13)
   'research_authoring.section_key_unknown': 'A key its section does not name', // Owner refusal.
   // a formula factor's packet -- what activation adds and does, a trial's outcome and steps, the Alpha study's change, the refusals
@@ -2503,7 +2492,7 @@ const PREREQ_KINDS = {'factor.screening-development': 'Start a Factor study on t
 function prerequisiteWays(next, input = null) {
   const ways = Object.values(next || {}).map((r) => {
     if (r.operation === 'CONTROLS') return btn(t('Portfolio controls'), 'book-controls', JSON.stringify(r), 'button compact');
-    if (r.operation === 'MODEL_EXTENSIONS') return link(t('Models'), 'models', 'button compact');
+    if (r.operation === 'MODEL_EXTENSIONS') return link(t('workbench.page.model_kinds_methods'), 'plugins', 'button compact', {kind: 'model', card: ''});
     if (r.operation === 'EXPERIMENT_CONTROLS' && PREREQ_KINDS[r.experiment_kind]) return link(t(PREREQ_KINDS[r.experiment_kind]), 'lab', 'button compact', {experiment_kind: r.experiment_kind, research_input: r.research_input_id, input_binding: r.input_binding_hash, origin: '', plan: '', draft_source: ''});
     if (r.operation === 'EXPERIMENT_CURATION') return btn(t('Curate the Factor study'), 'task-result', r.task_id, 'button compact');
     if (r.operation === 'EXPERIMENT_HANDOFF_PREVIEW') return r.curation_receipt_hash && input?.id && input?.binding

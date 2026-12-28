@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import re
 import struct
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Any, Final, Literal, Self, cast
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -54,8 +55,11 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    BESIDE,
     DEPLOY_QUESTION,
     FIRST_USE_ANALYST_SCOPE,
+    LIMITS_QUESTION,
+    OPEN_AGAIN_QUESTION,
     REPLACES,
     AnalystReadLimit,
     analyst_subagent_minutes,
@@ -66,6 +70,10 @@ from alphalattice.interface.local_application.questions import (
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import AGENT_HOSTS, declared_host
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.history_file_research import ResearchTry
+
 
 type ResearchStage = Literal[
     "DATA_FEATURES", "FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO", "EVIDENCE_CRO"
@@ -303,7 +311,11 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
             choice: ({**yes, "strategy_replaced": choice.removeprefix(REPLACES)},)
             for choice in goes
         }
+        if BESIDE in question["choices"]:
+            each[BESIDE] = ({**yes, "strategy_beside": True},)
         return {**(each or {"approve": (yes,)}), "decline": ()}
+    if code in {LIMITS_QUESTION, OPEN_AGAIN_QUESTION}:
+        return {"approve": (dict(question["request"]),), "decline": ()}
     if code == "committee.daily":
         return {
             choice: ({"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": enabled},)
@@ -323,6 +335,8 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
 
 def relayed_choice(request: Any) -> str:
     """Whether a request that relays the person's answer says yes or no to its question."""
+    if request.strategy_beside:
+        return BESIDE
     if request.strategy_replaced is not None:
         return f"{REPLACES}{request.strategy_replaced}"
     no = request.network_enabled is False or request.committee_daily_enabled is False
@@ -669,6 +683,160 @@ class GoalResearchDesign(GoalContract):
     required_stages: tuple[ResearchStage, ...] = Field(min_length=1, max_length=6)
 
 
+class GoalStrategySearch(GoalContract):
+    """The limits a research declares before it starts judging strategies."""
+
+    versions: int = Field(strict=True, ge=1)
+    lead_that_matters: float = Field(allow_inf_nan=False, description="Percentage points per year.")
+    ends_when: str = Field(pattern=r"\S")
+    names: tuple[Annotated[str, Field(pattern=r"\S")], ...] = Field(
+        default=(), description="File names or hashes declared for judgment."
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SearchReading:
+    """A goal's current search beside the plan that stood before its first result."""
+
+    plan: GoalStrategySearch
+    declared: GoalStrategySearch | None
+    first_result_seq: int | None
+    tries: Sequence[ResearchTry]
+    name_key: Callable[[str], str]
+    version_keys: Mapping[str, str]
+    entered_at: Mapping[str, int]
+    named_versions: frozenset[str]
+
+    def _keys(self, one: ResearchTry) -> set[str]:
+        return {one.file} if one.search_name is None else {one.file, self.name_key(one.search_name)}
+
+    def kind(
+        self, one: ResearchTry
+    ) -> Literal["named_beforehand", "before_any_result", "after_a_result"]:
+        """Which timing the goal's own record establishes for this version."""
+        version = self.version_keys[one.trial_id]
+        if version in self.named_versions:
+            return "named_beforehand"
+        if self.first_result_seq is None or self.entered_at[version] <= self.first_result_seq:
+            return "before_any_result"
+        return "after_a_result"
+
+    def account(self) -> dict[str, Any]:
+        """The limits and the names still owed alongside the judgment."""
+        judged = {name for one in self.tries if one.result for name in self._keys(one)}
+        entered = len(self.entered_at)
+        return {
+            "versions": self.plan.versions,
+            "versions_left": max(0, self.plan.versions - entered),
+            "over_limit": max(0, entered - self.plan.versions),
+            "lead_that_matters": self.plan.lead_that_matters,
+            "ends_when": self.plan.ends_when,
+            "owed": []
+            if self.declared is None
+            else [name for name in self.declared.names if self.name_key(name) not in judged],
+            **(
+                {"first_limit": self.declared.versions}
+                if self.declared is not None and self.declared.versions != self.plan.versions
+                else {}
+            ),
+        }
+
+    def version(self, one: ResearchTry) -> dict[str, Any]:
+        """The judged version's kind and the reason it entered beyond the limit."""
+        said: dict[str, Any] = {} if one.result is None else {"version_kind": self.kind(one)}
+        if one.search_overrun_reason is not None:
+            said["overrun_reason"] = one.search_overrun_reason
+        return said
+
+    def choices(self) -> list[dict[str, str]]:
+        """The completed judgments that can be named in the conclusion."""
+        return [
+            {"trial": one.trial_id, "file": one.search_name or one.label}
+            for one in self.tries
+            if one.result is not None
+        ]
+
+    def conclusion(self, chosen: str, language: Literal["en", "zh"]) -> dict[str, Any]:
+        """Read the sentence and facts for this goal's selected try, or for none."""
+        words = catalog_words()
+
+        def say(key: str, **slots: Any) -> str:
+            return words[f"strategy_judge.search_{key}"][
+                "zh-CN" if language == "zh" else "en"
+            ].format(**slots)
+
+        if chosen == "none":
+            return {"rests_on": chosen, "sentence": say("rests_on_none")}
+        one = next((one for one in self.tries if one.trial_id == chosen and one.result), None)
+        if one is None:
+            return {}
+        assert one.result is not None
+        name = one.search_name or one.label
+        kind = self.kind(one)
+        threshold = (self.declared or self.plan).lead_that_matters
+        lead = None if one.result.is_model else one.result.lead
+        meets = None if lead is None else lead >= threshold / 100
+        answer = "lead_unknown" if meets is None else "lead_met" if meets else "lead_missed"
+        return {
+            "rests_on": chosen,
+            "file": name,
+            "version_kind": kind,
+            "lead_that_matters": threshold,
+            "lead_yearly": lead,
+            "meets_lead": meets,
+            "sentence": say(
+                "rests_on",
+                file=name,
+                kind=say(kind),
+                comparing=say(answer, points=f"{threshold:g}"),
+            ),
+        }
+
+
+def planned_search(
+    latest: GoalStrategySearch,
+    tries: Sequence[ResearchTry],
+    declared_at: Callable[[int], GoalStrategySearch | None],
+    name_key: Callable[[str], str],
+    version_keys: Mapping[str, str],
+) -> SearchReading:
+    """The first result this goal held, ordering entry and result by the log's sequence."""
+    first = min(
+        (
+            (max(one.asked_seq, one.ended_seq), max(one.asked_us, one.ended_us))
+            for one in tries
+            if one.result is not None and one.ended_seq is not None and one.ended_us is not None
+        ),
+        default=None,
+    )
+    declared = latest if first is None else declared_at(first[1] - 1)
+    names = set() if declared is None else {name_key(name) for name in declared.names}
+    entered_at: dict[str, int] = {}
+    named_files: set[str] = set()
+    first_by_file: dict[str, tuple[int, str]] = {}
+    for one in tries:
+        key = version_keys[one.trial_id]
+        entered_at[key] = min(entered_at.get(key, one.asked_seq), one.asked_seq)
+        if one.result is None or one.ended_seq is None:
+            continue
+        judged = (max(one.asked_seq, one.ended_seq), key)
+        first_by_file[one.file] = min(first_by_file.get(one.file, judged), judged)
+        if one.file in names or (
+            one.search_name is not None and name_key(one.search_name) in names
+        ):
+            named_files.add(one.file)
+    return SearchReading(
+        latest,
+        declared,
+        None if first is None else first[0],
+        tries,
+        name_key,
+        version_keys,
+        entered_at,
+        frozenset(first_by_file[file][1] for file in named_files),
+    )
+
+
 class GoalDeclaration(GoalContract):
     """What is to be achieved and what completes it, fixed per revision."""
 
@@ -681,6 +849,7 @@ class GoalDeclaration(GoalContract):
     deliverables: tuple[GoalDeliverable, ...] = Field(default=(), max_length=20)
     budget: GoalBudget | None = None
     research: GoalResearchDesign | None = None
+    search: GoalStrategySearch | None = Field(default=None, exclude_if=lambda given: given is None)
     parent_goal_id: UUID | None = None
     target_date: date | None = Field(
         default=None,
@@ -709,6 +878,8 @@ class GoalDeclaration(GoalContract):
         _distinct(self.deliverables, "deliverable_id")
         if self.research is not None and self.kind != "RESEARCH":
             raise ValueError("goal.research_design_needs_research_kind")
+        if self.search is not None and self.kind != "RESEARCH":
+            raise ValueError("goal.search_needs_research_kind")
         return self
 
     def intent(self) -> dict[str, Any]:
@@ -1016,6 +1187,11 @@ class GoalSubmission(GoalContract):
 
     outcome: Literal["ACHIEVED", "PARTLY_ACHIEVED", "NOT_ACHIEVED"]
     summary: str = Field(min_length=1, max_length=4000)
+    rests_on: UUID | Literal["none"] | None = Field(
+        default=None,
+        exclude_if=lambda given: given is None,
+        description="The judged try this search's conclusion relies on, or 'none'.",
+    )
     criteria: tuple[GoalCriterionAnswer, ...] = Field(min_length=1, max_length=20)
     deliverables: tuple[GoalDeliverableAnswer, ...] = Field(default=(), max_length=20)
     references: tuple[GoalReferenceRequest, ...] = Field(default=(), max_length=32)

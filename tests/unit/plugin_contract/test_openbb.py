@@ -109,6 +109,22 @@ def test_a_split_is_one_number_however_a_vendor_tells_it(told: dict[str, Any]) -
     row = {"name": "KO", "day": "2026-08-04", "split": 1.5, "dividend": 0.5}
     beside = {"record_date": "2026-08-03", "next_record_date": "2026-08-05"}
     assert openbb.fetch(_ask("actions", "KO"), _Library(_model(held))) == [row | beside]
+    cash = {"amount": 0.25, "ex_dividend_date": paid["ex_dividend_date"]}
+    held["HistoricalDividends"]["KO"].append(cash)
+    [together] = openbb.fetch(_ask("actions", "KO"), _Library(_model(held)))
+    assert together["dividend"] == 0.75
+    assert together["dividend_payments"] == [
+        {"amount": 0.5, "currency": "USD"},
+        {"amount": 0.25, "currency": "USD"},
+    ]
+    cash["currency"] = "CAD"
+    [mixed] = openbb.fetch(_ask("actions", "KO"), _Library(_model(held)))
+    assert mixed["split"] == 1.5
+    assert mixed["dividend"] is None
+    assert mixed["dividend_payments"] == [
+        {"amount": 0.5, "currency": "USD"},
+        {"amount": 0.25, "currency": "CAD"},
+    ]
     if "split_ratio" in told:
         bars = [{**day, **BAR, "dividend": 0.5}, {"date": "2026-08-03", **BAR}]
         within = _Library(_model({"EquityHistorical": {"KO": bars}}), actions="with")

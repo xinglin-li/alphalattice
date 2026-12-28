@@ -24,14 +24,14 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.day_facts import (
     book_cost,
+    held_list_returns,
     index_returns,
     replayed_days,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger
-from alphalattice.foundation.feature_engine.runtime.strategy_days import lived_days
-from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
@@ -52,7 +52,6 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_watch imp
     promised,
     read_watch,
 )
-from alphalattice.kernel.clock import utc_now
 
 if TYPE_CHECKING:
     from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
@@ -265,10 +264,10 @@ def _file(
         result = file_result(ledger()[0], book.entry)
         if result is None:
             raise ValueError("strategy_watch.history_missing")
-        kept = [
-            strategy_documents.read(workspace, name)["daily"]
-            for name in (result.scorecard, book.opening_hash)
-        ]
+        kept = [strategy_documents.read(workspace, result.scorecard)["daily"]]
+        opened = strategy_documents.read(workspace, book.opening_hash)
+        if "daily" in opened:  # a start from cash keeps its book and opens no day
+            kept.append(opened["daily"])
         sessions = [date.fromisoformat(day) for daily in kept for day in daily["sessions"]]
         ours, beside = (
             np.array([one for daily in kept for one in daily[side]])
@@ -277,15 +276,7 @@ def _file(
         return sessions, ours, beside
 
     def held(days: Sequence[Mapping[str, Any]]) -> Mapping[str, float]:
-        if not days:
-            return {}
-        return strategy_trial.list_returns(
-            workspace,
-            date.fromisoformat(days[0]["formation_session"]),
-            date.fromisoformat(days[-1]["holding_end_session"]),
-            now_us=world_reads.cutoff(utc_now()),
-            lived=lived_days(record),
-        )
+        return held_list_returns(workspace, read_list(book.universe), days, record)
 
     return _Measured("ITS_LIST_HELD", str(strategy_trial.COST_BPS_PER_SIDE), judged, held)
 

@@ -20,8 +20,9 @@ ProductName = Annotated[str, HistoryType.PRODUCT_NAME]
 Ticker = Annotated[str, HistoryType.TICKER]
 
 
-DECISION_CHOICE = r"approve|decline|SUBAGENTS|IN_SESSION|replace_.{1,160}"
-"""An answer to an asked question: yes, no, a review's reader, or the running strategy that goes."""
+DECISION_CHOICE = r"approve|decline|SUBAGENTS|IN_SESSION|beside|replace_.{1,160}"
+"""An answer to an asked question: yes, no, a review's reader, the running strategy that goes, or
+none of them: a strategy file runs beside them."""
 # An assignment alias lets Literal flatten the family into the public operation enum.
 ReviewOperation = Literal[
     "EVIDENCE_CRO",
@@ -66,6 +67,7 @@ type PortfolioResearchOperation = Literal[
     "RESEARCH_HISTORY",
     "RECORD_LIST",
     "RECORD_SHOW",
+    "RECORD_JUDGE",
     "EXPERIENCE_READ",
     "EXPERIENCE_BRIEF",
     "EXPERIENCE_CLASS",
@@ -184,6 +186,7 @@ type PortfolioResearchOperation = Literal[
     "DATA_ISSUE_CONFIRM",
     "DATA_ISSUE_DELEGATE",
     "DATA_ISSUE_REVOKE",
+    "DATA_ISSUE_REOPEN",
     "STRATEGY_SCORE_PLAN",
     "STRATEGY_SCORE_RUN",
     "STRATEGY_SCORE_READBACK",
@@ -226,6 +229,8 @@ type PortfolioResearchOperation = Literal[
     "STRATEGY_JUDGE",
     "STRATEGY_REPRODUCE",
     "STRATEGY_WATCH",
+    "STRATEGY_LIMITS",
+    "STRATEGY_LIMITS_SET",
     "COMMITTEE_OPEN",
     "COMMITTEE_SUBMIT",
     "COMMITTEE_DAILY_ASK",

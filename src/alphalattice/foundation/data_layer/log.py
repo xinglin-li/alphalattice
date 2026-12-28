@@ -469,8 +469,8 @@ class HostLog:
         node: str = "kernel",
         actor: tuple[str, str] = ("host", "host"),
     ) -> None:
-        """Record one decision's ordered, textless collection, validation, experience, tag or
-        admission events, as one actor's."""
+        """Record one decision's ordered, textless collection, hold, validation, experience, tag
+        or admission events, as one actor's."""
         if not rows:
             return
         kinds = {type_ for type_, _, _, _ in rows}
@@ -490,6 +490,8 @@ class HostLog:
             {"tag.added"},
             {"tag.removed"},
             {"admission.committed"},
+            {"artifact.pinned"},
+            {"artifact.unpinned"},
         ):
             raise ValueError("event types cannot be recorded together as a set")
         with self.unit() as con:

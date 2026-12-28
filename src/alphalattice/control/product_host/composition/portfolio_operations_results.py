@@ -19,6 +19,7 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
 from alphalattice.control.product_host.composition.review_updates import (
     read_review_update,
 )
+from alphalattice.control.product_host.composition.task_kinds import STRATEGY_SET_TASK_KIND
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
@@ -204,6 +205,8 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         if accepted and self._automation is not None:
             self._automation.command_completed()  # no worker returns from a waiting Task's cancel
         projection = self.dispatcher.status(task_id)
+        if projection.task_kind == STRATEGY_SET_TASK_KIND:  # one that waited has no worker to
+            self.set_task.cancelled(self.workspace_session.task_control_registry.task(task_id))
         return {
             **task_status_body(projection),
             **self._stopped_answer(projection),

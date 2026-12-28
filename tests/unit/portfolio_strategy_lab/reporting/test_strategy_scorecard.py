@@ -19,6 +19,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     StandingResult,
     TryResult,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import Since
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
@@ -32,6 +33,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard
     ONE_LIST,
     OPENED_OUTSIDE,
     KeptShut,
+    list_words,
     priced_words,
     read_beside,
     read_books,
@@ -72,6 +74,7 @@ def read(
     exported: bool = False,
     sessions: int = 2250,
     error: float | None = 0.015,
+    locale: str = "en",
     **kept: Any,
 ) -> dict[str, Any]:
     error = None if lead is None or sessions < 22 else error
@@ -83,7 +86,72 @@ def read(
         StandingResult("blake3:a", lead, error, then, now, DAY, chance),
         KeptShut(date(2026, 12, 21), exported=exported, opened=None),
         Since(date(2025, 12, 19), 1),
+        say=lambda key, **slots: filled(f"report.strategy.{key}", slots, locale=locale),
     )
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("line", "chosen", "late", "not_held", "first", "which"),
+    [
+        pytest.param(
+            *("index: SP500", False, (0, None), ["A", "B"], "It was judged on", "the list index: "),
+            id="index",
+        ),
+        pytest.param(
+            *("index: SP500", False, (12, "2026-07-30"), []),
+            "The members its list had then are known from 2026-07-30 on; on 12 of its days the",
+            "On some days HALF had no price or no factor.",
+            id="an-index-known-late",
+        ),
+        pytest.param(
+            *("index: SP500", False, (12, None), []),
+            "On none of its days are the members its list had then known",
+            "its members are those the store has listings of.",
+            id="an-index-known-on-none-of-its-days",
+        ),
+        pytest.param(
+            *("names: AAPL, MSFT", True, (0, None), list("ABCDEFG"), "Its names were chosen today"),
+            "its names written by hand, 40 to 1,200 names a day, without A, B, C, D, E and 2 more,",
+            id="names",
+        ),
+    ],
+)
+def test_a_verdict_on_a_named_list_says_first_which_and_whom_today_chose(
+    line: str,
+    chosen: bool,
+    late: tuple[int, str | None],
+    not_held: list[str],
+    first: str,
+    which: str,
+) -> None:
+    """What flatters both sides stands before every number: names chosen today, or an index's
+    first known members on the days before."""
+    listed = {
+        "line": line,
+        "form": line.partition(":")[0],
+        "names_a_day": {"fewest": 40, "most": 1200},
+        "ranks": "list",
+        "chosen_today": chosen,
+        "known_from": late[1],
+        "stood_in": late[0],
+        "roster_held": late != (12, None),
+        "not_held": [{"name": name, "sessions": 3} for name in not_held],
+        "lacking": [{"name": "HALF", "sessions": 1}],
+    }
+    flattered = chosen or late[0] > 0
+
+    said = read(0.03, then=1, now=10, judged_on=listed)["in_words"]
+
+    assert said[0].startswith(first) and which in said[flattered]
+    assert said[1 + flattered].startswith("From 2017-01-03")
+    assert said[3 + flattered].startswith("Now that 10 files")
+    card = {"judged_on": listed}
+    assert list_words(card) == said[: 1 + flattered]  # a model's says the same English
+    chinese = list_words(
+        card, lambda key, **by: filled(f"report.strategy.{key}", by, locale="zh-CN")
+    )
+    assert len(chinese) == 1 + flattered and not any(" the " in one for one in chinese)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
@@ -258,6 +326,15 @@ def test_a_lead_is_said_with_what_it_needed(lead: float, meant: str) -> None:
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize("lead", [-0.03, 0.01], ids=["behind", "ahead"])
+def test_chinese_names_an_excess_return_with_its_sign(lead: float) -> None:
+    """No sentence says that a file is ahead by a negative number."""
+    said = read(lead, then=12, now=12, locale="zh-CN")["in_words"][1]
+
+    assert said.startswith(f"策略的年化超额收益为 {100 * lead:.1f} 个百分点。")
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 @pytest.mark.parametrize(
     ("lead", "sessions", "word", "chance"),
     [
@@ -388,6 +465,30 @@ def test_a_list_read_on_its_own_members_names_whose_prices_are_missing(
     [words] = priced_words(kept)
     assert "97.4% of their days" in words and words.endswith(said)
     assert priced_words({}) == []
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_table_that_begins_the_span_is_said_first_and_its_missing_names_by_name() -> None:
+    read_of = {"content": "blake3:t", "known": 0, "begins": "2017-01-03"}
+    lacks = {"without": {"SGEN": 90, "ATVI": 4}, "days_without_a_row": 94}
+    whole = {"without": {}, "days_without_a_row": 0, "share_without_a_row": 0.0}
+    span = KEPT["span"] | {"sessions": 2250, "begins_with": "Ranks"}
+    tables = {
+        "Ranks": read_of | lacks | {"share_without_a_row": 0.013},
+        "Sizes": read_of | whole,
+    }
+
+    said = read(0.03, then=1, now=1, span=span, tables=tables)["in_words"]
+
+    assert said[0] == (
+        "From 2017-01-03, the first day the rows of the table Ranks allow, to 2025-12-19 it earned"
+        " 11.2% a year after costs, and holding its list over the same days 8.2%."
+    )
+    assert [one for one in said if one.startswith("The table")] == [
+        "The table Ranks had no row for SGEN and ATVI on 94 of the 2,250 days, 1.3% of the days of"
+        " its list's members; a name without one was not held anew.",
+        "The table Sizes had a row for every name on every day.",
+    ]
 
 
 @pytest.mark.proves("portfolio_strategy_lab.an_opened_try_shows_its_book_beside_its_list")

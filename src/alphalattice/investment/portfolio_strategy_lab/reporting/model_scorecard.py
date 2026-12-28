@@ -32,6 +32,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard
     common,
     counted_as,
     learned_words,
+    list_words,
     on_todays_members,
     read_words,
 )
@@ -245,6 +246,7 @@ def _in_words(
     of_names = " to ".join(str(count) for count in sorted({names["fewest"], names["most"]}))
     left_out = sum(scorecard["days_left_out"].values())
     sentences = [
+        *list_words(scorecard),
         f"On {span['sessions']:,} days from {span['first']} to {span['last']} its scores were set"
         f" against what each name earned over the next {_sessions(ahead)}.",
         f"They ranked it by {standing.lead:.3f} on average, where 0 is no order and 1 a perfect"
@@ -269,7 +271,7 @@ def _in_words(
     ]
     if now["word"] != then["word"]:
         sentences.insert(
-            2,
+            2 + len(list_words(scorecard)),
             f"Now that {standing.files_now:,} files were tried, the same ranking reads:"
             f" {now['word']}.",
         )

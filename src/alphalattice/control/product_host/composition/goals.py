@@ -67,6 +67,7 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.strategy_scorecards import goal_search
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
 from alphalattice.control.product_host.goals import taking
 from alphalattice.control.product_host.publication.goals import (
@@ -130,14 +131,15 @@ from alphalattice.interface.local_application.project_instructions import Work, 
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     CODED_ONLY,
-    DEPLOY_QUESTION,
     FIRST_USE_ANALYST_SCOPE,
+    OWN_REQUEST,
     PersonConfirmation,
     analyst_question_scope,
     person_question,
     question_codes_for,
     relayed_question,
 )
+from alphalattice.interface.local_application.record_report import spoken
 from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.door import AnsweredQuestion, AskedQuestion, question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
@@ -1555,16 +1557,25 @@ class GoalApplication:
             held = self.store.bound(session)
             if goal is None or held is None or held.goal_id != goal.goal_id:
                 raise _relay_session_required(missing_goal=True)
-        if confirmation.question_id is not None and (
-            (found := self.store.decisions.asked(confirmation.question_id))
-            and found[0].request.get("road") == "page"
-            and self.asked(found[0], provenance)
-        ):
+        found = (
+            self.store.decisions.asked(confirmation.question_id) if confirmation.question_id else []
+        )
+        named = found[0] if found else None
+        can_answer_named = named is not None and self.asked(named, provenance)
+        if named is not None and named.request.get("road") == "page" and can_answer_named:
             from .person_answers import stands  # lazy: only after the person's own click
 
             raise RelayRefusal(
-                "person_confirmation.question_answered", recovery={"detail": stands(found[0])}
+                "person_confirmation.question_answered", recovery={"detail": stands(named)}
             )
+        if named is not None and named.goal and can_answer_named:
+            from .person_answers import goal_still_asks  # lazy: only for a Goal's own question
+
+            origin = goal
+            if origin is None or str(origin.goal_id) != named.goal:
+                origin = self.store.head(UUID(named.goal))
+            if not goal_still_asks(named, origin):
+                raise RelayRefusal("person_confirmation.question_not_issued")
         document = {field.name: getattr(request, field.name) for field in fields(request)}
         decision = relayed_decision(document, confirmation)
         road_binding: dict[str, object] = {}
@@ -1633,7 +1644,13 @@ class GoalApplication:
                 queued_key, question = selected
                 road = question.get("road_id")
                 scope = analyst_question_scope(question)
-                if queued_key != question_key(*parts, road=scope):
+                issued_here = (
+                    can_answer_named
+                    and named is not None
+                    and named.code == ANALYST_READS_QUESTION
+                    and named.issued_key == queued_key
+                )
+                if not issued_here and queued_key != question_key(*parts, road=scope):
                     raise AnalystOfferChanged()
                 road_binding = {"question_key": queued_key, "question_id": question_id}
                 if road:
@@ -1644,7 +1661,8 @@ class GoalApplication:
                 raise AnalystOfferChanged(question, question_id)
             issued = question
             if question.get("first_use_analyst_question"):
-                question = {**question, "analyst_review": f"first-use:{goal.goal_id}"}
+                issued_for = named.goal if named is not None else str(goal.goal_id)
+                question = {**question, "analyst_review": f"first-use:{issued_for}"}
             if question.get("analyst_review"):
                 road_binding["analyst_question"] = question
         claim = None
@@ -1652,8 +1670,12 @@ class GoalApplication:
             ANALYST_READS_QUESTION
         ):
             code = confirmation.question_code
-            held_by = self._asker(confirmation.question_id, session)
-            if goal is not None and goal.state == "COMPLETE":
+            held_by = (
+                named.session if named is not None and can_answer_named else session.session_id
+            )
+            if named is not None and named.code == code and can_answer_named:
+                keys = frozenset({named.issued_key})
+            elif goal is not None and goal.state == "COMPLETE":
                 keys = frozenset({question_key(code, str(goal.goal_id), held_by)})
             elif goal is not None:
                 keys = frozenset(
@@ -1664,6 +1686,7 @@ class GoalApplication:
             claim = self._issued_question(
                 request,
                 confirmation,
+                named,
                 keys,
                 decision,
                 choice=relayed_choice(request),
@@ -1861,6 +1884,7 @@ class GoalApplication:
         self,
         request: PortfolioResearchOperationRequest,
         confirmation: PersonConfirmation,
+        named: AskedQuestion | None,
         keys: frozenset[str],
         decision: str,
         **kept: Any,
@@ -1881,18 +1905,17 @@ class GoalApplication:
         if confirmation.question_id is None:
             raise ValueError("person_confirmation.question_id_required")
         code = str(confirmation.question_code)
-        issued = self.store.decisions.asked(confirmation.question_id)
-        # One not this relay's to answer is refused by name as it is claimed.
-        asked = next((q for q in issued if question_key(q.code, q.goal, q.session) in keys), None)
+        # The write still checks this exact issued key, in the same transaction as settlement.
+        asked = named if named is not None and named.issued_key in keys else None
         if (
-            code == DEPLOY_QUESTION
+            code in OWN_REQUEST
             and asked is not None
             and not any(
                 all(getattr(request, name) == value for name, value in each.items())
                 for requests in page_answers(code, asked.request).values()
                 for each in requests
             )
-        ):  # its yes is only the very request it offers, never one about another strategy
+        ):  # its yes is only the very request it offers, never one about another thing
             raise ValueError("person_confirmation.beyond_its_question")
         offered = one_answer_requests(code, asked.request) if asked is not None else frozenset()
         if asked is not None and offered and decision not in offered:
@@ -2315,6 +2338,15 @@ class GoalApplication:
             for kind in (prior.declaration.kind, declaration.kind):
                 if (fixed := journey_for(kind).revision_refusal) is not None:
                     raise ValueError(fixed)
+            if (
+                prior.state == "OPEN"
+                and declaration.search is None
+                and (search := goal_search(self.store, prior)) is not None
+                and search.first_result_seq is not None
+            ):
+                declaration = GoalDeclaration.model_validate(
+                    declaration.model_dump(mode="python") | {"search": search.plan}
+                )
             if prior.declaration.intent() != declaration.intent():
                 # The previous objective's pre-execution timing must not be attributed
                 # to a newly worded one. Its original revision remains intact.
@@ -2725,6 +2757,25 @@ class GoalApplication:
             owed=goal_history.owed(goal),
             unanswered=unanswered,
         )
+        search = goal_search(self.store, goal)
+        choices = [] if search is None else search.choices()
+        selected = submission.rests_on
+        if choices and selected is None:
+            missing.append(
+                {
+                    "code": "goal.search_rests_on_required",
+                    "detail": worded("goal.search_rests_on_required"),
+                    "tries": choices,
+                }
+            )
+        elif selected not in {None, "none"} and str(selected) not in {x["trial"] for x in choices}:
+            missing.append(
+                {
+                    "code": "goal.search_rests_on_unknown",
+                    "detail": worded("goal.search_rests_on_unknown"),
+                    "tries": choices,
+                }
+            )
         with GoalReferenceReadScope() as scope:
             added: list[GoalReference] = []
             checked: dict[str, tuple[GoalReference, dict[str, Any]]] = {}
@@ -2815,6 +2866,8 @@ class GoalApplication:
                 "claim": "Complete means the record is complete and its evidence verified, not "
                 "that the objective was met.",
             }
+            if search is not None and selected is not None:
+                result["search_conclusion"] = search.conclusion(str(selected), spoken())
             try:
                 sealed = self.store.load(str(answer["goal_hash"]))
                 body = self.readback(sealed, caller, scope=scope, verified=checked, head=sealed)
@@ -3307,12 +3360,7 @@ class GoalApplication:
                     if ancestor.declaration.intent() == goal.declaration.intent()
                     else "PRIOR_DESIGN",
                 }
-            parent = None
-            if ancestor.parent_hash is not None:
-                parent = self.store.load(ancestor.parent_hash)
-                if parent.goal_id != goal.goal_id or parent.revision != ancestor.revision - 1:
-                    raise ValueError("goal.revision_chain_invalid")
-            ancestor = parent
+            ancestor = self.store.parent(ancestor)
         return {
             "goal_id": str(goal.goal_id),
             "goal_hash": goal.goal_hash,
@@ -3514,9 +3562,17 @@ class GoalApplication:
             for s in (research.required_stages if research else ())
             if s not in available
         )
+        conclusion = {}
+        if (
+            goal.submission is not None
+            and goal.submission.rests_on is not None
+            and (search_read := goal_search(self.store, goal)) is not None
+        ):
+            conclusion = search_read.conclusion(str(goal.submission.rests_on), spoken())
         return {
             "status": "GOAL_SHOW",
             **self._saved(goal, head=head),
+            **({"search_conclusion": conclusion} if conclusion else {}),
             "references": rows,
             "verification_counts": scope.counts(),
             "gaps": missing,
@@ -3665,7 +3721,11 @@ class GoalApplication:
             "delivery_gaps": delivery_gaps,
             "verification_counts": scope.counts(),
         }
-        snapshot["entry"] = goal_entry(goal, self.workspace) if entry is None else entry
+        snapshot["entry"] = (
+            goal_entry(goal, self.workspace, goal_search(self.store, goal))
+            if entry is None
+            else entry
+        )
         rendered = render_goal(snapshot, workspace=self.workspace)
         return {
             **snapshot,

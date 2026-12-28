@@ -173,6 +173,7 @@ def test_every_shipped_instruction_link_reaches_its_checkout_target() -> None:
         for name in tracked
         if name
         and (name in roots or name.startswith(scopes))
+        and not name.endswith(".py")  # a script a page links to is no page
         and classify(name, set(), set(), set())[0] == "PUBLIC"
     )
     assert roots <= set(names)
@@ -1438,6 +1439,7 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
     expected.add("alphalattice/_runtime/config/release/runtime-overrides.txt")
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
+        assert not any("/recorded_demo_v1/" in name for name in names)
         assert {name for name in names if ".dist-info/" not in name} == expected
         metadata_path = next(name for name in names if name.endswith(".dist-info/METADATA"))
         metadata = BytesParser(policy=default).parsebytes(archive.read(metadata_path))

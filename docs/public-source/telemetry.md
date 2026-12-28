@@ -5,7 +5,7 @@
 
 | Attribute | Type | Meaning |
 | --- | --- | --- |
-| `agent_app` | string | The declared app ID, MCP client name, terminal, or unknown. 本地记录声明的应用标识、MCP 客户端名称、终端或未知来源。 |
+| `agent_app` | string | The declared app ID, MCP client name, terminal, or unknown. |
 | `alphalattice.actor_id` | string | The actor responsible for this operation. |
 | `alphalattice.actor_kind` | string | The kind of actor responsible for this operation. |
 | `alphalattice.call_parent` | string | The CLI call's parent span ID, sent as baggage. |
@@ -19,23 +19,23 @@
 | `alphalattice.trial_id` | string | The research trial this operation serves. |
 | `alphalattice.workspace_id` | string | The workspace this operation serves. |
 | `call` | string | The worker's qualified callable name. |
-| `call_inputs` | string | Local history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, with field names only for omitted and exported inputs. 本地历史记录请求架构允许的参数值（包括经产品模块确认的标识和名称）和不超过 2,000 字符的智能体 SELECT 语句，省略或导出的参数只保留字段名。 |
+| `call_inputs` | string | Local history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and an agent's SELECT statement of up to 2,000 characters, provided the whole input record is at most 4,096 bytes; a longer record keeps no values. Inputs it does not keep are listed by field name only. |
 | `caller` | string | The command or surface that initiated the product operation. |
 | `channel` | string | The phase or progress channel of the Task. |
 | `code` | string | The code of the question shown to the person. |
 | `command` | string | The CLI command name. |
 | `event_kind` | string | The type of activity reported by an agent client. |
 | `exit_code` | int | The CLI process exit code. |
-| `failure_code` | string | The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds only declared field names or `unknown`. |
+| `failure_code` | string | The product refusal code, as the CLI call's answer gave it, the part before a colon or the whole answer when it matches the code pattern, which keeps a detail after a colon of up to 160 characters. A request refused by its schema carries the names of the fields it refused. |
 | `goal_id` | string | The goal inherited by a recorded CLI or worker span. |
-| `links` | string[] | The preceding trace and span identifiers for linked CLI calls. |
+| `links` | string[] | The previous CLI call's trace and span identifiers, joined by a hyphen, for a call made in the same agent conversation; at most one entry, absent when there is none. |
 | `operation` | string | The product operation or request route. |
 | `route` | string | The request method and matched route. |
 | `selection_id` | string | The selection inherited by a worker span returned to its Host. |
 | `source` | string | The telemetry source path for the Task. |
 | `state` | string | Whether the question was asked or answered. |
 | `trial_id` | string | The trial inherited by a worker span returned to its Host. |
-| `unattributed` | boolean | Whether the caller could not be attributed. |
+| `unattributed` | boolean | Set to true on a CLI call with no agent caller; absent otherwise. |
 
 ## Spans
 

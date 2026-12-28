@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 
 from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.interface.local_application.cli_contract import (
-    REQUEST_PROVENANCE,
     RequestProvenance,
 )
 from alphalattice.interface.local_application.failure_codes import (
@@ -31,9 +30,6 @@ from alphalattice.interface.local_application.native_bridge import (
 )
 from alphalattice.interface.local_application.native_setup import admitted_session_project
 from alphalattice.interface.local_application.native_usage import native_host_scope
-from alphalattice.interface.local_application.portfolio_research import (
-    validate_request_document,
-)
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
@@ -247,40 +243,20 @@ class NativeUsageReader:
         goal = self.operations.goals.attributed_goal(provenance)
         goal_id = None if goal is None else str(goal.goal_id)
 
-        def publish(document: dict[str, Any]) -> dict[str, Any]:
-            # Pin even an explicitly absent Goal through filing. The same-store RLock
-            # prevents a concurrent Goal take from changing file_event's fallback binding.
-            with (
-                self.operations.workspace_session.mutation_gate.hold(),
-                self.operations.goals.store.lock,
-            ):
-                current = self.operations.goals.attributed_goal(provenance)
-                if (None if current is None else str(current.goal_id)) != goal_id or (
-                    NativeResearchBinding.read(project, session=(binding.host, binding.session_id))
-                    != binding
-                ):
-                    return {
-                        "status": "REFUSED",
-                        "failure_code": "native_bridge.event_scope_invalid",
-                    }
-                token = REQUEST_PROVENANCE.set(
-                    None if goal_id is None else RequestProvenance(goal_id=goal_id)
-                )
-                try:
-                    return self.operations.execute(
-                        validate_request_document(
-                            {"operation": "EVENT_DECLARE", "event": document}
-                        ).to_operation_request(),
-                        caller="EXTERNAL_AUTOMATION",
-                    )
-                finally:
-                    REQUEST_PROVENANCE.reset(token)
+        def stands() -> bool:
+            current = self.operations.goals.attributed_goal(provenance)
+            kept = NativeResearchBinding.read(project, session=(binding.host, binding.session_id))
+            return (None if current is None else str(current.goal_id)) == goal_id and (
+                kept == binding
+            )
 
+        under = None if goal_id is None else RequestProvenance(goal_id=goal_id)
         receipt = read_session_usage(
             project,
             binding,
             workspace_id=self.operations.workspace_manifest.workspace_id,
-            publish=publish,
+            publish=lambda documents: self.operations.file_usage(documents, under, stands=stands),
+            filed=self.operations.usage_filed,
             goal_id=goal_id,
         )
         self._read_at[(binding.host, binding.session_id)] = (monotonic(), receipt)
@@ -295,6 +271,8 @@ class NativeUsageReader:
         keys = {(binding.host, binding.session_id) for _, binding in active}
         self._sessions = {key: own for key, own in self._sessions.items() if key in keys}
         self._read_at = {key: read for key, read in self._read_at.items() if key in keys}
+        for key in self.operations.usage_filed.keys() - keys:
+            self.operations.usage_filed.pop(key, None)
 
     @native_host_scope(BUILTIN_NATIVE_HOSTS)
     def read(self) -> dict[str, object]:

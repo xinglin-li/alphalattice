@@ -30,6 +30,13 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import project, scripts
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
+from alphalattice.foundation.data_layer.history_file_tries import (
+    BACKUP_FILE_COUNT,
+    METHOD,
+    SET_ENDED,
+    SET_ENTERED,
+    STARTS,
+)
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
 from alphalattice.foundation.data_layer.history_runtime import held, holding
 from alphalattice.foundation.data_layer.log import (
@@ -86,8 +93,11 @@ CARRIED: Final[Mapping[str, str]] = {
     "review.published": _HERE,
     "day.concluded": _HERE,
     "outcome.looked": _HERE,
+    "pair.looked": _HERE,
     YEAR_OPENED: _HERE,
     YEAR_SHOWN: _HERE,
+    SET_ENTERED: _HERE,
+    SET_ENDED: _HERE,
     "strategy_days.exported": _HERE,
     "protected_validation.claimed": _HERE,
     "conclusion.drawn": _HERE,
@@ -104,6 +114,10 @@ CARRIED: Final[Mapping[str, str]] = {
     "direction.taken_back": _HERE,
     "direction.handed": _HERE,
     "direction.answered": _HERE,
+    "limits.set": _HERE,
+    "limits.opened_again": _HERE,
+    "work.judged": _HERE,
+    "work.word_told": _HERE,
     "person.question": _HERE,
     "workbench.opened": _HERE,
     "work.sent_on": _HERE,
@@ -235,6 +249,9 @@ LEFT_OUT: Final[Mapping[str, str]] = {
 """The kinds a backup leaves out, each with why."""
 _PLACED: Final[Mapping[str, str]] = {"experience.recorded": "note_seq", "record.forgotten": "seq"}
 """The attribute by which a kind names another event's place in its log."""
+_FILE_METHOD: Final = (
+    f"(SELECT definition_id FROM definition_name WHERE family = 'method' AND name = '{METHOD}')"
+)
 _CHOSEN: Final = f"""
 WITH tried AS (
   SELECT t.trial_id, t.selection_id, t.recipe_key FROM trial t
@@ -268,13 +285,29 @@ WITH tried AS (
   OR l.family = 'filing_price_receipt' AND instr(l.name, :workspace || '/') = 1
   OR (l.family, l.name) IN (SELECT family, name FROM named)
   AND (l.family <> 'universe' OR v.version = 1)
+), starts AS (
+  {STARTS.replace("?1", _FILE_METHOD)}
+  UNION ALL SELECT seq, 0 FROM event
+  WHERE type = 'trial' AND phase = 'started' AND workspace_id = :workspace
+), file_counts AS (
+  SELECT seq, sum(sum(files)) OVER (ORDER BY seq) AS files FROM starts GROUP BY seq
 )
 SELECT e.*, x.text, b.body, c.event_id AS cause, (SELECT u.name FROM definition_lineage u
   WHERE e.type = 'recipe.defined' AND u.family = 'universe'
   AND u.definition_id = json_extract(e.attrs, '$.params.universe')) AS universe,
   (SELECT o.event_id FROM event o WHERE o.seq = CASE e.type
   {" ".join(f"WHEN '{k}' THEN json_extract(e.attrs, '$.{one}')" for k, one in _PLACED.items())} END
-  ) AS place
+  ) AS place,
+  CASE WHEN e.type = 'trial' AND e.phase = 'started' AND EXISTS (
+    SELECT 1 FROM tried t JOIN recipe r USING (recipe_key)
+    WHERE t.trial_id = e.subject_id AND r.method_id = {_FILE_METHOD}
+  ) THEN coalesce({BACKUP_FILE_COUNT.format(trial="e.subject_id")},
+    json_extract(e.attrs, '$.files'),
+    CASE WHEN NOT EXISTS (
+      SELECT 1 FROM event restored WHERE restored.type = '{BROUGHT}'
+      AND e.seq BETWEEN json_extract(restored.attrs, '$.first_seq') AND restored.seq
+    ) THEN (SELECT files FROM file_counts WHERE seq = e.seq) END
+  ) END AS files_at_start
 FROM event e LEFT JOIN event_text x USING (seq) LEFT JOIN event c ON c.seq = e.cause_seq
 LEFT JOIN artifact_body b ON e.type = 'artifact.produced' AND b.artifact_id = e.subject_id
 WHERE {" OR ".join(f"e.type = '{kind}' AND ({which})" for kind, which in CARRIED.items())}
@@ -334,6 +367,7 @@ class _Written(NamedTuple):
     text: str | None
     body: bytes | None
     cause: str | None
+    files_at_start: int | None
 
 
 class Beside(NamedTuple):
@@ -374,7 +408,11 @@ def read(root: Path, workspace_id: str) -> tuple[Record, list[tuple[str, pa.Tabl
         names = [column[0] for column in found.description]
         for values in found:
             chosen.append(dict(zip(names, values, strict=True)))
-    rows = [{one: row[one] for one in _COLUMNS} for row in _named(chosen)]
+    rows = [
+        {one: row[one] for one in _COLUMNS}
+        | ({"files_at_start": row["files_at_start"]} if row["files_at_start"] is not None else {})
+        for row in _named(chosen)
+    ]
     for row in rows:
         at = _EPOCH + timedelta(microseconds=row["recorded_us"])
         months.setdefault(f"{at:%Y-%m}", []).append(row)
@@ -446,6 +484,14 @@ def _left(folder: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = json.loads(f"[{documents}]")
     if unknown := sorted({row["type"] for row in rows} - CARRIED.keys()):
         raise _newer(f"the backup's record has events of the kind {', '.join(unknown)}")
+    for row in rows:
+        if "files_at_start" in row and (
+            row["type"] != "trial"
+            or row["phase"] != "started"
+            or type(row["files_at_start"]) is not int
+            or row["files_at_start"] < 1
+        ):
+            raise _newer("the backup has an invalid file count for a try")
     return _named(rows)
 
 
@@ -586,7 +632,7 @@ def _lacking(here: _Here, rows: Iterable[Mapping[str, Any]]) -> Iterator[_Writte
         if not here.stands(row, attrs):
             event = {one: row[one] for one in _CONTENT} | {"attrs": canonical(attrs).decode()}
             body = None if row["body"] is None else b64decode(row["body"], validate=True)
-            yield _Written(event, row["text"], body, row["cause"])
+            yield _Written(event, row["text"], body, row["cause"], row.get("files_at_start"))
 
 
 class Merged:
@@ -638,15 +684,21 @@ def admit(workspace: Path, beside: Sequence[Beside] = ()) -> int | None:
     log, rows, written = held(), _left(folder), 0
     with log.unit(durable=True) as con:
         here, first = _Here(con, rows), None
+        counts: dict[str, int] = {}
         for one in _lacking(here, Merged(rows, beside)):
             row = one.row | {"cause_seq": here.places.get(one.cause)}
             place = here.places[one.row["event_id"]] = log.carry(row, one.text, one.body)
             first = first or place
             written += 1
+            if one.files_at_start is not None:
+                counts[row["subject_id"]] = one.files_at_start
         if first is not None:
             own = next(row["workspace_id"] for row in rows if row["workspace_id"] is not None)
             define_in(log, con, "event_type", BROUGHT, *_BROUGHT_DEFINITION, workspace=own)
-            log.record(BROUGHT, attrs={"first_seq": first}, workspace=own)
+            attrs: dict[str, object] = {"first_seq": first}
+            if counts:
+                attrs["files_at_start"] = counts
+            log.record(BROUGHT, attrs=attrs, workspace=own)
     folder.rename(done)
     shutil.rmtree(done)
     return written
@@ -654,7 +706,7 @@ def admit(workspace: Path, beside: Sequence[Beside] = ()) -> int | None:
 
 def begun_elsewhere(log: HostLog, trial: str) -> bool:
     """Whether a restore brought the start of `trial` to this log. The files the log it was started
-    on had tried by then are not known here, so its bar cannot be counted again."""
+    on had tried by then are only known if the backup carried that count."""
     return bool(
         log.read(
             "SELECT 1 FROM event s JOIN event m ON m.type = ?"

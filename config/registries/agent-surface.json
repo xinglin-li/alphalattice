@@ -1,5 +1,74 @@
 {
   "corrections": {
+    "answer:EXPERIENCE_RECORD.cost_usd": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "number"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.input_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.output_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
     "answer:COMMITTEE_OPEN.pm_route": {
       "from": {
         "required": false,
@@ -5053,6 +5122,92 @@
     "answer:DATA_ISSUE_PREVIEW/ErrorInfo.reason": {
       "required": true,
       "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN/ErrorInfo.reason": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN/ErrorInfo.message_id": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN/ErrorInfo.message": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN/ErrorInfo.field_violations": {
+      "required": true,
+      "schema": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN/ErrorInfo.domain": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN/ErrorInfo.category": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN.withdrawal_id": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN.symbol": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN.status": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN.next_requests": {
+      "required": true,
+      "schema": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN.error_info": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ISSUE_REOPEN.attributed_goal_id": {
+      "required": false,
+      "schema": {
+        "default": null,
         "type": "string"
       }
     },
@@ -30099,6 +30254,11 @@
         "DATA_ISSUE_PREVIEW"
       ]
     },
+    "command:issue reopen": {
+      "operations": [
+        "DATA_ISSUE_REOPEN"
+      ]
+    },
     "command:issue revoke": {
       "operations": [
         "DATA_ISSUE_REVOKE"
@@ -31141,6 +31301,16 @@
         "data_issue_evidence_hash",
         "data_issue_option_hash",
         "data_issue_option_id"
+      ]
+    },
+    "operation:DATA_ISSUE_REOPEN": {
+      "allowed": [
+        "data_issue_quarantine_hash",
+        "data_issue_symbol",
+        "person_confirmation"
+      ],
+      "required": [
+        "data_issue_symbol"
       ]
     },
     "operation:DATA_ISSUE_REVOKE": {
@@ -47115,6 +47285,155 @@
       "required": false,
       "type": null
     },
+    "option:issue reopen/-h": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--workspace": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:issue reopen/--wait": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--view": {
+      "choices": [
+        "compact",
+        "full",
+        "summary"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--section": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--request-timeout": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "float"
+    },
+    "option:issue reopen/--repeat": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--question-id": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--question-code": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--person-said": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--output": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:issue reopen/--next-from": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "int"
+    },
+    "option:issue reopen/--max-wait": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "float"
+    },
+    "option:issue reopen/--list-next": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--lang": {
+      "choices": [
+        "en",
+        "zh"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--help": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--goal": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--from": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:issue reopen/--format": {
+      "choices": [
+        "json",
+        "yaml",
+        "html"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--data-root": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "_data_root"
+    },
+    "option:issue reopen/--data-issue-quarantine-hash": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:issue reopen/--choices": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:issue reopen/--asked": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
     "option:issue revoke/--asked": {
       "choices": null,
       "nargs": null,
@@ -62116,6 +62435,7 @@
     "refusal:feature_input.human_confirmation_required": {},
     "refusal:feature_input.human_delegation_required": {},
     "refusal:feature_input.option_changed": {},
+    "refusal:feature_input.quarantine_not_withdrawable": {},
     "refusal:feature_input.raw_caveat_requires_isolated_verified_move": {},
     "refusal:feature_input.resolution_absent": {},
     "refusal:feature_input.resolution_catalog_changed": {},
@@ -64114,6 +64434,7 @@
     "refusal:research_update.date_behind_update": {},
     "refusal:research_update.date_invalid": {},
     "refusal:research_update.date_not_session": {},
+    "refusal:research_update.day_changing": {},
     "refusal:research_update.ew_evidence_invalid": {},
     "refusal:research_update.features_binding_invalid": {},
     "refusal:research_update.human_confirmation_required": {},
@@ -65609,6 +65930,37 @@
         "anyOf": [
           {
             "pattern": "^[a-z][a-z0-9_-]{2,119}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request.data_issue_symbol": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request.data_issue_quarantine_hash": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "pattern": "^blake3:[0-9a-f]{64}$",
             "type": "string"
           },
           {

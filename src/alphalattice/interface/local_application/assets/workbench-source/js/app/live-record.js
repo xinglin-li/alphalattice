@@ -62,7 +62,7 @@ const LiveRecord = (() => {
   const UNTOLD = new Set(['short', 'untold', 'repeats']); // a verdict nothing gave
   const triedOf = ({tries, passed, word: came}) => UNTOLD.has(came) ? t('workbench.page.judged_tries', {n: count(tries)}) : passed || tries === 1 ? Researches.tally(tries, passed) : say('none_passed', {n: count(tries)});
   const leadOf = (x) => { const best = x.tries > 1 ? 'best_' : ''; return x.lead !== null ? say(best + 'lead', {excess: Researches.share(x.lead)}) : x.ranking == null ? '' : say(best + 'ranking', {ic: fmt(x.ranking, 3)}); };
-  const tested = (x) => x.source === 'file' ? measured(x) : clauses([triedOf(x), leadOf(x)]);
+  const tested = (x) => x.source === 'file' ? measured(x) : clauses([x.tries_judged < x.tries ? LiveVersions.soFar({done: x.tries_judged, of: x.tries}) : triedOf(x), leadOf(x)]);
   const dated = (x) => { if (x.unreadable) return []; const {did, earned} = changes(x); return following(did, earned, x.waits ? t('workbench.page.today_review_unfinished') : x.watched ? say('day_risks', {n: count(x.watched)}) : x.verdict ? say('day_clear') : t('workbench.page.review_none')); };
   /* What it came to: the mark of how it ended first, then its own figures, why it is not finished, or the words its report closed with.
    * Each part stands by itself, the leading one first: where two lines do not hold them all, the table lets the last go, and cuts
@@ -71,7 +71,7 @@ const LiveRecord = (() => {
   const quoted = (words) => words ? html`<span data-said="words">${words}</span>` : '';
   function came(x, day) {
     if (x.update && x.state === 'finished') return day ? html`${passed(day)} ${parted(dated(day), '')}` : Board.bar();
-    return html`${ended(x)} ${x.state !== 'finished' && x.why ? quoted(x.why) : x.tries ? parted(tested(x), comma()) : x.state === 'finished' ? quoted(x.conclusion) : ''}`;
+    return html`${ended(x)} ${x.state !== 'finished' && x.why && x.source !== 'set' ? quoted(x.why) : x.tries ? parted(tested(x), comma()) : x.state === 'finished' ? quoted(x.conclusion) : ''}`;
   }
   /* What a person says to have it gone on with: its name and its day, and the end of its id, which tells it from any other. */
   const idOf = (x) => x.id.slice(-8);
@@ -138,18 +138,18 @@ const LiveRecord = (() => {
   function sums({rows, total}) {
     const {value, error} = Researches.record({states: 1}), tried = Researches.all().value?.researches, sum = (all, of) => all.reduce((n, one) => n + of(one), 0);
     const goals = rows?.filter((x) => x.source === 'goal') || [], walked = Researches.walked(goals), whole = goals.length && rows.length === total && !S.kind && !S.state && !S.words && !dayIn().day && goals.every((x) => x.id in walked), lost = whole ? goals.map((x) => walked[x.id]).filter((x) => x?.lost) : [];
-    const stood = value?.states, tests = tried && sum(tried, (x) => x.tried);
+    const stood = value?.states, tests = tried && sum(tried, (x) => x.strategy_tests);
     if (error || !stood) return '';
     return [
       ...['finished', 'running', ...STATES.slice(1, -1), 'reading', 'unreadable'].filter((state) => stood[state]).map((state) => `${word('state.' + state)} ${count(stood[state])}`),
-      tests ? Researches.tally(tests, sum(tried, (x) => x.passed_today)) : '',
+      tests ? Researches.tally(tests, sum(tried, (x) => x.strategy_tests_passed_today)) : '',
       lost.length ? `${steps('lost')} ${count(sum(lost, (x) => x.lost))} (${durationText(1000 * sum(lost, (x) => x.lost_seconds))})` : '',
     ].filter(Boolean).join(' \u00b7 ');
   }
 
   /* ---- the report ---- */
   const lines = (all) => html`<ul class="record-lines">${all.map((x) => html`<li>${x}</li>`)}</ul>`, text = (value) => value ? html`<p>${value}</p>` : '';
-  const FACTORS = 'factor.screening-development', STUDY_PAGES = {[FACTORS]: ['factor', 'test'], 'alpha.model-development': ['alpha', 'study'], 'risk.covariance-development': ['risk', 'study']};
+  const FACTORS = 'factor.screening-development', placeOf = (method) => method === FACTORS ? ['factor', 'test'] : LiveStudy.placed(method); // a test of factors stands among the tests
   const goalOf = (x) => x.source === 'goal' ? x.id : Researches.LOOSE;
   /* The files it tried, as its research has them; undefined until they are read. */
   function filesOf(x) {
@@ -166,18 +166,21 @@ const LiveRecord = (() => {
     if (x.tries_list.length) return x.state === 'stopped' ? {body: Panel.section(word('stopped'), Board.held())} : LiveTries.leading();
     return !test || value && !value.test && !value.unread ? {} : LiveFactors.led(value?.studies.find((one) => one.study === test.task_id), value?.test, value?.unread);
   }
-  /* What was tried and why each was left, a line each in the order they were made. */
+  /* What was tried and why each was left, a line each in the order they were made; a set of versions is one line, which opens on
+   * its table. */
   function reasons(x) {
-    if (x.tries_list.length < 2) return '';
+    if (x.source === 'set' || x.tries_list.length < 2) return '';
+    const under = LiveVersions.under(x.sets), rows = [...x.sets.map((set) => ({trial: set.set, name: set.label, set})), ...x.tries_list.filter((one) => !under.has(one.trial))];
     const files = new Map((filesOf(x)?.tries || []).map((one) => [one.trial, one]));
-    return Panel.section(say('left'), DataTable.render('record-left', {label: say('left'), rows: x.tries_list, key: (one) => one.trial, plain: true, open: (one) => ({page: 'portfolio-studies', extra: {goal: goalOf(x), card: one.trial, part: ''}}), columns: [{key: 'name', word: Researches.say('name'), say: (one) => one.name},
-      {key: 'state', word: Researches.say('ended'), width: 'state', say: (one) => files.has(one.trial) ? Researches.stateOf(files.get(one.trial)) : Board.kind('result', one.word)}, {key: 'left', word: say('why_left'), width: 'said', say: (one) => one.trial === x.best ? say('is_best') : LiveTries.whyNot(files.get(one.trial) || {}) || one.left}]}), {n: x.tries_list.length});
+    return Panel.section(say('left'), DataTable.render('record-left', {label: say('left'), rows, key: (one) => one.trial, plain: true, open: (one) => one.set ? {page: 'requests', extra: {card: keyOf(x), part: 'tries'}} : ({page: 'portfolio-studies', extra: {goal: goalOf(x), card: one.trial, part: ''}}), columns: [{key: 'name', word: Researches.say('name'), say: (one) => one.name},
+      {key: 'state', word: Researches.say('ended'), width: 'state', say: (one) => one.set ? Board.kind('result', LiveVersions.stood(one.set)) : files.has(one.trial) ? Researches.stateOf(files.get(one.trial)) : Board.kind('result', one.word)}, {key: 'left', word: say('why_left'), width: 'said', say: (one) => one.set ? LiveVersions.told(one.set) : one.trial === x.best ? say('is_best') : LiveTries.whyNot(files.get(one.trial) || {}) || one.left}]}), {n: rows.length});
   }
   /* What came of it in one sentence, out of the record's own figures: how many were tried, how many passed, and what the best came
    * to, its lead where it passed and else how far its t value stayed under the threshold. Nothing where nothing was tested. */
   const below = (gap, many) => say(many ? 'best_short' : 'short', {gap: gap >= .01 ? fmt(gap, 2) : '<0.01'}), apart = (needed, t) => needed.toFixed(2) - t.toFixed(2); // as the two stand on the page
   function answer(x) {
     const screens = x.rests_on.filter((one) => one.method === FACTORS), {tries: n} = x;
+    if (x.source === 'set' && x.sets.length && (LiveVersions.open(x.sets[0]) || LiveVersions.apart(x.sets[0]))) return LiveVersions.told(x.sets[0]);
     if (n && x.source !== 'file') {
       const files = filesOf(x), best = files && LiveTries.strongest(files), {score, today} = best ? Researches.scoreOf(best) : {};
       return joined([triedOf(x), UNTOLD.has(x.word) ? t('workbench.page.judged_' + x.word) : '', best && Researches.kindOf(best) === 'failed' && score < today ? below(apart(today, score), n > 1) : x.passed ? leadOf(x) : '']);
@@ -193,7 +196,7 @@ const LiveRecord = (() => {
   function basis(x) {
     const of = (kind) => x.rests_on.filter((one) => one.kind === kind && one !== testOf(x)), studies = new Map();
     for (const one of of('study')) studies.set(one.name, [...(studies.get(one.name) || []), one]);
-    const study = ([name, all]) => { const [page, key] = STUDY_PAGES[all[0].method] || [], face = html`${name}${all.length > 1 ? html` <small class="num">\u00d7${count(all.length)}</small>` : ''}`; return all.length === 1 && page ? link(face, page, 'text-btn', {[key]: all[0].task_id, card: '', part: ''}) : face; };
+    const study = ([name, all]) => { const [page, key] = placeOf(all[0].method) || [], face = html`${name}${all.length > 1 ? html` <small class="num">\u00d7${count(all.length)}</small>` : ''}`; return all.length === 1 && page ? link(face, page, 'text-btn', {card: '', part: '', [key]: all[0].task_id}) : face; };
     const filing = (one) => html`${one.address ? html`<a href="${one.address}" target="_blank" rel="noopener noreferrer">${one.name}${icon('arrow')}</a>` : one.name || ''} <small class="num">${one.value}</small>`;
     return [['study', [...studies].map(study)], ['filing', some(of('filing').map(filing))], ['report', of('report').map((one) => one.name)]].filter(([, all]) => all.length).map(([kind, all]) => [word('basis.' + kind), html`${all.map((one) => html`<div>${one}</div>`)}`]);
   }
@@ -225,6 +228,9 @@ const LiveRecord = (() => {
     return html`${why ? Panel.section(x.state === 'dropped' ? say('why_left') : open ? say('stands') : word('stopped'), text(why)) : ''}${x.state === 'running' ? '' : Panel.section(Researches.say('go_on'), toAsk(onward(x)))}
       ${last ? Panel.section(say('day_before'), day ? html`<p>${[day.day, moved(day)].filter(Boolean).map((one, i) => html`${i ? ' \u00b7 ' : ''}${one}`)}</p><p>${reviewed(day)}</p>` : Board.bar(), {tools: link(t('workbench.page.today_whole'), whole(last).page, 'text-btn', whole(last).extra)}) : ''}`;
   }
+  /* A set of versions opens on what came of it and its table, over the whole page, since each line that varies has a column; the
+   * best of them in figures and a picture and what the set is stand under it. */
+  const ofSet = (x, picture, aside) => html`<div class="is-answer">${Board.led(answer(x), askedOf(x))}</div>${x.sets.map((set) => LiveVersions.section(set, goalOf(x)))}${x.stopped ? stands(x) : ''}${Panel.beside(picture, aside)}`;
   /* The parts in their order, a card each. Where something was tested the page opens with what came of it (`answer`), what was asked
    * in grey beside it, then the best of the tests in figures and a picture and what later work takes from it; else with what was
    * asked and what it came to. One that has not ended says after that where it stands and how to have it go on. Then what was tried,
@@ -244,19 +250,19 @@ const LiveRecord = (() => {
 
   /* ---- its tries ---- */
   /* Every file it tried, the strongest first, each with its verdict over its days; one opens on the page of its research, where they
-   * are compared. */
+   * are compared. A set of versions has its own table, and its tries stand there alone. */
   function tried(x) {
     const {scoreOf, alike} = Researches, files = filesOf(x), goal = goalOf(x), {error} = Researches.one(goal);
     if (!files && error) return unread(error);
-    const rows = files && [...files.tries].sort((a, b) => (scoreOf(b).score ?? -Infinity) - (scoreOf(a).score ?? -Infinity)), years = rows ? alike(rows, (one) => one.from && Researches.years(one.from, one.to)) : '', mark = rows ? alike(rows, Researches.markSaid) : '';
-    return html`${files ? LiveTries.roads(files) : ''}${Panel.section(say('each_try'), DataTable.render('record-tries', {label: say('each_try'), rows, plain: true, key: (one) => one.trial, open: (one) => ({page: 'portfolio-studies', extra: {goal, card: one.trial, part: ''}}),
+    const under = LiveVersions.under(x.sets), rows = files && files.tries.filter((one) => !under.has(one.trial)).sort((a, b) => (scoreOf(b).score ?? -Infinity) - (scoreOf(a).score ?? -Infinity)), years = rows ? alike(rows, (one) => one.from && Researches.years(one.from, one.to)) : '', mark = rows ? alike(rows, Researches.markSaid) : '';
+    return html`${files ? LiveTries.roads(files) : ''}${x.sets.map((set) => LiveVersions.section(set, goal, set.label))}${rows && !rows.length ? '' : Panel.section(say('each_try'), DataTable.render('record-tries', {label: say('each_try'), rows, plain: true, key: (one) => one.trial, open: (one) => ({page: 'portfolio-studies', extra: {goal, card: one.trial, part: ''}}),
       columns: [{key: 'name', word: Researches.say('name'), say: Researches.nameOf}, {key: 'state', word: Researches.say('ended'), width: 'state', say: Researches.stateOf}, {key: 'excess', word: Researches.say('excess'), width: 'figures', sum: years, say: Researches.excess}, {key: 't', word: Researches.say('t'), width: 'figures', sum: mark, say: (one) => fmt(scoreOf(one).score, 2)}, {key: 'fall', word: Researches.say('fall'), width: 'number', least: 1, say: (one) => Researches.share(one.deepest_fall)}]}), {tools: link(say('beside'), 'portfolio-studies', 'text-btn', {goal, card: '', part: ''})})}`;
   }
 
   /* ---- a work opened, on a page of its own ---- */
   /* What can be read of it, a tab each: its report; the steps it took, as many as were kept (`process`, none where they are too few to
-   * read); and its tries, where there are several. A finished day's report is the day's own page. */
-  const SIDES = {steps: (x) => x.process, tries: (x) => x.tries > 1 && x.tries}, sideNow = (x) => SIDES[Panel.part()]?.(x) ? Panel.part() : '';
+   * read); and its tries, where there are several, those of a set from when it is entered. A finished day's report is the day's own page. */
+  const SIDES = {steps: (x) => x.process, tries: (x) => x.source !== 'set' && (x.sets?.length || x.tries > 1) && Math.max(x.tries, LiveVersions.under(x.sets || []).size)}, sideNow = (x) => SIDES[Panel.part()]?.(x) ? Panel.part() : '';
   function sides(x, now = sideNow(x)) {
     const all = ['', ...Object.keys(SIDES).filter((side) => SIDES[side](x))];
     return all.length > 1 ? tabStrip(say('views'), all.map((side) => ({word: say('view_' + (side || 'report')), action: 'record-side', value: `${keyOf(x)}:${side}`, on: side === now, count: side ? count(SIDES[side](x)) : ''}))) : '';
@@ -275,8 +281,9 @@ const LiveRecord = (() => {
     const took = durationText(Date.parse(x.finished_at) - Date.parse(x.opened_at) - 1000 * paused);
     return paused ? unpaused(took, paused) : took;
   };
-  /* What stands beside its name: how it ended, how long it took, when, and the end of its id, which tells it from any other. */
-  const headed = (x) => html`${ended(x, reported(x) ? Researches.days([x.update]).value?.days[x.update] : undefined)}${tookOf(x) ? html`<span class="thing-fact num">${icon('clock')}${tookOf(x)}</span>` : ''}<span class="thing-fact">${aged(x.finished_at || x.moved_at)}</span><span class="thing-fact run-ref"><span class="mono thing-id" data-tip="${x.id}">${idOf(x)}</span>${btnAttrs(icon('copy'), 'copy-text', x.id, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
+  /* What stands beside its name: how it ended, how long it took, when, and the end of its id, which tells it from any other; and the
+   * person's word on it, which leads to where it was given. */
+  const headed = (x) => html`${ended(x, reported(x) ? Researches.days([x.update]).value?.days[x.update] : undefined)}${tookOf(x) ? html`<span class="thing-fact num">${icon('clock')}${tookOf(x)}</span>` : ''}<span class="thing-fact">${aged(x.finished_at || x.moved_at)}</span><span class="thing-fact run-ref"><span class="mono thing-id" data-tip="${x.id}">${idOf(x)}</span>${btnAttrs(icon('copy'), 'copy-text', x.id, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>${x.judged ? link(html`${icon('gavel')}${t('workbench.page.evaluation_is_' + x.judged.word)}`, 'evaluation', 'text-btn compact', {card: x.id}) : ''}`;
   /* What it is, at the right of its report: when it was begun, how long it took, who did it, how much was tried and how much of it
    * passed, and its id, whole and with the way to copy it; and what it was measured on. */
   function about(x) {
@@ -285,6 +292,14 @@ const LiveRecord = (() => {
     const data = [[say('list'), x.lists?.length && Window.listsNow().name], [Researches.say('span'), x.span && html`${Researches.months(x.span.from, x.span.to)}${Researches.biased({todays_members: today}).map((one) => html`<small>${one}</small>`)}`]];
     return [[say('about'), facts], [t(dockWord('data')), data]].map(([title, rows]) => ({title, rows: rows.filter(([, value]) => value)}));
   }
+  /* The same work where the person says what becomes of it: what it came to, its conclusion and its figures, and the facts that weigh.
+   * Its steps are asked for once its figures stand, so that they hold none of them up; their rows keep their place until then. */
+  const brief = (x) => Panel.own(() => {
+    const told = answer(x), {body = ''} = shown(x), walked = Researches.reading() ? null : Researches.walked([x])[x.id];
+    const step = (key) => walked ? count(walked[key]) : x.source === 'goal' && Researches.reading() && Board.bar();
+    const rows = [[say('finished'), exactly(x.finished_at)], [say('took'), tookOf(x)], [steps('label'), step('steps')], [steps('lost'), step('lost')], [say('list'), x.lists?.length && Window.listsNow().name]];
+    return {main: html`${told ? html`<div class="is-answer">${Board.led(told)}</div>` : ''}${Panel.section(word('conclusion'), text(x.conclusion))}${body}`, facts: [{title: say('about'), rows: rows.filter(([, value]) => value)}]};
+  });
   /* The name stands at once where the list has it, and the rest once it is read: until then its page has the same two columns. */
   const coming = () => Panel.beside(html`<div class="is-answer">${Board.led(Board.bar())}</div>${Board.held()}`, [{title: say('about'), rows: ['opened', 'took', 'tried', 'id'].map((name) => [say(name), Board.bar()])}]);
   function work(id) {
@@ -292,7 +307,7 @@ const LiveRecord = (() => {
     const head = objectHead(name, '', '', x ? headed(x) : '', [], {object: true, cls: 'is-thing', views: x ? sides(x) : ''});
     if (!x) return html`${head}${error ? unread(error) : html`<div class="page-column is-thing is-reading" aria-busy="true">${Panel.own(coming)}</div>`}`;
     if (now === 'steps') return html`${head}${LiveSteps.page(x)}`;
-    const drawn = () => { const {body = '', aside = []} = shown(x); return Panel.beside(report(x, body), [...about(x), ...aside]); };
+    const drawn = () => { const {body = '', aside = []} = shown(x); const beside = [...about(x), ...aside]; return x.source === 'set' ? ofSet(x, body, beside) : Panel.beside(report(x, body), beside); };
     return html`${head}<div class="page-column is-thing">${Panel.own(() => now ? tried(x) : drawn())}</div>`;
   }
 
@@ -330,5 +345,5 @@ const LiveRecord = (() => {
   const observe = () => { if (shows()) page(); };
   /* The work an update was made for, where the list has it. */
   const ofUpdate = (update) => [...Researches.record().value?.entries || [], ...S.held?.rows || []].find((x) => x.update === update);
-  return {shows, page, under, drawn, ended, unpaused, observe, titleOf, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
+  return {shows, page, placeOf, under, drawn, ended, unpaused, observe, titleOf, nameOf, brief, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
 })();

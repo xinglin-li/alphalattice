@@ -14,11 +14,13 @@ from contextlib import asynccontextmanager, contextmanager, nullcontext, suppres
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -51,6 +53,7 @@ from alphalattice.interface.local_application import (
     mcp_stdio,
     native_bridge,
     plain_agents,
+    thin_cli,
     tool_lines,
 )
 from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
@@ -867,6 +870,45 @@ async def _history_of_wait_arguments(wire) -> None:
     ]
 
 
+def _checkout_serving_reply(tmp_path, monkeypatch):
+    """The installation fence applies to launch while a matching Host's link can be read."""
+    project = tmp_path.resolve()
+    workspace = project / "workspaces" / "research"
+    inside = project / ".venv" / "site-packages" / "alphalattice"
+    named = {"workspace": "workspaces/research"}
+    record = {"workspace": str(workspace), "workspace_id": "w", "instance": "i", "token": "test"}
+    host = {"instance": "i", "pid": 1, "started_at": "2026-12-27T18:00:00+00:00"}
+    workbench = {"url": "http://127.0.0.1:4321/launch?key=test"}
+    exchange = Mock()
+    exchange.getresponse.return_value.status = 200
+    exchange.getresponse.return_value.read.return_value = json.dumps(
+        {"workspace_id": "w", "observer": {"host": host}, "workbench": workbench}
+    ).encode()
+    contact = thin_cli.HostContact("SERVING", record, exchange)
+    observe = Mock(return_value=contact)
+    monkeypatch.setattr(mcp_stdio, "connect_current_host", observe, raising=False)
+    monkeypatch.setattr(
+        mcp_stdio, "serve_target", partial(mcp_stdio.serve_target, installation=inside)
+    )
+    start = Mock(side_effect=AssertionError("A serving workspace must never be started again."))
+    monkeypatch.setattr(mcp_stdio, "serve_held", start)
+    answer = mcp_stdio.serve_workspace(named, cwd=project)
+    assert answer["status"] == "ALREADY_SERVING", answer
+    assert answer["workspace"] == str(workspace) and answer["workbench"] == workbench
+    assert observe.call_args.args[0] == workspace
+    assert observe.call_args.kwargs.get("mode", "observe") == "observe"
+    exchange.request.assert_called_once()
+    exchange.close.assert_called_once()
+    start.assert_not_called()
+
+    observe.return_value = thin_cli.HostContact("ABSENT")
+    refused = mcp_stdio.serve_workspace(named, cwd=project)
+    assert refused["failure_code"] == "local_client.installation_inside_project"
+    assert "your own terminal" in refused["detail"]
+    assert "--workspace" in refused["detail"] and str(workspace) in refused["detail"]
+    start.assert_not_called()
+
+
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
 def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, monkeypatch):
     project, env, bind = _bound(live, tmp_path)
@@ -945,6 +987,8 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
 def test_mcp_stdio_reattaches_a_replaced_host_and_follows_its_tasks(live, tmp_path, monkeypatch):
+    with monkeypatch.context() as checkout:
+        _checkout_serving_reply(tmp_path, checkout)
     project, env, _ = _bound(live, tmp_path)
 
     async def replay():

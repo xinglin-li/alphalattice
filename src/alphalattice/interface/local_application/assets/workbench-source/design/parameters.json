@@ -142,8 +142,6 @@
   "chart-pad-bottom",
   "chart-pad-left",
   "chart-tick-gap",
-  "chart-chip-height",
-  "chart-chip-inset",
   "chart-text-shift",
   "chart-marker",
   "chart-bar",
@@ -159,6 +157,7 @@
   "plot-low",
   "plot-row",
   "plot-word",
+  "pair-name",
   "plot-away",
   "lane-names",
   "lane-step",
@@ -703,9 +702,6 @@
     "grid-4": {
      "base": "repeat(4, minmax(0, 1fr))"
     },
-    "grid-5": {
-     "base": "repeat(5, minmax(0, 1fr))"
-    },
     "grid-facts": {
      "base": "fit-content(40%) minmax(0, 1fr)"
     },
@@ -716,6 +712,10 @@
     "share-field": {
      "base": "60%",
      "about": "a form's control beside its label"
+    },
+    "pair-name": {
+     "base": "96px",
+     "about": "the most a row's name takes of the least card, so that the line beside it can be read"
     },
     "share-facts": {
      "base": "44%",
@@ -763,7 +763,7 @@
     },
     "row-title-floor": {
      "base": "96px",
-     "about": "Minimum title width for list rows below 640 px. Facts, timestamps and adjacent actions wrap before reducing the title below this floor, avoiding the earlier 1-50 px title widths observed at 375 px (2026-09-23)."
+     "about": "Minimum title width for list rows below 640 px, and the least of a one-line row's words that is worth its room. Facts, timestamps and adjacent actions wrap before reducing the title below this floor, avoiding the earlier 1-50 px title widths observed at 375 px (2026-09-23)."
     },
     "time-slot": {
      "base": "5.5em",
@@ -887,7 +887,7 @@
      "base": "88px"
     },
     "table-number-narrow": {
-     "base": "72px"
+     "base": "68px"
     },
     "table-figures": {
      "base": "128px"
@@ -899,7 +899,7 @@
      "base": "112px"
     },
     "table-state": {
-     "base": "140px"
+     "base": "144px"
     },
     "table-look": {
      "base": "120px",
@@ -1172,12 +1172,6 @@
     "button-height": {
      "base": "var(--control-md)"
     },
-    "navigator-rail-height": {
-     "base": "var(--row-regular)"
-    },
-    "metric-open-height": {
-     "base": "var(--control-md)"
-    },
     "stage-mark-size": {
      "base": "var(--control-md)"
     },
@@ -1354,16 +1348,12 @@
      "about": "its steps, at the left"
     },
     "panel-about": {
-     "base": "clamp(300px, 32cqi, 464px)",
-     "about": "the column at the right that says what a thing is, in the drawer and on a page"
+     "base": "clamp(calc(var(--page-about) + var(--space-6) + 1px), 32cqi, 464px)",
+     "about": "the column at the right that says what a thing is, in the drawer and beside a list: a page's own and the room before it at least"
     },
     "panel-key": {
-     "base": "150px",
-     "about": "a fact's name beside its value"
-    },
-    "part-head": {
-     "base": "44px",
-     "about": "the head of one of its parts"
+     "base": "104px",
+     "about": "a fact's name beside its value, on every page and in the drawer"
     }
    }
   },
@@ -1399,12 +1389,6 @@
     },
     "chart-tick-gap": {
      "base": "10px"
-    },
-    "chart-chip-height": {
-     "base": "16px"
-    },
-    "chart-chip-inset": {
-     "base": "4px"
     },
     "chart-text-shift": {
      "base": "3px",
@@ -1615,6 +1599,10 @@
      "base": "24px",
      "about": "between two sections, one above the other"
     },
+    "page-about": {
+     "base": "280px",
+     "about": "the column beside what a page is of, which says what it is and ends with it"
+    },
     "page-row": {
      "base": "48px",
      "about": "a company's row: its name over its ticker"
@@ -1768,14 +1756,6 @@
   "component.holdings": {
    "about": "Holdings and Performance (the look review of 2026-12-22): the bands a list stands in, the risk's strips and figures, and the realized days' headline.",
    "tokens": {
-    "hold-top": {
-     "base": "10px",
-     "about": "from the top bar to the summary"
-    },
-    "band-heading": {
-     "base": "24px",
-     "about": "a heading beside another"
-    },
     "band-key": {
      "base": "28px",
      "about": "a list's own key, under its heading"
@@ -1807,10 +1787,6 @@
     },
     "risk-fact-gap": {
      "base": "8px"
-    },
-    "perf-gap": {
-     "base": "76px",
-     "about": "between the headline and the days it comes from"
     }
    }
   },
@@ -1905,6 +1881,7 @@
  "arguments": {
   "box-side": "the room a box that draws its line has left and right of the rows in it; on the sheet, where it draws none, none (04-surfaces.css)",
   "box-over": "the room a box that draws its line has over and under each row in it (04-surfaces.css)",
+  "table-tracks": "the columns of a narrow table whose names have a line of their own (data-table.js)",
   "table-edge": "how far from a table's left edge its first column's words start, where the words under its rows start too (14-table.css)",
   "move-from": "where a row's move starts on its scale (board.js)",
   "move-span": "how long a row's move is on its scale (board.js)",

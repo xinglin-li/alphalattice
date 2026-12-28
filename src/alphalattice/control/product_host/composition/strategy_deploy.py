@@ -44,10 +44,12 @@ from alphalattice.interface.local_application.cli_contract import REQUEST_PROVEN
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.questions import (
+    BESIDE,
     DEPLOY_QUESTION,
     REPLACES,
     person_question,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_day import DayList
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.kernel.telemetry import resolved_input
 
@@ -71,7 +73,9 @@ class FileTerms:
     year: tuple[date, date] | None
     """The prices this yes opens, which it was not judged on: the session they come after, and
     the last of them."""
-    opened: date | None = Field(exclude=True)
+    judged_on: DayList | None = Field(default=None, exclude_if=lambda value: value is None)
+    """What the list it names comes to today; None where it is the workspace's own."""
+    opened: date | None = Field(default=None, exclude=True)
     """The day an earlier yes opened them. The question says it and it is no term: the start's
     own opening comes before the terms are read again."""
 
@@ -192,6 +196,7 @@ def deploy_terms(
             trial=str(opening.trial),
             list_revision=str(opening.list_revision),
             year=opening.year,
+            judged_on=opening.judged_on,
             opened=opening.opened,
         ),
     )
@@ -206,18 +211,22 @@ _RECORD: Final[dict[Record, str]] = {
 
 def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str, Any]:
     """The one question on these terms, worded for this asking. Where more than one strategy runs
-    it asks which one goes, a choice each.
+    it asks which one goes, a choice each; and a file may also run beside what runs, which is one
+    choice more.
 
     Args:
         terms: What a yes is a yes to.
         minutes: About how long the missed sessions take, where an update here tells.
     """
     catalog, file = catalog_words(), terms.file
+    judged_on = None if file is None else file.judged_on
+    beside = file is not None and bool(terms.replaces)
     year, opened = (None, None) if file is None else (file.year, file.opened)
     parts = (
         "strategy_deploy.begins_again_from_its_judgement"
         if terms.record == "BEGINS_AGAIN" and file is not None
         else _RECORD[terms.record],
+        *(() if judged_on is None else _said_of(judged_on)),
         *(
             ()
             if not terms.behind
@@ -234,13 +243,15 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         ),
         "strategy_deploy.replaces_nothing"
         if not terms.replaces
+        else "strategy_deploy.replaces_or_beside"
+        if beside
         else "strategy_deploy.replaces"
         if len(terms.replaces) == 1
         else "strategy_deploy.replaces_one",
         "strategy_deploy.schedule_is_off"
         if not terms.schedule
         else "strategy_deploy.schedule_moves"
-        if len(terms.replaces) < 2
+        if len(terms.replaces) < 2 and not beside
         else "strategy_deploy.schedule_joins",
     )
     question = person_question(DEPLOY_QUESTION)
@@ -259,6 +270,14 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
             "through": year and year[1].isoformat(),
             "opened": opened and opened.isoformat(),
         }
+        if judged_on is not None:
+            out = sorted({*judged_on.not_held, *judged_on.lacking})
+            said |= {
+                "companies": judged_on.companies,
+                "held": judged_on.held,
+                "told": judged_on.told and judged_on.told.isoformat(),
+                "missing": (", " if language == "en" else "、").join(out),
+            }
         between = " " if language == "en" else ""
         return between.join(
             (
@@ -274,13 +293,14 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
             )
         )
 
-    if len(terms.replaces) > 1:
+    if len(terms.replaces) > 1 or beside:
         instead = catalog["strategy_deploy.in_place_of"]
         question["choices"] = {
             **{
                 REPLACES + name: {lang: words.format(name=name) for lang, words in instead.items()}
                 for name in terms.replaces
             },
+            **({BESIDE: dict(catalog["strategy_deploy.beside"])} if beside else {}),
             "NO": question["choices"]["NO"],
         }
     return question | {
@@ -289,6 +309,16 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         "strategy_name": terms.strategy,
         "terms": terms.document(),
     }
+
+
+def _said_of(judged_on: DayList) -> tuple[str, ...]:
+    """What the question says of a list of a file's own: how many companies it is, how many of
+    them are held, of which day an index is, and who stays out."""
+    return (
+        "strategy_deploy.list_today",
+        *(() if judged_on.told is None else ("strategy_deploy.list_told",)),
+        *(("strategy_deploy.list_left_out",) if judged_on.not_held or judged_on.lacking else ()),
+    )
 
 
 def takeover(
@@ -360,7 +390,8 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
     except StrategyRefused as error:
         return file_refused(error, name)
     except (DataError, ValueError, OSError, KeyError) as error:
-        return refused(str(located_failure(error, "strategy_deploy.refused")["failure_code"]))
+        answer = refused(str(located_failure(error, "strategy_deploy.refused")["failure_code"]))
+        return answer | ({"detail": error.failure.message} if isinstance(error, DataError) else {})
     asked = next(iter(host.goals.store.decisions.asked(answers)), None) if answers else None
     if asked is None or said is None or asked.request.get("terms") != terms.document():
         return {
@@ -375,6 +406,10 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
         }
     chosen = request.strategy_replaced
     goes = terms.replaces if chosen is None else (chosen,)
+    if request.strategy_beside:
+        if chosen is not None:  # one goes, or none does
+            return refused("strategy_deploy.which_goes")
+        goes = ()
     if len(goes) > 1 or not set(goes) <= set(terms.replaces):
         return refused("strategy_deploy.which_goes")
     if chosen is not None:

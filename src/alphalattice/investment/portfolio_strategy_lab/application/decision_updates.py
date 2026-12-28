@@ -56,6 +56,15 @@ from alphalattice.investment.portfolio_strategy_lab.application.calibration impo
     PreparedPortfolioComponentInput,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.file_day import FileDayAnswer
+from alphalattice.investment.portfolio_strategy_lab.application.limited_day import (
+    DayLimits,
+    DayRules,
+    HeldToLimits,
+    day_limits,
+    hold_to_limits,
+    rules_of,
+    shared_out,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     SelectedPortfolioBook,
 )
@@ -117,6 +126,9 @@ class PortfolioEntryBook(_Sealed):
     part_cash: tuple[float, ...] = Field(default=(), exclude_if=lambda v: not v)
     """Only a strategy file's book has it: each part's own cash, its sleeve being what the part
     holds after the entry."""
+    unlimited: tuple[float, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Only an installed strategy's book that its owner's limits hold back has it: what it would
+    hold had none been set, which its next day is decided from. Its sleeves are of that book."""
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def state(self) -> Self:
@@ -173,7 +185,26 @@ class PortfolioEntryBook(_Sealed):
                 or np.abs(sleeves.sum(axis=0) - weights).max() > TOLERANCE
             ):
                 raise ValueError("portfolio_update.part_state_invalid")
+        if self.unlimited:
+            free: FloatArray = np.asarray(self.unlimited, dtype=np.float64)
+            if self.part_cash or free.shape != weights.shape:
+                raise ValueError("portfolio_update.unlimited_state_invalid")
+            cash_left = _cash_beside(free)
+            validate_portfolio_state(
+                PortfolioWalkForwardState(
+                    pretrade_weights=free,
+                    pretrade_cash=cash_left,
+                    optimizer_reference=free,
+                    optimizer_reference_cash=cash_left,
+                ),
+                len(weights),
+            )
         return self
+
+
+def _cash_beside(weights: FloatArray) -> float:
+    """What a book of these shares leaves in cash."""
+    return max(1.0 - float(weights.sum()), 0.0)
 
 
 type DayInput = PreparedPortfolioComponentInput | PreparedPortfolioBookInput | FileDayAnswer
@@ -415,6 +446,8 @@ class PortfolioConditionalProposal(_Sealed):
     execution_semantics: Literal["SEALED_INPUTS_AT_OBSERVED_ENTRY_NO_NEW_RESEARCH"] = (
         "SEALED_INPUTS_AT_OBSERVED_ENTRY_NO_NEW_RESEARCH"
     )
+    limits: DayLimits | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What the owner's limits are for this day and what they changed; None where none is set."""
 
 
 class PortfolioObservedSettlement(_Sealed):
@@ -438,6 +471,8 @@ class PortfolioObservedSettlement(_Sealed):
     turnover: float
     missed_executions: int = Field(ge=0)
     pretrade_weights: tuple[float, ...] | None = Field(default=None, exclude_if=lambda v: v is None)
+    limits: DayLimits | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What the owner's limits changed of this entry, on its own open's prices."""
     cost_fraction_5bps: float
     cost_fraction_10bps: float
     gross_return: float | None = None
@@ -764,6 +799,7 @@ def reindex_entry_book(
             **{k: getattr(book, k) for k in type(book).model_fields if k != "content_hash"},
             "weights": remap(book.weights),
             "sleeves": tuple(remap(row) for row in book.sleeves),
+            "unlimited": remap(book.unlimited) if book.unlimited else (),
         }
     )
 
@@ -1305,6 +1341,10 @@ class PartsProvider(PortfolioDecisionProvider, Protocol):
         a name in `leaving` being cash of the part that held it."""
         ...
 
+    def within(self, most: FloatArray, *, pretrade_weights: FloatArray) -> FloatArray:
+        """The whole book's target with a `most` for each name, by the file's own rule."""
+        ...
+
 
 type ForwardBookProvider = Callable[
     [RunningBook, PortfolioEntryBook, PreparedPortfolioComponentInput | FileDayAnswer],
@@ -1383,6 +1423,28 @@ def _provider(
             )
         )
     return build_component_book(tuple(components))
+
+
+def _held_to_limits(
+    rules: DayRules,
+    provider: ComponentBookProvider | PartsProvider,
+    *,
+    axis: tuple[str, ...],
+    asked: FloatArray,
+    held: FloatArray,
+    available: npt.NDArray[np.bool_],
+) -> HeldToLimits:
+    """The one place the owner's limits are applied, for the estimate and for the settlement, an
+    installed strategy and a file alike."""
+
+    def one_name(most: FloatArray) -> FloatArray:
+        if isinstance(provider, PartsProvider):
+            return provider.within(most, pretrade_weights=held)
+        return shared_out(asked, most)
+
+    return hold_to_limits(
+        rules, axis=axis, asked=asked, held=held, available=available, one_name=one_name
+    )
 
 
 def require_proposal_position(
@@ -1468,6 +1530,7 @@ def make_proposal(
     observed: LocalQAMarketSnapshot,
     open_selected_book: ForwardBookProvider | None = None,
     closes: Mapping[str, tuple[date, float]] | None = None,
+    rules: DayRules | None = None,
 ) -> PortfolioConditionalProposal:
     """Estimate a conditional formation proposal using explicit observed close marks.
 
@@ -1482,6 +1545,7 @@ def make_proposal(
         prepared: Exact formation/component calibration input.
         observed: QA market observations through this formation on the checkpoint axis.
         closes: The formation's last closes where its caller has read them; read here otherwise.
+        rules: The owner's limits for this day; None where none is set.
 
     Returns:
         Sealed conditional proposal with open reference, close estimate and estimated target
@@ -1518,7 +1582,9 @@ def make_proposal(
             or min(bar.open, bar.close) <= 0
         ):
             if (
-                not any(row[index] > 0 for row in (book.weights, *book.sleeves))
+                not any(
+                    row[index] > 0 for row in (book.weights, *book.sleeves, book.unlimited) if row
+                )
                 and listing not in eligible
             ):
                 marks.append(0.0)
@@ -1530,14 +1596,29 @@ def make_proposal(
     close, cash = mark_book_to_session_close(
         weights=np.asarray(book.weights), cash=book.cash, marks_by_session={day: marks}, session=day
     )
-    estimate = _provider(checkpoint, book, prepared, open_selected_book)(
+    decides_from = close
+    if book.unlimited:
+        free: FloatArray = np.asarray(book.unlimited)
+        decides_from, _ = mark_book_to_session_close(
+            weights=free, cash=_cash_beside(free), marks_by_session={day: marks}, session=day
+        )
+    provider = _provider(checkpoint, book, prepared, open_selected_book)
+    estimate = provider(
         formation_index=0,
-        reference_weights=np.asarray(book.weights),
-        pretrade_weights=close,
+        reference_weights=np.asarray(book.unlimited or book.weights),
+        pretrade_weights=decides_from,
         decision_mode="REBALANCE",
     )
     target = estimate.target_weights
     priced = np.array([v not in closes for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
+    limited: DayLimits | None = None
+    if rules is not None:
+        axis = checkpoint.ordered_listing_ids
+        kept = _held_to_limits(
+            rules, provider, axis=axis, asked=target, held=close, available=priced
+        )
+        limited = day_limits(rules, kept, axis=axis, held=close, asked=target)
+        estimate, target = replace(estimate, target_weights=kept.target), kept.target
     if bool(np.any(close[~priced] > 0) or np.any(target[~priced] > 0)):
         # The estimate is what the book would hold: no order is made without a price.
         target = execute_portfolio_entry(
@@ -1557,16 +1638,20 @@ def make_proposal(
         close_cash=cash,
         estimated_weights=_values(target),
         estimated_weight_changes=_values(target - close),
+        limits=limited,
     )
 
 
 def _drift_to_exit(
-    book: PortfolioEntryBook, observed: LocalQAMarketSnapshot
+    book: PortfolioEntryBook, observed: LocalQAMarketSnapshot, *, unlimited: bool = False
 ) -> tuple[FloatArray, float, float]:
     if book.schedule.holding_end_session > observed.through:
         raise ValueError("portfolio_update.holding_observation_pending")
-    returns = _holding_returns(observed, observed.ordered_listing_ids, book.schedule, book.weights)
-    return drift_holdings(weights=np.asarray(book.weights), cash=book.cash, returns=returns)
+    shares = book.unlimited if unlimited else book.weights
+    held: FloatArray = np.asarray(shares)
+    returns = _holding_returns(observed, observed.ordered_listing_ids, book.schedule, shares)
+    cash = _cash_beside(held) if unlimited else book.cash
+    return drift_holdings(weights=held, cash=cash, returns=returns)
 
 
 def settle_entry(
@@ -1608,10 +1693,12 @@ def settle_entry(
     eligible_statuses = {v.value for v in _ELIGIBLE}
     pretrade, cash, _ = _drift_to_exit(proposal.book, observed)
     provider = _provider(checkpoint, proposal.book, proposal.input, open_selected_book)
+    free = proposal.book.unlimited
+    decides_from = _drift_to_exit(proposal.book, observed, unlimited=True)[0] if free else pretrade
     decision = provider(
         formation_index=0,
-        reference_weights=np.asarray(proposal.reference_weights),
-        pretrade_weights=pretrade,
+        reference_weights=np.asarray(free or proposal.reference_weights),
+        pretrade_weights=decides_from,
         decision_mode="REBALANCE",
     )
     eligible = _decision_eligible_listings(proposal.input)
@@ -1630,12 +1717,29 @@ def settle_entry(
     available: np.ndarray[tuple[int], np.dtype[np.bool_]] = np.asarray(
         [row["entry_status"] in eligible_statuses for row in rows], dtype=np.bool_
     )
+    asked, limited = decision, None
+    if proposal.limits is not None:
+        rules, axis = rules_of(proposal.limits), checkpoint.ordered_listing_ids
+        target = asked.target_weights
+        kept = _held_to_limits(
+            rules, provider, axis=axis, asked=target, held=pretrade, available=available
+        )
+        limited = day_limits(rules, kept, axis=axis, held=pretrade, asked=target)
+        decision = replace(asked, target_weights=kept.target)
     executed, executed_cash, turnover, missed = execute_portfolio_entry(
         decision=decision,
         pretrade_weights=pretrade,
         pretrade_cash=cash,
         execution_available=available,
     )
+    unlimited: FloatArray | None = None
+    if not isinstance(provider, PartsProvider) and (free or decision is not asked):
+        unlimited = execute_portfolio_entry(
+            decision=asked,
+            pretrade_weights=decides_from,
+            pretrade_cash=_cash_beside(decides_from) if free else cash,
+            execution_available=available,
+        )[0]
     if leaving is None:
         session = proposal.schedule.entry_session
         leaving = _leaving(observed, _last_closes(observed, session), session)
@@ -1644,6 +1748,9 @@ def settle_entry(
         stays = np.array([v not in leaving for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
         executed_cash += float(executed[~stays].sum())
         executed = np.where(stays, executed, 0.0)
+        unlimited = None if unlimited is None else np.where(stays, unlimited, 0.0)
+    if unlimited is not None and np.abs(unlimited - executed).max() <= TOLERANCE:
+        unlimited = None  # nothing holds the book back: it is the strategy's own again
     part_cash: tuple[float, ...] = ()
     if isinstance(provider, PartsProvider):
         sleeves, kept = provider.entered(executed, executed_cash, leaving=leaving)
@@ -1660,6 +1767,7 @@ def settle_entry(
         sleeves=tuple(_values(row) for row in sleeves),
         component_sleeve_counts=proposal.book.component_sleeve_counts,
         part_cash=part_cash,
+        unlimited=() if unlimited is None else _values(unlimited),
     )
     policy = PortfolioCostPolicy()
     costs = tuple(
@@ -1683,6 +1791,7 @@ def settle_entry(
         turnover=turnover,
         missed_executions=missed,
         pretrade_weights=_values(pretrade),
+        limits=limited,
         cost_fraction_5bps=costs[0],
         cost_fraction_10bps=costs[1],
     )
@@ -1847,12 +1956,13 @@ def advance_decision_state(
     open_selected_book: ForwardBookProvider | None = None,
     provisional_session: date | None = None,
     line: LineAtClose | None = None,
+    rules: DayRules | None = None,
 ) -> PortfolioUpdatePublication:
     """Evaluate one observed prefix, then optionally issue the next close proposal.
 
     `provisional_session` is the last session when its source had not settled some bar of it.
     `line` is what `line_at_close` gave for this prefix, where its caller has it; worked out here
-    otherwise.
+    otherwise. `rules` is what the owner's limits are for a day decided here.
     """
     book, pending, active, events, left = line or line_at_close(
         checkpoint=checkpoint,
@@ -1872,6 +1982,7 @@ def advance_decision_state(
             observed=observed,
             open_selected_book=open_selected_book,
             closes=closes,
+            rules=rules,
         )
     if not events and prepared is None and source_revision is None:
         raise ValueError("portfolio_update.no_new_observations")

@@ -78,6 +78,9 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
         _PortfolioOperationsCore,
     )
+    from alphalattice.control.product_host.composition.research_experiments import (
+        ResearchExperimentApplication,
+    )
     from alphalattice.control.product_host.composition.research_workspace import (
         ResearchWorkspaceManifest,
     )
@@ -127,10 +130,12 @@ def read_workbench_models(
         what its study measured, each figure None where it recorded none. One read on too few days
         for a word says how many more it needs (`sessions_missing`). `trainings`, the newest
         first, are a trained one's months with what each learned from and how the months after it
-        came out; `leans` the factors its newest training leaned on, each with its share, the
-        largest first; and `first` the ten companies one in use rates highest on its last day. A
-        trained model's figures never change, so they are worked out once and kept on disk, and
-        again when one is trained or put to work, or a strategy's update adds a day.
+        came out; `rule` how often it is trained again and how its last trainings are weighed;
+        `candidates` what a study over folds compared, each with its folds; `leans` the factors
+        its newest training leaned on, each with its share, the largest first; and `first` the ten
+        companies one in use rates highest on its last day. A trained model's figures never
+        change, so they are worked out once and kept on disk, and again when one is trained or put
+        to work, or a strategy's update adds a day.
 
         One bad record never takes the page: a model whose records cannot be read says why
         (`unread`), and a study or a file's scorecard that cannot be read at all is
@@ -176,6 +181,8 @@ def read_workbench_models(
                 **{name: told[name] for name in (*_MEASURED, "sessions_missing")},
                 "leans": own["leans"],
                 "trainings": own["trainings"],
+                "rule": own["rule"],
+                "candidates": own["candidates"],
                 "unread": own["unread"],
             }
         )
@@ -211,6 +218,7 @@ def _read(operations: _PortfolioOperationsCore, task: str, use: _Use | None) -> 
     except (ValueError, LookupError, OSError) as error:
         code = public_failure(error, "research_experiment.refused")
         blank: dict[str, Any] = {"record": None, "leans": [], "trainings": [], "updates": []}
+        blank |= {"rule": None, "candidates": []}
         return blank | {"unread": refused(code) | {"task_id": task}}
 
 
@@ -221,9 +229,9 @@ def _sealed(
     updates: Sequence[PreparedPortfolioComponentInput],
 ) -> dict[str, Any]:
     """What the sealed records say of a model: its `record` where a strategy uses it, its
-    `trainings` and what the newest of them `leans` on. The key names every record read, so a new
-    one is another key; under it a Host holds the answer, and the studies' ledger keeps it over a
-    restart."""
+    `trainings`, what the newest of them `leans` on, and how its study made it (`_taught`). The key
+    names every record read, so a new one is another key; under it a Host holds the answer, and the
+    studies' ledger keeps it over a restart."""
     stores, latest = _stores(operations, task, use), updates[0] if updates else None
     own = use and (use.authority.authority_hash, use.component.receipt_hash)
     records = (task, own, latest and latest.content_hash, tuple(one[-1] for one in stores))
@@ -234,10 +242,58 @@ def _sealed(
             lambda: operations.experiments.model_reading(
                 UUID(task),
                 (_code(), records),
-                lambda: _learned(stores, use and _record(operations, use, latest)),
+                lambda: (
+                    _learned(stores, use and _record(operations, use, latest))
+                    | _taught(operations.experiments, UUID(task))
+                ),
             ),
         )
     return held
+
+
+def _taught(experiments: ResearchExperimentApplication, task: UUID) -> dict[str, Any]:
+    """How a study made its model, by its recorded summary and its sealed reports. One trained again
+    by the calendar has its `rule`: how many `months` apart, the sessions kept out before each score
+    (`purge`) and how much each of its last trainings counts (`weights`), the newest first. One
+    tested over folds has the `candidates` it compared: each one's rank IC, what its top tenth
+    earned above its bottom one before costs (`spread`), the share of names it scored (`coverage`)
+    and its `folds`, each with the days it learned from (`start`, `end`) and was tested on (`from`,
+    `to`) and its rank IC. One that weighs the candidates of other studies has neither."""
+    study = experiments.summary(task)
+    if (rule := study["document"]["alpha"].get("lifecycle")) is not None:
+        weights = list(rule["vintage_weights"])
+        told = {"months": rule["month_interval"], "purge": rule["purge_sessions"]}
+        return {"rule": told | {"weights": weights}, "candidates": []}
+    if "qualification_family" in study:
+        return {"rule": None, "candidates": []}
+    days = {
+        fold["fold_index"]: {
+            "start": fold["train_start"],
+            "end": fold["train_end"],
+            "from": fold["validation_start"],
+            "to": fold["validation_end"],
+        }
+        for fold in study["execution_preview"].get("folds", ())
+    }
+
+    def folds(candidate: str) -> list[dict[str, Any]]:
+        program = study["program"]["program_hash"]
+        metrics = experiments.candidate_report(task, candidate, program).metrics
+        return [
+            {"fold": fold.fold_index, "ic": fold.rank_ic.value} | days.get(fold.fold_index, {})
+            for fold in (metrics.fold_metrics if metrics else ())  # one that failed has none
+        ]
+
+    candidates = [
+        {
+            "ic": one["mean_rank_ic"],
+            "spread": one["mean_gross_decile_spread"],
+            "coverage": one["fold_coverage_mean"],
+            "folds": folds(one["candidate_id"]),
+        }
+        for one in study["result"]["candidates"]
+    ]
+    return {"rule": None, "candidates": candidates}
 
 
 def _judged(workspace: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
@@ -272,8 +328,10 @@ def _judged(workspace: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]
             "first": None,
             "leans": [],
             "trainings": [],
+            "rule": None,
+            "candidates": [],
             "unread": None,
-            **read_model(line, files_now=files_now),
+            **read_model(line, files_now=one.files_from_backup or files_now),
         }
         for one, line in newest.values()
     ], lost

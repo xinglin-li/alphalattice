@@ -22,13 +22,14 @@ const Board = (() => {
    * that is its answer (`value`), with a grey sentence beside it (`note`); and under them its picture. */
   const led = (value, note = '') => html`<p class="card-led"><b class="num">${value}</b>${note ? html`<span>${note}</span>` : ''}</p>`;
   /* The icon before its name (`ic`), by its part of the page where the page names none. */
-  const ICONS = {strategy: 'layers', strategies: 'layers', line: 'rise', books: 'rise', rolling: 'rise', trend: 'rise', months: 'bars', ic: 'bars', by_month: 'bars', excess: 'bars', tenths: 'bars', agent: 'agent', changes: 'swap', review: 'approve', sectors: 'grid', risk: 'activity', topics: 'warning', tries: 'lab', t: 'nodes', kinds: 'data', sources: 'data', gaps: 'info', loaded: 'download'};
-  /* The one `answer` of a page has no frame, and its figure is the page's largest. One that can `fold`, {open, action}, stands on one line until it is pressed; one that is `lined` says its name and its figure on
+  const ICONS = {strategy: 'layers', strategies: 'layers', line: 'rise', books: 'rise', rolling: 'rise', trend: 'rise', months: 'bars', ic: 'bars', by_month: 'bars', excess: 'bars', tenths: 'bars', agent: 'agent', changes: 'swap', review: 'approve', sectors: 'grid', risk: 'speed', topics: 'warning', tries: 'lab', t: 'rise', kinds: 'data', sources: 'data', gaps: 'info', loaded: 'download'};
+  /* The one `answer` of a page has no frame, and its figure is the page's largest. One that is `lined` says its name and its figure on
    * one line, over a picture of as many rows as there are industries. */
-  function card(key, {name, ic = ICONS[key], value = '', note = '', tools = '', fold = null, lined = false, answer = false}, body = '') {
-    const shut = fold && !fold.open, more = fold ? btnAttrs(icon('chevron'), fold.action, '', 'icon-btn compact card-fold', html`aria-expanded="${fold.open}" aria-label="${t('workbench.page.review_' + (shut ? 'unfold' : 'fold'))}"`) : '';
-    return html`<section class="page-card${shut ? ' is-folded' : ''}${lined ? ' is-lined' : ''}${answer ? ' is-answer' : ''}" data-part="${key}" aria-label="${name}"><header class="card-head"><h2>${ic ? icon(ic) : ''}${name}</h2>${tools || more ? html`<span class="page-tools">${tools}${more}</span>` : ''}</header>${value ? led(value, note) : ''}${shut ? '' : body}</section>`;
+  function card(key, {name, ic = ICONS[key], n = null, value = '', note = '', tools = '', lined = false, answer = false}, body = '') {
+    return html`<section class="page-card${lined ? ' is-lined' : ''}${answer ? ' is-answer' : ''}" data-part="${key}" aria-label="${name}"><header class="card-head"><h2>${ic ? icon(ic) : ''}${name}</h2>${beside(n, tools)}</header>${value ? led(value, note) : ''}${body}</section>`;
   }
+  /* What stands beside a card's name, on a page as in the drawer: how many it holds, and at the line's end what can be done with it. */
+  const beside = (n, tools = '') => html`${n === null ? '' : html`<span class="page-count num">${count(n)}</span>`}${tools ? html`<span class="page-tools">${tools}</span>` : ''}`;
   /* What stands in a card while it is read: its figure's bar and four rows, in the height of a picture or, with `long`, of one
    * of many days. And the one sentence of a card with nothing to show, which says what to do next, or of one that was not read
    * (`failed`); `unread` asks again. */
@@ -93,7 +94,7 @@ const Board = (() => {
   };
   /* Things one can open, two to a line where there is room: each its mark in a tile, its name with a word for what is out of the
    * ordinary, one sentence, and at its end one figure or a switch. */
-  const shelf = (label, page, rows) => html`<ul class="shelf" aria-label="${label}">${rows.map(({mark: [sort, key] = [], glyph: drawn, name, tags = [], says = '', end = '', turn = '', to}) => { const [ic, ground] = drawn ? [] : KINDS[sort][key]; return html`<li>${link(html`<span class="shelf-tile" aria-hidden="true">${drawn ? glyph(drawn) : html`<span class="kind is-${ground}">${icon(ic)}</span>`}</span><span class="shelf-words"><b><span>${name}</span>${tags.map((tag) => html`<span class="kind is-blue">${tag}</span>`)}</b><small data-tip="@overflow">${says}</small></span>${end ? html`<span class="shelf-end num">${end}</span>` : ''}`, page, 'shelf-row', to)}${turn}</li>`; })}</ul>`;
+  const shelf = (label, page, rows) => html`<ul class="shelf" aria-label="${label}">${rows.map(({mark: [sort, key] = [], glyph: drawn, name, tags = [], says = '', end = '', turn = '', to}) => { const [ic, ground] = drawn ? [] : KINDS[sort][key]; return html`<li>${link(html`<span class="shelf-tile" aria-hidden="true">${drawn ? glyph(drawn) : html`<span class="kind is-${ground}">${icon(ic)}</span>`}</span><span class="shelf-words"><b><span data-tip="@overflow">${name}</span>${tags.map((tag) => html`<span class="kind is-blue">${tag}</span>`)}</b><small data-tip="@overflow">${says}</small></span>${end ? html`<span class="shelf-end num">${end}</span>` : ''}`, page, 'shelf-row', to)}${turn}</li>`; })}</ul>`;
   /* With `n`, how many there are of it: a chip that is pressed to show them. */
   const kind = (sort, key, n = null) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-${ground}"${untold(key)}>${icon(ic)}<span>${t(words + key)}</span>${n === null ? '' : html`<b class="num">${count(n)}</b>`}</span>`; };
   /* The same as a mark alone, before the name of a thing that has a page of its own; its word is under the pointer. */
@@ -125,7 +126,7 @@ const Board = (() => {
   /* `inline`: it opens under its row; without, in the panel. */
   function watched(x, key, inline = true) {
     const open = inline && opened() === key;
-    const face = html`<span class="page-name"><b>${x.name || codes(x)}</b><small>${named(x) ? html`<span>${codes(x)}</span>` : ''}<span class="page-share num">${x.share}</span>${source(x)}</small></span>${x.against ? html`<span class="page-chip warn">${say('against', {n: count(x.against)})}</span>` : html`<span></span>`}<span class="page-reason">${x.line}</span>`;
+    const face = html`<span class="page-name"><b data-tip="@overflow">${x.name || codes(x)}</b><small>${named(x) ? html`<span>${codes(x)}</span>` : ''}<span class="page-share num">${x.share}</span>${source(x)}</small></span>${x.against ? html`<span class="page-chip warn">${say('against', {n: count(x.against)})}</span>` : html`<span></span>`}<span class="page-reason">${x.line}</span>`;
     return html`<li class="page-item is-watch${open ? ' is-open' : ''}">${btnAttrs(face, 'card', key, 'page-row is-watch', inline ? html`aria-expanded="${open}"` : '')}${open ? html`<div class="page-opened">${reason(x)}</div>` : ''}</li>`;
   }
   const quote = (x) => html`<figure class="page-quote">${fold(x.text)}<figcaption>${x.address ? html`<a href="${x.address}" target="_blank" rel="noopener noreferrer">${x.form} · ${x.filed}${icon('arrow')}</a>` : html`${x.form} · ${x.filed}`}</figcaption></figure>`;
@@ -133,5 +134,5 @@ const Board = (() => {
   // only a passage its place cuts, or one whose unmarked paragraphs wait (`is-apart`), is unfolded
   function markCut() { for (const text of $$('.verdict-quote > blockquote')) text.parentElement.toggleAttribute('data-cut', text.scrollHeight > text.clientHeight + 1 || Boolean(text.querySelector('.is-apart'))); }
   function unfold(button) { button.setAttribute('aria-expanded', String(button.parentElement.classList.toggle('is-whole'))); }
-  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, shelf, card, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
+  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, shelf, card, beside, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
 })();

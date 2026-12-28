@@ -995,7 +995,9 @@ def test_an_empty_document_file_is_refused_by_its_own_code(
 
 
 @pytest.mark.proves("local_application.cli_profile_loads_only_selected_modules")
-def test_a_nouns_help_names_every_verbs_flags(tmp_path: Path) -> None:
+def test_a_nouns_help_names_every_verbs_flags(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Fresh console help loads its grammar and names registered options in order."""
     check = r"""
 import contextlib
@@ -1114,6 +1116,13 @@ raise SystemExit(main(["feature", "--help"]))
     assert groups == sorted(groups) and positions[-1] < groups[0]
     for _group, nouns in table["help_groups"]:
         assert all(noun in words for noun, _purpose in nouns)
+
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["first-use", "prepare", "--help"], serve=lambda _: 99)
+    assert exited.value.code == 0
+    guidance = " ".join(capsys.readouterr().out.split())
+    directory = guidance.split("--dir BUNDLE_ROOT", 2)[-1].split("--package", 1)[0]
+    assert "output/first-use/review" in directory and "continues" in directory
 
 
 @pytest.mark.proves("local_application.an_invalid_data_root_is_refused_before_any_command")
@@ -1977,7 +1986,7 @@ def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:
     assert parse(["committee", "verdict", "--update", "u"]).operations == ("COMMITTEE_SUBMIT",)
     for kind, said in (("model", "model"), ("strategy", None)):  # and keeps the kind it named
         judged = parse([kind, "judge", "slow-ridge"])
-        assert (judged.operations, judged.strategy_file) == (("STRATEGY_JUDGE",), "slow-ridge")
+        assert (judged.operations, judged.strategy_file) == (("STRATEGY_JUDGE",), ["slow-ridge"])
         assert getattr(judged, "file_kind", None) == said
         for option in ("--kind", "--file-kind"):
             with pytest.raises(SystemExit):
@@ -2156,6 +2165,8 @@ def test_an_operation_only_a_person_completes_is_marked_so(
         "automation_package_ids": '["a-package"]',
         "decision_id": str(uuid4()),
         "decision_answer": "approve",
+        "record_id": str(uuid4()),
+        "record_word": "adopted",
     }
     names = {op: command for command, ops in COMMANDS.items() for op in ops}
     digest = fixture_digest("person-only operation")
