@@ -1083,7 +1083,7 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
             en = (
                 "Data issues decided by the shipped default rule: 1 decided within 10 cases and 2% "
                 f"of names, {held} held from an earlier decision; full-history audits: {audits}. "
-                f"{names} names remain in the research population."
+                f"Remaining research population (names): {names}."
             )
             zh = (
                 "由内置默认规则决定的数据问题：1 个在 10 个案例与 2% 名称的上限内决定，"  # noqa: RUF001

@@ -68,6 +68,7 @@ from alphalattice.interface.local_application.cli_contract import (
     refusal_words,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -186,13 +187,9 @@ def _choice_request(
     }
 
 
-RULE_WORDS: Final = (
-    "Data issues decided by {decider}: {decided} decided within {cases} cases and {share} of "
-    "names, {held} held from an earlier decision; full-history audits: {audits}. "
-    "{left} of {names} names remain in the research population."
-)
-"""The rule's disclosure in one sentence, each slot filled by its name, so a reader's Chinese table
-words it as the page does; held cases count toward no bound and are named apart."""
+_RULE_SAID: Final = "data.issues.decided_by_rule"
+"""The rule's disclosure in one sentence of the catalog, each slot filled by its name, so a page
+and a command find its Chinese by it; held cases count toward no bound and are named apart."""
 _RULE_CAVEATS: Final = {
     RETAIN: "An unexplained one-day move is kept as reported; it may be a data error.",
     QUARANTINE: "Set aside until its next recheck; the original inputs are kept.",
@@ -631,7 +628,11 @@ class WorkspaceDataIssueApplication:
         whose, origins = self._rule_origins(rules, configured)
         bounds = self._rule_bounds(decided, configured, held)
         return {
-            "words": RULE_WORDS.format(decider=whose, **bounds["parts"], left=left, names=source),
+            "words": filled(
+                _RULE_SAID,
+                {"decider": whose, **bounds["parts"], "left": left, "names": source},
+                locale="en",
+            ),
             "bounds": bounds["kinds"],
             "decided": sorted(decided, key=lambda d: (d["listing_id"], d["option_id"])),
             "source_population": source,
