@@ -1,4 +1,5 @@
-"""A workspace restored where nothing knows it has its prices, as they were known on each day."""
+"""A workspace restored where nothing knows it has its prices, as they were known on each day, and
+every Task it held, once."""
 
 from __future__ import annotations
 
@@ -15,6 +16,11 @@ from typing import Any, NamedTuple
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.project_layout import WORKSPACE_LOCK_NAME
+from alphalattice.control.product_host.composition import entry
+from alphalattice.control.product_host.composition.application_session import (
+    WorkspaceApplicationSession,
+)
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -29,12 +35,18 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.control.product_host.storage import backup as backup_module
 from alphalattice.control.product_host.storage.backup import (
+    TASK_CONTROL_DATABASE,
+    TASK_CONTROL_TABLES,
     BackupGeneration,
     WorkspaceBackupError,
     WorkspaceBackups,
 )
+from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
+from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import carried_record, history
+from alphalattice.foundation.data_layer.history import own_root
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -49,7 +61,12 @@ from alphalattice.foundation.market_data_ops.storage import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.filing_price_store import FilingPriceStore
-from alphalattice.interface.local_application.cli_contract import refusal_words, worded_refusal
+from alphalattice.interface.local_application.cli_contract import (
+    refusal_words,
+    worded_refusal,
+)
+from alphalattice.kernel.config import BACKUP_ROOT_ENV, DATA_ROOT_ENV, Change, override
+from tests.integration.data_layer.test_carried_record import begun
 from tests.integration.market_data_ops.runtime.test_asked_names import (
     FIRST,
     FRIDAY,
@@ -60,6 +77,7 @@ from tests.integration.market_data_ops.runtime.test_asked_names import (
 from tests.integration.market_data_ops.storage.test_world import DAYS, NEW, _written, bars
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
+    _manifest,
     _resolved,
     _Resolver,
     admit_market_fixture,
@@ -70,6 +88,7 @@ from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
     unchanged_membership_source,
 )
+from tests.workspace_task_runner.task_control_support import task_contract
 
 THURSDAY = FRIDAY - timedelta(days=1)
 TEST_SOURCE = "src/alphalattice/control/product_host/storage/backup.py"
@@ -772,3 +791,172 @@ def _served(workspace: Path, provider: Any) -> Iterator[Any]:
         yield service
     finally:
         service.stop()
+
+
+AT = datetime(2026, 12, 1, tzinfo=UTC)
+TASKS_COUNTED = {
+    "tasks": "SELECT count(*) FROM workspace_task WHERE workspace_id = 'w'",
+    "tries": "SELECT count(*) FROM trial",
+    "tries of a task": "SELECT count(*) FROM trial WHERE task_id IS NOT NULL",
+    "requests": "SELECT count(*) FROM event WHERE type = 'task.requested'",
+}
+
+
+class Made(NamedTuple):
+    """A workspace with two Tasks and a try of the first, backed up before the second."""
+
+    backups: WorkspaceBackups
+    machine: Path
+    earlier: str
+    later: str
+
+
+@contextmanager
+def _open(workspace: Path, machine: Path) -> Iterator[DuckDbTaskControlRegistry]:
+    """The workspace's Tasks as a Host's start opens it, on the data root `machine`."""
+    with own_root(machine):
+        history.open_history("w", "w", workspace, root=machine)
+        try:
+            session = WorkspaceApplicationSession.acquire(workspace)
+            try:
+                yield session.task_control_registry
+            finally:
+                session.close()
+        finally:
+            history.release_history()
+
+
+def _counts(machine: Path) -> dict[str, int]:
+    with read_committed_log(machine) as log:
+        return {name: log.execute(sql).fetchone()[0] for name, sql in TASKS_COUNTED.items()}
+
+
+@pytest.fixture
+def made(tmp_path: Path) -> Made:
+    workspace, machine = tmp_path / "workspace", tmp_path / "machine"
+    workspace.mkdir()
+    manifest = _manifest("w", data_root=str(machine)).model_dump_json(exclude_none=True)
+    (workspace / "research-workspace.json").write_text(manifest, encoding="utf-8")
+    backups = WorkspaceBackups(workspace, workspace_id="w", root=tmp_path / "backups" / "w")
+    taken = []
+    with _open(workspace, machine) as tasks:
+        opened = history.opened_log()
+        assert opened is not None
+        log = opened[0]
+        for name in ("first", "second"):
+            envelope, goal, plan = task_contract(salt=name)
+            task = tasks.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=AT)
+            like = begun(log, name, "w")
+            ((attrs,),) = log.read(
+                "SELECT attrs FROM event WHERE type = 'trial.registered' AND subject_id = ?",
+                (like,),
+            )
+            registered: dict[str, Any] = json.loads(attrs) | {"task_id": str(task.record.task_id)}
+            log.record("trial.registered", ("trial", uuid7()), registered, workspace="w")
+            log.flush()
+            taken.append(backups.create(reason="REQUEST").generation_hash)
+        tasks.request_cancel(  # after both backups, so the log has the Task further than they do
+            task_id=task.record.task_id,
+            expected_task_hash=task.record.record_hash,
+            observed_at=AT + timedelta(minutes=1),
+        )
+    return Made(backups, machine, *taken)
+
+
+def _restored(made: Made, target: Path, generation: str) -> Path:
+    """The generation in a folder of its own, by the offline restore, which binds no data root."""
+    with override(Change("offline-restore", {DATA_ROOT_ENV: None})):
+        made.backups.restore(target, generation_hash=generation)
+    return target
+
+
+def _opened(workspace: Path, machine: Path) -> dict[str, int]:
+    with _open(workspace, machine):
+        pass
+    return _counts(machine)
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_each_task_once")
+@pytest.mark.parametrize("gone", ["nothing", "the-folder", "the-data-root"])
+def test_a_restored_folder_has_each_task_once_wherever_it_opens(
+    made: Made, tmp_path: Path, gone: str
+) -> None:
+    """Beside the original, once the original's folder has gone, and on another computer: the same
+    Tasks and tries, those the log holds already left as it holds them."""
+    was, before = _counts(made.machine), _lifecycles(made.machine)
+    restored = _restored(made, tmp_path / "restored", made.later)
+    machine = made.machine
+    if gone == "the-folder":
+        shutil.move(tmp_path / "workspace", tmp_path / "away")
+    if gone == "the-data-root":
+        shutil.move(machine, tmp_path / "away")
+        machine = tmp_path / "another"
+    assert _opened(restored, machine) == was
+    if gone != "the-data-root":  # the log went on after the backup, and stands
+        assert _lifecycles(machine) == before
+    assert _opened(restored, machine) == was  # and a later start finds nothing left to move
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_each_task_once")
+def test_an_older_generation_and_one_restored_twice_add_nothing_of_their_own(
+    made: Made, tmp_path: Path
+) -> None:
+    """On the log that went on past them; alone, the older one is what it was."""
+    was = _counts(made.machine)
+    for name, generation in (("a", made.earlier), ("b", made.later), ("c", made.later)):
+        assert _opened(_restored(made, tmp_path / name, generation), made.machine) == was, name
+    alone = _opened(_restored(made, tmp_path / "d", made.earlier), tmp_path / "another")
+    assert (alone["tasks"], alone["tries of a task"]) == (1, 1)
+    assert _opened(_restored(made, tmp_path / "e", made.later), tmp_path / "another") == was
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_each_task_once")
+def test_a_restore_stopped_half_way_is_begun_again_whole(
+    made: Made, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    was = _counts(made.machine)
+    with monkeypatch.context() as stopped:
+        stopped.setattr(backup_module, "create_0_2_7_store", _killed)
+        with pytest.raises(KeyboardInterrupt):
+            _restored(made, tmp_path / "restored", made.later)
+    restored = _restored(made, tmp_path / "restored", made.later)
+    assert _opened(restored, tmp_path / "another") == was
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_each_task_once")
+def test_a_folder_an_older_release_restored_without_its_tasks_is_refused_by_name(
+    made: Made, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """At its start, before anything of it moves, where the log of its day is gone, with the
+    command that restores its backup whole; beside that log it opens as it always has."""
+    was = _counts(made.machine)
+    folders = [_restored(made, tmp_path / name, made.later) for name in ("beside", "apart")]
+    for folder in folders:  # as 0.3.1 wrote it, less each Task the log held on that day
+        with open_workspace_database(folder / TASK_CONTROL_DATABASE, read_only=False) as store:
+            for table in TASK_CONTROL_TABLES:
+                store.execute(f"DELETE FROM {table}")
+    assert _opened(folders[0], made.machine) == was
+    (folders[1] / WORKSPACE_LOCK_NAME).touch()  # its start under that release had failed too
+    kept = {path: path.stat().st_mtime_ns for path in folders[1].rglob("*") if path.is_file()}
+    monkeypatch.setenv(BACKUP_ROOT_ENV, str(tmp_path / "backups"))
+    with own_root(tmp_path / "another"):
+        assert entry.serve(["--workspace", str(folders[1]), "--no-browser"]) == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "data_layer.restored_tasks_missing"
+        assert "terminal_command" in refused["detail"]
+        assert {path: path.stat().st_mtime_ns for path in kept} == kept
+        command = refused["terminal_command"]
+        with override(Change("offline-restore", {DATA_ROOT_ENV: None})):
+            assert entry.run_line(command[command.index("--workspace") :]) == 0
+    again = Path(command[command.index("--dir") + 1])
+    assert again.parent == folders[1].parent
+    assert _opened(again, tmp_path / "another") == was
+
+
+def _killed(*_: object) -> None:
+    raise KeyboardInterrupt
+
+
+def _lifecycles(machine: Path) -> list[tuple[str, str]]:
+    with read_committed_log(machine) as log:
+        return log.execute("SELECT task_id, lifecycle FROM workspace_task ORDER BY 1").fetchall()

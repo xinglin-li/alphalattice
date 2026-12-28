@@ -51,6 +51,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     held_serve_data_root,
     recorded_data_root,
     resolve_playpen_root,
+    restore_awaits_its_open,
     runtime_json,
     workspace_in_project,
 )
@@ -66,6 +67,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     refusal_words,
     shell,
+    terminal_restore_command,
     terminal_serve_command,
     worded,
     worded_refusal,
@@ -1052,6 +1054,19 @@ def serve_profile(
         return _refusal(error.failure_code, error.detail, error.next_action)
 
     install_storage_driver()
+    if manifest is not None and restore_awaits_its_open(selected.workspace):
+        from .storage.backup import lost_generation  # lazy: a restored workspace's first start
+
+        lost = lost_generation(selected.workspace, manifest.workspace_id)
+        if lost is not None:
+            code = "data_layer.restored_tasks_missing"
+            words = refusal_words(code)
+            return _refusal(
+                code,
+                words["detail"],
+                words["next_action"],
+                terminal_command=terminal_restore_command(selected.workspace, lost),
+            )
 
     from alphalattice.interface.local_application.retrieval_environment import (  # lazy: serve
         LOCKED_SETUP_DISCLOSURE,

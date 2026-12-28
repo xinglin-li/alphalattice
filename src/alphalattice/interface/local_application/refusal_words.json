@@ -1972,6 +1972,11 @@
   "message_id": "data_layer.backup_record_newer.detail",
   "next_action": "RESTORE_WITH_THE_NEWER_RELEASE"
  },
+ "data_layer.restored_tasks_missing": {
+  "detail": "This folder was restored by an earlier version, which left out Tasks that its record needs, so it was not opened. Run `terminal_command`: it restores the same backup again, whole, into a new folder beside this one. Then use the new folder.",
+  "message_id": "data_layer.restored_tasks_missing.detail",
+  "next_action": "RESTORE_THE_SAME_BACKUP_AGAIN"
+ },
  "data_layer.backup_record_conflict": {
   "detail": "This computer already holds part of the backup's record of what was tried with other content, so nothing was written and what it holds stays as it is. Restore the workspace on a data folder of its own.",
   "message_id": "data_layer.backup_record_conflict.detail",

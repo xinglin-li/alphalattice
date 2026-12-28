@@ -124,22 +124,31 @@ def test_a_thing_is_counted_once_however_often_it_is_said() -> None:
         ("early", 0, "goal", "note"),
         ("early", 0, None, "goal"),
         ("late", 99, None, "day"),
+        ("late", 99, "goal", "day"),
         ("last", 99, None, None),
     ],
-    ids=["after its goal", "at its own time", "before what names it", "after all"],
+    ids=[
+        "after its goal",
+        "at its own time",
+        "before what names it",
+        "before what names it, for a goal",
+        "after all",
+    ],
 )
 def test_a_task_comes_back_among_the_events_of_its_time(
     task: str, admitted_us: int, goal: str | None, before: str | None
 ) -> None:
-    """Whatever moment a clock gave it, it stands after its goal and before what names it."""
-    names = ("goal", "note", "day")
-    kinds = ("goal.set", "agent.activity", "day.concluded")
+    """Whatever moment a clock gave it, it stands after its goal and before what names it. A goal
+    revised later is set again, and was that Task's goal from its first setting."""
+    names = ("goal", "note", "day", "again")
+    kinds = ("goal.set", "agent.activity", "day.concluded", "goal.set")
     said = [
         event(name, kind=kind)
         | {"recorded_us": at, "subject_kind": "goal", "subject_id": name, "attrs": "{}"}
         for at, (name, kind) in enumerate(zip(names, kinds, strict=True), start=1)
     ]
     said[2] |= {"subject_kind": "task", "subject_id": "late"}
+    said[3] |= {"subject_id": "goal"}
     wrote: list[str | None] = []
     beside = carried_record.Beside(task, admitted_us, goal, lambda: wrote.append(task))
     for row in carried_record.Merged(said, [beside]):

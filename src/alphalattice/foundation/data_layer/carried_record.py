@@ -470,6 +470,15 @@ def refuse_unfit(folder: Path, root: Path) -> None:
                 pass
 
 
+def tasks_of_tries(folder: Path) -> set[str]:
+    """The Tasks that made the tries a restore left in `folder`: a try stands only beside its
+    Task."""
+    if not folder.is_dir():
+        return set()
+    made = (json.loads(one["attrs"]) for one in _left(folder) if one["type"] == "trial.registered")
+    return {str(attrs["task_id"]) for attrs in made if attrs.get("task_id") is not None}
+
+
 class _Here:
     """What the names and keys of another log are on this one, for the events of one backup."""
 
@@ -588,7 +597,11 @@ class Merged:
         """Start before the first of either."""
         self.rows, self.at = rows, 0
         self.tasks = {one.task: one for one in sorted(beside, key=lambda one: one.admitted_us)}
-        self.set = {row["subject_id"]: k for k, row in enumerate(rows) if row["type"] == "goal.set"}
+        self.set: dict[str, int] = {}
+        """Where each goal is first set: a revision sets it again."""
+        for k, row in enumerate(rows):
+            if row["type"] == "goal.set":
+                self.set.setdefault(row["subject_id"], k)
 
     def __iter__(self) -> Iterator[dict[str, Any]]:
         """Each event as its turn comes, the Tasks before it written."""

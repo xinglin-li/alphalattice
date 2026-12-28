@@ -91,6 +91,7 @@ from alphalattice.control.task_control.registry import TASK_CONTROL_DATABASE_FIL
 from alphalattice.control.task_control.upgrade import (
     create_0_2_7_store,
     logged_tasks,
+    stored_tasks,
     task_rows,
 )
 from alphalattice.control.workspace_runtime.content_store import staging_directory
@@ -380,6 +381,10 @@ _HEX: Final = frozenset("0123456789abcdef")
 
 class WorkspaceBackupError(ValueError):
     """A backup or a restore refused, its code naming why."""
+
+
+_HELD_TASKS: Final = "task-control/workspace_task"
+"""A generation's entry for the Tasks themselves, one row each."""
 
 
 class BackupEntry(BaseModel):  # type: ignore[misc]
@@ -1705,7 +1710,9 @@ class WorkspaceBackups:
         for entry in files:
             self._restore_file(entry, target / entry.path)
         _refuse_made_here(target)
-        held_tables = self._restore_monthly_tables(chosen, target / "held-state")
+        held = target / "held-state"
+        held.mkdir()
+        held_tables = self._restore_monthly_tables(chosen, held)
         tables = len(held_tables)
         task_control: list[BackupEntry] = []
         for entry in chosen.entries:
@@ -1714,7 +1721,6 @@ class WorkspaceBackups:
                 "TABLE_PART",
             }:
                 month = "" if entry.month is None else f"/{entry.month}"
-                held = target / "held-state"
                 written = resolve_confined(held, f"{entry.path}{month}.parquet")
                 written.parent.mkdir(parents=True, exist_ok=True)
                 self._restore_body(written, entry)
@@ -1727,7 +1733,7 @@ class WorkspaceBackups:
                 self._verified_object(entry)  # its rows are read from the backup itself
                 task_control.append(entry)
             else:
-                written = target / "held-state" / store / f"{table}.parquet"
+                written = held / store / f"{table}.parquet"
                 written.parent.mkdir(parents=True, exist_ok=True)
                 self._restore_body(written, entry)
             tables += 1
@@ -1737,10 +1743,7 @@ class WorkspaceBackups:
         left_out = _restore_market_store(target, chosen)
         record = target / carried_record.FOLDER
         lone = [] if chosen.record is None else carried_record.without_cause(record)
-        (target / "held-state").mkdir(exist_ok=True)
-        (target / "held-state" / "generation.json").write_text(
-            chosen.model_dump_json(indent=1), encoding="utf-8"
-        )
+        (held / "generation.json").write_text(chosen.model_dump_json(indent=1), encoding="utf-8")
         listed = {entry.path for entry in chosen.entries if entry.kind == "LISTED"}
         # A file of a listed folder is told as the folder: what a lacking one names is not known.
         missing = sorted(
@@ -1855,18 +1858,9 @@ class WorkspaceBackups:
         """Write the Tasks back as a 0.2.7 Task Control store, each table filled by name; the
         restored workspace's first open moves them onto the log its process holds.
 
-        A Task the log of the root the restored workspace opens already holds under the
-        workspace's id stays as that log holds it, so it is not written: a generation may hold it
-        at an earlier state (one waiting for its review), and the move keeps the log's Task and
-        would refuse the earlier copy as unequal. This lookup alone never stops a restore: when
-        the root its manifest records cannot be resolved, or that root's log cannot be read (an
-        earlier release's schema, a file it cannot open), the generation's Tasks are restored
-        whole. Every other read of the log still fails closed."""
-        try:
-            opens_in, _ = resolve_workspace_data_root(recorded_data_root(target))
-            logged = logged_tasks(self.workspace_id, opens_in)
-        except (WorkspaceDataRootRefusal, DataError, sqlite3.Error, OSError):
-            logged = []
+        Every Task of the generation is written, whatever a log holds today: the folder may open
+        on another data root, or on another computer. A Task the opening root's log holds already
+        is left out there, by that open, from its own rows (`task_control.upgrade`)."""
         database = target / TASK_CONTROL_DATABASE
         create_0_2_7_store(database)
         connection = open_workspace_database(database, read_only=False)
@@ -1877,13 +1871,24 @@ class WorkspaceBackups:
                     raise WorkspaceBackupError("workspace_backup.table_not_held")
                 if not entry.rows:
                     continue  # an empty table's file names no columns to insert by
-                connection.execute(
-                    _insert_rows(table, self.objects.path(entry.digest))
-                    + " WHERE NOT list_contains(?::VARCHAR[], CAST(task_id AS VARCHAR))",
-                    [logged],
-                )
+                connection.execute(_insert_rows(table, self.objects.path(entry.digest)))
         finally:
             connection.close()
+
+
+def lost_generation(workspace: Path, workspace_id: str) -> str | None:
+    """The generation to restore again, where a restore left this folder without Tasks of it that
+    the log it would open on lacks too; None where no Task is lost.
+
+    A restore of 0.3.1 or earlier left out each Task the log of its day held, so its folder opens
+    beside that log alone; the same generation restored again has them all."""
+    kept = json.loads((workspace / "held-state" / "generation.json").read_text(encoding="utf-8"))
+    held = sum(one.get("rows") or 0 for one in kept["entries"] if one["path"] == _HELD_TASKS)
+    tries = carried_record.tasks_of_tries(workspace / carried_record.FOLDER)
+    here = stored_tasks(workspace)
+    if len(here) < held or tries - here:
+        here |= set(logged_tasks(workspace_id))
+    return str(kept["generation_hash"]) if len(here) < held or tries - here else None
 
 
 def _occupied(target: Path) -> bool:

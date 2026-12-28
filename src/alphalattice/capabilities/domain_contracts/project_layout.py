@@ -404,6 +404,13 @@ def restored_and_unopened(workspace: Path) -> bool:
     return (workspace / _RESTORED).is_file() and not (workspace / WORKSPACE_LOCK_NAME).exists()
 
 
+def restore_awaits_its_open(workspace: Path) -> bool:
+    """Whether a restore left Tasks or a record here that no open has taken in: a start that
+    failed before it did leaves them waiting, though it took the lock."""
+    left = ("runtime/research-task-control.duckdb", "held-state/record")
+    return (workspace / _RESTORED).is_file() and any((workspace / one).exists() for one in left)
+
+
 def manifest_workspace_id(workspace: Path) -> str | None:
     """The id a folder's manifest names, or None where none can be read."""
     try:

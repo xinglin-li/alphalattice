@@ -260,15 +260,24 @@ def task_rows(database_path: Path, root: Path | None = None) -> dict[str, list[d
         return found
 
 
-def logged_tasks(workspace_id: str, root: Path | None = None) -> list[str]:
-    """The Tasks the log (`root`'s when named) holds under `workspace_id`, the id a restored
-    workspace opens as: its first open keeps each as the log holds it."""
-    with _log(root) as connection:
+def logged_tasks(workspace_id: str) -> list[str]:
+    """The Tasks the log holds under `workspace_id`, the id a restored workspace opens as: its
+    first open keeps each as the log holds it."""
+    with _log(None) as connection:
         if connection is None:
             return []
         query = "SELECT json_group_array(task_id) FROM workspace_task WHERE workspace_id = ?"
         found = connection.execute(query, [workspace_id]).fetchone()
     return [str(task) for task in json.loads(found[0])]
+
+
+def stored_tasks(workspace: Path) -> set[str]:
+    """The Tasks a restore or a copy left in the workspace's folder, for its first open to move:
+    its store's, and each frozen request's."""
+    store = _store(workspace)
+    rows = _read_0_2_7(store).get("workspace_task", ()) if store.is_file() else ()
+    frozen = read_frozen(store.parent)
+    return {str(row["task_id"]) for row in rows} | {str(one.task_id) for one, _ in frozen}
 
 
 def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int:
@@ -687,12 +696,41 @@ def _rebuild_lost(
         present.add(str(record.task_id))
 
 
+def _held_at_another_state(
+    connection: sqlite3.Connection, rows: _Rows, held: Mapping[str, str]
+) -> set[str]:
+    """The Tasks of a store the log holds at another version, of the Task or of one of its steps:
+    a step is saved before its Task is, so either may be the one that moved."""
+    tasks = {str(row["task_id"]): row["record_json"] for row in rows.get("workspace_task", ())}
+    moved = {task for task in tasks.keys() & held.keys() if _moved(held[task], tasks[task])}
+    steps = {
+        (str(row["task_id"]), row["stage_id"]): row["state_json"]
+        for row in rows.get("workspace_task_work_item", ())
+    }
+    for task, stage, state in read_json_rows(
+        connection,
+        "SELECT json_group_array(json_array(task_id, stage_id, state_json))"
+        " FROM workspace_task_work_item WHERE task_id IN (SELECT value FROM json_each(?))",
+        [json.dumps(sorted(tasks))],
+    ):
+        if (stored := steps.get((task, stage))) is not None and _moved(state, stored):
+            moved.add(task)
+    return moved
+
+
+def _moved(logged: str, stored: str) -> bool:
+    return bool(json.loads(logged)["version"] != json.loads(stored)["version"])
+
+
 def _verify_import(
     registry: _Registry,
     rows: _Rows,
     frozen: tuple[tuple[TaskAdmissionRequest, str], ...],
 ) -> list[str]:
-    """Refuse the switch by name unless the log holds every 0.2.7 row and frozen text."""
+    """Refuse the switch by name unless the log holds every 0.2.7 row and frozen text.
+
+    A restored backup's Task the log already holds at another state of its own is that one Task:
+    the log's stands and the backup's rows of it are left out. The same state must be equal."""
 
     def read(connection: sqlite3.Connection) -> list[str]:
         unequal: list[str] = []
@@ -705,12 +743,15 @@ def _verify_import(
                 [registry.workspace_id, json.dumps([str(row["task_id"]) for row in tasks])],
             )
         )
+        apart = _held_at_another_state(connection, rows, held_records)
         for row in tasks:
             found = held_records.get(str(row["task_id"]))
+            if str(row["task_id"]) in apart:
+                continue
             if found is None or json.loads(found) != json.loads(row["record_json"]):
                 unequal.append(str(row["task_id"]))
         for table, (keys, document) in _IMPORTED_KEYS.items():
-            wanted = rows.get(table, ())
+            wanted = [row for row in rows.get(table, ()) if str(row["task_id"]) not in apart]
             if not wanted:
                 continue
             columns = ", ".join(keys)

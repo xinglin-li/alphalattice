@@ -8935,6 +8935,13 @@
       "layer": "integration",
       "seconds": 20
     },
+    "product_host.a_restored_workspace_has_each_task_once": {
+      "description": "A backup restored beside its original, after it has gone or on another computer opens with every Task and try it held, each once; a folder an earlier release restored without them is refused by name with the way on.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 25,
+      "lower_layer": "What a first open does is the restored folder, the Task store's move and the log's projections together, on the data root that stands there."
+    },
     "product_host.a_restored_workspace_has_its_prices": {
       "description": "A workspace restored on a computer that never saw it has every price it had, each known and corrected when it was, so a loss of the machine loses no history of what was known.",
       "owner": "alphalattice.control.product_host",

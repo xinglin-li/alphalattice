@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import itertools
 import json
 import os
 import re
@@ -2140,6 +2141,28 @@ def add_residency_options(parser: ArgumentParser) -> None:
     )
 
 
+def _terminal_prefix(workspace: Path | None) -> list[str]:
+    """What a command for a terminal starts with: this installation's own, on this workspace."""
+    prefix = command_prefix()
+    if prefix[0] == "alphalattice" and shutil.which("alphalattice") is None:
+        sibling = Path(sys.executable).with_name(
+            "alphalattice.exe" if os.name == "nt" else "alphalattice"
+        )
+        if sibling.is_file():
+            prefix = (str(sibling.absolute()), *prefix[1:])
+    named = "<dir>" if workspace is None else str(workspace.resolve())
+    return [*prefix, "--lang", ANSWER_LANGUAGE.get(), "--workspace", named]
+
+
+def terminal_restore_command(workspace: Path, generation: str) -> list[str]:
+    """The restore of a folder's own backup again, whole, into a new folder beside it."""
+    beside = workspace.resolve()
+    names = (beside.with_name(f"{beside.name}-{number}") for number in itertools.count(2))
+    target = next(folder for folder in names if not folder.exists())
+    named = ["--generation", generation, "--dir", str(target)]
+    return [*_terminal_prefix(workspace), "backup", "restore", *named]
+
+
 def terminal_serve_command(
     workspace: Path | None,
     *,
@@ -2149,19 +2172,8 @@ def terminal_serve_command(
 ) -> list[str]:
     """The same documented serve action for configure and a Host's terminal refusal; an app that
     keeps the command itself running takes it without `detach`."""
-    prefix = command_prefix()
-    if prefix[0] == "alphalattice" and shutil.which("alphalattice") is None:
-        sibling = Path(sys.executable).with_name(
-            "alphalattice.exe" if os.name == "nt" else "alphalattice"
-        )
-        if sibling.is_file():
-            prefix = (str(sibling.absolute()), *prefix[1:])
     return [
-        *prefix,
-        "--lang",
-        ANSWER_LANGUAGE.get(),
-        "--workspace",
-        "<dir>" if workspace is None else str(workspace.resolve()),
+        *_terminal_prefix(workspace),
         "serve",
         "--port",
         str(port),

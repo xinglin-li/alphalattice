@@ -7189,6 +7189,15 @@
         "zh-CN": "此备份中的研究记录采用当前版本不认识的新格式，因此未写入任何内容。请用创建此备份的较新版本恢复。"
       }
     },
+    "data_layer.restored_tasks_missing.detail": {
+      "owner": "alphalattice.control.product_host.storage",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This folder was restored by an earlier version, which left out Tasks that its record needs, so it was not opened. Run `terminal_command`: it restores the same backup again, whole, into a new folder beside this one. Then use the new folder.",
+        "zh-CN": "此文件夹由较早版本恢复，缺少其研究记录所需的部分任务，因此未打开。请运行 `terminal_command`，将同一备份完整地重新恢复到旁边的新文件夹，然后改用新文件夹。"
+      }
+    },
     "data_layer.backup_record_conflict.detail": {
       "owner": "alphalattice.control.product_host.storage",
       "kind": "MESSAGE",

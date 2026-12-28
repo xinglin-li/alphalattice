@@ -171,7 +171,7 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("interface/local_application/cli_contract.py", "host_checked"): (
             "a no-Host answer's command that serves the workspace it checked"
         ),
-        ("interface/local_application/cli_contract.py", "terminal_serve_command"): (
+        ("interface/local_application/cli_contract.py", "_terminal_prefix"): (
             "the shared configure and Host-refusal serve command names its workspace"
         ),
         ("interface/local_application/cli_contract.py", "entry"): (
