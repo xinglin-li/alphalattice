@@ -54,9 +54,7 @@ _STOP: Final[Mapping[Language, str]] = {"en": ".", "zh": "\u3002"}
 
 def entry_word(key: str, language: Language, **slots: object) -> str:
     """The report's own words, before they are markup."""
-    return filled(
-        catalog_words()[f"report.entry.{key}"]["zh-CN" if language == "zh" else "en"], slots
-    )
+    return filled(f"report.entry.{key}", slots, locale="zh-CN" if language == "zh" else "en")
 
 
 def untold_in(line: str, language: Language) -> str:
@@ -192,9 +190,7 @@ def step_word(step: str, language: Language) -> str:
 
 def _page_word(key: str, language: Language, **slots: object) -> str:
     """The words the factor page has for the same thing."""
-    return filled(
-        catalog_words()[f"workbench.page.{key}"]["zh-CN" if language == "zh" else "en"], slots
-    )
+    return filled(f"workbench.page.{key}", slots, locale="zh-CN" if language == "zh" else "en")
 
 
 def _factor_name(factor: str, language: Language) -> str:
@@ -204,8 +200,6 @@ def _factor_name(factor: str, language: Language) -> str:
 
 
 def _ahead(one: FactorCame, language: Language) -> str:
-    if one.horizon == 1:
-        return _page_word("factor_ahead_one", language)
     return _page_word("factor_ahead", language, n=one.horizon)
 
 

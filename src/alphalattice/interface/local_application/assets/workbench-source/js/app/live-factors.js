@@ -18,7 +18,7 @@ const LiveFactors = (() => {
   const wordOf = (x) => t('workbench.page.judged_' + x.state), stateOf = (x) => Board.state(x.state, wordOf(x));
   const number = (value, places) => value == null ? '' : fmt(value, places), rise = (part) => part == null ? '' : html`<span class="${Board.toneOf(share(part))}">${share(part)}</span>`;
   const titleOf = (study) => study.title || say('untitled', {day: dayOf(study.ended_at)});
-  const counted = (key, x) => countText(x.horizon, 'workbench.page.factor_' + key + '_one', 'workbench.page.factor_' + key), each = (x) => counted('each', x);
+  const counted = (key, x) => t('workbench.page.factor_' + key, {n: count(x.horizon)}), each = (x) => counted('each', x);
 
   /* The factors of one choice: those the study was asked about, every one, or those that ended one way. */
   const ENDED = ['passed', 'untold', 'failed', 'short'], RARE = new Set(['untold', 'short']), KINDS = {asked: (one) => one.asked, all: () => true, ...Object.fromEntries(ENDED.map((state) => [state, (one) => one.state === state]))};
@@ -73,7 +73,7 @@ const LiveFactors = (() => {
 
   /* ---- the table ---- */
   /* The studies, one of them in view: `study` is none where that one is no longer among them. */
-  const chooser = (studies, study) => studies.length > (study ? 1 : 0) ? picker('factorStudy', studies.map((one) => ({value: one.study, title: titleOf(one), meta: `${countText(one.factors, 'workbench.page.factor_count_one', 'workbench.page.factor_count')} \u00b7 ${counted('ahead', one)}`})), {action: 'factor-study', selected: study?.study || '', label: say('study')}) : '';
+  const chooser = (studies, study) => studies.length > (study ? 1 : 0) ? picker('factorStudy', studies.map((one) => ({value: one.study, title: titleOf(one), meta: `${t('workbench.page.factor_count', {n: count(one.factors)})} \u00b7 ${counted('ahead', one)}`})), {action: 'factor-study', selected: study?.study || '', label: say('study')}) : '';
   /* `x` is the test of the study in view; without it the table holds its place while they are read. */
   function table(studies = [], study = null, x = null) {
     const rows = x?.factors, n = (kind) => rows?.filter(KINDS[kind]).length, kind = x ? kindIn(x) : 'all';

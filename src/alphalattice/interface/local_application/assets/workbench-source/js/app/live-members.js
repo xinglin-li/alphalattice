@@ -3,7 +3,7 @@
  * left and, at the right, the text of the one chosen, or two beside one another with what went and what came, or the works done
  * under it. The page changes nothing: its menu copies the sentence that asks the agent for a change or for an earlier text. */
 const LiveMembers = (() => {
-  const say = (key, slots) => t('workbench.page.team_' + key, slots), counted = (n, key) => countText(n, `workbench.page.team_${key}_one`, `workbench.page.team_${key}`);
+  const say = (key, slots) => t('workbench.page.team_' + key, slots), counted = (n, key) => say(key, {n: count(n)});
   const shows = () => app.page === 'members', asked = (key) => hashParams().get(key) || '';
   /* What the product calls its own; any other goes by the name and the line its author gave it. */
   const OURS = {__proto__: null, 'AGENTS.md': 'lead', alphalattice_evidence_analyst: 'analyst', alphalattice_cro: 'reviewer', alphalattice_committee_cro: 'committee', alphalattice_alpha: 'signal', alphalattice_risk: 'risk', alphalattice_factor: 'factor', alphalattice_portfolio: 'portfolio', alphalattice_data: 'data', alphalattice_maintainer: 'keeper', 'alphalattice-research': 'research', 'alphalattice-maintenance': 'upkeep'};

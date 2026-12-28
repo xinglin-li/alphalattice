@@ -123,6 +123,7 @@ const c={URLSearchParams,app:{page:'goal'},render(){},closeDialog(){},openDialog
     throw Error('unexpected '+url);}}};
 const sharedWords=library.words(require('path').dirname(require('node:path').join(_appDir,'live-goals.js')));
 c.goalReferenceIntegrity=sharedWords.goalReferenceIntegrity;c.MESSAGE_KINDS=sharedWords.MESSAGE_KINDS;
+library.countedWords(c,_appDir);
 library.context(c);
 vm.runInContext(fs.readFileSync(require('path').join(require('path').dirname(require('node:path').join(_appDir,'live-goals.js')),
   'team-members.js'),'utf8'),c);
@@ -173,7 +174,7 @@ const folder=async(page)=>{c.app.page=page;route.set('page',page);};
   assert.equal(reads.pop(),'/api/goals/profile?goal_id=g'); // the read the rows below count from is the narrative's
   const time=String(c.live.page()),rows=time.slice(time.indexOf('class="waterfall"')),order=['goal open','GOAL_OPEN','goal.time.agent','>run<','RUN','m:f'].map(x=>rows.indexOf(x));
   assert.ok(order.every((at,i)=>at>=0&&(i===0||at>order[i-1])),'the waterfall in time order: '+order);
-  assert.ok(shows('goal.time.split','goal.time.live','goal.time.untraced','2.80 s · 56%','goal.time.flagged','1.80 s','margin-left:70.00%;width:30.00%'),
+  assert.ok(shows('goal.time.split','goal.time.live','goal.time.untraced','2.80 s · 56%','1 command over 20% untraced','1.80 s','margin-left:70.00%;width:30.00%'),
     'the breakdown and the bars: '+time.slice(time.indexOf('goal.time.title'),time.indexOf('goal.time.title')+1500));
   // Conversation keeps the owner's open and closed assignment records.
   await folder('goal-conversation');

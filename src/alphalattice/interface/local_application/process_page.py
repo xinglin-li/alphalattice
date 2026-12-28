@@ -18,6 +18,7 @@ from typing import Any, Final, NamedTuple
 
 from alphalattice.interface.local_application.cli_contract import EXIT_CODES
 from alphalattice.interface.local_application.labels import by_name
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.record_report import step_word, why_said
 from alphalattice.interface.local_application.strategy_page import model_name, worded
@@ -389,7 +390,9 @@ class ProcessPage:
     # ---- the steps ----
 
     def _word(self, key: str, **slots: object) -> str:
-        return worded(f"report.process.{key}", self.language).format(**slots)
+        return filled(
+            f"report.process.{key}", slots, locale="zh-CN" if self.language == "zh" else "en"
+        )
 
     def _whole(self) -> _Step:
         work = self.work

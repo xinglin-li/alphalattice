@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from alphalattice.interface.local_application.message_catalog import english_message_ids
+from alphalattice.interface.local_application.message_catalog import english_message_ids, filled
 from alphalattice.kernel.resources import cache_bound
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 from devtools.architecture.git_inputs import (
@@ -826,6 +826,192 @@ def _census_gaps(facts: dict[str, Any], data: dict[str, Any], text: str) -> dict
     return gaps
 
 
+_AFTER_COUNT_SLOT = re.compile(
+    r"\{(\w+)\}\s+([A-Za-z][A-Za-z'-]*(?:\(s\))?"
+    r"(?:\s+[A-Za-z][A-Za-z'-]*(?:\(s\))?){0,2})"
+)
+_IRREGULAR_PLURALS = {
+    "alumni": "alumnus",
+    "bacteria": "bacterium",
+    "children": "child",
+    "criteria": "criterion",
+    "feet": "foot",
+    "genera": "genus",
+    "geese": "goose",
+    "media": "medium",
+    "men": "man",
+    "mice": "mouse",
+    "oxen": "ox",
+    "people": "person",
+    "phenomena": "phenomenon",
+    "strata": "stratum",
+    "teeth": "tooth",
+    "women": "woman",
+}
+_SINGULAR_S_ENDINGS = frozenset(
+    {"analysis", "basis", "bias", "business", "excess", "news", "status"}
+)
+_COUNT_PHRASE_END = frozenset(
+    [
+        "a",
+        "afterwards",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "before",
+        "by",
+        "can",
+        "contributes",
+        "did",
+        "do",
+        "does",
+        "ends",
+        "enters",
+        "exits",
+        "explains",
+        "for",
+        "from",
+        "goes",
+        "has",
+        "have",
+        "holds",
+        "in",
+        "is",
+        "its",
+        "lies",
+        "looks",
+        "may",
+        "of",
+        "on",
+        "or",
+        "s",
+        "serves",
+        "shall",
+        "that",
+        "the",
+        "this",
+        "through",
+        "to",
+        "vs",
+        "was",
+        "were",
+        "where",
+        "which",
+        "will",
+        "with",
+    ]
+)
+
+
+def counted_nouns(
+    text: str, *, paired_verb: tuple[str, str, str] | None = None
+) -> list[tuple[str, str]]:
+    """Find a plural count phrase within three words of a slot in the English form."""
+    counts = []
+    for slot, following in _AFTER_COUNT_SLOT.findall(text):
+        previous = ""
+        for word in following.lower().split():
+            if word in _COUNT_PHRASE_END or (slot, previous, word) == paired_verb:
+                break
+            previous = word
+            plural = word.endswith(("s", "(s)")) and "'" not in word
+            if word in _IRREGULAR_PLURALS or (
+                plural and word not in _SINGULAR_S_ENDINGS and not word.endswith("ss")
+            ):
+                counts.append((slot, word))
+                break
+    return counts
+
+
+def _paired_verb(common: str, by: str, head: str, singular: str) -> tuple[str, str, str] | None:
+    """Find the common form's predicate after the plural head of the same count."""
+    for slot, phrase in _AFTER_COUNT_SLOT.findall(common):
+        words = phrase.lower().split()
+        if slot != by or head not in words[:-1]:
+            continue
+        verb = words[words.index(head) + 1]
+        if verb.endswith(("ch", "sh", "s", "x", "z", "o")):
+            return by, singular, verb + "es"
+        if len(verb) > 1 and verb.endswith("y") and verb[-2] not in "aeiou":
+            return by, singular, verb[:-1] + "ies"
+        return by, singular, verb + "s"
+    return None
+
+
+def _one_count_problem(common: str, one: str, by: str) -> str | None:
+    counts = counted_nouns(common)
+    heads = [noun for slot, noun in counts if slot == by]
+    if counts and not heads:
+        return "one.by must name the argument that counts the noun"
+    # A singular spelling may modify a plural noun ("report files"). Stop only
+    # at a verb that pairs with the common form ("findings use" / "finding uses").
+    head = heads[0] if heads else ""
+    singular = _IRREGULAR_PLURALS.get(
+        head, head[:-3] + "y" if head.endswith("ies") else head.removesuffix("s")
+    )
+    if head.endswith("(s)"):
+        singular = head.removesuffix("(s)")
+    # The one form may spell out its controlling count instead of printing the slot.
+    one = re.sub(r"(?<![\w.,])(?:1|one)(?=\s+[A-Za-z])", lambda _: "{" + by + "}", one, flags=re.I)
+    verb = _paired_verb(common, by, head, singular)
+    if any(slot == by for slot, _ in counted_nouns(one, paired_verb=verb)):
+        return "one.en must use a singular noun for the counted argument"
+    return None
+
+
+def _count_problem(row: dict[str, Any], arguments: list[str]) -> str | None:
+    """Require one counted form or a stated reason, using only the catalog entry."""
+    if "one" in row:
+        one = row["one"]
+        if "never_one" in row:
+            return "one and never_one cannot both be declared"
+        if (
+            not isinstance(one, dict)
+            or not {"by", "en"} <= one.keys() <= {"by", "en", "zh-CN"}
+            or one["by"] not in arguments
+        ):
+            return "one must have by naming an argument and an English form"
+        uncounted = [argument for argument in arguments if argument != one["by"]]
+        for locale in ("en", "zh-CN"):
+            if (
+                locale in one
+                and _form_problem(one[locale], arguments)
+                and _form_problem(one[locale], uncounted)
+            ):
+                return f"one.{locale} does not preserve the message arguments"
+        forms = row.get("words")
+        english = forms.get("en") if isinstance(forms, dict) else None
+        if isinstance(english, str) and (
+            problem := _one_count_problem(english, one["en"], one["by"])
+        ):
+            return problem
+        if "zh-CN" in one:
+            common = forms.get("zh-CN") if isinstance(forms, dict) else None
+            if isinstance(common, str) and (
+                _form_problem(common, arguments) is None or _form_problem(common, uncounted) is None
+            ):
+                values = {argument: f"{{{argument}}}" for argument in arguments}
+                values[one["by"]] = "1"
+                if filled(one["zh-CN"], values) == filled(common, values):
+                    return "one.zh-CN duplicates the common Chinese form at one"
+        return None
+    if "never_one" in row:
+        reason = row["never_one"]
+        return None if isinstance(reason, str) and reason.strip() else "never_one requires a reason"
+    forms = row.get("words")
+    if (
+        isinstance(forms, dict)
+        and isinstance(english := forms.get("en"), str)
+        and (counts := counted_nouns(english))
+    ):
+        by, noun = counts[0]
+        return f"{{{by}}} counts {noun!r}; declare one or explain never_one"
+    return None
+
+
 def _message_forms(code: str, row: dict[str, Any]) -> list[str]:
     question = row["kind"] == "PERSON_QUESTION"
     arguments = row.get("arguments", [] if question else None)
@@ -836,6 +1022,15 @@ def _message_forms(code: str, row: dict[str, Any]) -> list[str]:
     ):
         return [f"messages: {code} invalid arguments"]
     fields = ("words", "reason", "scope", "way_on") if question else ("words",)
+    required = arguments
+    if not question and isinstance(one := row.get("one"), dict) and one.get("by") in arguments:
+        forms = row.get("words")
+        if isinstance(forms, dict) and all(
+            isinstance(text, str) and "{" + one["by"] + "}" not in text
+            for text in (forms.get("en"), forms.get("zh-CN"))
+        ):
+            # A label can agree with a count printed next to it, without printing the count twice.
+            required = [name for name in arguments if name != one["by"]]
     choices = row.get("choices", {}) if question else {}
     if not isinstance(choices, dict):
         return [f"messages: {code}.choices: not a mapping of choice to its words"]
@@ -844,8 +1039,10 @@ def _message_forms(code: str, row: dict[str, Any]) -> list[str]:
     for field, forms in [*named, *((f"choices.{c}", w) for c, w in choices.items())]:
         for locale in ("en", "zh-CN"):
             text = forms.get(locale) if isinstance(forms, dict) else None
-            if (error := _form_problem(text, arguments)) is not None:
+            if (error := _form_problem(text, required)) is not None:
                 out.append(f"messages: {code}{'.' if question else ' '}{field}.{locale}: {error}")
+    if not question and (count_error := _count_problem(row, arguments)) is not None:
+        out.append(f"messages: {code} {count_error}")
     return out
 
 

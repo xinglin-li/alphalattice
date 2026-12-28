@@ -132,11 +132,11 @@ const Researches = (() => {
     if (since) {
       const {lead, ranking, needed} = since, n = count(since.judged), rank = (value) => fmt(value, 3);
       const note = lead ? say('since_excess', {n, ...far(lead, share(lead.over_the_span), plain)}) : ranking ? say('since_ic', {n, ...far(ranking, rank(ranking.mean), rank)}) : since.sessions < needed ? say('since_waits', {n: count(needed)}) : say('since_tested', {n});
-      rows.push([say('since'), html`<span class="num" data-tip="${say('since_tip', {day: since.written})}" tabindex="0">${pluralText(since.sessions, 'workbench.page.tries_since_day', 'workbench.page.tries_since_days', {n: count(since.sessions)})}</span><small>${note}</small>`]);
+      rows.push([say('since'), html`<span class="num" data-tip="${say('since_tip', {day: since.written})}" tabindex="0">${t('workbench.page.tries_since_days', {n: count(since.sessions)})}</span><small>${note}</small>`]);
     }
     return {title: say('robust'), rows};
   }
   /* How many were tried and how many of them pass, on every page in the same words. */
-  const tally = (n, passed) => say(n === 1 ? 'row_one' : 'row', {n: count(n), passed: count(passed)});
+  const tally = (n, passed) => say('row', {n: count(n), passed: count(passed)});
   return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

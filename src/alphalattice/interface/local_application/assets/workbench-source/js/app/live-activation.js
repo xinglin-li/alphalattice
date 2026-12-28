@@ -60,7 +60,7 @@ const LiveActivation = (() => {
     const decided = d.forward_book_first_decided_session, r = d.replayed_in_sample_forward_sessions;
     const before = Boolean(decided && d.first_actionable_session && decided < d.first_actionable_session);
     const range = r?.count ? t('{first} to {last}', {first: r.first_session, last: r.last_session}) : '';
-    const replayRange = !before ? '' : html`${t('Decided from {date}', {date: decided})}${r?.count == null ? html` · ${t('In-sample replay not determined')}` : html` · ${countText(r.count, '{n} session replayed in-sample', '{n} sessions replayed in-sample')}${range ? html` (${range})` : ''}`}`;
+    const replayRange = !before ? '' : html`${t('Decided from {date}', {date: decided})}${r?.count == null ? html` · ${t('In-sample replay not determined')}` : html` · ${t('workbench.page.count_sessions_replayed_in_sample', {n: count(r.count)})}${range ? html` (${range})` : ''}`}`;
     // the next refit: each component's next fit vintage through its grant's renewal, its words on hover
     const m = d.model_renewals, parts = m?.components || [];
     const each = (c) => c.next_fit_vintage ? t('{component} {vintage}', {component: codeWords(c.component_id), vintage: c.next_fit_vintage}) : t('{component} none left', {component: codeWords(c.component_id)});
@@ -174,7 +174,7 @@ const LiveActivation = (() => {
    * (the fits it reuses), and that it fitted nothing. */
   function bound(b) {
     const dates = datesOf(b.strategy_dates);
-    const models = (b.models || []).map((m) => [codeWords(m.component_id), countText(Number(m.reused_fits) || 0, '{n} fit reused', '{n} fits reused')]);
+    const models = (b.models || []).map((m) => [codeWords(m.component_id), t('workbench.page.count_fits_reused', {n: count(Number(m.reused_fits) || 0)})]);
     openDialog(t('Strategy'), t('Runs forward'), html`${kv([...decisionRows(dates), ...(dates.replayRange ? [] : [[t('Next decision session'), b.next_decision_session || '']]), [t('Horizon'), b.horizon || ''], ...models, [t('Models fitted'), count(b.fit_calls ?? 0)], ...(b.review_standing ? [[t('Review'), reviewOf(b.review_standing)]] : [])])}${activationTiming(b)}<p class="caption">${t('Positions are held only from the trading start; its daily research update continues the forward book.')}</p>`, btn(t('Close'), 'close', '', 'button'));
   }
   async function controls(value) {

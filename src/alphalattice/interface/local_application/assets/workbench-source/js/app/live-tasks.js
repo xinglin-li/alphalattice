@@ -123,7 +123,7 @@ const LiveTasks = (() => {
   function receipt(v, r) {
     const hash=(h,n=SHORT.hash)=>hashCell(h,n); // a reference, the whole on hover and in the copy: never a line that rolls (WD3; the user, 2026-09-26)
     const rows=[[t('Task'),hash(v.task_id,SHORT.id)],[t('Kind'),codeWords(v.task_kind)],[t('Verified stages'),html`${count(v.verified_stage_count)} / ${count(v.total_stage_count)}`]];
-    if(r) rows.push([t('Version'),hash(r.task_record_hash)],[t('Execution binding'),hash(r.execution_binding_hash)],[t('Kept safe'),r.artifact_refs.length ? html`<span class="run-step-refs">${r.artifact_refs.map(a=>refCell(a))}</span>` : r.verified_stage_count ? countText(r.verified_stage_count,'{n} verified stage; no artifact reference recorded yet','{n} verified stages; no artifact reference recorded yet') : t('No stage verified yet; nothing to keep beyond the admitted Task')]);
+    if(r) rows.push([t('Version'),hash(r.task_record_hash)],[t('Execution binding'),hash(r.execution_binding_hash)],[t('Kept safe'),r.artifact_refs.length ? html`<span class="run-step-refs">${r.artifact_refs.map(a=>refCell(a))}</span>` : r.verified_stage_count ? t('workbench.page.count_verified_stages_no_artifact_reference_recorded_yet', {n: count(r.verified_stage_count)}) : t('No stage verified yet; nothing to keep beyond the admitted Task')]);
     else rows.push([t('Current stage'),v.current_stage ? codeWords(v.current_stage) : ''],[t('Latest refusal'),v.latest_failure_code ? html`<span class="coded" data-tip="${v.latest_failure_code}">${t(S.status?.detail || v.detail || '')}</span>${causeLine(S.status?.failure_cause,true)}` : '']); // its owner's cause beside the words
     // R7: Task Control's own spans (a running Task's as of the read); U33: the agent session that submitted
     // it, as the Host's boundary read the request -- provenance, never an authority (an unknown is an empty slot)
@@ -321,7 +321,7 @@ const LiveTasks = (() => {
     const all = [...(S.incidents || [])].sort((a, b) => (a.state === 'OPEN' ? 0 : 1) - (b.state === 'OPEN' ? 0 : 1) || found(b).localeCompare(found(a)));
     if (!all.length) return '';
     const {shown, page, pages} = pageOf(all, S.incidentPage);
-    const row = (x) => objectRow({lead: tile('warning', x.state === 'OPEN' ? TONE.attention : 'neutral'), name: coded(x.code || x.incident?.incident_code), why: t(x.incident?.user_safe_detail || ''), to: {action: 'task', value: x.task_id}}, {key: 'incident:' + x.key, columns: ['incident-state', 'attempts'], props: [x.state === 'OPEN' ? badge('blocked', t('Open')) : badge('succeeded', t('Resolved')), (x.attempts || []).length ? countText(x.attempts.length, '{n} attempt', '{n} attempts') : ''], time: x.incident?.detected_at ? when(x.incident.detected_at) : ''});
+    const row = (x) => objectRow({lead: tile('warning', x.state === 'OPEN' ? TONE.attention : 'neutral'), name: coded(x.code || x.incident?.incident_code), why: t(x.incident?.user_safe_detail || ''), to: {action: 'task', value: x.task_id}}, {key: 'incident:' + x.key, columns: ['incident-state', 'attempts'], props: [x.state === 'OPEN' ? badge('blocked', t('Open')) : badge('succeeded', t('Resolved')), (x.attempts || []).length ? t('workbench.page.count_attempts', {n: count(x.attempts.length)}) : ''], time: x.incident?.detected_at ? when(x.incident.detected_at) : ''});
     return html`${groupHead(t('Incidents'), all.length)}<div class="card-list lines slotted">${shown.map(row)}</div>${pager({page, pages, prev: ['task-incident-page', 'prev'], next: ['task-incident-page', 'next']})}`;
   }
   const turnIncidents = (way) => { S.incidentPage = Math.max(0, (S.incidentPage || 0) + (way === 'next' ? 1 : -1)); patchMain(); };
@@ -448,7 +448,7 @@ const LiveTasks = (() => {
     const tasks = Data.unrecoverableTasks();
     if (!tasks.length && !S.closureFailures.length) return '';
     const failures = S.closureFailures.map(item => refusal(item, TONE.attention, {catalog: true, more: html`<div class="flow">${btn(html`${t('Task')} ${short(item.task_id, SHORT.id)}`, 'task', item.task_id, 'text-btn')}</div>`}));
-    return html`<section class="inspector-section">${tasks.length ? html`<div class="flow">${btn(countText(tasks.length, 'Close {n} unrecoverable Task', 'Close {n} unrecoverable Tasks'), 'task-close-unrecoverable', '', 'button', S.busy)}</div>` : ''}${failures}</section>`;
+    return html`<section class="inspector-section">${tasks.length ? html`<div class="flow">${btn(t('workbench.page.count_close_unrecoverable_tasks', {n: count(tasks.length)}), 'task-close-unrecoverable', '', 'button', S.busy)}</div>` : ''}${failures}</section>`;
   }
   async function previewUnrecoverable() {
     if (S.busy) return;
@@ -467,7 +467,7 @@ const LiveTasks = (() => {
         entries.push({id: view.task_id, version: view.task_record_hash, view, action});
       }
       S.confirming = {kind: 'unrecoverable', entries};
-      openDialog(t('Task · explicit confirmation'), countText(entries.length, 'Close {n} unrecoverable Task', 'Close {n} unrecoverable Tasks'),
+      openDialog(t('Task · explicit confirmation'), t('workbench.page.count_close_unrecoverable_tasks', {n: count(entries.length)}),
         html`${entries.map(({view, action}) => html`<section class="inspector-section"><h3>${LiveViews.nameOf(view.status).name}</h3>${kv([[t('Task'), hashCell(view.task_id, SHORT.id)], [t('version'), hashCell(view.task_record_hash)], [t('Scope'), t(action.scope)], [t('What changes'), effectWords(action)], [t('Why it is permitted'), t(action.reason)]])}</section>`)}<p>${t('The owner acts on exactly this Task version; if it changes before you confirm, you will be shown the new state instead.')}</p>`,
         html`${btn(t('Confirm'), 'task-commit', '', 'button primary', true)}`);
     } catch(e) {

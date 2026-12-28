@@ -60,7 +60,7 @@ const LiveRecord = (() => {
   /* A finding out of the record's own figures: how many of its tries passed and what the best earned above its list, and of a day
    * what it changed and what to watch. */
   const UNTOLD = new Set(['short', 'untold', 'repeats']); // a verdict nothing gave
-  const triedOf = ({tries, passed, word: came}) => UNTOLD.has(came) ? countText(tries, 'workbench.page.judged_tries_one', 'workbench.page.judged_tries') : passed || tries === 1 ? Researches.tally(tries, passed) : say('none_passed', {n: count(tries)});
+  const triedOf = ({tries, passed, word: came}) => UNTOLD.has(came) ? t('workbench.page.judged_tries', {n: count(tries)}) : passed || tries === 1 ? Researches.tally(tries, passed) : say('none_passed', {n: count(tries)});
   const leadOf = (x) => { const best = x.tries > 1 ? 'best_' : ''; return x.lead !== null ? say(best + 'lead', {excess: Researches.share(x.lead)}) : x.ranking == null ? '' : say(best + 'ranking', {ic: fmt(x.ranking, 3)}); };
   const tested = (x) => x.source === 'file' ? measured(x) : clauses([triedOf(x), leadOf(x)]);
   const dated = (x) => { if (x.unreadable) return []; const {did, earned} = changes(x); return following(did, earned, x.waits ? t('workbench.page.today_review_unfinished') : x.watched ? say('day_risks', {n: count(x.watched)}) : x.verdict ? say('day_clear') : t('workbench.page.review_none')); };

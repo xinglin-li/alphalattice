@@ -6,7 +6,7 @@ const LiveVerdict = (() => {
   const pages = new Set(['books', 'evidence', 'evidence-stream']); // `books`: the old list of books; the day's picker lists them
   const S = {key: '', named: '', value: null, error: null, loading: false, again: 0, held: '', reading: null};
   const say = (key, slots) => t('workbench.page.review_' + key, slots);
-  const many = (n, key, slots = {}) => pluralText(n, 'workbench.page.review_' + key + '_one', 'workbench.page.review_' + key, {n: count(n), ...slots});
+  const many = (n, key, slots = {}) => say(key, {n: count(n), ...slots});
   const shows = () => pages.has(app.page) && !onDesk();
   const day = (iso) => String(iso || '').slice(5);
   const same = (selector) => JSON.stringify(Object.entries(selector || {}).sort());
@@ -225,7 +225,7 @@ const LiveVerdict = (() => {
     const others = h.found.filter((f) => !f.passages.length || f.passages.some((id) => !cited.has(id)));
     const other = (f) => html`<li><p>${f.eases ? html`<span class="page-chip">${say('eased')}</span>` : Board.kind('risk', keyOf(f.topic))} ${f.words}</p>${risks.length ? '' : quotes(v, f.passages)}</li>`;
     const shown = new Set([...cited, ...(risks.length ? [] : others.flatMap((f) => f.passages))]), files = readOf(v, h).filter((f) => !f.passages.some((p) => shown.has(p.id)));
-    const missing = [...unread(v, h), h.missing ? t(h.missing === 1 ? 'evidence.review.passage_missing' : 'evidence.review.passages_missing', {n: count(h.missing)}) : ''].filter(Boolean);
+    const missing = [...unread(v, h), h.missing ? t('evidence.review.passages_missing', {n: count(h.missing)}) : ''].filter(Boolean);
     const words = quotes(v, cited, marks), turns = v.turns[h.ticker] || [], found = part(say(risks.length ? 'also' : 'findings'), others.length ? html`<ul class="risk-found">${others.map(other)}</ul>` : '', others.length);
     const file = (f) => html`<li${f.passages.length ? html` data-tip="${many(f.passages.length, 'passages')}"` : ''}>${fileOf(f)}</li>`;
     const parts = html`${h.level === 'calm' && !h.found.length ? html`<p>${say('read_nothing')}</p>` : ''}${part(say('risk'), those(told), told.length)}${part(t('workbench.board.next'), those(risks.filter((r) => r.next).map((r) => html`<p>${r.next}</p>`)))}${risks.length ? '' : found}${price(v, h, one)}${part(say('quotes'), those(words), words.length)}

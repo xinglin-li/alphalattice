@@ -5,7 +5,7 @@
  * capability has its run form last (`LivePlugins`). */
 const LiveShelf = (() => {
   const LIST = 'plugins', S = {state: '', words: ''}, say = (key, slots) => t('workbench.page.plugins_' + key, slots), asked = (key) => hashParams().get(key) || '';
-  const shows = () => app.page === LIST, counted = (n, key) => countText(n, `workbench.page.plugins_${key}_one`, `workbench.page.plugins_${key}`);
+  const shows = () => app.page === LIST, counted = (n, key) => t(`workbench.page.plugins_${key}`, {n: count(n)});
   const FAMILY = Object.keys(Board.KINDS.family), FEW = {strategy: 4, factor: 4, model: 4}, STATES = {on: (x) => x.on === true, off: (x) => x.on === false};
   const sized = ({kind, parts}) => kind === 'known' ? parts.reduce((n, x) => n + x.entries.length, 0) : parts.length;
   const read = () => Researches.plugins(), unread = (error) => notRead(say('not_read'), error, '', btn(t('Try again'), 'researches-again'));

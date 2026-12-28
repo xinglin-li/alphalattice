@@ -99,7 +99,7 @@ def open_example(
                 url=service.url, day=pack.days[ANSWER_LANGUAGE.get()]
             )
         )
-        say(str(worded("example.ends")).format(minutes=round(idle / 60)))
+        say(str(worded("example.ends", slots={"minutes": round(idle / 60)})))
         if browser:
             webbrowser.open(service.url)
         with suppress(KeyboardInterrupt):  # the pages ask for nothing by themselves

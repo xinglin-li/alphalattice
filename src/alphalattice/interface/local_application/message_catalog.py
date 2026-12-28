@@ -2,7 +2,8 @@
 
 import re
 from collections.abc import Mapping
-from functools import cache
+from functools import lru_cache
+from numbers import Real
 from typing import Any, Final, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
@@ -24,11 +25,14 @@ def english_message_ids(entries: Mapping[str, Any]) -> dict[str, str]:
             continue
         forms = row.get("words")
         english = forms.get("en") if isinstance(forms, Mapping) else None
-        if not isinstance(english, str):
-            continue
-        if english in aliases or english in entries:
-            raise ValueError(f"messages: {code} duplicate or conflicting English alias {english!r}")
-        aliases[english] = code
+        one = row.get("one")
+        singular = one.get("en") if isinstance(one, Mapping) else None
+        for text in dict.fromkeys(s for s in (english, singular) if isinstance(s, str)):
+            if text in aliases or text in entries:
+                raise ValueError(
+                    f"messages: {code} duplicate or conflicting English alias {text!r}"
+                )
+            aliases[text] = code
     return aliases
 
 
@@ -46,20 +50,35 @@ def factor_named(factor: str) -> str:
     return ": ".join(catalog_words()[key]["en"] for key in keys if key in catalog_words()) or factor
 
 
-def filled(words: str, slots: Mapping[str, object]) -> str:
+def filled(
+    words: str, slots: Mapping[str, object], *, locale: Literal["en", "zh-CN"] | None = None
+) -> str:
     """A sentence with its places filled. What fills one keeps the sentence's space beside it, but
-    where two Chinese words meet there is none, as the Workbench's own words are filled."""
+    where two Chinese words meet there is none, as the Workbench's own words are filled.
+    With a locale, resolve the catalog id and choose its count form before filling."""
+    if locale is not None:
+        one = catalog_words("one").get(words)
+        count = slots.get(one["by"]) if one else None
+        single = (
+            count.strip().lower() in ("1", "one")
+            if isinstance(count, str)
+            else isinstance(count, Real) and not isinstance(count, bool) and count == 1
+        )
+        selected = one.get(locale) if one and single else None
+        words = selected if selected is not None else catalog_words()[words][locale]
     marked = {key: f"\0{one}\0" if isinstance(one, str) else one for key, one in slots.items()}
     said = words.format(**marked)
     said = re.sub(rf"([{_HAN}\u3001-\u301f\uff01-\uff60])\0 (?=[{_HAN}])", r"\1", said)
     return re.sub(rf"([{_HAN}]) \0(?=[{_HAN}])", r"\1", said).replace("\0", "")
 
 
-@cache
-def catalog_words() -> dict[str, dict[str, str]]:
-    """Project ids and their checked English aliases for both CLI and Workbench readers."""
+@lru_cache(maxsize=2)
+def catalog_words(form: Literal["words", "one"] = "words") -> dict[str, dict[str, str]]:
+    """Project the declared forms by id and checked English alias."""
     entries = runtime_json("config/registries/messages.json")["entries"]
     ids = {code: code for code, row in entries.items() if row["kind"] == "MESSAGE"}
     return {
-        key: entries[code]["words"] for key, code in (ids | english_message_ids(entries)).items()
+        key: entries[code][form]
+        for key, code in (ids | english_message_ids(entries)).items()
+        if form in entries[code]
     }

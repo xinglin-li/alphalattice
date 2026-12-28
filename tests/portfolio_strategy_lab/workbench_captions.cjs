@@ -190,30 +190,30 @@ complete();
 const library=require('./workbench_library.cjs'),complete=library.guard("every_chinese_quantity_template_places_its_numbers_before_measure_words");
 const _appDir=require('node:path').resolve(process.argv[2]);
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const root=require('node:path').dirname(_appDir),c={window:{},document:{documentElement:{}}};library.context(c);
+const root=require('node:path').dirname(_appDir),c={window:{},document:{documentElement:{}},...library(_appDir)};library.context(c);
 vm.runInContext(fs.readFileSync(root+'/data/zh.js','utf8'),c);
 vm.runInContext(fs.readFileSync(root+'/app/i18n.js','utf8')+';globalThis.words=I18N;',c);
 c.words.set('zh');
-const measures='个月|毫秒|分钟|小时|个|项|次|条|份|家|位|只|组|场|页|行|列|年|秒|天|折';
+const measures='个月|毫秒|分钟|小时|个|项|次|条|份|家|位|只|组|场|页|行|列|年|秒|天|折|日|月';
 const grammar=new RegExp(String.raw`\{(\w+)\}\s*(`+measures+')','g');
-const quantityKeys=JSON.parse(process.argv[3]).quantity_keys;
-assert.ok(Array.isArray(quantityKeys),'the producer supplies quantity keys');
-const counts=new Set(quantityKeys);
+const counts=c.MESSAGE_ONE;
+assert.ok(Object.keys(counts).length,'the producer supplies count forms');
 const backwards=new RegExp('^(?:'+measures+')[^0-9{}]*\\{\\w+\\}');
 for(const bad of ['条交流 {n}','个对象 {n}','行 {from}\u2013{to}'])
  assert.ok(backwards.test(bad),'quantity mutation is rejected');
-const catalog=library(_appDir).MESSAGE_WORDS; // a word with a stable id lives in the catalog
-for(const key of counts)assert.ok(Object.hasOwn(c.window.ALPHA_ZH,key)||catalog[key]?.['zh-CN'],'count key missing: '+key);
+const catalog=Object.fromEntries(Object.keys(counts).map(key=>[key,c.MESSAGE_WORDS[key]['zh-CN']]));
 let checked=0;
-for(const [key,zh] of Object.entries(c.window.ALPHA_ZH)) {
- const quantities=[...zh.matchAll(grammar)];
- const full=counts.has(key);if(!quantities.length&&!full)continue;
- if(full)assert.ok(!backwards.test(zh),key+' reversed quantity template');
+for(const [key,zh] of Object.entries({...c.window.ALPHA_ZH,...catalog})) {
+ const one=counts[key];
+ if(!one&&![...zh.matchAll(grammar)].length)continue;
+ if (one && zh.includes('{'+one.by+'}') && ![...zh.matchAll(grammar)].some(match=>match[1]===one.by))
+  assert.ok(!backwards.test(zh),key+' reversed quantity template');
  const slots=[...new Set([...zh.matchAll(/\{(\w+)\}/g)].map(m=>m[1]))];
  for(const base of [0,1,2,1234]) {
   const args=Object.fromEntries(slots.map((slot,i)=>[slot,String(base+i)]));
   const read=c.words.t(key,args);
-  for(const match of quantities)assert.ok(
+  const selected=one&&args[one.by]==='1'&&one['zh-CN']||zh;
+  for(const match of selected.matchAll(grammar))assert.ok(
    read.includes(args[match[1]]+match[2])||read.includes(args[match[1]]+' '+match[2]),
    key+' quantity order');
  }

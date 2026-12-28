@@ -267,7 +267,7 @@ const Settings = (() => {
     if (first) return drawn(html`${refused}${stands(html`<p class="sheet-body">${t('upgrade.first_start.lede')}</p>`, state, primary)}${firstStartBody(first)}`);
     // what the new version asks of the person, before the records: what runs again, what only reads back
     const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length, broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
-    const impact = broken ? countText(broken, 'workbench.page.settings_impact_broken_one', 'workbench.page.settings_impact_broken') : held ? countText(held, 'workbench.page.settings_impact_held_one', 'workbench.page.settings_impact_held') : again ? countText(again, 'workbench.page.settings_impact_again_one', 'workbench.page.settings_impact_again') : say('impact_none');
+    const impact = broken ? t('workbench.page.settings_impact_broken', {n: count(broken)}) : held ? t('workbench.page.settings_impact_held', {n: count(held)}) : again ? t('workbench.page.settings_impact_again', {n: count(again)}) : say('impact_none');
     return drawn(html`${refused}${unread}${taskRefusals}${stands(plainRow({name: impact, line: say(primary ? 'version_confirm' : 'version_kept')}), state, html`${notes}${primary}`)}${body}`);
   }
   function page() {

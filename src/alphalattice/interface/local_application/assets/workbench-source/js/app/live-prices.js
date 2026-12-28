@@ -5,7 +5,7 @@
 const LivePrices = (() => {
   const S = {key: '', value: null, error: null, again: 0, reading: null};
   const say = (key, slots) => t('workbench.page.data_' + key, slots);
-  const many = (n, key, slots = {}) => pluralText(n, 'workbench.page.data_' + key + '_one', 'workbench.page.data_' + key, {n: count(n), ...slots});
+  const many = (n, key, slots = {}) => say(key, {n: count(n), ...slots});
 
   /* ---- the read: again when a Task ends, since an update brings prices and may settle a company ---- */
   function read() {
@@ -71,7 +71,7 @@ const LivePrices = (() => {
         young && {key: 'years', word: say('years_held'), width: 'number', say: (x) => fmt(x.years, 1), by: (x) => x.years},
         fresh && {key: 'sessions', word: say('sessions_held'), width: 'number', say: (x) => count(x.sessions), by: (x) => x.sessions},
         fresh && {key: 'ranked', word: say('ranked_from'), say: (x) => x.ranked_from, by: (x) => x.ranked_from}].filter(Boolean);
-      return held.length ? Panel.section(html`${word} \u00b7 ${countText(held.length, 'workbench.page.review_companies_one', 'workbench.page.review_companies')}`, DataTable.render('prices-' + why, {label: word, rows: held, key: (x) => x.ticker, columns, order: [young ? 'years' : 'name'], plain: true})) : '';
+      return held.length ? Panel.section(html`${word} \u00b7 ${t('workbench.page.review_companies', {n: count(held.length)})}`, DataTable.render('prices-' + why, {label: word, rows: held, key: (x) => x.ticker, columns, order: [young ? 'years' : 'name'], plain: true})) : '';
     };
     return {name: many(out(v).length, 'out'), body: html`${WHYS.map(group)}`};
   }

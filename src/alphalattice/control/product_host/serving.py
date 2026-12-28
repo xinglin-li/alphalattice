@@ -674,7 +674,7 @@ def _served(
     )
     print(launch)
     idle = (
-        "\n" + str(worded("host.idle")).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)
+        "\n" + str(worded("host.idle", slots={"seconds": DEFAULT_IDLE_TIMEOUT_SECONDS}))
         if not getattr(arguments, "resident", False)
         else ""
     )
@@ -1358,7 +1358,7 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
             )
             + ("" if warnings_log is None else f" Log: {warnings_log}")
             + (
-                "\n" + str(worded("host.idle")).format(seconds=session.idle_timeout_seconds)
+                "\n" + str(worded("host.idle", slots={"seconds": session.idle_timeout_seconds}))
                 if handed and not trims_idle
                 else ""
             ),

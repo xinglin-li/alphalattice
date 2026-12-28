@@ -706,6 +706,7 @@ def _words_text(root: Path, tools: dict[str, ToolSpec], asked: Collection[str] =
     ]
     said: dict[str, ToolWords] = {}
     told: dict[str, str] = {}
+    counts: dict[str, dict[str, Any]] = {}
 
     def say(key: str, words: ToolWords, source: str) -> None:
         if (holder := told.get(key)) is not None:
@@ -719,6 +720,11 @@ def _words_text(root: Path, tools: dict[str, ToolSpec], asked: Collection[str] =
         if spec.page is None and name not in asked and not spec.answer_words:
             continue
         for key, words in json.loads(_part(root, name, "words.json")).items():
+            word_id = f"{_word_of(name)}_{key}"
+            if isinstance(words, dict):
+                counts[word_id] = {
+                    field: words.pop(field) for field in ("one", "never_one") if field in words
+                }
             try:
                 own = ToolWords.model_validate(words)
             except ValidationError as error:
@@ -726,7 +732,7 @@ def _words_text(root: Path, tools: dict[str, ToolSpec], asked: Collection[str] =
                     f"tools.words_invalid: {key}, in {TOOLS}/{name}/words.json, needs `en` "
                     "and `zh`, each written in its own language"
                 ) from error
-            say(f"{_word_of(name)}_{key}", own, f"{key} in {TOOLS}/{name}/words.json")
+            say(word_id, own, f"{key} in {TOOLS}/{name}/words.json")
     fresh = []
     for key, words in said.items():
         filled = [sorted(set(re.findall(r"{(\w+)}", one))) for one in (words.en, words.zh)]
@@ -737,6 +743,7 @@ def _words_text(root: Path, tools: dict[str, ToolSpec], asked: Collection[str] =
             "kind": "MESSAGE",
             "arguments": filled[0],
             "words": {"en": words.en, "zh-CN": words.zh},
+            **counts.get(key, {}),
         }
         fresh.append(f"    {json.dumps(key)}: {json.dumps(row, ensure_ascii=False)}")
     if kept[-2:] != ["  }", "}"]:

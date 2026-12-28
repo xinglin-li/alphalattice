@@ -43,13 +43,13 @@ const LiveOverview = (() => {
     return work(known('work_' + x.task_kind, codeWords(x.task_kind)), html`${say('step', {at: count(at), all: count(x.total_stage_count)})}${step ? ` \u00b7 ${step}` : ''}`, durationOf(x));
   }
   /* What waits on the person: an agent's questions with their choices, and one line that opens on whatever else waits. */
-  const waitsFor = (needs) => needs.unread ? LiveToday.say('needs_unread') : countText(needs.count, 'workbench.page.today_needs_one', 'workbench.page.today_needs');
+  const waitsFor = (needs) => needs.unread ? LiveToday.say('needs_unread') : t('workbench.page.today_needs', {n: count(needs.count)});
   const waits = (needs) => needs.count || needs.unread ? html`<p class="page-asks">${btn(html`${icon('warning')}${waitsFor(needs)}${icon('arrow')}`, 'card', 'needs', 'text-btn')}</p>` : '';
   /* An update that stopped stands before all else: its strategy, what it waits for, and its day. Prices in doubt lead to where they
    * are confirmed; whatever else stopped one leads to its report, which says how to go on. */
   const IN_DOUBT = 'data.truth_review_required', priced = (needs, x) => x.reason_code === IN_DOUBT && needs.prices;
   function halted(needs, x) {
-    const prices = priced(needs, x), why = prices ? countText(prices, 'workbench.page.overview_prices_one', 'workbench.page.overview_prices') : x.why;
+    const prices = priced(needs, x), why = prices ? t('workbench.page.overview_prices', {n: count(prices)}) : x.why;
     return work(LiveRecord.titleOf(x), Board.state('stopped', say('halted', {why})), (x.session || '').slice(5), prices ? {page: 'data'} : {page: 'requests', extra: {card: x.id}});
   }
   const WORTH = 2; // the few worth a look, by worth and never by date, a strategy below its history first; one alone beside an update that stopped

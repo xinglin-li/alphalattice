@@ -1,7 +1,11 @@
 {
   "over": {
     "en": "{title}, {days} sessions to {last}: {said}; together {whole} of its daily moves.",
-    "zh": "{title}，截至 {last} 的 {days} 个交易日：{said}；合计解释其日波动的 {whole}。"
+    "zh": "{title}，截至 {last} 的 {days} 个交易日：{said}；合计解释其日波动的 {whole}。",
+    "one": {
+      "by": "days",
+      "en": "{title}, {days} session to {last}: {said}; together {whole} of its daily moves."
+    }
   },
   "index": {
     "en": "the S&P 500",
@@ -9,7 +13,11 @@
   },
   "over_one": {
     "en": "{title}, {days} sessions to {last}: {said} of its daily moves.",
-    "zh": "{title}，截至 {last} 的 {days} 个交易日：{said}的日波动。"
+    "zh": "{title}，截至 {last} 的 {days} 个交易日：{said}的日波动。",
+    "one": {
+      "by": "days",
+      "en": "{title}, {days} session to {last}: {said} of its daily moves."
+    }
   },
   "then": {
     "en": "{a}, {b}",
@@ -25,7 +33,8 @@
   },
   "adds": {
     "en": "{title} adds {share}",
-    "zh": "{title}再增加 {share}"
+    "zh": "{title}再增加 {share}",
+    "never_one": "The slot is a model name."
   },
   "sector_adds": {
     "en": "its Sector without itself ({title}) adds {share}",
@@ -37,11 +46,19 @@
   },
   "worst": {
     "en": "On the {days} worst days of {title} it averaged {came}, against {market}.",
-    "zh": "{title}跌幅最大的 {days} 个交易日，其平均收益率 {came}，{title}为 {market}。"
+    "zh": "{title}跌幅最大的 {days} 个交易日，其平均收益率 {came}，{title}为 {market}。",
+    "one": {
+      "by": "days",
+      "en": "On the {days} worst day of {title} it averaged {came}, against {market}."
+    }
   },
   "change": {
     "en": "Over the last {days} sessions that slope was {lately}, from {before} in the year before: a change of {value}, give or take {error}.",
-    "zh": "该斜率近 {days} 个交易日为 {lately}，此前一年为 {before}，变化 {value}（标准误 {error}）。"
+    "zh": "该斜率近 {days} 个交易日为 {lately}，此前一年为 {before}，变化 {value}（标准误 {error}）。",
+    "one": {
+      "by": "days",
+      "en": "Over the last {days} session that slope was {lately}, from {before} in the year before: a change of {value}, give or take {error}."
+    }
   },
   "no_cause": {
     "en": "They moved together; that does not say which moved the other.",
@@ -69,10 +86,18 @@
   },
   "replayed": {
     "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
-    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"
+    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。",
+    "one": {
+      "by": "bps",
+      "en": "All of {title}'s days are a backtest, after costs of {bps} basis point a side; none was held for real."
+    }
   },
   "lived": {
     "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",
-    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"
+    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。",
+    "one": {
+      "by": "bps",
+      "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis point a side."
+    }
   }
 }

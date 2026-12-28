@@ -131,7 +131,7 @@ const LiveFeatures = (() => {
   /* ---- a saved PLAN: an object's page (PG5, PG6); the confirmation is its primary ---- */
   function planName(p) {
     const edits=p.document.edits || [];
-    return edits.length===1 ? `${t(operations[edits[0].operation] || edits[0].operation)} · ${edits[0].factor_id}` : countText(edits.length,'{n} local formula change','{n} local formula changes');
+    return edits.length===1 ? `${t(operations[edits[0].operation] || edits[0].operation)} · ${edits[0].factor_id}` : t('workbench.page.count_local_formula_changes', {n: count(edits.length)});
   }
   function planView() {
     const p=S.plan, w=p.work;

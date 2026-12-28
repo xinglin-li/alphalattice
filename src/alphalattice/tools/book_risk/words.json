@@ -53,7 +53,11 @@
   },
   "tail_sample": {
     "en": "The historical tail uses {tail} of {n} sessions. It applies the book's dated weights to past returns.",
-    "zh": "历史尾部使用 {n} 个交易日中的 {tail} 个，按组合报告日的权重重算历史收益。"
+    "zh": "历史尾部使用 {n} 个交易日中的 {tail} 个，按组合报告日的权重重算历史收益。",
+    "one": {
+      "by": "n",
+      "en": "The historical tail uses {tail} of {n} session. It applies the book's dated weights to past returns."
+    }
   },
   "tail_unavailable": {
     "en": "There are no usable historical session returns.",
@@ -77,7 +81,11 @@
   },
   "alike_note": {
     "en": "of {n} holdings",
-    "zh": "共 {n} 只持仓"
+    "zh": "共 {n} 只持仓",
+    "one": {
+      "by": "n",
+      "en": "of {n} holding"
+    }
   },
   "as_of": {
     "en": "at the close of {date}",
@@ -117,7 +125,11 @@
   },
   "groups_note": {
     "en": "from the largest group: {n} companies, weight {weight}",
-    "zh": "来自最大的一组，共 {n} 家公司，权重合计 {weight}"
+    "zh": "来自最大的一组，共 {n} 家公司，权重合计 {weight}",
+    "one": {
+      "by": "n",
+      "en": "from the largest group: {n} company, weight {weight}"
+    }
   },
   "groups_alike": {
     "en": "Correlation",
@@ -193,7 +205,11 @@
   },
   "record_value": {
     "en": "{n} days",
-    "zh": "{n} 日"
+    "zh": "{n} 日",
+    "one": {
+      "by": "n",
+      "en": "{n} day"
+    }
   },
   "record_came": {
     "en": "Return",
@@ -232,8 +248,12 @@
     "zh": "近一年最差月份"
   },
   "record_span": {
-    "en": "Last {n} days: expected volatility {expected}, realized {came}; {beyond} days beyond the limit, {due} expected",
-    "zh": "近 {n} 日：预期年化波动率 {expected}，实际 {came}；超出下限 {beyond} 日，预期 {due} 日"
+    "en": "Days in view: {n}. Expected volatility {expected}, realized {came}; {beyond} days beyond the limit, {due} expected",
+    "zh": "近 {n} 日：预期年化波动率 {expected}，实际 {came}；超出下限 {beyond} 日，预期 {due} 日",
+    "one": {
+      "by": "beyond",
+      "en": "Days in view: {n}. Expected volatility {expected}, realized {came}; {beyond} day beyond the limit, {due} expected"
+    }
   },
   "falls_more": {
     "en": "{names} and {n} more, weight {weight}",
@@ -309,11 +329,19 @@
   },
   "ways_held": {
     "en": "{n}, from {sessions} shared sessions. The largest carries {share} of the variance.",
-    "zh": "{n}，基于 {sessions} 个共同交易日。最大方向占方差的 {share}。"
+    "zh": "{n}，基于 {sessions} 个共同交易日。最大方向占方差的 {share}。",
+    "one": {
+      "by": "sessions",
+      "en": "{n}, from {sessions} shared session. The largest carries {share} of the variance."
+    }
   },
   "ways_too_little_history": {
     "en": "Only {sessions} sessions have a return for every holding, and at least {needed} are needed. Not calculated.",
-    "zh": "共同有效的收益只有 {sessions} 期，至少需要 {needed} 期。暂不计算。"
+    "zh": "共同有效的收益只有 {sessions} 期，至少需要 {needed} 期。暂不计算。",
+    "one": {
+      "by": "sessions",
+      "en": "Only {sessions} session has a return for every holding, and at least {needed} are needed. Not calculated."
+    }
   },
   "ways_one_holding": {
     "en": "At least two holdings are needed. Not calculated.",

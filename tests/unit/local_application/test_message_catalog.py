@@ -10,6 +10,7 @@ from alphalattice.interface.local_application.message_catalog import (
     factor_named,
     filled,
 )
+from tests.portfolio_strategy_lab.message_counts import COUNT_CASES
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/message_catalog.py"
 
@@ -56,3 +57,11 @@ def test_every_factor_on_offer_says_what_it_is() -> None:
 def test_a_place_that_a_chinese_word_fills_leaves_no_space(words, slots, said) -> None:
     """A space stands beside a Latin word or a figure, never between two Chinese words."""
     assert filled(words, slots) == said
+
+
+@pytest.mark.proves("local_application.counted_messages_choose_english_one")
+def test_each_locale_reads_the_shared_count_table() -> None:
+    """One selected argument controls the noun and its verb while other slots stay as given."""
+    for key, slots, en, zh in COUNT_CASES:
+        assert filled(key, slots, locale="en") == en
+        assert filled(key, slots, locale="zh-CN") == zh

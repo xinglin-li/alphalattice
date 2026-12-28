@@ -264,7 +264,11 @@ def labels_js() -> str:
 def messages_js() -> str:
     """Project the id catalog; legacy English-keyed catalogs remain immutable."""
     words = catalog_words()
-    return f"const MESSAGE_WORDS = Object.freeze({json.dumps(words, ensure_ascii=False)});\n"
+    one = catalog_words("one")
+    return (
+        f"const MESSAGE_WORDS = Object.freeze({json.dumps(words, ensure_ascii=False)});\n"
+        f"const MESSAGE_ONE = Object.freeze({json.dumps(one, ensure_ascii=False)});\n"
+    )
 
 
 def hashed(name: str, data: bytes) -> str:

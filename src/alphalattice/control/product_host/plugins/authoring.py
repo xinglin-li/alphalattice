@@ -31,12 +31,11 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.plugins.registry import (
     PluginRefused,
@@ -47,6 +46,7 @@ from alphalattice.control.product_host.plugins.registry import (
 )
 from alphalattice.control.task_control.source_run import NEXT as SOURCE_NEXT
 from alphalattice.control.task_control.source_run import refused
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract import ActionInvocation, CatalogRead, ExecutionContext
 from alphalattice.protocols.plugin_contract.data_source import KIND, DataSource
@@ -607,7 +607,7 @@ def library_plugin(
     }
 
 
-_NO_SIZE = {
+_NO_SIZE: dict[Literal["en", "zh-CN"], tuple[str, str]] = {
     "en": ("about {size} MB from PyPI", "whose size their index does not say"),
     "zh-CN": ("从 PyPI 下载约 {size} MB", "所用的软件源没有说明大小"),
 }
@@ -625,16 +625,7 @@ def library_question(
     """What the person is asked before a library is installed: what it is, how much, where it may
     go, and where that does not hold it."""
     assert source.library is not None
-    entries = runtime_json("config/registries/messages.json")["entries"]
-    words = {**entries["plugin_library.question"]["words"]}
-    if source.library.sends_by == "native":
-        native = entries["plugin_library.native"]["words"]
-        words = {"en": f"{words['en']} {native['en']}", "zh-CN": words["zh-CN"] + native["zh-CN"]}
-    if (size := _bytes(packages)) is None:
-        words = {
-            language: words[language].replace(told, unsaid)
-            for language, (told, unsaid) in _NO_SIZE.items()
-        }
+    size = _bytes(packages)
     values = {
         "name": name,
         "declared": ", ".join(one.replace("==", " ") for one in source.library.packages),
@@ -643,7 +634,17 @@ def library_question(
         "python": source.library.python,
         "hosts": ", ".join(source.reach),
     }
-    return {language: said.format(**values) for language, said in words.items()}
+    question = {}
+    for language, (known, unknown) in _NO_SIZE.items():
+        words = filled("plugin_library.question", values, locale=language)
+        if size is None:
+            words = words.replace(known.format(**values), unknown)
+        if source.library.sends_by == "native":
+            words += (" " if language == "en" else "") + filled(
+                "plugin_library.native", {}, locale=language
+            )
+        question[language] = words
+    return question
 
 
 def _source_runs(

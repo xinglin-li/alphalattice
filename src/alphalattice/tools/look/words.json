@@ -5,7 +5,11 @@
   },
   "lately": {
     "en": "Over the last {days} sessions, to {last}: {said}.",
-    "zh": "近 {days} 个交易日（截至 {last}）：{said}。"
+    "zh": "近 {days} 个交易日（截至 {last}）：{said}。",
+    "one": {
+      "by": "days",
+      "en": "Over the last {days} session, to {last}: {said}."
+    }
   },
   "no_price_by": {
     "en": "There is no price here by {day}, so no return since then. {said}.",
@@ -45,7 +49,11 @@
   },
   "few_days": {
     "en": "The return rests on {days} sessions; over so few, luck decides most of it.",
-    "zh": "收益率只覆盖 {days} 个交易日，区间这么短，结果主要取决于偶然。"
+    "zh": "收益率只覆盖 {days} 个交易日，区间这么短，结果主要取决于偶然。",
+    "one": {
+      "by": "days",
+      "en": "The return rests on {days} session; over so few, luck decides most of it."
+    }
   },
   "shorter": {
     "en": "Asked from {asked}, counted from {day}: not all of them have earlier prices.",
@@ -61,7 +69,11 @@
   },
   "replayed": {
     "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
-    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"
+    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。",
+    "one": {
+      "by": "bps",
+      "en": "All of {title}'s days are a backtest, after costs of {bps} basis point a side; none was held for real."
+    }
   },
   "live_under_one_year": {
     "en": "{title} has less than a year of live performance, from {since} to {through}. Earlier results are from a backtest.",
@@ -69,7 +81,11 @@
   },
   "lived": {
     "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",
-    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"
+    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。",
+    "one": {
+      "by": "bps",
+      "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis point a side."
+    }
   },
   "no_limit": {
     "en": "The worst month is the worst of {months} so far, not the worst there can be.",

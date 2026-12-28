@@ -28,11 +28,11 @@ from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     public_failure,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
-from alphalattice.interface.local_application.strategy_page import worded
 from alphalattice.interface.local_application.tool_table import (
     EFFECTS,
     FIGURES,
@@ -343,10 +343,11 @@ _OF_A_LIST: Final = ("sector", "place_among_others", "filings")
 """What only a list's company has here."""
 
 
-def _said(tool: str, key: str, **filled: object) -> str:
+def _said(tool: str, key: str, **slots: object) -> str:
     """A word of a tool's own `words.json`, in the language asked."""
-    words: str = worded(f"workbench.tools.{tool}_{key}", spoken())
-    return words.format(**filled)
+    return filled(
+        f"workbench.tools.{tool}_{key}", slots, locale="zh-CN" if spoken() == "zh" else "en"
+    )
 
 
 _PLACES: Final = {"fraction": 6, "usd": 2, "count": 0, "ratio": 4, "years": 1}

@@ -88,7 +88,7 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   bodies['/api/data-update']=readback({receipt});await w.refresh('data');markup=w.page();
   assert.ok(markup.includes(c.t('data.update.last'))&&markup.includes('2026-08-03')&&!markup.includes('EMPTY(No update recorded yet)'),'the receipt is the last data update, never no update');
   // how many trading days the prices are behind is said first, and so is that they are not
-  for(const [days,said] of [[6,'late'],[1,'late_one'],[0,'fresh']]){behind=days;markup=w.page();assert.ok(face().startsWith('TITLE(workbench.page.data_'+said+'|'),said+': '+face());}
+  for(const [days,said] of [[6,'Prices 6 trading days behind'],[1,'Prices 1 trading day behind'],[0,'workbench.page.data_fresh']]){behind=days;markup=w.page();assert.ok(face().startsWith('TITLE('+said+'|'),said+': '+face());}
   behind=null;
   bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
   draft={input_id:'factor-development',input_binding_hash:OLD}; // the draft's version is marked on Research inputs (below), never an overview figure
@@ -138,7 +138,7 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   assert.match(markup,/health\.not_null=2;data\.health\.accepted_values=Unavailable/,'each check that did not pass, by its name and how many');
   assert.ok(!markup.includes('data.health.source_freshness')&&!markup.includes('<code>'),'and neither one that passed nor a code');
   assert.ok(markup.includes('2026-07-31 → 2026-08-03') && markup.includes('<p class="data-update-counts">') && !markup.includes('Listings in the last update') && !markup.includes('data-scene="update"'),'the completed update is its row -- the change it made -- with the runner counts under it, no separate figure; its work is folded (N6, laws 72, 98; the user, 2026-09-24)');
-  assert.ok(face().startsWith('TITLE(workbench.page.data_checks_failed|'),'a check that failed is said first: '+face());
+  assert.ok(face().startsWith('TITLE(2 of 5 checks failed|'),'a check that failed is said first: '+face());
   assert.equal(c.Data.clocks().data,'2026-08-03','every page\'s date of the data follows the readback');
   const caught=reads.length;w.observe();await settle();assert.equal(reads.length,caught,'once the readback carries the receipt nothing more is read');
   const before=posts.length;bodies['/api/data-update/run']={status:'REUSED_EXACT',task_id:null,receipt};
@@ -255,10 +255,10 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   const asked=markup.slice(markup.indexOf('class="data-ask"'),markup.indexOf('</section>',markup.indexOf('class="data-ask"'))),mine=JSON.stringify(['701f330072b97351','recoverable_quarantine']);
   assert.ok(asked.includes('workbench.page.data_rose')&&asked.includes('workbench.page.data_unexplained')&&asked.split(':workspace-answer:').length===2&&asked.includes(':workspace-answer:'+mine+':'),'the move in words, and only the answers a person may give: '+asked);
   // the Daily is paused only where its own schedule says so; else the price is named alone, and with the schedule unread neither is said
-  const plain=c.t,headlines=[];c.t=(key,vars)=>{if(/^workbench\.page\.data_(waits|daily_held|stopped)/.test(key))headlines.push([key.slice(20),vars?.names]);return plain(key,vars);};
+  const plain=c.t,headlines=[];c.t=(key,vars)=>{if(/^workbench\.page\.data_(waits|daily_held|stopped)/.test(key))headlines.push([key.slice(20),vars?.names,vars?.n]);return plain(key,vars);};
   views[UPDATE]=view(UPDATE,'BLOCKED','maintain_data_feature');await w.refresh('data');
   for(const held of [false,true,null]){c.Data.dailyHeld=()=>held;w.page();}
-  assert.deepEqual(headlines.slice(-3),[['waits_one','QD000'],['daily_held_one','QD000'],['stopped',undefined]]);
+  assert.deepEqual(headlines.slice(-3),[['waits','QD000','1'],['daily_held','QD000','1'],['stopped',undefined,'2']]);
   c.t=plain;c.Data.dailyHeld=()=>false;views[UPDATE]=view(UPDATE,'SUCCEEDED',null);await w.refresh('data');
   const pressed=posts.length;await w.answer(mine);
   assert.deepEqual(posts.slice(pressed),[['/api/workspace/data-issues/preview',{data_issue_case_token:'701f330072b97351',data_issue_evidence_hash:'1587504c',data_issue_option_id:'recoverable_quarantine',data_issue_option_hash:'h2'}]],'the owner\'s own request for that answer');

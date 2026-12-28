@@ -289,5 +289,8 @@ def test_the_question_says_what_how_much_and_where_it_may_go(sends_by: str) -> N
         for told in ("mine", "openbb-core 1.6.0", " 2 ", "43 MB", "3.13", "api.example.org"):
             assert told in words
         assert (native in words) == (sends_by == "native") and "{" not in words
+        single = library_question("mine", source, sized[:1])[language]
+        expected = "1 package," if language == "en" else "1 个软件包"
+        assert expected in single
         unknown = library_question("mine", source, [*sized, {"name": "c", "bytes": None}])[language]
         assert "MB" not in unknown and "{" not in unknown

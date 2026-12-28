@@ -657,11 +657,12 @@ def _cash_warning(
             pass  # A copied workspace may hold this result without its predecessor.
         else:
             before = previous.get("strategy", {}).get("cash")
+    slots = {"cash": f"{cash:.1%}", "sessions": sessions}
     if before is None:
-        detail = str(worded(code)).format(cash=f"{cash:.1%}", sessions=sessions)
+        detail = str(worded(code, slots=slots))
     else:
-        detail = str(worded("strategy_judge.cash_beside")).format(
-            cash=f"{cash:.1%}", sessions=sessions, before=f"{before:.1%}"
+        detail = str(
+            worded("strategy_judge.cash_beside", slots=slots | {"before": f"{before:.1%}"})
         )
         if cash != before:
             detail += " " + str(worded("strategy_judge.cash_effect"))

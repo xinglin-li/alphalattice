@@ -5925,6 +5925,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.counted_messages_choose_english_one": {
+      "description": "A message's own count slot selects its English one form and preserves the shared Chinese form.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.daily_yes_gives_the_sec_budget_it_names": {
       "description": "The person's yes to the daily question records the default SEC budget beside the network, an earlier workspace holding that yes reads the same, and a later stop stands.",
       "owner": "alphalattice.interface.local_application",

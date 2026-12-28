@@ -53,7 +53,7 @@ from alphalattice.interface.local_application.cli_invocation import (
 )
 from alphalattice.interface.local_application.cli_invocation import command_prefix as command_prefix
 from alphalattice.interface.local_application.cli_refused import refused as refused
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.request_offers import (
     STAND_IN,
     _powershell,
@@ -2548,11 +2548,12 @@ def _zh() -> Mapping[str, str]:
     )
 
 
-def worded(detail: str | None) -> str | None:
+def worded(detail: str | None, *, slots: Mapping[str, object] | None = None) -> str | None:
     """An answer's detail in the command's language (`ANSWER_LANGUAGE`, U19).
 
     Args:
         detail: English source text or a registered MESSAGE id.
+        slots: Values for a registered message's arguments.
 
     Returns:
         The id's requested locale, or legacy Chinese under `--lang zh`; unregistered
@@ -2562,7 +2563,8 @@ def worded(detail: str | None) -> str | None:
         return None
     words = catalog_words().get(detail)
     if words is not None:
-        return words["zh-CN" if ANSWER_LANGUAGE.get() == "zh" else "en"]
+        locale: Literal["en", "zh-CN"] = "zh-CN" if ANSWER_LANGUAGE.get() == "zh" else "en"
+        return words[locale] if slots is None else filled(detail, slots, locale=locale)
     return _chinese(detail) if ANSWER_LANGUAGE.get() == "zh" else detail
 
 

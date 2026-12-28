@@ -24,6 +24,12 @@ A strategy, a model, a factor or a source of data of your own needs no change of
 | **A source of filings** | A package of yours with a `plugin.json`, and an entry point in the group `alphalattice.evidence_sources` | [`recorded_plugin.py`](../../src/alphalattice/evidence/alternative_evidence/sources/recorded_plugin.py) | Its own tests, then a review that reads it | The Host checks each unit it returns before it publishes one. [More](plugins.md#installed-evidence-sources) |
 | **A source of prices** | [`providers.py`](../../src/alphalattice/foundation/market_data_ops/sources/providers.py): a class in the form of `MarketDataProvider`, named in `market_provider` as a list's declaration names it | `YFinanceMarketDataProvider` | `python -m pytest tests/unit/market_data_ops/sources/test_providers.py` | The fetched rows are checked before any is stored, and what cannot be right is named. |
 
+## Write a message that counts
+
+Put the English form for other counts in `words.en`. Add `"one": {"by": "n", "en": "{n} session"}` beside `words` when the other form says `"{n} sessions"`. The `by` field names the count the reader uses to select the form. If a sentence counts two things, name the argument whose noun changes, and include any verb that changes with it in the singular sentence.
+
+Pass the count to the message reader under that argument. Chinese uses its usual form in `words.zh-CN`. If the existing wording at one is different, keep it verbatim in `one.zh-CN`. If the count can never be one, record the reason in `never_one`. The registry checks new count phrases and refuses a redundant Chinese form.
+
 ## Three rules for every row
 
 - **What makes an app or a source different is data in its declaration, never a branch in the code.** Code you add asks neither which app nor which source it is: where a declaration has no field for the difference, add the field for all of them. Older places still ask for Codex or Claude Code by name; add none, and move one into the declaration when you change it.

@@ -262,8 +262,8 @@ const LiveStudy = (() => {
     const b=S.body,a=b.alpha_source || {};
     const rows=[...lead];
     if(app.page==='factor'){
-      rows.push([t('Recorded work'),html`${countText(b.execution_numerical_call_count ?? '','{n} numerical call','{n} numerical calls')}${infoMark(t('by the completing execution; this page estimates nothing'))}`]);
-      rows.push([t('Current readback'),html`${countText(b.numerical_call_count ?? '','{n} numerical call','{n} numerical calls')}${infoMark(t('Strict verification of this saved result; no new Factor execution'))}`]);
+      rows.push([t('Recorded work'),html`${t('workbench.page.count_numerical_calls', {n: count(b.execution_numerical_call_count ?? '')})}${infoMark(t('by the completing execution; this page estimates nothing'))}`]);
+      rows.push([t('Current readback'),html`${t('workbench.page.count_numerical_calls', {n: count(b.numerical_call_count ?? '')})}${infoMark(t('Strict verification of this saved result; no new Factor execution'))}`]);
       if(b.execution_evidence_hash)rows.push([t('Original execution evidence'),hashCell(b.execution_evidence_hash,SHORT.hash)]);
     }
     if(app.page==='alpha'){
@@ -279,9 +279,9 @@ const LiveStudy = (() => {
   }
   function summary() {
     const b=S.body,d=b.document,s=d.experiment?.sessions || {},recorded=Data.history().find(x=>x.task_id===S.task);
-    const method=app.page==='alpha'?html`${[methodWords(d.alpha?.model_parameters?.family),methodWords(d.alpha?.target_recipe_id)].filter(Boolean).join(' · ') || ''} <span class="sub-cell">${countText(d.alpha?.ordered_feature_ids?.length ?? '', '{n} feature', '{n} features')}</span>`
+    const method=app.page==='alpha'?html`${[methodWords(d.alpha?.model_parameters?.family),methodWords(d.alpha?.target_recipe_id)].filter(Boolean).join(' · ') || ''} <span class="sub-cell">${t('workbench.page.count_features', {n: count(d.alpha?.ordered_feature_ids?.length ?? '')})}</span>`
       :app.page==='risk'?html`${d.risk?.estimator?.capability ? methodWords(d.risk.estimator.capability) : ''}${infoMark(t('Estimator parameters below'))}`
-      :html`${t('Factor screening')} <span class="sub-cell">${countText(d.factor?.factor_ids?.length ?? 0, '{n} factor declared', '{n} factors declared')}</span>`;
+      :html`${t('Factor screening')} <span class="sub-cell">${t('workbench.page.count_factors_declared', {n: count(d.factor?.factor_ids?.length ?? 0)})}</span>`;
     return html`<p class="caption">${t('Declared facts of the saved result; not a performance claim.')}</p>${kv([[t('Method'),method],[t('Source input'),html`${b.research_input_id || ''} <span class="sub-cell">${cutoff(b.input_binding_hash)}</span>`],[t('Declared interval'),html`${s.start&&s.end?`${s.start} — ${s.end}`: ''} <span class="sub-cell">${s.as_of?.session?t('as-of')+' '+s.as_of.session:t('as-of unknown')}</span>`],[t('Recorded'),html`${recorded?.recordedAt || ''}${infoMark(t('Published development evidence; not current authority'))}`]])}`;
   }
   /* Only references recorded in this result are linked. An absent reference is stated, never
@@ -318,7 +318,7 @@ const LiveStudy = (() => {
     // law 131: a row's detail opens in the inspector beside its table, never a dialog
     Window.openInspector({mode:'detail',readHeader:()=>({title:id,kind:t('Factor · recorded evidence')}),title:id,kind:t('Factor · recorded evidence'),by:['study-factor-detail',id],body:html`<section class="inspector-section">${kv([[t('Classification'),evidenceClass(item.classification,S.body)],[t('Reasons'),(item.reason_codes || []).map(codeWords).join(' · ') || ''],[t('Admissible roles'),choice?.roles.join(', ') || t('none · the decision owner admits no role from this evidence')],[t('Redundancy group'),choice?.cluster_id || ''],[t('Rank IC (mean, oriented) · exact'),exact(item.mean_oriented_rank_ic)],[t('Rank IC t-statistic (HAC)'),exact(item.rank_ic_hac_t_stat)],[t('Raw p-value'),exact(item.rank_ic_raw_p_value)],[t('BY q-value · exact'),exact(item.rank_ic_by_q_value)],[t('Validation periods'),exact(item.validation_period_count)],[t('Pair coverage (fraction) · exact'),exact(item.validation_pair_coverage_mean)]])}<h3>${t('Exact item evidence')}</h3><pre class="code-block code-document">${json(item)}</pre></section>`});
   }
-  const curationCount=()=>{const c=S.curation;return t('{a} of {n} have an admissible role; {c} chosen so far. The recorded limitations below must each be acknowledged. Nothing is preselected.',{a:c.choices.filter(v=>v.roles.length).length,n:countText(c.choices.length,'{n} declared factor','{n} declared factors'),c:Object.values(S.roles).filter(Boolean).length});};
+  const curationCount=()=>{const c=S.curation;return t('{a} of {n} have an admissible role; {c} chosen so far. The recorded limitations below must each be acknowledged. Nothing is preselected.',{a:c.choices.filter(v=>v.roles.length).length,n:t('workbench.page.count_declared_factors', {n: count(c.choices.length)}),c:Object.values(S.roles).filter(Boolean).length});};
   function curationEditor() {
     const c=S.curation;if(!c)return '';
     const chosen=Object.values(S.roles).filter(Boolean).length;
@@ -349,7 +349,7 @@ const LiveStudy = (() => {
    * step or decision first, its result the lane's width, its Properties after; nothing stands beside. */
   function foundationFacts(a) {
     const f=a.foundation;
-    return html`${kv([[t('Factor study'),html`${mono(a.factor_task_id,SHORT.id)} ${studyLink('factor',a.factor_task_id,t('Open Factor study'))}`],[t('Curation decision'),mono(a.curation_receipt_hash,SHORT.hash)],[t('Exact input'),html`${a.input_id} · ${cutoff(a.input_binding_hash)} · ${mono(a.input_binding_hash)}`],[t('Ordered factors'),html`${countText(f.ordered_factor_ids.length, '{n} factor', '{n} factors')} <span class="sub-cell">${f.ordered_factor_ids.join(', ')}</span>`],[t('Market as-of'),f.execution_outcome.market_as_of]])}${(f.limitations || []).length?html`<h3>${t('Recorded limitations')}</h3><div class="card-list">${(f.limitations || []).map((code)=>objectRow({lead: statusDot('metadata',t('Recorded limitation')), name: coded(code), cls: 'limit-row'}))}</div>`:''}${factsRef(html`${t('Exact identity')}`, html`${kv([[t('Admission'),html`<span class="mono">${a.admission_hash}</span>`],[t('Foundation'),html`<span class="mono">${f.foundation_hash}</span>`],[t('Factor task'),html`<span class="mono">${a.factor_task_id}</span>`],[t('Curation'),html`<span class="mono">${a.curation_receipt_hash}</span>`],[t('Input binding'),html`<span class="mono">${a.input_binding_hash}</span>`]])}`)}`;
+    return html`${kv([[t('Factor study'),html`${mono(a.factor_task_id,SHORT.id)} ${studyLink('factor',a.factor_task_id,t('Open Factor study'))}`],[t('Curation decision'),mono(a.curation_receipt_hash,SHORT.hash)],[t('Exact input'),html`${a.input_id} · ${cutoff(a.input_binding_hash)} · ${mono(a.input_binding_hash)}`],[t('Ordered factors'),html`${t('workbench.page.count_factors', {n: count(f.ordered_factor_ids.length)})} <span class="sub-cell">${f.ordered_factor_ids.join(', ')}</span>`],[t('Market as-of'),f.execution_outcome.market_as_of]])}${(f.limitations || []).length?html`<h3>${t('Recorded limitations')}</h3><div class="card-list">${(f.limitations || []).map((code)=>objectRow({lead: statusDot('metadata',t('Recorded limitation')), name: coded(code), cls: 'limit-row'}))}</div>`:''}${factsRef(html`${t('Exact identity')}`, html`${kv([[t('Admission'),html`<span class="mono">${a.admission_hash}</span>`],[t('Foundation'),html`<span class="mono">${f.foundation_hash}</span>`],[t('Factor task'),html`<span class="mono">${a.factor_task_id}</span>`],[t('Curation'),html`<span class="mono">${a.curation_receipt_hash}</span>`],[t('Input binding'),html`<span class="mono">${a.input_binding_hash}</span>`]])}`)}`;
   }
   /* The seal this page just confirmed, while its admission is the one shown: the owner's own
    * disposition (a new publication, or the exact reuse of an admission already sealed). */
@@ -359,7 +359,7 @@ const LiveStudy = (() => {
    * retained address, and its 1.4 s read moved nothing): the list of sealed admissions, one row
    * each, and the admission the address names as the page -- its title the crumb's last word,
    * the page's word the way up, `<-` the way back. */
-  const foundationFactorsTitle=(ids)=>`${countText(ids.length, '{n} factor', '{n} factors')}${ids.length ? ' · '+ids.slice(0,3).join(', ')+(ids.length>3 ? ' +'+(ids.length-3) : '') : ''}`;
+  const foundationFactorsTitle=(ids)=>`${t('workbench.page.count_factors', {n: count(ids.length)})}${ids.length ? ' · '+ids.slice(0,3).join(', ')+(ids.length>3 ? ' +'+(ids.length-3) : '') : ''}`;
   const foundationTitle=(a)=>foundationFactorsTitle(a.foundation?.ordered_factor_ids || []); // law 134: its factors, as a Factor study's label says them
   function foundationRefusal(b) {
     const reason=b.missing_factor_task_id ? html`${t('The recorded Factor Task is missing from Task Control.')} ${hashCell(b.missing_factor_task_id,SHORT.id)} ${t('A new Factor study starts from the recorded input; the original declaration is not retained.')}` : t('The recorded Foundation sources could not be verified.');
@@ -435,7 +435,7 @@ const LiveStudy = (() => {
     if(b.lifecycle_research) {
       const receipt=b.lifecycle_research, rule=receipt.lifecycle;
       return panel(t('Model lifecycle research'),t('Saved model training and ensemble scoring. Predictive metrics are not produced by this lifecycle method; no strategy is activated.'),html`${kv([
-        [t('Component'),p.component_id ? html`<span class="coded" data-tip="${p.component_id}">${codeWords(p.component_id)}</span>` : ''],[t('Features'),html`${countText((p.ordered_feature_ids || []).length,'{n} feature','{n} features')}${(p.ordered_feature_ids || []).length ? html` · ${featureList(p.ordered_feature_ids)}` : ''}`],
+        [t('Component'),p.component_id ? html`<span class="coded" data-tip="${p.component_id}">${codeWords(p.component_id)}</span>` : ''],[t('Features'),html`${t('workbench.page.count_features', {n: count((p.ordered_feature_ids || []).length)})}${(p.ordered_feature_ids || []).length ? html` · ${featureList(p.ordered_feature_ids)}` : ''}`],
         [t('Refit cadence'),t('Every {n} months; anchor month {m}',{n:rule.month_interval,m:rule.anchor_month})],
         [t('Training window / purge (sessions)'),`${rule.training_window_sessions} / ${rule.purge_sessions}`],
         [t('Seeds'),rule.seeds.join(', ')],[t('Vintage weights'),rule.vintage_weights.join(', ')],
@@ -452,12 +452,12 @@ const LiveStudy = (() => {
     const alphaRows=[
       [t('study|Target'),html`${methodWords(d.target_recipe_id) || ''}${infoMark(t('the quantity every score predicts, by the installed recipe'))}`],
       [t('Model'),html`${methodWords(d.model_parameters?.family || p.model_adapter_id) || ''}${infoMark(`${params || t('no parameters recorded')} · ${codeWords(p.determinism)}`)}`],
-      [t('Features'),html`${countText(features.length,'{n} feature','{n} features')}${features.length ? html` · ${featureList(features)}` : ''}`],
+      [t('Features'),html`${t('workbench.page.count_features', {n: count(features.length)})}${features.length ? html` · ${featureList(features)}` : ''}`],
       [t('Folds'),html`${p.fold_count ?? ''}${sp.mode ? ` · ${codeWords(sp.mode)}` : ''}${infoMark(t('train {a} · validation {b} · purge {c} · embargo {d} sessions',{a:sp.train_sessions ?? '',b:sp.validation_sessions ?? '',c:sp.purge_sessions ?? '',d:sp.embargo_sessions ?? ''}))}`],
       [t('Statistical interval'),html`${statisticalInterval(b)}${infoMark(t('{n} sessions; the declared authority interval does not reslice the folds',{n:p.statistical_session_count==null ? '' : count(p.statistical_session_count)}))}`],
-      [t('Maturity lag'),html`${countText(p.maturity_lag_sessions ?? '','{n} session','{n} sessions')}${infoMark(t('sessions between a score and its matured outcome'))}`],
-      [t('Sealed holdout'),html`${countText(sp.sealed_holdout_sessions ?? '','{n} session','{n} sessions')}${infoMark(t('sessions kept unread by this study'))}`],
-      [t('Recorded work'),html`${countText(r.fit_call_count ?? '','{n} fit','{n} fits')}${infoMark(t('{f} fit, {p} prediction and {m} metric calls by the completing execution; this page trains nothing',{f:r.fit_call_count ?? '',p:r.predict_call_count ?? '',m:r.metric_call_count ?? ''}))}`]];
+      [t('Maturity lag'),html`${t('workbench.page.count_sessions', {n: count(p.maturity_lag_sessions ?? '')})}${infoMark(t('sessions between a score and its matured outcome'))}`],
+      [t('Sealed holdout'),html`${t('workbench.page.count_sessions', {n: count(sp.sealed_holdout_sessions ?? '')})}${infoMark(t('sessions kept unread by this study'))}`],
+      [t('Recorded work'),html`${t('workbench.page.count_fits', {n: count(r.fit_call_count ?? '')})}${infoMark(t('{f} fit, {p} prediction and {m} metric calls by the completing execution; this page trains nothing',{f:r.fit_call_count ?? '',p:r.predict_call_count ?? '',m:r.metric_call_count ?? ''}))}`]];
     // Each row leads with its identity, state and action in one cell and keeps the metrics in
     // labelled numeric columns (the label is the header at width, the caption in the narrow
     // card arrangement); the action is never squeezed by the metric columns.
@@ -496,7 +496,7 @@ const LiveStudy = (() => {
       [t('Listing coverage'),html`${(surface.ordered_listing_ids || []).length || x.listing_count || ''}${infoMark(t('listings across all dated scopes; the historical union, not a matrix axis'))}`],
       [t('Dated scopes'),html`${scopes.length}${infoMark(t('axes of {sizes} assets; each formation uses its own scope\'s axis',{sizes:scopes.map(v=>(v.ordered_listing_ids || []).length).join(', ')}))}`],
       [t('Sector snapshot'),x.sector_revision ? mono(x.sector_revision,SHORT.hash) : t('not recorded')],
-      [t('Recorded work'),html`${countText(b.execution_numerical_call_count ?? '','{n} numerical call','{n} numerical calls')}${infoMark(t('by the completing execution; this page estimates nothing'))}`]]);
+      [t('Recorded work'),html`${t('workbench.page.count_numerical_calls', {n: count(b.execution_numerical_call_count ?? '')})}${infoMark(t('by the completing execution; this page estimates nothing'))}`]]);
     const linked=Data.riskLinks(target?.task_id);
     const refusedLinks=(Data.riskLinkRefusals?.(target?.task_id) || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Risk link')} ${hashCell(r.link_hash)}</p>`,next:prerequisiteWays(r.next_requests)}));
     // the subject a report reference admits, named by its owner before any association is offered -- an

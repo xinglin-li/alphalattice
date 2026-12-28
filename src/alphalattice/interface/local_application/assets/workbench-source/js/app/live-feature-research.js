@@ -61,13 +61,13 @@ const LiveFeatureResearch = (() => {
     if (x.state === 'NOT_ACTIVE' && x.contract && held(x)) return typedBtn(t('Activate'), 'feature-research-confirm', 'activate:' + keyOf(x), cls, held(x));
     return '';
   }
-  const trialWords = (r) => r.trial ? html`${countText(r.trials, '{n} trial', '{n} trials')} · ${t('latest {state} {when}', {state: t(TRIAL[r.trial.state]?.[1] || r.trial.state).toLowerCase(), when: when(r.trial.requested_at)})}` : t('Not tried');
+  const trialWords = (r) => r.trial ? html`${t('workbench.page.count_trials', {n: count(r.trials)})} · ${t('latest {state} {when}', {state: t(TRIAL[r.trial.state]?.[1] || r.trial.state).toLowerCase(), when: when(r.trial.requested_at)})}` : t('Not tried');
   const row = (r) => { const [state, word] = STATE[r.state] || ['metadata', r.state]; return objectRow({state, name: html`<span class="mono">${r.factor_id}</span>`, to: {action: 'feature-research-open', value: keyOf(r)}}, {key: keyOf(r), word: t(word), props: [html`<span class="mono" data-tip="${r.formula}">${r.formula}</span>`, r.preprocessing_recipe ? coded(r.preprocessing_recipe) : t('No recipe named'), trialWords(r)], actions: act(r, 'menu-row')}); };
   /* a trial record that no longer reads, named with the owner's words and its way on; outside the boxes (MA2). */
   function damaged() {
     const d = S.list?.damaged || [];
     if (!d.length) return '';
-    return banner(countText(d.length, '{n} trial record no longer reads', '{n} trial records no longer read'), html`${explainCode(d[0].failure_code)} ${joinMarkup(d.map((x) => hashCell(x.feature_trial_id, SHORT.hash)))}`, 'warning', link(t('Storage & retention'), 'storage', 'text-btn'), 'warning');
+    return banner(t('workbench.page.count_trial_records_no_longer_read', {n: count(d.length)}), html`${explainCode(d[0].failure_code)} ${joinMarkup(d.map((x) => hashCell(x.feature_trial_id, SHORT.hash)))}`, 'warning', link(t('Storage & retention'), 'storage', 'text-btn'), 'warning');
   }
   function refusedPlans() {
     const plans = S.list?.refused_plans || [];
@@ -89,7 +89,7 @@ const LiveFeatureResearch = (() => {
       const head = objectHead(t('Features'), t('The formula factors agents declared in this workspace\'s research plans. An agent plans, builds and tries a formula; a person activates it into this workspace\'s daily catalog. Reading a packet checks its golden examples and builds nothing.'), '');
       if (!S.list) return html`${head}${top()}${S.listError ? '' : skeleton('rows')}`;
       const all = S.list.factors || [], at = (S.list.page || 1) - 1, n = S.list.page_count || 1;
-      const foot = pager({total: S.list.total, one: '{n} formula factor', many: '{n} formula factors', page: at, pages: n, prev: ['feature-research-page', String(at)], next: ['feature-research-page', String(at + 2)]});
+      const foot = pager({total: S.list.total, words: 'workbench.page.count_formula_factors', page: at, pages: n, prev: ['feature-research-page', String(at)], next: ['feature-research-page', String(at + 2)]});
       const hasRefusedPlans = (S.list.refused_plans || []).length > 0;
       return html`${head}${top()}${refusedPlans()}${damaged()}${all.length ? html`<div class="card-list lines slotted">${all.map(row)}</div>${foot}` : hasRefusedPlans ? '' : html`${emptyState(t('No formula factor is declared in this workspace.'))}${trialPrereq()}`}`;
     }
@@ -151,7 +151,7 @@ const LiveFeatureResearch = (() => {
   }
   /* The formulas tried beside this one: what a multiple-testing correction reads. */
   function tried(x) {
-    const d = x.tried || {}, words = (f, n) => html`${countText(f, '{n} formula', '{n} formulas')} · ${countText(n, '{n} trial', '{n} trials')}`;
+    const d = x.tried || {}, words = (f, n) => html`${t('workbench.page.count_formulas', {n: count(f)})} · ${t('workbench.page.count_trials', {n: count(n)})}`;
     return panel(t('Formulas tried'), t('Every trial is on the ledger; these counts are what a multiple-testing correction reads.'), kv([[t('In this workspace'), words(d.workspace_formulas || 0, d.workspace_trials || 0)],
       ...(d.goals || []).map((g) => [html`${t('Goal')} ${idCell(g.goal_id)}`, words(g.formulas, g.trials)])], 'kv-columns'));
   }

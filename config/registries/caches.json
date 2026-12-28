@@ -4130,8 +4130,8 @@
       "key": "unit key; installed messages.json",
       "dependency_coverage": "Installed messages.json; fixed-install/process assumption",
       "invalidation_rule": "none; process end",
-      "size_bound": "1 entry",
-      "bound_scope": "1 entry",
+      "size_bound": "2 entries",
+      "bound_scope": "2 entries",
       "eviction": "none; process/closure end",
       "safe_to_drop": "Yes: recompute from identical retained inputs",
       "location": {

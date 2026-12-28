@@ -42,7 +42,7 @@ from alphalattice.control.task_control.strategy_authoring import EXAMPLE, exampl
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import located_failure
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.questions import (
     DEPLOY_QUESTION,
     REPLACES,
@@ -165,7 +165,7 @@ def deploy_terms(
         else file_opening(host, file, asked=asked)
     )
     own = name if file is None else file.runs_as
-    said, filled = opening.past
+    said, slots = opening.past
     settings = host.automation.settings() if host.automation is not None else None
     return DeployTerms(
         strategy=name,
@@ -181,7 +181,8 @@ def deploy_terms(
         replaces=tuple(each for each in activations.running() if each != own),
         schedule=settings.content_hash if settings is not None and settings.enabled else None,
         past={
-            language: words.format(**filled) for language, words in catalog_words()[said].items()
+            "en": filled(said, slots, locale="en"),
+            "zh-CN": catalog_words()[said]["zh-CN"].format(**slots),
         },
         file=None
         if file is None
@@ -262,7 +263,12 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         return between.join(
             (
                 asked,
-                *(catalog[part][language].format(**said) for part in parts),
+                *(
+                    filled(part, said, locale="en")
+                    if language == "en"
+                    else catalog[part][language].format(**said)
+                    for part in parts
+                ),
                 terms.past[language],
                 catalog["strategy_deploy.nothing_else"][language],
             )

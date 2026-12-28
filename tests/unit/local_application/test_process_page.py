@@ -351,6 +351,8 @@ def test_the_report_says_where_one_session_did_every_part(
     assert any("were done in one session" in text for text in said) is says
     names = {row[1] for row in tree(shown)}
     assert (("Part 1" if alone else "Analyst 1") in names) == (40 in case["accepted"])
+    if 40 in case["accepted"]:
+        assert any(name.endswith(" (1 part)" if alone else " (1 analyst)") for name in names)
 
 
 @pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")

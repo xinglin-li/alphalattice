@@ -100,7 +100,7 @@ const Board = (() => {
   const tile = (sort, key) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-tile is-${ground}" role="img" aria-label="${t(words + key)}" data-tip="${t(words + key)}">${icon(ic)}</span>`; };
   /* What stands beside any return of a strategy or a try: whether it passed, among how many tries, over which days. `kind`
    * is `passed`, `failed`, `short` (too few days to say), `untold` (a list that cannot tell), `repeats` (the lead of earlier files), `stopped`, `waiting`, or `none` where it never was judged. */
-  const judged = ({word = '', kind = Researches.endedAs(word), tries = null, from = '', to = ''}) => html`<span class="page-judged">${state(kind, t('workbench.page.judged_' + kind))}${tries ? html`<span class="num">${countText(tries, 'workbench.page.judged_tries_one', 'workbench.page.judged_tries')}</span>` : ''}${from ? html`<span class="num">${t('workbench.page.judged_span', {from, to})}</span>` : ''}</span>`;
+  const judged = ({word = '', kind = Researches.endedAs(word), tries = null, from = '', to = ''}) => html`<span class="page-judged">${state(kind, t('workbench.page.judged_' + kind))}${tries ? html`<span class="num">${t('workbench.page.judged_tries', {n: count(tries)})}</span>` : ''}${from ? html`<span class="num">${t('workbench.page.judged_span', {from, to})}</span>` : ''}</span>`;
 
   /* How a holding stands in its review, in one mark and one word on every page; amber is for the ones to watch alone. */
   const LEVELS = {watch: 'watch', minor: 'none', calm: 'passed', quiet: 'none', missed: 'short'};

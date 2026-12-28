@@ -190,12 +190,7 @@ def _led(one: Subject, first: str, say: Say) -> str:
         word = say("same")
     elif verdict == "not told apart":
         more = figures.get("more_years")
-        if more is None:
-            word = say("never")
-        elif (years := int(more.value)) == 1:
-            word = say("later_one")
-        else:
-            word = say("later", years=years)
+        word = say("never") if more is None else say("later", years=int(more.value))
     else:
         word = say(verdict.replace(" ", "_"))
     return say(

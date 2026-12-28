@@ -585,7 +585,7 @@ def _reviewed(cutoff, findings, opened=OPENED, against=()):
             _reviewed("2026-12-19T03:00:00Z", [[THAT_EVENING]]),
             (
                 "Reviewed after the market opened on the holding day: "
-                "1 of 1 findings uses a later filing.",
+                "Out of 1 reviewed, 1 finding uses a later filing.",
                 "复核做于持仓日开盘之后\uff1a1 条发现中有 1 条引用更晚的公告。",
             ),
             ("2026-12-19", "after the open", "开盘之后"),
@@ -593,7 +593,8 @@ def _reviewed(cutoff, findings, opened=OPENED, against=()):
         (
             _reviewed("2026-12-23T03:00:00Z", [[EARLY, LATER], [LATER], [EARLY]]),
             (
-                "Reviewed on 2026-12-22, after the holding day: 2 of 3 findings use later filings.",
+                "Reviewed on 2026-12-22, after the holding day: "
+                "Out of 3 reviewed, 2 findings use later filings.",
                 "复核做于 2026-12-22\uff0c晚于持仓日\uff1a3 条发现中有 2 条引用更晚的公告。",
             ),
             ("2026-12-21", "after the holding day", "晚于持仓日"),
@@ -610,7 +611,7 @@ def _reviewed(cutoff, findings, opened=OPENED, against=()):
             _reviewed("2026-12-22T20:03:00Z", [[EARLY], [EARLY]], against=[EARLY, LATER]),
             (
                 "Reviewed on 2026-12-22, after the holding day: "
-                "1 of 2 findings uses a later filing.",
+                "Out of 2 reviewed, 1 finding uses a later filing.",
                 "复核做于 2026-12-22\uff0c晚于持仓日\uff1a2 条发现中有 1 条引用更晚的公告。",
             ),
             None,
@@ -1411,9 +1412,14 @@ def test_no_code_or_alias_stands_outside_the_record(said, kept):
 @pytest.mark.parametrize("head", ["<head><style>a{}</style></head>", ""], ids=["styled", "bare"])
 def test_the_full_record_keeps_all_its_document_says(head):
     """The sealed page's words and links are kept whole, whatever its own head holds."""
-    record = f"<!doctype html><html lang=en>{head}<body><h1>Sealed</h1><a href='#c'>c</a></body>"
+    record = (
+        f"<!doctype html><html lang=en>{head}<body>"
+        "<h1>Sealed</h1><p>1 sessions</p><a href='#c'>c</a></body>"
+    )
     page = person_page(_snapshot(), record + "</html>", READING)
-    assert "<h1>Sealed</h1><a href='#c'>c</a></div></details></body></html>" in page
+    assert (
+        "<h1>Sealed</h1><p>1 sessions</p><a href='#c'>c</a></div></details></body></html>" in page
+    )
     assert page.count("<body>") == page.count("</style>") == 1
 
 
