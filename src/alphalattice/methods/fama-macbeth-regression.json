@@ -1,0 +1,130 @@
+{
+ "id": "fama-macbeth-regression",
+ "version": 1,
+ "name": {
+  "en": "Daily cross-sectional regression (Fama–MacBeth)",
+  "zh": "逐日截面回归（Fama–MacBeth）"
+ },
+ "question": {
+  "en": "Does the signal still explain forward returns with size, beta or industry held fixed?",
+  "zh": "控制规模、贝塔或行业后，信号能否解释未来收益？"
+ },
+ "asks": {
+  "en": [
+   "Fama–MacBeth regression",
+   "signal after controlling for size beta and industry",
+   "conditional signal slope"
+  ],
+  "zh": [
+   "Fama–MacBeth 回归",
+   "控制规模贝塔和行业",
+   "信号的条件斜率"
+  ]
+ },
+ "gives": {
+  "en": "The adjusted signal slope, the unadjusted slope on the same rows and days, and the ratio of the two. Only the adjusted signal is judged. Control slopes and their errors are descriptive.",
+  "zh": "报告信号的控制后斜率、同样本未控制斜率及两者之比。只对控制后的信号斜率给出显著性结论，控制变量的斜率与标准误仅供描述。"
+ },
+ "how": {
+  "en": "Each day, use rows with every input present. Center and scale numeric columns by their daily means and population standard deviations. Fit by least squares, with word controls encoded as group indicators. Average the signal slopes with equal weight per usable session. The slope gives the change in daily forward-return standard deviations for a one-standard-deviation increase in the signal at fixed controls. Each group effect is relative to the displayed reference, over days with both groups. Refit the signal alone on the same rows and days for the unadjusted slope. The signed ratio can exceed one or be negative and is unstable when the unadjusted slope is close to zero.",
+  "zh": "每个交易日仅纳入各项输入齐全的观测。各数值列以当日均值和总体标准差进行标准化，类别型控制变量用组别指示变量表示，采用最小二乘法拟合。对有效交易日的信号斜率等权取均值。在控制变量给定时，斜率表示信号每增加一个当日标准差，未来收益相差多少个当日标准差。各类别效应以所示组别为参照，仅在两组均有观测的日期取均值。未控制斜率采用相同日期及样本单独拟合信号。斜率之比可能大于一或为负；未控制斜率接近零时，该比值不稳定。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Daily regression and mean signal slope",
+    "zh": "逐日截面回归及信号斜率均值"
+   },
+   "tex": "z_t(y_{it}) = a_t + b_t z_t(x_{it}) + c_t^{\\mathsf{T}} Z_{it} + e_{it}, \\qquad \\bar b = \\frac{1}{T}\\sum_{t=1}^{T} b_t",
+   "where": {
+    "en": "For stock i on day t, y is the forward return, x the signal, z the daily standardization and Z the control columns. T counts the fitted sessions.",
+    "zh": "对第 t 日的股票 i，y 为未来收益，x 为信号，z 表示按日标准化，Z 为控制变量。T 为完成拟合的交易日数。"
+   }
+  }
+ ],
+ "numbers": {
+  "names": "alphalattice.tools.table.frame:LIST_FROM"
+ },
+ "sources": [
+  "fama73",
+  "newey87"
+ ],
+ "library": [
+  "numpy.linalg.lstsq"
+ ],
+ "why": {
+  "en": "The daily fits hold the other predictors fixed. Errors use the table's circular block estimator on the exchange calendar, with block width max(21, four times the return horizon). The verdict accounts for the looks taken.",
+  "zh": "逐日回归在给定其他解释变量的条件下估计信号斜率。标准误以交易日历为准，采用循环区块估计，区块宽度取 21 日与收益期限四倍中的较大者。显著性门槛随检验次数调整。"
+ },
+ "aside": {
+  "en": "Use a table sort to see whether the relationship is concentrated in one tail.",
+  "zh": "如需判断关系是否集中在尾部，可查看分组检验结果。"
+ },
+ "assumes": {
+  "en": "The conditional relationship is approximately linear within each session. Predictor values and row selection are known by the close. Today's industry labels can misclassify historical observations.",
+  "zh": "各日截面上的条件关系近似线性。解释变量及样本纳入条件须在当日收盘时已知。用当前行业归属回填历史可能导致错分。"
+ },
+ "fails": {
+  "when": {
+   "en": "A predictor varies little after controlling for the others or the fit rests on few usable sessions.",
+   "zh": "剔除其他变量的影响后，某个解释变量的剩余变动过小，或有效交易日过少。"
+  },
+  "seen": {
+   "en": "The refusal names predictors with a median daily R² of at least 0.99. The answer counts skipped days, and withholds the verdict when the remaining series cannot support it.",
+   "zh": "逐日拟合优度中位数达到 0.99 时，命令会列出可由其他变量解释的列。结果列明跳过的交易日；有效序列不足时不给出显著性结论。"
+  },
+  "then": {
+   "en": "Remove redundant controls and check the coverage of every input.",
+   "zh": "删去可替代的变量，并核对各项输入的数据覆盖。"
+  }
+ },
+ "needs": {
+  "en": "Each day needs at least {names} complete names and twice as many names as design columns, including the intercept and group indicators.",
+  "zh": "每日须有至少 {names} 只数据齐全的股票，且样本数不得少于设计矩阵列数的两倍。常数项和组别指示变量均计入列数。"
+ },
+ "example": {
+  "given": {
+   "en": "Thirty-two names on three sessions. The signal mixes two components and the return depends on both, with a larger weight on size.",
+   "zh": "三个交易日各有 32 只股票。信号由两种成分构成。未来收益也由这两种成分决定，其中规模的权重更大。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "from alphalattice.tools.table.blocks import regress",
+   "from alphalattice.tools.table.frame import Column, table",
+   "",
+   "days = np.array(['2024-01-02', '2024-01-03', '2024-01-04'], dtype='datetime64[D]')",
+   "one = np.tile([-1, -1, 1, 1], 8)",
+   "size = np.tile([-1, 1, -1, 1], 8)",
+   "panel = table({",
+   "    'day': Column(np.repeat(days, 32)),",
+   "    'symbol': Column(np.tile([f'S{i:02d}' for i in range(32)], 3)),",
+   "    'size': Column(np.tile(size, 3)),",
+   "    'score': Column(np.tile(one + size, 3)),",
+   "    'ahead': Column(np.tile(one + 2 * size, 3), spans=1),",
+   "}, days)",
+   "answer = regress(panel, 'score', ['size'], 'ahead')(1)",
+   "print(f\"{answer['slope'].value:.3f} {answer['unadjusted']['value']:.3f} {answer['share_left']:.3f}\")"
+  ],
+  "prints": [
+   "0.632 0.949 0.667"
+  ],
+  "means": {
+   "en": "The adjusted slope is 0.632 compared with 0.949 without size. Two thirds of the unadjusted slope remains. Three days are too few for an inference.",
+   "zh": "控制规模后的斜率为 0.632，未控制时为 0.949，约保留原斜率的三分之二。三个交易日不足以作统计推断。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Daily point estimates checked against an independent pseudoinverse on the same rows.",
+    "zh": "在相同样本上用广义逆独立核对逐日斜率。"
+   },
+   "test": "tests/unit/tools/table/test_blocks.py::test_regress_matches_daily_least_squares_on_the_same_names"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.table.blocks:regress",
+  "alphalattice.tools.table.blocks:judged"
+ ]
+}

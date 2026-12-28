@@ -31,6 +31,7 @@ TAKES: Final[Mapping[str, tuple[str, ...]]] = {
     "describe": ("columns", "expected", "outcome"),
     "check": ("columns", "expected"),
     "sort": ("by", "outcome", "groups", "beyond_our_factors"),
+    "regress": ("outcome", "on", "beside"),
     "test": ("when", "outcome", "moves_first", "regime"),
 }
 """What each block is asked with, a transform's in the order they are done."""
@@ -64,24 +65,7 @@ _OFTEN: Final = {
     "neutralize": "sector_demean",
 }
 """The language's word for one written from another's habit."""
-_DECEIVES: Final = {
-    "shares_today": (
-        "{columns}: in today's shares, so its level on an earlier day knows of the splits since."
-        " Ask a price level with `close_as_traded`."
-    ),
-    "industry_today": (
-        "{columns}: the industry is today's on every day, not the one a company was in then."
-    ),
-    BY_A_FILE: (
-        "{columns}: from a file, and when it was known is as this question said; nothing here"
-        " checks it, nor how the file's rows were chosen."
-    ),
-    OF_A_FILE: "{columns}: worked out from a file's columns, and right only as far as they are.",
-}
-_LEFT_THE_LIST: Final = (
-    "The shares are those held here today: one that failed or was bought before is not among them,"
-    " which flatters whatever buys what has fallen."
-)
+_DECEIVES: Final = ("shares_today", "industry_today", BY_A_FILE, OF_A_FILE)
 
 
 @dataclass(slots=True)
@@ -220,7 +204,7 @@ def answer(
             market_from_seq=host.market_from_seq,
         )
     card = _card(found, count_outcomes=not check_only)
-    first, deceives = _first(found), [*begun.notes, *_deceives(found)]
+    first, deceives = _first(found), [*begun.notes, *_deceives(found, say)]
     # all is worked out and nothing refuses the question from here: a look counted is a look told
     said = [{"do": do, **tell()} for do, tell in answers]
     warnings = []
@@ -316,6 +300,8 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         told = blocks.regimes(made, host.last_sort, names[0])
         spans = host.last_sort.spans
         return _Done(found, step, lambda: told(host.looked(spans)))
+    if step["do"] == "regress":
+        return _regressed(host, found, step)
     outcome = _asked(step, "outcome")
     seen = _with_outcome(host, found, outcome)
     drivers = _listed(step, "by" if step["do"] == "sort" else "when")
@@ -356,6 +342,19 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         return beside | result | {"beyond_our_factors": rest}
 
     return _Done(found, step, say)
+
+
+def _regressed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
+    outcome, signal = _asked(step, "outcome"), _asked(step, "on")
+    if not isinstance(step.get("beside"), str | list | tuple):
+        raise NotHeld("table.step_lacks", asked="beside")
+    controls = _listed(step, "beside")
+    if len(controls) > 6 or len(set(controls)) != len(controls) or signal in controls:
+        raise NotHeld("table.regress_controls", asked=controls)
+    seen = _with_size_and_beta(host, _with_outcome(host, found, outcome), [signal, *controls])
+    spans = seen.outcome(outcome).spans
+    regression = blocks.regress(seen, signal, controls, outcome)
+    return _Done(found, step, lambda: regression(host.looked(spans)))
 
 
 def _described(
@@ -648,17 +647,17 @@ def _first(found: Table) -> list[dict[str, Any]]:
     return [{name: values[at] for name, values in shown.items()} for at in last]
 
 
-def _deceives(found: Table) -> list[str]:
+def _deceives(found: Table, say: Say) -> list[str]:
     said = []
-    for word, words in _DECEIVES.items():
+    for word in _DECEIVES:
         own = [
             name
             for name, one in found.columns.items()
             if word in one.hides and name not in {DAY, NAME}
         ]
         if own:
-            said.append(words.format(columns=", ".join(own)))
-    return [*said, _LEFT_THE_LIST] if found.shape is Shape.LIST else said
+            said.append(say(word, columns=", ".join(own)))
+    return [*said, say("current_list_only")] if found.shape is Shape.LIST else said
 
 
 def _plain(value: Any) -> Any:

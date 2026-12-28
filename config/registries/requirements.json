@@ -11390,6 +11390,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "tools.a_table_regression_compares_the_same_names": {
+      "description": "Daily regression reports standardized adjusted and unadjusted slopes on the same sample, and judges only the signal.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
     "tools.a_table_says_what_it_carries": {
       "description": "If a table did not say when its values were known and what misleads in them, the next block would use them as if they were plain facts.",
       "owner": "alphalattice.tools",

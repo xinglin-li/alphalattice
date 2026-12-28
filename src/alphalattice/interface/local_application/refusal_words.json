@@ -3054,6 +3054,18 @@
   "detail": "Put a one-column sort across shares before the regime test, so the test has a daily group spread to compare.",
   "next_action": "SORT_BEFORE_THE_TEST"
  },
+ "table.regress_collinear": {
+  "detail": "On the median eligible day, the other predictors explain at least 99% of the variation in each named predictor. Remove or replace a redundant predictor.",
+  "next_action": "REMOVE_REDUNDANT_PREDICTOR"
+ },
+ "table.regress_controls": {
+  "detail": "List one to six distinct control columns in beside. Use on for the signal.",
+  "next_action": "LIST_DISTINCT_CONTROLS"
+ },
+ "table.regress_signal_number": {
+  "detail": "Use a numeric column as the signal in on.",
+  "next_action": "USE_NUMERIC_SIGNAL"
+ },
  "table.regime_not_daily_binary": {
   "detail": "Use a state known by the close that is 0 or 1 and has the same value across the shares on each session.",
   "next_action": "GIVE_A_DAILY_BINARY_STATE"

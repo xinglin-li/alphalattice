@@ -90,6 +90,7 @@ en = "Factor analysis"
 zh = "因子分析"
 ids = [
   "rank-correlation", "sorted-groups", "decile-spread", "beyond-known-factors",
+  "fama-macbeth-regression",
   "cross-section-residual", "regime-difference",
 ]
 

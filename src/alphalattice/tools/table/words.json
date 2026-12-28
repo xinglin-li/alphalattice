@@ -1,4 +1,24 @@
 {
+  "shares_today": {
+    "en": "{columns}: in today's shares, so its level on an earlier day knows of the splits since. Ask a price level with `close_as_traded`.",
+    "zh": "{columns}：按当前股本口径计量，历史值已反映此后发生的拆股。查询当时的成交价格，请使用 `close_as_traded`。"
+  },
+  "industry_today": {
+    "en": "{columns}: the industry is today's on every day, not the one a company was in then.",
+    "zh": "{columns}：各历史日期均采用公司当前的行业分类，可能与当时的行业归属不同。"
+  },
+  "told_by_file": {
+    "en": "{columns}: from a file, and when it was known is as this question said; nothing here checks it, nor how the file's rows were chosen.",
+    "zh": "{columns}：数据来自文件。数据可得时间按请求中的声明处理，系统未核验该时间或文件的样本选取方式。"
+  },
+  "of_a_file": {
+    "en": "{columns}: worked out from a file's columns, and right only as far as they are.",
+    "zh": "{columns}：由文件中的数据计算，结果取决于源数据的准确性。"
+  },
+  "current_list_only": {
+    "en": "The sample uses the current roster. Excluding companies that closed or were acquired can overstate the results for stocks that fell.",
+    "zh": "样本采用当前名单。此前已倒闭或被并购的公司未纳入，可能高估股价下跌样本的后续表现。"
+  },
   "overlapping_forward_returns": {
     "en": "Forward returns from nearby sessions can share days. The number of rows is not a count of independent returns.",
     "zh": "邻近交易日的前瞻收益区间可能重叠。行数不代表独立收益样本数。"

@@ -428,6 +428,18 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "fama73": {
+  "authors": [
+   "Fama",
+   "MacBeth"
+  ],
+  "year": 1973,
+  "title": "Risk, Return, and Equilibrium: Empirical Tests",
+  "journal": "Journal of Political Economy",
+  "doi": "10.1086/260061",
+  "read": "the publisher's bibliographic record and abstract",
+  "on": "2026-12-27"
+ },
  "frazzini": {
   "authors": [
    "Frazzini",

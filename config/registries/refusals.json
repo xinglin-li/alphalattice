@@ -1187,6 +1187,21 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Put a one-column sort across shares before the regime test, so the test has a daily group spread to compare."
 },
+"table.regress_collinear": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The regression cannot separate one or more named predictors from the others."
+},
+"table.regress_controls": {
+"owner": "tools.table",
+"category": "INVALID_ARGUMENT",
+"classification_note": "A regression needs one to six distinct controls apart from the signal."
+},
+"table.regress_signal_number": {
+"owner": "tools.table",
+"category": "INVALID_ARGUMENT",
+"classification_note": "A regression signal must be numeric."
+},
 "table.regime_not_daily_binary": {
 "owner": "tools.table",
 "category": "INVALID_ARGUMENT",

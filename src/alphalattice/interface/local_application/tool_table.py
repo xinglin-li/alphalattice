@@ -193,8 +193,10 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "description": (
             "Steps in order: transform adds columns, describe reads columns and "
             "optional expected keys, check reads data coverage and limitations "
-            "without counting a look, sort groups by a signal and test compares "
-            "outcomes or tests the last sort's spread in a regime."
+            "without counting a look, sort groups by a signal, regress tests a "
+            "numeric signal (on) against a forward return (outcome) with one to "
+            "six controls (beside), and test compares outcomes or a sort spread "
+            "by regime."
         ),
     },
     "save_as": {
@@ -530,12 +532,12 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "What each `describe`, `check`, `sort` and `test` said, in their "
-                "order. `shape` is what a row was set beside: `ONE`, one share's days "
-                "beside each other; `SEVERAL`, a few shares on the days they share; "
-                "`LIST`, thirty or more beside each other on each day. A `value` has "
-                "its `error` and the `bar` it must pass, in errors, for all the looks "
-                "taken; `stands` is null where the days are too few to say. "
+                "What each `describe`, `check`, `sort`, `regress` and `test` said, in "
+                "their order. `shape` is what a row was set beside: `ONE`, one "
+                "share's days beside each other; `SEVERAL`, a few shares on the days "
+                "they share; `LIST`, thirty or more beside each other on each day. A "
+                "judged value has its error and the bar it must pass for all the "
+                "looks taken; stands is null where the days are too few to say. "
                 "`would_have_seen` is the difference that would be seen 8 times in "
                 "10. Set describe's expected to an array of symbols, the workspace's "
                 "recorded roster (list), or a dated roster from a kept table or "
@@ -543,7 +545,10 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "such as after_21. Coverage separates missing end prices from a "
                 "missing requested outcome when the prices are present. A regime is a "
                 "binary state known at the day's close. A list sort with a sector "
-                "column shows the leading industry in its highest group."
+                "column shows the leading industry in its highest group. Regress "
+                "reports a daily-standardized signal slope, its same-sample "
+                "unadjusted slope, their signed ratio, and descriptive control "
+                "slopes."
             ),
         },
         {

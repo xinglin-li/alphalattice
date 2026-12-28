@@ -116,14 +116,17 @@ class Table:
     def labels(self, name: str) -> NDArray[np.int64]:
         """A column of words by session and name, each word as its place in their order; -1 where
         no row stands or none is given."""
+        return self.labelled(name)[0]
+
+    def labelled(self, name: str) -> tuple[NDArray[np.int64], Array]:
+        """The word codes and the labels they name."""
         values = self.column(name).values
         told = np.array([one is not None and one != "" for one in values], dtype=bool)
         found = np.full((len(self.sessions), len(self.names)), -1, dtype=np.int64)
-        if told.any():
-            days, names = self.places
-            _, codes = np.unique(values[told].astype(str), return_inverse=True)
-            found[days[told], names[told]] = codes
-        return found
+        days, names = self.places
+        labels, codes = np.unique(values[told].astype(str), return_inverse=True)
+        found[days[told], names[told]] = codes
+        return found, labels
 
     def with_panels(self, new: Mapping[str, tuple[Panel, Column]]) -> Table:
         """The same rows with new columns, each read from its panel and carded as given."""

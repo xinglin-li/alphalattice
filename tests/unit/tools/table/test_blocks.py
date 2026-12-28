@@ -68,6 +68,125 @@ def _one(values: np.ndarray, **more: Any) -> Table:
     )
 
 
+@pytest.mark.proves("tools.a_table_regression_compares_the_same_names")
+def test_regress_matches_daily_least_squares_on_the_same_names(monkeypatch):
+    """A size-only panel and an overlapping panel match independent daily fits and errors."""
+    _check_regression_panels(monkeypatch, trials=2, fit=lambda y, x: np.linalg.pinv(x) @ y)
+
+
+def _check_regression_panels(monkeypatch, *, trials, fit, hac=None):
+    rng = np.random.default_rng(1227)
+    days, names, span = 42, 40, 5
+    sectors = np.repeat(["A", "B", "C"], [25, 1, 14])
+    group_columns = (sectors[:, None] == ["B", "C"]).astype(float)
+    labels = np.tile(sectors, (days, 1)).astype(object)
+    for day in (2, 3):
+        labels[day] = [f"Group {day}-{at}" for at in range(names)]
+    labels[4, sectors == "C"] = "D"
+    dated = {
+        "day": Column(np.repeat(SESSIONS[:days], names)),
+        "symbol": Column(np.tile([f"S{one:02d}" for one in range(names)], days)),
+        "sector": Column(labels.ravel()),
+    }
+    daily = []
+    judged = blocks.judged
+    allocate = np.full
+    stack = np.hstack
+
+    def full(shape, *args, **kwargs):
+        if isinstance(shape, tuple) and len(shape) == 2 and shape[0] == days:
+            assert shape[1] <= names, "categorical allocation exceeds the input panel"
+        return allocate(shape, *args, **kwargs)
+
+    def hstack(parts, *args, **kwargs):
+        assert 2 * sum(part.shape[1] for part in parts) <= len(parts[0]), (
+            "rejected design allocated indicators before the width check"
+        )
+        return stack(parts, *args, **kwargs)
+
+    def recorded(values, spans):
+        daily.append(values.copy())
+        return judged(values, spans)
+
+    def scale(values):
+        return (values - values.mean(axis=0)) / values.std(axis=0)
+
+    monkeypatch.setattr(blocks, "judged", recorded)
+    for trial in range(trials):
+        daily.clear()
+        size, other = rng.normal(size=(2, days, names))
+        signal = size + other
+        increments = rng.normal(size=(days + span - 1, names))
+        overlap = np.lib.stride_tricks.sliding_window_view(increments, span, axis=0).sum(axis=2)
+        if trial == 0:
+            outcome = 3 * size
+        else:
+            outcome = 2 * other + size + overlap + group_columns @ [0.2, -0.3]
+        signal[0, :11] = np.nan
+        signal[5, 0] = np.nan
+        outcome[8] = 0
+        held = table(
+            dated
+            | {
+                "score": Column(signal.ravel()),
+                "size": Column(size.ravel()),
+                "ahead": Column(outcome.ravel(), spans=span),
+            },
+            SESSIONS,
+        )
+        with monkeypatch.context() as limits:
+            limits.setattr(blocks.np, "full", full)
+            limits.setattr(blocks.np, "hstack", hstack)
+            told = blocks.regress(held, "score", ["size", "sector"], "ahead")(1)
+        assert told["days_left_out"] == {
+            "too_few_names": 3,
+            "flat_outcome": 1,
+            "rank_deficient": 0,
+        }
+        assert told["controls"]["sector"]["reference"] == "A"
+        assert set(told["controls"]["size"]) == {"value", "error", "days"}
+        sector = told["controls"]["sector"]["levels"]
+        assert set(sector) == {"B", "C", "D"}
+        assert sector["D"]["days"] == 1
+
+        expected = np.full((6, days), np.nan)
+        for day in set(range(days)) - {0, 2, 3, 8}:
+            rows = np.isfinite(signal[day])
+            x = np.column_stack([np.ones(rows.sum()), scale(signal[day, rows])])
+            z = np.column_stack([x, scale(size[day, rows]), group_columns[rows]])
+            y = scale(outcome[day, rows])
+            expected[0, day] = fit(y, x)[1]
+            expected[[1, 2, 3, 5 if day == 4 else 4], day] = fit(y, z)[1:]
+        # The summaries are baseline, signal, size and the three group contrasts.
+        np.testing.assert_allclose(np.array(daily), expected, atol=1e-9, rtol=0)
+        assert told["slope"].days == days - 4
+        baseline = np.nanmean(expected[0])
+        assert told["unadjusted"]["value"] == pytest.approx(baseline, abs=1e-9)
+        assert told["share_left"] == pytest.approx(np.nanmean(expected[1]) / baseline, abs=1e-9)
+        if trial == 0:
+            assert told["unadjusted"]["value"] > 0.65
+            assert told["slope"].value == pytest.approx(0, abs=1e-9)
+        slopes = expected[1, 1:]
+        count = int(np.isfinite(slopes).sum())
+        width = blocks.kept_together(span)
+        residual = np.nan_to_num(slopes - np.nanmean(slopes))
+        circular = residual @ residual
+        for lag in range(1, width):
+            circular += 2 * (1 - lag / width) * (residual @ np.roll(residual, lag))
+        assert told["slope"].error == pytest.approx(np.sqrt(circular) / count, abs=1e-9)
+        if hac is not None:
+            # The finite-edge estimate reaches the circular estimate after adding the wrap terms.
+            finite = hac(residual, width - 1)
+            wrap = sum(
+                2 * (1 - lag / width) * (residual[:lag] @ residual[-lag:])
+                for lag in range(1, width)
+            )
+            assert told["slope"].error ** 2 == pytest.approx(
+                (finite * len(residual) ** 2 + wrap) / count**2,
+                abs=1e-9,
+            )
+
+
 @pytest.mark.proves("tools.a_tables_coverage_names_each_missing_observation")
 def test_coverage_reconciles_keys_and_assigns_one_reason_per_lost_row():
     """A renamed listing still matches and each loss contributes to exactly one reason."""

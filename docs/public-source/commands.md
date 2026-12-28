@@ -874,7 +874,7 @@ Answers a question over one share, a few or the whole list in steps: describes a
   - `--keep-always` — With --save-as, keep the saved table indefinitely instead of seven days.
   - `<rows-from>` — What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file.
   - `--save-as` — The name to keep the table under, for a later question to begin from.
-  - `--steps` — Steps in order: transform adds columns, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal and test compares outcomes or tests the last sort's spread in a regime.
+  - `--steps` — Steps in order: transform adds columns, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime.
 
 - Use it — Run a sequence of analysis steps on dated rows.
 - Other cases — Use data ask if a read-only query answers the question.

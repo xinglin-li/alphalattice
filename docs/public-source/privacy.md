@@ -36,11 +36,11 @@ Any receiver of OpenTelemetry traces can take it, MLflow for one. MLflow takes t
 
 Local command history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, while other inputs and exported command inputs keep only field names.
 
-`alphalattice script run` keeps the script's file and what it printed, at most the first and last 32 KB of each and with credentials taken out, in the local history: as long as the research it was run for, or seven days where there was none. An agent reads both back with `record show`; the Workbench shows what was printed and never the code, and no report, export or span carries either.
+`alphalattice script run <file.py>` keeps the script's file and what it printed, at most the first and last 32 KB of each and with credentials taken out, in the local history: as long as the research it was run for, or seven days where there was none. An agent reads both back with `record show`; the Workbench shows what was printed and never the code, and no report, export or span carries either.
 
 本地命令历史记录请求架构允许的参数值（包括经产品模块确认的标识和名称）和不超过 2,000 字符的智能体 SELECT 语句，其他参数和导出的命令参数只保留字段名。
 
-`alphalattice script run` 在本地历史中保存脚本文件及其输出，各自最多保留首尾 32 KB 并去除凭据：随所属研究保存，不属于任何研究的保存七天。智能体可用 `record show` 读回；工作台只显示输出，不显示代码；报告、导出和遥测均不包含两者。
+`alphalattice script run <file.py>` 在本地历史中保存脚本文件及其输出，各自最多保留首尾 32 KB 并去除凭据：随所属研究保存，不属于任何研究的保存七天。智能体可用 `record show` 读回；工作台只显示输出，不显示代码；报告、导出和遥测均不包含两者。
 
 Exported span attributes are checked for credentials and redacted. Prompt, message and result content is left out by default. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only` in the Host environment only if you choose to include content in exported spans. Credential redaction still applies when content is enabled. In a finished goal's steps, their names included, a file or folder of a computer is also taken out. A folder's name may hold spaces, so everything from where a path begins to the end of its line, or of the double quotes it stands in, reads `[path]`. Restart the Host to apply changes to export settings. The local history remains the record of truth.
 
