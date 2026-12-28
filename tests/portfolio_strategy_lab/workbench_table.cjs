@@ -77,7 +77,7 @@ run('workbench_table',async()=>{
   });
   await check('a column of words that a narrow table has no room for stands there under the name, and one put away does not',async()=>{
     const r=table({columns:[{key:'name',word:'Name',say:row=>row.name},{key:'why',word:'Why',say:row=>row.t===null?'':'came to '+row.t,least:'under'}]}),under=()=>r.nodes().filter(n=>hasClass(n,'table-under')&&hasClass(n,'is-narrow')).length;
-    const row=/<tr data-key="Momentum"[^]*?<\/tr>/.exec(r.draw())[0];assert.deepEqual([...row.matchAll(/<td class="([^"]*)"/g)].map(([,kind])=>kind),['is-name','is-text is-least-1']);
+    const row=/<tr data-key="Momentum"[^]*?<\/tr>/.exec(r.draw())[0];assert.deepEqual([...row.matchAll(/<td class="([^"]*)"/g)].map(([,kind])=>kind),['is-name','is-text is-least-2']);
     assert.equal(words(row.split('</td>')[0]),'Momentum came to 2.9');assert.equal(under(),3,'a row without the words has no line for them');
     r.press('table-column','tries:why');assert.equal(under(),0);
     const early=table({columns:[{key:'name',word:'Name',say:row=>row.name},{key:'t',word:'t value',say:row=>row.t,under:row=>row.t===null?'':'of '+row.t}]}),one=/<tr data-key="Momentum"[^]*?<\/tr>/.exec(early.draw())[0];
@@ -136,8 +136,8 @@ run('workbench_table',async()=>{
     const fitted=(wide,all)=>{ const cols=all.map(()=>({style:{width:''}})),own=i=>cols[i].style.width==='auto'?null:parseFloat(cols[i].style.width)||all[i].base,sum=()=>all.reduce((n,_,i)=>n+(own(i)||0),0),free=()=>all.filter((_,i)=>own(i)===null).length;
       const width=i=>own(i)===null?Math.max(0,wide-sum())/free():free()||sum()>wide?own(i):own(i)*wide/sum(),cell=i=>({cellIndex:i,get offsetWidth(){return width(i);}});
       const figures=all.flatMap((x,i)=>x.figure?[{parentElement:cell(i),get clientWidth(){return width(i)-ROOM;},get scrollWidth(){return Math.max(x.figure,width(i)-ROOM);}}]:[]),words=all.flatMap((x,i)=>x.word?[{offsetWidth:x.word,closest:()=>cell(i),parentElement:{get clientWidth(){return width(i)-ROOM;}}}]:[]);
-      const table={parentElement:{clientWidth:wide},get offsetWidth(){return free()?wide:Math.max(wide,sum());},querySelectorAll:what=>what==='col'?cols:what.startsWith('td')?figures:words};
-      c.document.querySelectorAll=what=>what==='.is-sheet'?[table]:[];DataTable.fit();return all.map((_,i)=>Math.round(width(i))); };
+      const table={classList:{remove(){}},rows:[],parentElement:{clientWidth:wide},get offsetWidth(){return free()?wide:Math.max(wide,sum());},querySelectorAll:what=>what==='col'?cols:what.startsWith('td')?figures:words};
+      c.document.querySelectorAll=what=>what==='table.is-sheet'?[table]:[];DataTable.fit();return all.map((_,i)=>Math.round(width(i))); };
     const date=112,count=52;
     assert.deepEqual(fitted(300,[{base:date},{base:count,word:26},{base:count,word:26}]),[156,72,72],'what fits is left as the sheet has it');
     const [name,few,more]=fitted(300,[{base:date},{base:count,figure:50,word:28},{base:count,figure:20,word:90}]);assert.ok(more>=90+ROOM-1&&few>=50+ROOM-1&&name>=date-1,'one that fitted while there was room to share is given its own once there is less: '+[name,few,more].join());

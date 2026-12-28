@@ -1927,8 +1927,8 @@ body[data-page] .holding-name strong {
 .feature-row.quiet .feature-icon {
   color: var(--accent, var(--muted));
 }
-/* A page head's lede inside the meta block: one sentence, then the meta facts on their line. */
-.object-header .object-meta > p.lede {
+/* A page head's lede inside the meta block: one sentence, a goal's criteria as a list under it, then the meta facts on their line. */
+.object-header .object-meta > :is(p.lede, .record-lines) {
   flex: 0 0 100%;
   width: 100%;
   max-width: none;
@@ -2754,7 +2754,15 @@ body[data-page] #main .data-ask[data-box] { max-width: var(--plain-wide); margin
 .data-ask > p { margin: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
 .data-ask > .flow { gap: var(--space-3); margin-top: var(--space-4); }
 body[data-page] .data-ask > .text-btn { margin-top: var(--space-1); padding-inline: 0; }
+@container reading-lane (width < 450px) {
+.empty-words { grid-template-columns: minmax(0, 1fr); justify-items: start; } /* the press stands under what it copies */
+figure.page-quote { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); } /* and a quote's source under the press that unfolds it */
+}
 @container reading-lane (width < 640px) {
+/* What a row comes to leaves its name half of it at least, and a field stands under what it sets. */
+body[data-page][data-reading] .plain-rows .plain-row { grid-template-columns: minmax(0, 1fr) fit-content(45%) var(--space-4); }
+.plain-box > .form-row:has(> .form-control > .flow) { flex-wrap: wrap; row-gap: var(--stack-box); }
+.plain-box > .form-row > .form-control:has(> .flow) { flex: 1 1 100%; }
 body[data-page] #main .data-ask[data-box] { padding: var(--space-4); }
 .data-ask > .flow { display: grid; gap: var(--space-2); }
 body[data-page] .data-ask .button[data-control] { min-height: var(--plain-press); white-space: normal; }

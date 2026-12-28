@@ -159,6 +159,7 @@
   "plot-low",
   "plot-row",
   "plot-word",
+  "pair-name",
   "plot-away",
   "lane-names",
   "lane-step",
@@ -716,6 +717,10 @@
     "share-field": {
      "base": "60%",
      "about": "a form's control beside its label"
+    },
+    "pair-name": {
+     "base": "96px",
+     "about": "the most a row's name takes of the least card, so that the line beside it can be read"
     },
     "share-facts": {
      "base": "44%",
@@ -1905,6 +1910,7 @@
  "arguments": {
   "box-side": "the room a box that draws its line has left and right of the rows in it; on the sheet, where it draws none, none (04-surfaces.css)",
   "box-over": "the room a box that draws its line has over and under each row in it (04-surfaces.css)",
+  "table-tracks": "the columns of a narrow table whose names have a line of their own (data-table.js)",
   "table-edge": "how far from a table's left edge its first column's words start, where the words under its rows start too (14-table.css)",
   "move-from": "where a row's move starts on its scale (board.js)",
   "move-span": "how long a row's move is on its scale (board.js)",

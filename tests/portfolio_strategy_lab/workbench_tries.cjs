@@ -103,7 +103,7 @@ run('workbench_tries',async()=>{
     const of=async(tries)=>{const row={...WINNERS,tried:tries.length},r=reader('#page=portfolio-studies',{'/api/workbench/researches':{researches:[row]},'/api/experience-research?goal_id=winners':whole(row,tries)});await r.open();return {r,card:cardIn(await r.open(),tries.length>1?'t':'line')};};
     const some=(n,from=()=>'try-1')=>Array.from({length:n},(_,i)=>tried(i+1,'Rule '+(i+1),{...scored(i===1?2.5:1+i/100,0.05,1.7),...(i?{changed_from:from(i)}:{})}));
     const pair=(await of(some(2))).card,eight=(await of(some(8))).card,crowd=(await of(some(41))).card,forty=(await of(some(40))).card;
-    assert.deepEqual([pair,eight,crowd].map(card=>[dots(card).length,card.includes('plot-way'),card.includes('plot-key')]),[[2,false,false],[8,false,false],[41,false,false]]);
+    assert.deepEqual([pair,eight,crowd].map(card=>[dots(card).length,card.includes('plot-way'),markupNodes(card).some(n=>hasClass(n,'plot-key')&&!hasClass(n,'is-ended'))]),[[2,false,false],[8,false,false],[41,false,false]]);
     assert.deepEqual([pair,eight,forty,crowd].map(namedIn),[['Rule 2 2.50'],['Rule 2 2.50'],['Rule 2 2.50'],[]]);
     assert.deepEqual(['try-1','try-2'].map(key=>dots(eight).find(n=>n.attrs['data-value']===key)).map(n=>[hasClass(n,'is-short'),/--dot-ink:([^;]*)/.exec(n.attrs.style)?.[1]]),[[true,undefined],[true,'var(--line-ink)']],'where none came past the bar the best is a ring in our blue');
     assert.deepEqual(markupNodes(await (await of(some(2))).r.open()).filter(n=>hasClass(n,'table-dot')).map(n=>hasClass(n,'is-short')),[true,true],'and so it is in the table');

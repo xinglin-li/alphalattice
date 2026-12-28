@@ -721,6 +721,7 @@ details.run-log > summary::-webkit-details-marker { display: none; }
 }
 /* Research Team: one scene over the existing feed, not a second task console. */
 .team-scene { padding: 0 0 var(--space-8); }
+body[data-page] #main > .run-log, body[data-page] .team-scene > :is(#committeeAgenda, #committeeFloor) { margin-top: var(--stack-heading); } /* a heading is the first thing in each */
 .team-head { margin-bottom: var(--space-5); }
 .team-head h1:focus-visible { outline-offset: var(--focus-ring-offset); border-radius: var(--radius-control); }
 .team-conversation { min-width: 0; }
@@ -773,6 +774,12 @@ details.run-log > summary::-webkit-details-marker { display: none; }
 /* An event line (a hook) carries the axis through its whole height, its glyph on the ground the line passes behind */
 .team-thread > .team-exchange.team-event:not(:last-child)::after { top: 0; }
 .team-thread > .team-event > .team-event-mark { position: relative; z-index: var(--layer-raised); background: var(--sheet); }
+@container reading-lane (width < 640px) {
+/* What happened has its line, and when goes under it. */
+.team-event:has(> .team-exchange-end) { flex-wrap: wrap; row-gap: 0; }
+.team-event:has(> .team-exchange-end) > .team-event-line { flex: 0 0 calc(100% - var(--exchange-mark-height) - var(--space-3)); }
+.team-thread > .team-exchange.team-event, .team-thread > .team-event { & > .team-exchange-end { margin: 0 0 0 auto; padding: 0; border: 0; } }
+}
 /* A reply draws no rail of the comment it stands under, which `--rail` would hand it by inheritance */
 .team-replies > .team-exchange.team-reply { --rail: transparent; }
 /* An avatar is its speaker's colour wherever it stands (CO3; the user, 2026-09-25: a Main PM reply

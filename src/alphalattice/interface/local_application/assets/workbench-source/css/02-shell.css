@@ -153,6 +153,7 @@
   align-items: center;
   gap: var(--space-1);
 }
+.top-state { flex: 0 1 auto; flex-wrap: wrap; } /* its day goes under its words where the pane has no room for both */
 .top-info { display: inline-flex; flex: none; color: var(--muted); }
 .top-info .icon { width: var(--icon-size); height: var(--icon-size); }
 /* A Task that runs is said here for as long as it runs. */

@@ -147,6 +147,24 @@ html body[data-page] :is(#main, #inspector) .table :is(.table-foot, .page-none) 
   .is-sheet .is-number > .table-order > .icon { display: none; }
   body[data-page][data-reading] .table-controls [data-control="segment"] { padding-inline: var(--space-2); }
 }
+/* A name on a line of its own, and the rest of its row in columns under it, each as wide as its widest word; a line stands under the row alone.
+ * `is-paired`: the last figure ends the name's line, where the rest is still too wide for one. */
+.is-sheet.is-stacked { display: grid; grid-template-columns: var(--table-tracks); justify-content: space-between; }
+.is-stacked :is(thead, tbody, tr) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.is-stacked :is(th, td):is(.is-name, .is-said) { grid-column: 1 / -1; contain: inline-size; }
+.is-sheet.is-stacked tr { height: auto; padding-block: var(--space-1); border-bottom: 1px solid var(--line); }
+.is-sheet.is-stacked :is(thead, tbody) :is(th, td) { height: auto; padding-block: var(--space-05); border-bottom: 0; box-shadow: none; }
+.is-sheet.is-stacked :is(th, td):not(:first-child, :last-child) { padding-inline: var(--space-1); }
+.is-sheet.is-stacked :is(.is-name, .is-said) + * { padding-left: var(--space-2); }
+.is-sheet.is-stacked.is-marked :is(.is-name, .is-said) + * { padding-left: 1px; }
+.page-card .is-sheet.is-stacked :is(.is-name, .is-said) + * { padding-left: 0; }
+.is-stacked td:is(.is-text, .is-quarter, .is-wide) > .table-cell { white-space: normal; }
+.is-stacked th { word-break: keep-all; }
+.is-paired :is(th, td) { grid-row: 2; }
+.is-paired :is(th, td).is-name { grid-area: 1 / 1 / auto / -2; }
+.is-paired :is(th, td):nth-last-child(1 of :not(.is-least-1, .is-least-2)) { grid-area: 1 / -2; }
+.is-sheet.is-paired :is(th, td):nth-last-child(-n + 2 of :not(.is-least-1, .is-least-2)) { padding-right: var(--space-2); }
+.page-card .is-sheet.is-paired :is(th, td):nth-last-child(-n + 2 of :not(.is-least-1, .is-least-2)) { padding-right: 0; }
 /* What came of it is what a row is read for: where little room is left, the day leaves before its words do. */
 @container table (width < 420px) {
   .is-sheet:has(col.is-said) .is-date { display: none; }

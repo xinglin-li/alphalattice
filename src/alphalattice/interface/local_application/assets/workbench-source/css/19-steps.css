@@ -91,6 +91,14 @@ html body[data-page] #main .step-grades > .step-grade + h2 { margin-top: var(--s
 @media (width < 900px) {
 .step-one { border-top: 1px solid var(--line); }
 .step-head, .step-body, .step-grades { padding-inline: 0; }
+.step-head { padding-top: var(--stack-box); }
 html body[data-page] #main .step-one > .tabs { padding-inline: 0; }
 .steps-tree { max-height: var(--reading-least); overflow: hidden auto; }
+}
+/* In the least pane a step's time stands under its name, over the row's whole width. */
+@container reading-lane (width < 450px) {
+.is-timed .step-row { position: relative; height: calc(var(--step-row) + var(--space-3)); padding-bottom: var(--space-3); }
+.is-timed .step-line { margin-bottom: calc(-1 * var(--space-3)); }
+.is-timed .step-lane { position: absolute; right: var(--space-2); bottom: var(--space-1); left: var(--space-2); height: var(--space-2); margin: 0; }
+.is-timed .step-bar { top: 0; }
 }

@@ -94,7 +94,7 @@ const Board = (() => {
   };
   /* Things one can open, two to a line where there is room: each its mark in a tile, its name with a word for what is out of the
    * ordinary, one sentence, and at its end one figure or a switch. */
-  const shelf = (label, page, rows) => html`<ul class="shelf" aria-label="${label}">${rows.map(({mark: [sort, key] = [], glyph: drawn, name, tags = [], says = '', end = '', turn = '', to}) => { const [ic, ground] = drawn ? [] : KINDS[sort][key]; return html`<li>${link(html`<span class="shelf-tile" aria-hidden="true">${drawn ? glyph(drawn) : html`<span class="kind is-${ground}">${icon(ic)}</span>`}</span><span class="shelf-words"><b><span>${name}</span>${tags.map((tag) => html`<span class="kind is-blue">${tag}</span>`)}</b><small data-tip="@overflow">${says}</small></span>${end ? html`<span class="shelf-end num">${end}</span>` : ''}`, page, 'shelf-row', to)}${turn}</li>`; })}</ul>`;
+  const shelf = (label, page, rows) => html`<ul class="shelf" aria-label="${label}">${rows.map(({mark: [sort, key] = [], glyph: drawn, name, tags = [], says = '', end = '', turn = '', to}) => { const [ic, ground] = drawn ? [] : KINDS[sort][key]; return html`<li>${link(html`<span class="shelf-tile" aria-hidden="true">${drawn ? glyph(drawn) : html`<span class="kind is-${ground}">${icon(ic)}</span>`}</span><span class="shelf-words"><b><span data-tip="@overflow">${name}</span>${tags.map((tag) => html`<span class="kind is-blue">${tag}</span>`)}</b><small data-tip="@overflow">${says}</small></span>${end ? html`<span class="shelf-end num">${end}</span>` : ''}`, page, 'shelf-row', to)}${turn}</li>`; })}</ul>`;
   /* With `n`, how many there are of it: a chip that is pressed to show them. */
   const kind = (sort, key, n = null) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-${ground}"${untold(key)}>${icon(ic)}<span>${t(words + key)}</span>${n === null ? '' : html`<b class="num">${count(n)}</b>`}</span>`; };
   /* The same as a mark alone, before the name of a thing that has a page of its own; its word is under the pointer. */
@@ -126,7 +126,7 @@ const Board = (() => {
   /* `inline`: it opens under its row; without, in the panel. */
   function watched(x, key, inline = true) {
     const open = inline && opened() === key;
-    const face = html`<span class="page-name"><b>${x.name || codes(x)}</b><small>${named(x) ? html`<span>${codes(x)}</span>` : ''}<span class="page-share num">${x.share}</span>${source(x)}</small></span>${x.against ? html`<span class="page-chip warn">${say('against', {n: count(x.against)})}</span>` : html`<span></span>`}<span class="page-reason">${x.line}</span>`;
+    const face = html`<span class="page-name"><b data-tip="@overflow">${x.name || codes(x)}</b><small>${named(x) ? html`<span>${codes(x)}</span>` : ''}<span class="page-share num">${x.share}</span>${source(x)}</small></span>${x.against ? html`<span class="page-chip warn">${say('against', {n: count(x.against)})}</span>` : html`<span></span>`}<span class="page-reason">${x.line}</span>`;
     return html`<li class="page-item is-watch${open ? ' is-open' : ''}">${btnAttrs(face, 'card', key, 'page-row is-watch', inline ? html`aria-expanded="${open}"` : '')}${open ? html`<div class="page-opened">${reason(x)}</div>` : ''}</li>`;
   }
   const quote = (x) => html`<figure class="page-quote">${fold(x.text)}<figcaption>${x.address ? html`<a href="${x.address}" target="_blank" rel="noopener noreferrer">${x.form} · ${x.filed}${icon('arrow')}</a>` : html`${x.form} · ${x.filed}`}</figcaption></figure>`;

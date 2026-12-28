@@ -25,7 +25,7 @@
  *     `lead` and no count: its page sets its comparison (`comparison`) at the head of its card})
  *
  * A column of `least: 1` leaves a table under 640 px wide, one of `least: 2` a table under 800, and one of `least: 'under'` stands
- * under the name in the first of the two. `short: n` draws the first n
+ * under the name in the second of the two. `short: n` draws the first n
  * rows alone, without controls, and `way` under them. */
 const DataTable = (() => {
   const tables = new Map(), LONG = 50; // the rows one page of a table holds
@@ -64,7 +64,7 @@ const DataTable = (() => {
   const has = (id, key) => Boolean(tables.get(id)?.spec?.rows?.some((row) => tables.get(id).spec.key(row) === key));
 
   /* ---- a row ---- */
-  const place = (x, i) => [i ? '' : 'is-name', x.width ? 'is-' + x.width : i ? 'is-text' : '', x.least ? 'is-least-' + (Number(x.least) || 1) : ''].filter(Boolean).join(' ');
+  const place = (x, i) => [i ? '' : 'is-name', x.width ? 'is-' + x.width : i ? 'is-text' : '', x.least ? 'is-least-' + (Number(x.least) || 2) : ''].filter(Boolean).join(' ');
   const cell = (said) => isBlank(said) ? html`<span class="table-none" role="img" aria-label="${say('none')}">–</span>` : html`<span class="table-cell" data-tip="@overflow">${said}</span>`;
   /* What marks a row before its name: the dot it has in the picture (`ink`), and in the same place, under the pointer and on every
    * row once one is ticked, the box that ticks it, in the dot's colour. */
@@ -76,7 +76,7 @@ const DataTable = (() => {
     const key = spec.key(row), face = cell(spec.columns[0].say(row)), way = spec.open === true ? {} : spec.open?.(row), off = hidden.has(key);
     const opener = !way ? face : way.page ? link(face, way.page, 'table-open', way.extra) : btnAttrs(face, way.act || 'card', key, 'table-open');
     const eye = spec.eye ? btnAttrs(icon(off ? 'hidden' : 'eye'), 'table-eye', `${id}:${key}`, `icon-btn compact table-act${off ? ' is-kept' : ''}`, html`aria-pressed="${off}" aria-label="${say(off ? 'show' : 'hide')}" data-tip="${say(off ? 'show' : 'hide')}"`) : '';
-    return html`<td class="${place(spec.columns[0], 0)}"><span class="table-name">${marked(spec) ? mark(id, spec, row, key, ticked.has(key)) : ''}${opener}${eye}</span>${isBlank(spec.under?.(row)) ? '' : html`<span class="table-under" data-tip="@overflow">${spec.under(row)}</span>`}${narrow.map((said) => html`<span class="table-under is-narrow">${said}</span>`)}</td>`;
+    return html`<td class="${place(spec.columns[0], 0)}"><span class="table-name">${marked(spec) ? mark(id, spec, row, key, ticked.has(key)) : ''}${opener}${eye}</span>${isBlank(spec.under?.(row)) ? '' : html`<span class="table-under" data-tip="@overflow">${spec.under(row)}</span>`}${narrow.map(beneath)}</td>`;
   }
   const acts = (all) => html`<td class="is-acts">${all.map((a) => btnAttrs(icon(a.ic), a.action, a.value, 'icon-btn compact table-act', html`aria-label="${a.word}" data-tip="${a.word}"`))}</td>`;
   function line(id, s, row, columns) {
@@ -93,7 +93,7 @@ const DataTable = (() => {
   function heading(id, s, x, i) {
     const on = sorted(s, x), way = s.up ? 'ascending' : 'descending';
     const face = x.face ? html`<span class="sr-only">${x.word}</span>${x.face}` : x.by && s.spec.rows && !s.spec.short ? btnAttrs(html`<span>${x.word}</span>${icon(on ? way : 'unsorted')}`, 'table-sort', `${id}:${x.key}`, 'table-order') : html`<span class="table-order"><span>${x.word}</span></span>`;
-    return html`<th scope="col" class="${place(x, i)}"${on ? html` aria-sort="${way}"` : ''}>${face}${x.sum ? html`<small>${x.sum}</small>` : ''}</th>`;
+    return html`<th scope="col" class="${place(x, i)}"${on ? html` aria-sort="${way}"` : ''}>${face}${x.sum ? html`<small data-tip="@overflow">${x.sum}</small>` : ''}</th>`;
   }
   function body(id, s) {
     const {rows, columns, plain, short = 0, way = '', unit = '', lead = ''} = s.spec, shown = columns.filter((x, i) => !i || !s.shut.has(x.key));
@@ -158,9 +158,23 @@ const DataTable = (() => {
   }
   /* A figure is never cut, and neither is the word over it: a column that is too narrow for either takes the widest one's width. The
    * others are measured again then, since the room between the columns has changed, and where all of them are more than the table has, the
-   * name gives it. */
+   * name gives it. In a narrow table a name without room for its words on two lines, or for what came of it beside it, has a line of its own,
+   * and the rest of its row stands under it; its last figure ends the name's line where the rest is still too wide. */
+  const NARROW = 450, LINES = 2, DAY = /^[\d-]+$/; // a day is never broken
+  const crowded = (table) => table.offsetWidth > table.parentElement.clientWidth + 1 || Boolean(table.querySelector('col.is-said')) || [...table.querySelectorAll('td > .table-name .table-cell, td > .table-name .table-coded > span, td.is-state > .table-cell')].some((cell) => cell.offsetParent && (cell.scrollWidth > cell.clientWidth + 1 || cell.offsetHeight > (DAY.test(cell.textContent.trim()) ? 1 : LINES) * parseFloat(getComputedStyle(cell).lineHeight) + 1));
+  function stack(table) {
+    const beside = [...table.rows[0]?.cells || []].filter((cell, i) => i && cell.offsetWidth), own = beside.filter((cell) => !cell.matches('.is-said')).length;
+    if (!beside.length || table.parentElement.clientWidth >= NARROW || !crowded(table)) return;
+    const tracks = (count) => table.style.setProperty('--table-tracks', count > 1 ? `repeat(${count}, minmax(min-content, max-content))` : 'minmax(0, 1fr)');
+    tracks(own);
+    table.classList.add('is-stacked');
+    if (own < 3 || table.scrollWidth <= table.clientWidth + 1) return;
+    tracks(own - 1);
+    table.classList.add('is-paired');
+  }
   function fit() {
-    for (const table of $$('.is-sheet')) {
+    for (const table of $$('table.is-sheet')) {
+      table.classList.remove('is-stacked', 'is-paired');
       const cols = [...table.querySelectorAll('col')], figures = [...table.querySelectorAll('td:is(.is-number, .is-count, .is-figures) > .table-cell')], words = [...table.querySelectorAll('th:is(.is-number, .is-count, .is-figures) > .table-order > span')];
       for (let turn = 0; turn < cols.length; turn++) {
         const held = new Map(), needs = (cell, more) => { if (more > 0) held.set(cell.cellIndex, Math.max(held.get(cell.cellIndex) || 0, cell.offsetWidth + more + 1)); };
@@ -170,6 +184,7 @@ const DataTable = (() => {
         for (const [i, wide] of held) cols[i].style.width = `${wide}px`;
         if (table.offsetWidth > table.parentElement.clientWidth) cols[0].style.width = 'auto';
       }
+      stack(table);
     }
     hold();
   }
@@ -187,7 +202,7 @@ const DataTable = (() => {
   }
   /* In a table whose names and answers go on under themselves each has two lines at most, at any width and text
    * size. All are drawn, then all are measured, turn by turn. */
-  const LINES = 2, WHOLE = new WeakMap();
+  const WHOLE = new WeakMap();
   function hold() {
     let jobs = $$('.is-sheet:has(col.is-said) :is(td.is-said > .table-cell:has(> [data-said]), .table-name .table-cell, td.is-name > .table-under:not(.is-narrow))').filter((cell) => cell.offsetParent).map((cell) => {
       const said = [...cell.querySelectorAll(':scope > [data-said]')], parts = said.length ? said : [cell];

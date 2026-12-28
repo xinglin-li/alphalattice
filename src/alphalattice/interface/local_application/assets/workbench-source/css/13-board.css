@@ -43,7 +43,7 @@ html body[data-page] #main .page-asked { flex: 1 1 0; min-width: 0; max-width: n
 .page-stat > .num a { color: inherit; text-decoration: none; }
 .page-stat > .num a:hover { color: var(--accent); }
 .page-stat > .num { font-size: var(--style-figure-size); line-height: var(--style-figure-leading); font-weight: var(--weight-strong); white-space: nowrap; }
-body[data-page] .page-stat > .num > .table-open { white-space: normal; overflow-wrap: anywhere; }
+body[data-page] .page-stat > .num > .table-open { white-space: normal; overflow-wrap: break-word; }
 /* A state is a shape and a word; beside a return stand how it was judged, among how many tries and over which days. */
 .state-mark { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; }
 .state-mark > .icon { flex: none; color: var(--muted); }
@@ -276,7 +276,7 @@ body[data-page] #main .page-name > small { color: var(--text); font-size: var(--
   .page-stat > dt { white-space: normal; }
   .page-stat > .page-stat-note { display: block; }
   html body[data-page] #main .page-asked { flex: 1 0 100%; order: 1; white-space: normal; }
-.page-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.page-strip { display: grid; grid-template-columns: repeat(2, minmax(min-content, 1fr)); }
 .page-strip > .page-stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
 .page-card { padding: var(--space-3) var(--space-4); }
 .page-stat:nth-child(odd) { padding-left: 0; border-left: 0; }
@@ -285,10 +285,16 @@ body[data-page] #main .page-name > small { color: var(--text); font-size: var(--
 .page-strip > :first-child:nth-last-child(odd) ~ .page-stat { padding-left: var(--space-4); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .page-strip > :first-child:nth-last-child(odd) ~ .page-stat:nth-child(even) { padding-left: 0; border-left: 0; }
 .page-row { gap: var(--space-2); }
+.page-row.is-watch > .page-name { flex-wrap: wrap; } /* what it weighs and where it was said go under its name */
+.page-row.is-watch > .page-name > b { white-space: normal; }
 .page-title > .page-tools { margin-left: 0; }
 .page-title > .page-tools:has(> [data-control="quiet"]:first-child) { margin-left: calc(-1 * var(--space-2) - 1px); }
 }
-@container reading-lane (width < 640px) {
+@container reading-lane (width < 450px) {
+.is-sheet > .card-head:has([data-control]) { padding-block: var(--space-3); } /* where its press goes under its name */
+}
+/* The list of a page's rooms stands over the one shown, where beside it its figures would have no room. */
+@container reading-lane (width < 800px) {
 .page-rooms { grid-template-columns: minmax(0, 1fr); gap: var(--stack-heading); }
 .page-rooms > nav { position: static; display: flex; flex-wrap: wrap; }
 .page-rooms .page-cards { grid-template-columns: minmax(0, 1fr); }

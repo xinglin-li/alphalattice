@@ -97,7 +97,8 @@ colour and its name beside it; the rest is grey and says itself under the pointe
 ground, never see-through. Where something is to be passed, a dot past it is full, blue where it
 passed, and one short of it a ring; the best one's name stands over its dot or under it, on the dot's side of the mark and
 nearer to it than to any other, and without room there under the picture beside its dot's mark. One line or two are named where they
-end, with what they came to, and three or more in one legend, where a name pointed at leaves the others faint. A line joins its
+end, with what they came to, and three or more in one legend, where a name pointed at leaves the others faint; where the names
+at the ends would leave the lines less than half of their card, they stand under the picture, each beside a piece of its line, and a dashed line's with them. A line joins its
 points straight, for nothing was measured between two of them, and what is no sequence is bars, never a line. A dashed line
 has its name inside, at its right end or where the fewest marks cross it, and one that rises, or that each dot is read against, has it where it ends, as a line
 has. A lower field under the same days stands as far off as another picture would, with its own name at its left over its own scale, and a dashed line of its own where it has one. The scale at the left has the room its widest word takes, the same in two pictures over one another, and days of several
@@ -615,7 +616,8 @@ words and figures, the chip of a kind, and beside a figure its bar, from one lin
 A row that can be ticked shows its box in the place of its dot, and in its colour once it is. A figure is never cut, nor is the word over it: its column
 takes the wider one's width, and the name beside it gives way first. Names and answers that go on under themselves are held to two
 lines by their measure: what finds no room leaves from the end, a part of the record's own figures whole, somebody's own words
-after a whole sentence, else after a whole word; the opened thing has the rest. What is said under the rows starts where the first column's words do.
+after a whole sentence, else after a whole word; the opened thing has the rest. In a narrow table a name with no room for its words
+has a line of its own, with the last figure at its end where the rest is still too wide, and the rest of its row stands in columns under it. What is said under the rows starts where the first column's words do.
 
 *Held by:* `component.rows`, `table_census`, `stack_census` (a figure whole, the words under the rows, the words of an axis).
 
@@ -803,15 +805,17 @@ notice and properties to context or Properties, with nothing stacked below conte
 
 *Source:* ours\
 *Adapted:* Desktop application panes define narrow width.\
-*Why:* Phone width would test a different use from the desktop split pane; the approved drawing of 2026-12-23 draws the pane at 600 to 1100.
+*Why:* Most people meet a page in the pane beside a conversation, which starts 360 wide (the person, 2026-12-27); the approved drawing of 2026-12-23 draws it at 600 to 1100.
 
-Design at 1280 and 540 CSS px first, the in-app browser's widths, and 540 is the narrowest. A page holds the same at
-both: a narrow table leaves only the columns its rows say again when opened. Narrow never means phone width: walk at 900,
-and at 1100 for a dense page. QA viewport widths lie in 540-1673 CSS px. Container queries use the breakpoint ladder at component width; dense lists drop a
+Design at 1280 CSS px and at the pane's widths, 360 to 806, and 360 is the narrowest. A page reads whole at each: nothing rolls
+sideways but what FT5 names, a picture's field has half of its picture at least, no word is broken inside, no mark stands
+on another, and a name that is cut says the rest under the pointer. It holds the same at each: a narrow table leaves only the
+columns its rows say again when opened. Walk at 900 too, and at 1100 for a dense page. QA viewport widths lie in 360-1673 CSS px. Container queries use the breakpoint ladder at component width; dense lists drop a
 property before truncation.
 
 *Held by:* the gate
-(breakpoints off the ladder), `overflow_probe`, `viewport_widths` (QA viewport range).
+(breakpoints off the ladder), `overflow_probe`, `fit_census` (360 to 1280, and in the example's own walk),
+`viewport_widths` (QA viewport range).
 
 **PG11. Canonical fact location.**
 

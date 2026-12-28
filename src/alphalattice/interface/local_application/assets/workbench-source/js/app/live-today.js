@@ -122,7 +122,7 @@ const LiveToday = (() => {
   function positions(v) {
     const levels = (v.reviewed_as?.levels || []).filter((x) => x.count), level = levels.some((x) => x.level === S.level) ? S.level : '';
     const lead = levels.length ? Board.choose(say('review'), 'today-level', level, [['', say('every')], ...levels.map((x) => [x.level, Board.levelWord(x.level), x.count])]) : '';
-    return table('held', say('all_held'), within(v, held(v)).filter((row) => !level || row.level === level), [names('quarter'), {...industry(), width: 'quarter'}, v.rule && {key: 'ranks', word: say('ranks'), say: (row) => row.ranks, least: 1}, {key: 'weight', word: say('weight'), say: (row) => row.now, by: (row) => row.held, width: 'number'},
+    return table('held', say('all_held'), within(v, held(v)).filter((row) => !level || row.level === level), [names('quarter'), {...industry(), width: 'quarter'}, v.rule && {key: 'ranks', word: say('ranks'), say: (row) => row.ranks, least: 2}, {key: 'weight', word: say('weight'), say: (row) => row.now, by: (row) => row.held, width: 'number'},
       v.compared && change((row) => row.points), levels.length && {key: 'review', word: say('review'), say: levelOf, by: (row) => levels.findIndex((x) => x.level === row.level), width: 'state'}], 'weight', html`${lead}${letGo(v)}`, v);
   }
   /* What the day changed stands by how far each went, either way, with the score that made it. */

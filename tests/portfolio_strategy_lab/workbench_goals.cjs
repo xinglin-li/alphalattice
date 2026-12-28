@@ -145,6 +145,7 @@ const folder=async(page)=>{c.app.page=page;route.set('page',page);};
   assert.ok(shows('T one','O?','answers O','data-state="running">Checking reference integrity',
       'data-state="pending">Open'),'the head, while verifying: '+String(c.live.page()).slice(0,
       600));
+  assert.ok(/<ul class="record-lines[^"]*"><li>answers O<\/li><\/ul>/.test(String(c.live.page()))&&hides('>c1<'),'what completes it is a list of its words, without an id');
   assert.ok(hides('Missing'),'no gap is claimed or denied while verifying');
   assert.ok(hides('data-action="goal-verify"'),'no verify primary while verifying');
   await c.live.ensure();

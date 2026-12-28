@@ -64,4 +64,10 @@ html body[data-page] #main .plugin-part > h2 { margin-bottom: var(--space-2); }
   .plugin-figure { grid-template-columns: minmax(0, 4fr) auto minmax(0, 7fr); }
   .plugin-figure > .icon { display: block; }
 }
+@container reading-lane (width < 640px) {
+  /* When a method is used stands under its name. */
+  .plugin-entries summary { flex-wrap: wrap; row-gap: 0; padding-block: var(--space-2); }
+  .plugin-entries summary > span { flex: 1 1 0; }
+  .plugin-entries summary > .plugin-end { flex: 0 0 100%; margin: 0; padding-left: var(--space-6); }
+}
 @container reading-lane (width >= 900px) { .plugin-open { grid-template-columns: minmax(0, 1fr) calc(3 * var(--space-16) + var(--space-12)); gap: var(--space-8); } }

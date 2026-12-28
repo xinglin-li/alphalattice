@@ -31,7 +31,7 @@ run('workbench_today',async()=>{
   await check('the overview leads with the strategy\'s line beside the index: the last day\'s return, and how the line was judged over which days',async()=>{
     const r=reader(),markup=await r.open(),lead=r.card(markup,'strategy');
     assert.ok(words(markup).startsWith('Trend Rebound All Since launch Open strategy +0.8% on 12-22 \u00b7 S&P 500 \u22120.6%'),words(markup));
-    assert.ok(lead.endsWith('Trend Rebound +70.0% S&P 500 +40.0% 2024-04 2026-12 Not assessed 2024-04-02 to 2026-12-22 Backtest \u00b7 after costs'),lead);
+    assert.ok(lead.endsWith('Trend Rebound +70.0% S&P 500 +40.0% 2024-04 2026-12 Trend Rebound +70.0% S&P 500 +40.0% Not assessed 2024-04-02 to 2026-12-22 Backtest \u00b7 after costs'),lead);
     assert.ok(/class="plot-line is-ours /.test(markup)&&/class="plot-line is-index /.test(markup),'two lines over the same days');
     assert.equal(r.head(markup,'actions'),'Open report');assert.ok(r.head(markup,'state').includes('2026-12-23'),'the day stands beside it');
   });
@@ -181,7 +181,7 @@ run('workbench_today',async()=>{
     assert.equal(r.strip(),'Weight 1.45% \u22120.50 Share of risk 2.1% Past year +22.7% S&P 14.7% Held for 3 days Since entry \u22122.4% from Dec 21');
     assert.deepEqual(r.heads(),['Price','Reason held When chosen Now','Each time it was held 2','Risk','Industry peers','Filings 3','Review 2']);
     const nodes=markupNodes(markup),ends=nodes.filter(n=>n.tag==='small'&&hasClass(n,'plot-ended')).length;assert.equal(ends,2);assert.ok(r.part('Price').includes('ADI +1.5%')&&r.part('Price').includes('S&P 500 +1.0%'),'both from the same close to the last: '+r.part('Price'));assert.ok(r.part('Price').startsWith('+0.5% Excess over S&P 500'),r.part('Price'));
-    assert.equal(r.part('Reason held'),'momentum fell from No. 28 to No. 74, out of the top 70, so 1 of its 3 parts lets it go momentum 28 \u2192 74 reversal 9 \u2192 past 517 1 35 in 70 out 517');
+    assert.equal(r.part('Reason held'),'momentum fell from No. 28 to No. 74, out of the top 70, so 1 of its 3 parts lets it go momentum 28 \u2192 74 reversal 9 \u2192 past 517 1 35 in 70 out 517 1 517');
     assert.deepEqual(nodes.filter(n=>hasClass(n,'page-road')).map(n=>[/--move-now:([\d.]+)%/.exec(n.attrs.style)[1],hasClass(n,'is-ground')]).map(([now,ground])=>[Math.round(now),ground]),[[35,true],[100,true]],'a place past the last stands at the end of the line');
     assert.ok(r.part('Each time it was held').startsWith('+0.8% each on average; 1 of 2 rose \u00b7 Held for real from Dec 21'),r.part('Each time it was held'));
     assert.deepEqual(nodes.filter(n=>hasClass(n,'plot-bar')).map(n=>/is-(gain|loss)/.exec(n.attrs.class)[1]),['gain','loss'],'the oldest first');

@@ -869,7 +869,10 @@ def test_each_date_is_named_for_what_it_is():
     observed["sections"]["positions"]["value"]["basis"] = "OBSERVED_RESEARCH_ENTRY"
     alone = Reading(companies=NAMES)
     heads = [
-        re.findall(r"<th scope=col>([^<]*)</th>", person_page(value, RECORD, reading))[:3]
+        re.findall(
+            r"<th scope=col>([^<]*)</th>",
+            re.sub(r"</?span>", "", person_page(value, RECORD, reading)),
+        )[:3]
         for value, reading in ((snapshot, READING), (observed, READING), (snapshot, alone))
     ]
     assert heads == [
