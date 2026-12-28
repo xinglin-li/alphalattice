@@ -26,6 +26,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
+from alphalattice.control.product_host.composition.data_question import names_told
 from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.research_review_outcome import (
@@ -1057,6 +1058,7 @@ class _PortfolioOperationsCore:
                             updates.session.workspace,
                             updates.clock,
                             partial(kept_tables.of_the_day, self),
+                            tell_lists=partial(names_told, self),
                         ),
                     )
                     registry = updates.session.task_control_registry

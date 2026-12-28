@@ -55,6 +55,7 @@ from alphalattice.control.task_control.contracts import (
     WorkItemDefinition,
     failure_code_from,
 )
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.runner import (
     StageDisposition,
     StageExecutionResult,
@@ -69,6 +70,7 @@ from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.foundation.market_data_ops.storage.coverage import written_names
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
@@ -94,7 +96,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     update_claim,
     verify_issued_continuation,
 )
-from alphalattice.investment.portfolio_strategy_lab.application.file_book import old_answer
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
+    old_answer,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     recipe_hashes_match,
 )
@@ -479,9 +484,12 @@ class PortfolioUpdateApplication:
                 since = first_undecided(value, history[-1] if history else None)
                 listed = self._names_since(since, market, universe)
                 names = market.listing_scope(universe, listing_ids=listed)
-            value = value.on_todays_names(
-                {v.listing_id: v.symbol for v in names}, source_hash=universe.revision_sha256
-            )
+            labels = {v.listing_id: v.symbol for v in names}
+            if isinstance(value, PortfolioFileCheckpoint):
+                of = read_list(value.universe)  # a hand may name a company of no list here
+                written = () if of is None else of.names
+                labels = written_names(written, market, universe) | labels
+            value = value.on_todays_names(labels, source_hash=universe.revision_sha256)
             self.store.publish_decision_checkpoint(value)
         return value
 

@@ -161,7 +161,7 @@ The `universe` line can name a list taken from your workspace's own. Nothing is 
 - **A list that changes is judged anew.** If a correction gives the list other names, `strategy judge` asks for the idea again and makes a new run.
 - **On the Nasdaq-100 workspace** a line takes an industry, names or the largest from the index's own companies, and no other index. For the days before your workspace saw the index, the first industry known of each company stands in.
 
-Only a file on your workspace's own list can be put to work, and `strategy days` exports the days of that list alone.
+A file on such a list [goes to work](#put-it-to-work) like any other. `strategy days` exports the days of your workspace's own list alone.
 
 ### Judge it beside its own list
 
@@ -216,6 +216,10 @@ alphalattice --workspace "<dir>" strategy deploy my-idea
 - **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; without a name the command stops every strategy at work.
 - **It is a yes to those exact bytes.** An edited file is another strategy: check it, judge it and ask again. The one that ran settles what it decided, under its own name.
 - **The old strategy comes back the same way,** by `strategy deploy` with its name.
+- **It may run beside what runs now.** Answer the question with "beside it", or `--beside` when an agent relays your yes. Each strategy then keeps its own book, limits and record, and each has the whole capital on paper.
+- **It runs on the list it was judged on.** Each day's list is read as the judge read it, and is compared with holding that list in equal shares. The question says how many companies the list has today and how many of them have prices here; the others stay out of the book. A list that changes needs no new verdict.
+- **On a day the list falls short, the book stays as it was.** This happens when it has fewer than 30 names, or when more than a tenth of them have no price or no factor. The day says so and names them. Nothing is filled in from another list.
+- **Its risk is measured on your workspace's own list,** and the page says that too.
 - **A file needs prices up to the last session.** If they end earlier, the answer says so and names the data update.
 
 ## A model of your own

@@ -55,6 +55,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    BESIDE,
     DEPLOY_QUESTION,
     FIRST_USE_ANALYST_SCOPE,
     LIMITS_QUESTION,
@@ -310,6 +311,8 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
             choice: ({**yes, "strategy_replaced": choice.removeprefix(REPLACES)},)
             for choice in goes
         }
+        if BESIDE in question["choices"]:
+            each[BESIDE] = ({**yes, "strategy_beside": True},)
         return {**(each or {"approve": (yes,)}), "decline": ()}
     if code in {LIMITS_QUESTION, OPEN_AGAIN_QUESTION}:
         return {"approve": (dict(question["request"]),), "decline": ()}
@@ -332,6 +335,8 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
 
 def relayed_choice(request: Any) -> str:
     """Whether a request that relays the person's answer says yes or no to its question."""
+    if request.strategy_beside:
+        return BESIDE
     if request.strategy_replaced is not None:
         return f"{REPLACES}{request.strategy_replaced}"
     no = request.network_enabled is False or request.committee_daily_enabled is False

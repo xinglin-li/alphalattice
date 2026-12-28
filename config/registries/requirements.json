@@ -8657,6 +8657,13 @@
       "seconds": 30,
       "lower_layer": "The update's Task, the table's own steps over the workspace's prices and the file's guarded process must agree on a day."
     },
+    "product_host.a_file_runs_each_day_on_the_list_it_names": {
+      "description": "If a running file were asked on another list than its judge read, or a list that fell short were filled from the workspace's own, a person would follow a strategy nobody had judged.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The day's list, the one read of its prices and the kept book meet only in the update of two running files over a real market.",
+      "seconds": 30
+    },
     "product_host.a_file_runs_in_the_daily_with_no_model_behind_it": {
       "description": "If the daily update could not run a judged strategy file without a model behind it, a person's own strategy would be judged and never followed day by day.",
       "owner": "alphalattice.control.product_host",

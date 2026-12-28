@@ -68,14 +68,14 @@
   {
    "role": "product_host.conditional_decision_advancement",
    "predecessor": "blake3:737b85f2ff1583ed9ddbce5ff4bb6ad41b7081f0b3b73da64a56862363a259ca",
-   "successor": "blake3:9e148f73ea3819fcfdb134d7b712586d41f55a5c572d38472b288626d71f976d",
+   "successor": "blake3:d7ce79a903be9bde350a2a349b68a45cf5fa6f4d14a53ea0173ecd760bd69212",
    "change": "a step of 0.3.3",
    "reason": "the version's cards land one commit a card"
   },
   {
    "role": "product_host.strategy_file_daily",
    "predecessor": "blake3:b377edd9950479bc7f643baeb37014eae1c3652da7f9b976f9c37ef6ac0776c2",
-   "successor": "blake3:76917afe26c96b1ad8d7a25b2202bcb20d7aaab7eb2e49a3a1fefedceab196f0",
+   "successor": "blake3:07c761720282710f178cf86306b52a535fcd0435a453fc966d85720ca9879215",
    "change": "a step of 0.3.3",
    "reason": "the version's cards land one commit a card"
   },
@@ -117,7 +117,7 @@
   {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:719919e578a09c83c8d5afd9badec358a5565e8b6586cd4405eb9b63e265ce5c",
-   "successor": "blake3:1128e804cd976c4c01d4f0a0a16ba451be9e5ce1418ae431e8e9d32acd32bcce",
+   "successor": "blake3:61bf585e31cb58813355bfa64eeb0be353e1cbf37249cb0f322d739a5ecef631",
    "change": "a step of 0.3.3",
    "reason": "the version's cards land one commit a card"
   },
@@ -201,7 +201,7 @@
   {
    "role": "portfolio_strategy_lab.public_path",
    "predecessor": "blake3:3c4358d49b02ebd8bbe2f8aed5f9d1938bc523341b3c01ab0b13fbfc7c134552",
-   "successor": "blake3:b5fc7201c1953d6dabebe2d03c186ac242aa04c24b21b674bd15ffe85d718789",
+   "successor": "blake3:6c2fa8c512a248fe47fdec07ded5780e59f76ce6a98bfe6c6716e05ebf05a61c",
    "change": "a step of 0.3.3",
    "reason": "the version's cards land one commit a card"
   },

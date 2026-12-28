@@ -573,7 +573,13 @@ class StrategyJudgeCommand:
         judged = strategy_documents.read(workspace, scorecard)
         last = LastBook.read(judged["last_book"])
         log, held = ledger()
-        now_us = world_reads.cutoff(utc_now())
+        catalog, now_us = workspace_feature_catalog(workspace), world_reads.cutoff(utc_now())
+        lived = lived_days(history.read_forward_record())
+        entered = entry_of(log, trial)
+        if (of := read_list(entered.universe)) is not None:
+            strategy_trial.require_later_list(
+                workspace, catalog, of, last, now_us=now_us, lived=lived
+            )
         strategy = kept(resolve_confined(workspace, STRATEGY.checked), judged["file"], STRATEGY)
         tables = (
             _tables().of_the_day(self.host, strategy, trial, through, now_us)
@@ -584,12 +590,13 @@ class StrategyJudgeCommand:
         before = judged.get("learned")
         gone = strategy_trial.go_on_to_now(
             workspace,
-            workspace_feature_catalog(workspace),
+            catalog,
             strategy,
             last,
             folder,
             now_us=now_us,
-            lived=lived_days(history.read_forward_record()),
+            lived=lived,
+            entered=entered,
             learned=None
             if before is None
             else Learned.read(strategy_documents.read(workspace, before["in_use"])),

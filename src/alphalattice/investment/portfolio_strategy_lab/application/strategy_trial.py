@@ -38,7 +38,7 @@ from alphalattice.capabilities.data.calendar import load_calendar_schedule, nth_
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM
 from alphalattice.control.task_control.authored_file import AuthoredFile
-from alphalattice.control.task_control.file_list import read_list
+from alphalattice.control.task_control.file_list import FileList, read_list
 from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_file import StrategyFile
@@ -50,7 +50,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     FileResult,
     judged_before,
 )
-from alphalattice.foundation.data_layer.history_file_tries import RunningTry, ledger
+from alphalattice.foundation.data_layer.history_file_tries import Entered, RunningTry, ledger
 from alphalattice.foundation.feature_engine.runtime.dated_days import MEMBERS_KNOWN
 from alphalattice.foundation.feature_engine.runtime.file_lists import market_then
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import open_until
@@ -89,6 +89,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.list_trial impor
     by_the_whole,
     lacking,
     list_facts,
+    require_whole,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import (
@@ -385,6 +386,7 @@ def go_on_to_now(
     now_us: int,
     lived: Mapping[date, int],
     learned: Learned | None = None,
+    entered: Entered | None = None,
     tables: TableDays | None = None,
 ) -> tuple[GoneOn, dict[str, Any]] | None:
     """Take a judged file's run on to the last session the workspace holds, going on where a
@@ -400,6 +402,8 @@ def go_on_to_now(
         lived: The moment each day the workspace lived through was known at.
         learned: What its judgement ended with, for a file that learns: the fits due since then
             are made in their order.
+        entered: What it was entered as, where it names a list of its own: the later days are of
+            that list, as it was on each.
         tables: The rows of the kept tables it names, through that session.
 
     Returns:
@@ -416,10 +420,10 @@ def go_on_to_now(
     held = {name for names in last.names for name in names}
 
     def gone_on(kept: KeptAnswers) -> tuple[GoneOn, dict[str, Any]] | None:
-        begins = last.session - timedelta(days=3 * SESSIONS_WITHOUT_A_BAR)
-        sessions = closed_sessions(begins, held_through, known_us=kept.known_us)
-        sessions = sessions[sessions.index(last.session) - SESSIONS_WITHOUT_A_BAR :]
-        market, asked, _, _ = _inputs(workspace, catalog, sessions, kept, lived, held)
+        sessions = _later(last, held_through, kept.known_us)
+        market, asked, _, _ = _inputs(
+            workspace, catalog, sessions, kept, lived, held, trial=entered, later=True
+        )
         later = market.formation_sessions[SESSIONS_WITHOUT_A_BAR + 1 :]
         if not later:
             return None
@@ -427,7 +431,9 @@ def go_on_to_now(
         if learned is not None:
             days = closed_sessions(learned.due, later[-1], known_us=known_us)
         learning = learning_of(
-            *(workspace, catalog, strategy, days, folder, known_us, lived, learned), tables=tables
+            *(workspace, catalog, strategy, days, folder, known_us, lived, learned),
+            across=entered is not None and by_the_whole(entered),
+            tables=tables,
         )
         asked = _with_tables(asked, tables)
         try:
@@ -443,23 +449,63 @@ def go_on_to_now(
     return from_kept(folder, run | follows, now_us, gone_on)
 
 
+def require_later_list(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    of: FileList,
+    last: LastBook,
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+) -> None:
+    """Refuse a list its judge would not have judged on over the days a file is kept from, before
+    one of them is opened.
+
+    Raises:
+        DataError: `strategy_judge.list_not_held`, `strategy_judge.list_not_prepared` or
+            `strategy_judge.list_too_short`.
+    """
+    sessions = _later(last, sessions_held(workspace)[1], now_us)
+    named = named_list(workspace, of, sessions, now_us=now_us, lived=lived)
+    require_whole(named, lacking(workspace, catalog, named, now_us, lived))
+
+
+def _later(last: LastBook, through: date, known_us: int) -> tuple[date, ...]:
+    """The sessions a run is taken on over from its last book, with those before them that say
+    whether a held name still trades."""
+    begins = last.session - timedelta(days=3 * SESSIONS_WITHOUT_A_BAR)
+    sessions: tuple[date, ...] = closed_sessions(begins, through, known_us=known_us)
+    return sessions[sessions.index(last.session) - SESSIONS_WITHOUT_A_BAR :]
+
+
 def list_returns(
-    workspace: Path, first: date, through: date, *, now_us: int, lived: Mapping[date, int]
+    workspace: Path,
+    first: date,
+    through: date,
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    of: FileList | None = None,
 ) -> dict[str, float]:
-    """What holding the workspace's list earned on each day from `first`, after costs, each
-    holding ended by `through`: held since the month before, whose first session renews it, so no
-    day pays for buying it and each renewal costs what it costs a book held for years.
+    """What holding the workspace's list, or the list `of` a file's own line, earned on each day
+    from `first`, after costs, each holding ended by `through`: held since the month before, whose
+    first session renews it, so no day pays for buying it and each renewal costs what it costs a
+    book held for years.
 
     Raises:
         DataError: `strategy_judge.list_cannot_be_held`, with what the list lacks.
     """
     begins = (first.replace(day=1) - timedelta(days=1)).replace(day=1)
     sessions = closed_sessions(begins, through, known_us=now_us)
-    members = listed(workspace, sessions, now_us=now_us, lived=lived)
+    members: Mapping[date, tuple[str, ...]] = (
+        listed(workspace, sessions, now_us=now_us, lived=lived)
+        if of is None
+        else named_list(workspace, of, sessions, now_us=now_us, lived=lived).members
+    )
     market = read_list_market(
         MarketDataRepository(workspace),
         members.__getitem__,
-        universe=LIST,
+        universe=LIST if of is None else of.line,
         first=sessions[0],
         through=through,
     )
@@ -512,6 +558,7 @@ def learn_by(
     *,
     now_us: int,
     lived: Mapping[date, int],
+    across: bool = False,
     tables: TableDays | None = None,
 ) -> RunFits:
     """Make every fit due since a file last learned, through `day`, as a judged run makes them:
@@ -526,6 +573,7 @@ def learn_by(
         folder: Where the fits' children keep their own.
         now_us: The moment a day the workspace did not live through is known at.
         lived: The moment each day it lived through was known at.
+        across: Whether names are ranked across the whole list the file names.
         tables: The rows of the kept tables it names, through that day.
 
     Returns:
@@ -537,7 +585,9 @@ def learn_by(
     """
     days = closed_sessions(learned.due, day, known_us=now_us)
     learning = learning_of(
-        *(workspace, catalog, strategy, days, folder, now_us, lived, learned), tables=tables
+        *(workspace, catalog, strategy, days, folder, now_us, lived, learned),
+        across=across,
+        tables=tables,
     )
     assert learning is not None  # it learned before
     held: dict[str, bytes] = {}
@@ -573,12 +623,14 @@ def _inputs(
     held: Collection[str] = (),
     *,
     settled: bool = False,
-    trial: RunningTry | None = None,
+    trial: Entered | RunningTry | None = None,
+    later: bool = False,
 ) -> tuple[ListMarket, ListDays, dict[str, Any] | None, NamedList | None]:
     """The market side of the workspace's list and of the names `held` over some sessions, and
     what reads a run's days, all as known at the moment its first start read them; of a list
     judged on each day's own members, how many of their days had a price; and the list the `trial`
-    was entered on, where that is one the file names."""
+    was entered on, where that is one the file names. Days `later` than the try's own were not
+    entered, so nothing holds the list to be the same there."""
     known_us = kept.known_us
     of = None if trial is None else read_list(trial.universe)
     if is_dated(workspace):
@@ -589,10 +641,10 @@ def _inputs(
             of=of,
             across=across,
         )
-        if trial is not None and dated.on is not None:
+        if trial is not None and dated.on is not None and not later:
             as_entered(dated.on, trial, sessions)
         return dated
-    asked, on = days_asked(workspace, catalog, sessions, known_us, lived, trial)
+    asked, on = days_asked(workspace, catalog, sessions, known_us, lived, trial, later=later)
     members = asked.members
     market = read_list_market(
         market_then(workspace, known_us),  # its prices too, as its members are
@@ -611,10 +663,13 @@ def days_asked(
     sessions: Sequence[date],
     known_us: int,
     lived: Mapping[date, int],
-    trial: RunningTry | None = None,
+    trial: Entered | RunningTry | None = None,
+    *,
+    later: bool = False,
 ) -> tuple[ListDays, NamedList | None]:
     """What reads the days of the workspace's list over some sessions, as known at one moment, or
-    of the list a `trial` was entered on; and that list, where the file names one.
+    of the list a `trial` was entered on; and that list, where the file names one. It has to come
+    to what was entered, but for days `later` than the try's.
 
     Raises:
         DataError: `strategy_judge.list_changed`: it is no more the list that was entered.
@@ -626,7 +681,8 @@ def days_asked(
     else:
         across = by_the_whole(trial)
         on = named_list(workspace, of, sessions, now_us=known_us, lived=lived, across=across)
-        as_entered(on, trial, sessions)
+        if not later:
+            as_entered(on, trial, sessions)
         members, universe = dict(on.members), of.line
 
     def days(asked: Sequence[date]) -> Iterator[StrategyDay]:
@@ -850,6 +906,7 @@ __all__ = [
     "learns_on",
     "list_returns",
     "members_missed",
+    "require_later_list",
     "tables_read",
     "versions_of",
 ]

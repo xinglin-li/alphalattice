@@ -52,6 +52,12 @@ _PUBLISHED: Final = (
     " WHERE event.type = 'admission' AND json_extract(event.attrs, '$.dataset') = ?"
     " AND published.key IN (SELECT value FROM json_each(?)) GROUP BY published.key"
 )
+_TOLD: Final = (
+    "SELECT max(published.value) FROM event"
+    " JOIN json_each(event.attrs, '$.published_lists') AS published"
+    " WHERE event.type = 'admission' AND json_extract(event.attrs, '$.dataset') = ?"
+    " AND published.key = ? AND event.occurred_us <= ?"
+)
 _LEGACY_PUBLICATIONS: Final = (
     "SELECT json_extract(attrs, '$.lists_as_of') FROM event"
     " WHERE type = 'admission' AND json_extract(attrs, '$.dataset') = ?"
@@ -218,6 +224,13 @@ def index_days(index: str, known: Mapping[date, int]) -> IndexDays:
     called = dict(zip(rows["listing"], rows["symbol"], strict=True))
     known_from = min(own) if stood_in and own else None
     return IndexDays(members, called, known_from, stood_in, read_from)
+
+
+def list_told_on(index: str, known_us: int) -> date | None:
+    """The day of the newest list of `index` that the store had taken by a moment, in microseconds;
+    None where it did not record the day of the lists it took then."""
+    told = [stamp for (stamp,) in _log_rows(_TOLD, (COMPANIES, index, known_us)) if stamp]
+    return us_session_day_window(_utc_stamp(told[0]))[0].date() if told else None
 
 
 def unlisted(database: Path, index: str) -> Unlisted | None:

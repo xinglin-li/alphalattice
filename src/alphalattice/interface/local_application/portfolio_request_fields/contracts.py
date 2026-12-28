@@ -20,8 +20,9 @@ ProductName = Annotated[str, HistoryType.PRODUCT_NAME]
 Ticker = Annotated[str, HistoryType.TICKER]
 
 
-DECISION_CHOICE = r"approve|decline|SUBAGENTS|IN_SESSION|replace_.{1,160}"
-"""An answer to an asked question: yes, no, a review's reader, or the running strategy that goes."""
+DECISION_CHOICE = r"approve|decline|SUBAGENTS|IN_SESSION|beside|replace_.{1,160}"
+"""An answer to an asked question: yes, no, a review's reader, the running strategy that goes, or
+none of them: a strategy file runs beside them."""
 # An assignment alias lets Literal flatten the family into the public operation enum.
 ReviewOperation = Literal[
     "EVIDENCE_CRO",

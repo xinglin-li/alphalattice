@@ -174,6 +174,8 @@ DEPLOY_QUESTION = "strategy.deploy"
 """Whether to put one strategy to work in place of what runs, on the terms its words state."""
 REPLACES: Final = "replace_"
 """The choice of the running strategy that goes, before its name, where more than one runs."""
+BESIDE: Final = "beside"
+"""The choice of a strategy file that runs beside what runs, and takes no strategy's place."""
 
 
 def runs_as(terms: Mapping[str, Any]) -> str:

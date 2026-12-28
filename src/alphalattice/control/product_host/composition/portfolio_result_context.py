@@ -1031,10 +1031,13 @@ def date_risk(
     without them is uncovered. Where none derive, the Risk stands at the first session that
     surface serves, dated, with the sessions before the positions. A strategy file's book, where
     no strategy is installed, reads the workspace's own list. Where nothing fits, NOT_EVALUATED
-    names why. Nothing is written.
+    names why. A file on a list of its own is measured on the workspace's list all the same, since
+    a list of its own may be too short for the model: `measured_on` names it. Nothing is written.
     """
+    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
+    on = {} if asked.get("judged_on") is None else {"measured_on": LIST}
     try:
-        return _evaluated(workspace, manifest, readback, positions)
+        return _evaluated(workspace, manifest, readback, positions) | on
     except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
         return _unevaluated(safe_failure_code(str(error)) or "risk_research.date_risk_unavailable")
 

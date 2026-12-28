@@ -4,11 +4,15 @@ The bytes that run are the ones the workspace kept when they were checked and ju
 read as the workspace knew it when the update sealed its inputs, however often it is asked; the
 update seals the answer before anything is decided from it, and a session already sealed is never
 asked again.
+
+A file that names a list of its own is asked on that list as it was on the day. Files whose updates
+seal the same inputs are asked from one read of the day, each on its own list.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Final
@@ -27,21 +31,30 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     feature_catalog_for,
 )
 from alphalattice.control.task_control.authored_file import kept
+from alphalattice.control.task_control.file_list import Form, read_list
 from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyFile
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.feature_engine.runtime.strategy_days import lived_days, strategy_days
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    DayRead,
+    lived_days,
+    read_day,
+)
 from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage.world_companies import list_told_on
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     DayInput,
     ForwardBookProvider,
     LineAtClose,
     RunningBook,
 )
-from alphalattice.investment.portfolio_strategy_lab.application.file_asked import ask_for_day
+from alphalattice.investment.portfolio_strategy_lab.application.file_asked import (
+    ask_for_day,
+    kept_as_it_is,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
 )
@@ -53,6 +66,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_parts impor
     open_file_parts,
     opening_book,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.list_day import list_of_day
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_trial import learn_by
@@ -104,6 +118,7 @@ def running_file(
     source_hash: str,
     now: datetime,
     learned: Learnt | None = None,
+    ranks_across: bool = False,
 ) -> PortfolioFileCheckpoint:
     """A judged file put to run from the book its judged run ended with.
 
@@ -113,10 +128,12 @@ def running_file(
         entry: The try the bytes were judged under.
         opening_hash: The judge's document that holds the last book.
         last: That book.
-        listings: The list's names today, each with its symbol.
-        source_hash: The version of the list they come from.
+        listings: The names of the workspace's list today, each with its symbol, and those a file
+            names by hand besides.
+        source_hash: The version of the workspace's list they come from.
         now: The moment it is put to run.
         learned: What a file that learns ended its run with (`keep_learned`).
+        ranks_across: Whether it was judged with its names ranked across the whole list it names.
 
     Raises:
         ValueError: The last book's holding did not end at the last completed session: the run can
@@ -143,6 +160,7 @@ def running_file(
         opening_hash=opening_hash,
         universe=strategy.universe,
         parts=strategy.parts,
+        ranks_across=ranks_across,
         largest_name=strategy.largest_name,
         ordered_listing_ids=axis,
         listing_labels=tuple(symbols[name] for name in axis),
@@ -162,15 +180,33 @@ def _no_tables(strategy: StrategyFile, *_: object) -> None:
         raise ValueError("strategy.table_not_built")
 
 
+@dataclass(frozen=True, slots=True)
+class _Sealed:
+    """The sessions read of the inputs one update sealed, for the files asked after it."""
+
+    source: str
+    factors: str
+    known_us: int
+    days: dict[date, DayRead] = field(default_factory=dict)
+
+
 class StrategyFileDays:
-    """Asks the running file of one workspace for its days."""
+    """Asks the running files of one workspace for their days."""
 
     def __init__(
-        self, workspace: Path, clock: Callable[[], datetime], tables: TablesOfDay = _no_tables
+        self,
+        workspace: Path,
+        clock: Callable[[], datetime],
+        tables: TablesOfDay = _no_tables,
+        *,
+        tell_lists: Callable[[], object] | None = None,
     ) -> None:
-        """Bind the workspace, which kept the judged bytes, the Host's clock, and what makes the
-        kept `tables` a file names for its day."""
+        """Bind the workspace, which kept the judged bytes, the Host's clock, what makes the kept
+        `tables` a file names for its day, and what tells the store of index lists the workspace
+        has and it has not."""
         self._workspace, self._clock, self._tables = workspace, clock, tables
+        self._tell_lists = tell_lists
+        self._sealed: _Sealed | None = None
 
     def implementation(self) -> str:
         """The identity of the rules that decide a file's day."""
@@ -181,9 +217,27 @@ class StrategyFileDays:
         """The replay's own book, opened on what every part held."""
         return open_file_parts
 
-    def known_us(self) -> int:
-        """This moment, in microseconds: what an update that seals its inputs now knows."""
-        return world_reads.cutoff(self._clock())
+    def known_us(self, running: RunningBook, source: str, through: date) -> int:
+        """What an update that seals its inputs now knows, as a moment in microseconds: this one,
+        or the one a session was read at for another file while nothing it is read from has moved.
+
+        Args:
+            running: The running file's book.
+            source: The workspace's inputs, by the identity the update seals.
+            through: The last session it decides.
+        """
+        assert isinstance(running, PortfolioFileCheckpoint)
+        now: int = world_reads.cutoff(self._clock())
+        sealed = self._sealed
+        of = read_list(running.universe)
+        index = of.value if of is not None and of.form is Form.INDEX else None
+        if index is not None and self._tell_lists is not None:
+            self._tell_lists()  # while another writer has the store the day reads what it holds
+            now = world_reads.cutoff(self._clock())
+        if sealed is None or sealed.source != source or through not in sealed.days:
+            return now
+        moved = index and list_told_on(index, now) != list_told_on(index, sealed.known_us)
+        return now if moved else sealed.known_us
 
     def ask(
         self,
@@ -192,6 +246,7 @@ class StrategyFileDays:
         observed: LocalQAMarketSnapshot,
         *,
         known_us: int,
+        source: str,
         factors: str,
         last: DayInput | None,
     ) -> FileDayAnswer:
@@ -202,12 +257,13 @@ class StrategyFileDays:
             line: The book at that close, with what the last day left settled.
             observed: The market through the session.
             known_us: The moment the update sealed its inputs at (`known_us`).
+            source: Those inputs, by their identity.
             factors: The factors the update began with, by their catalog's hash: one a person
                 turns on or off since is the next update's.
             last: The answer sealed for the day before, which names what the file had learned.
 
         Returns:
-            The answer to seal: the part's shares, or what the file did wrong.
+            The answer to seal: the part's shares, or what the file did wrong or its list lacks.
 
         Raises:
             ValueError: The judged bytes or those factors are not kept here, the session cannot be
@@ -217,7 +273,7 @@ class StrategyFileDays:
         if line.pending is not None:
             raise ValueError("portfolio_update.previous_entry_pending")
         try:
-            return self._ask(running, line, observed, known_us, factors, last)
+            return self._ask(running, line, observed, known_us, source, factors, last)
         except StrategyRefused as error:
             raise ValueError(error.code) from error
         except DataError as error:
@@ -229,6 +285,7 @@ class StrategyFileDays:
         line: LineAtClose,
         observed: LocalQAMarketSnapshot,
         known_us: int,
+        source: str,
         factors: str,
         last: DayInput | None,
     ) -> FileDayAnswer:
@@ -237,22 +294,65 @@ class StrategyFileDays:
         strategy = kept(resolve_confined(workspace, STRATEGY.checked), running.file_hash, STRATEGY)
         if (catalog := feature_catalog_for(workspace, factors)) is None:
             raise ValueError("workspace_data_update.panel_binding_mismatch")
-        (day,) = strategy_days(workspace, catalog, (observed.through,), now_us=known_us, lived={})
-        tables = self._tables(strategy, running.entry, observed.through, known_us)
+        learnt, judged_on, through = running.learned_by(last), None, observed.through
+        if (of := read_list(running.universe)) is None:
+            read = self._read(catalog, source, factors, through, known_us)
+            assert read.own is not None  # it was read for every list
+            day = read.on(read.own)
+        else:
+            named, judged_on, short = list_of_day(
+                *(workspace, catalog, of, through), now_us=known_us, across=running.ranks_across
+            )
+            read = self._read(catalog, source, factors, through, known_us, named.union)
+            if short is not None:
+                assert read.own is not None
+                return kept_as_it_is(
+                    *(read.on(read.own), running, line.book, observed, short),
+                    learnt=learnt,
+                    judged_on=judged_on,
+                )
+            day = read.on(named)
+        tables = self._tables(strategy, running.entry, through, known_us)
         if tables is not None:
             day = tables.on(day)
         scratch = make_confined_parents(workspace, f"{_ASKING}/any").parent
-        learnt = running.learned_by(last)
         return ask_for_day(
             *(strategy, day, running, line.book, observed),
+            judged_on=judged_on,
             scratch=scratch,
             child=StrategyChild,
             learned=None
             if learnt is None
             else self._learn(
-                *(strategy, catalog, learnt, observed.through, scratch, known_us), tables=tables
+                *(strategy, catalog, learnt, through, scratch, known_us),
+                across=running.ranks_across,
+                tables=tables,
             ),
         )
+
+    def _read(
+        self,
+        catalog: FeatureCatalog,
+        source: str,
+        factors: str,
+        day: date,
+        known_us: int,
+        names: Collection[str] = (),
+    ) -> DayRead:
+        """The session of these inputs with the workspace's own list and `names`: as it was read
+        for another file, or read now for the files after this one."""
+        sealed = self._sealed
+        if sealed is None or (sealed.source, sealed.factors, sealed.known_us) != (
+            *(source, factors),
+            known_us,
+        ):
+            sealed = _Sealed(source, factors, known_us)
+        if (read := sealed.days.get(day)) is None or not read.holds(names):
+            besides = names if read is None else {*names, *read.listings}
+            read = read_day(self._workspace, catalog, day, now_us=known_us, besides=besides)
+            sealed.days[day] = read
+            self._sealed = sealed
+        return read
 
     def _learn(
         self,
@@ -263,6 +363,7 @@ class StrategyFileDays:
         scratch: Path,
         known_us: int,
         *,
+        across: bool,
         tables: TableDays | None,
     ) -> tuple[Learnt, bytes]:
         """What the file has learned by `day`, every fit due since `before` made in its order as
@@ -274,6 +375,7 @@ class StrategyFileDays:
                 *(day, Path(own)),
                 now_us=known_us,
                 lived=lived_days(history.read_forward_record()),
+                across=across,
                 tables=tables,
             )
         if fits.made:

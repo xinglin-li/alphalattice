@@ -240,7 +240,7 @@ def test_an_update_of_no_saved_book_has_no_result(tmp_path):
     running = SimpleNamespace(book_task_id=None)
     said = day_facts.day_facts(_operations("5", tmp_path), readback, [], running)
     none = {"sectors": {}, "listed": {}, "chosen": {}, "put_off": [], "labels": {}}
-    none |= {"limits": None, "limits_entered": None}
+    none |= {"limits": None, "limits_entered": None, "list": None}
     due = {"first": "2026-12-24", "due": datetime(2026, 12, 24, 23, tzinfo=UTC)}
     assert said == {"result": None, "picked": "2026-12-22"} | due | none
 
@@ -275,7 +275,7 @@ def test_a_stopping_files_day_keeps_its_result_and_the_industries_it_was_told(
         "position_rows": [{"listing_id": "a", "name": "AAA"}],
         "listing_labels": {"a": "AAA"},
     }
-    running = Mock(spec=PortfolioFileCheckpoint)
+    running = Mock(spec=PortfolioFileCheckpoint, universe="us-current-index-research")
     said = day_facts.day_facts(_operations("5", tmp_path), readback, [], running)
     assert day_facts.settled_days(_operations("5", tmp_path), readback, running) == ["settled"]
     assert said["result"] == ["settled"] and said["chosen"] == {}

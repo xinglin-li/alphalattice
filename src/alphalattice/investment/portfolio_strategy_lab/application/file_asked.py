@@ -27,6 +27,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_book import
     PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.file_day import (
+    DayList,
     FileDayAnswer,
     Learnt,
     NoAnswer,
@@ -54,6 +55,7 @@ def ask_for_day(
     scratch: Path,
     child: Callable[[bytes, Path], Asked],
     learned: tuple[Learnt, bytes] | None = None,
+    judged_on: DayList | None = None,
 ) -> FileDayAnswer:
     """Ask the running file for the session `observed` ends with.
 
@@ -66,6 +68,7 @@ def ask_for_day(
         scratch: The folder the file's child keeps its own in.
         child: Runs the file, behind its guard (`strategy_child.StrategyChild`).
         learned: What a file that learns has learned by that session, and what its fit returned.
+        judged_on: What the list the file names came to that day; None for the workspace's own.
 
     Returns:
         The answer to seal: the part's shares, or why there are none.
@@ -99,6 +102,46 @@ def ask_for_day(
             raise
         # Asked again it would be the same, so the day holds and the book goes on.
         fault = NoAnswer(error.failure.code, f"{running.name}'s file was not asked: {error}.")
+    return _sealed(running, book, day, observed, told, asked, fault, learnt, judged_on)
+
+
+def kept_as_it_is(
+    day: StrategyDay,
+    running: PortfolioFileCheckpoint,
+    book: PortfolioEntryBook,
+    observed: LocalQAMarketSnapshot,
+    why: NoAnswer,
+    *,
+    learnt: Learnt | None,
+    judged_on: DayList,
+) -> FileDayAnswer:
+    """The answer of a session its file is not asked for, since the list it names fell short of
+    what its judge asks of one: the book trades nothing, and nobody else's list fills it.
+
+    Args:
+        day: The session on the workspace's own list.
+        running: The running book.
+        book: What every part holds since that session's open.
+        observed: The market through that session, on the running book's names.
+        why: What the list lacks.
+        learnt: What a file that learns had learned until then.
+        judged_on: What the list came to.
+    """
+    told = told_at_close(book, observed)
+    return _sealed(running, book, day, observed, told, None, why, learnt, judged_on)
+
+
+def _sealed(
+    running: PortfolioFileCheckpoint,
+    book: PortfolioEntryBook,
+    day: StrategyDay,
+    observed: LocalQAMarketSnapshot,
+    told: Shares,
+    asked: Shares | None,
+    fault: NoAnswer | None,
+    learnt: Learnt | None,
+    judged_on: DayList | None,
+) -> FileDayAnswer:
     return FileDayAnswer.create(
         file_hash=running.file_hash,
         entry=running.entry,
@@ -112,6 +155,7 @@ def ask_for_day(
         departed=tuple(name for name, _ in told if name not in set(day.listings)),
         no_answer=fault,
         learned=learnt,
+        judged_on=judged_on,
     )
 
 
@@ -121,4 +165,4 @@ def _by_listing(shares: Mapping[str, float], called: Mapping[str, str]) -> Share
     return tuple(sorted((listing[name], share) for name, share in shares.items()))
 
 
-__all__ = ["ask_for_day"]
+__all__ = ["ask_for_day", "kept_as_it_is"]

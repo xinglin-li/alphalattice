@@ -2096,7 +2096,11 @@ class DecisionAdvancementApplication:
             # Tradability uses twenty prior sessions; models retain their captured history.
             market_start = min(warm_start, running.initial_book.schedule.formation_session)
             observed_at = self.clock()
-            known_us = None if plan.file_hash is None else self._files().known_us()
+            known_us = (
+                None
+                if plan.file_hash is None
+                else self._files().known_us(running, source, plan.target)
+            )
             with span("materialize", "market_snapshot"):
                 snapshot = read_local_qa_market_snapshot(
                     store=market,
@@ -2591,7 +2595,11 @@ class DecisionAdvancementApplication:
                 last = None if before is None else before.input
                 factors = plan.data_plan.binding.feature_catalog_hash
                 answer = self._files().ask(
-                    running, line, observed, known_us=known_us, factors=factors, last=last
+                    *(running, line, observed),
+                    known_us=known_us,
+                    source=source,
+                    factors=factors,
+                    last=last,
                 )
             self._save("file-days", answer)
             held = self._commit(plan, key, (answer.content_hash,), source)

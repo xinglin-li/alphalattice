@@ -3439,6 +3439,7 @@
     "workbench.page.holdings_holdings": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Holdings", "zh-CN": "持仓"}},
     "workbench.page.holdings_performance": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Performance", "zh-CN": "业绩表现"}},
     "workbench.page.holdings_risk_note": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["date"], "words": {"en": "Forecast from the {date} close; not used to set weights", "zh-CN": "基于 {date} 收盘预测，不用于确定权重"}},
+    "workbench.page.holdings_risk_note_own": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["date", "list"], "words": {"en": "Forecast from the {date} close and measured on the workspace's own list, not on {list}; not used to set weights", "zh-CN": "基于 {date} 收盘预测，按工作区名单计算，而非 {list}；不用于确定权重"}},
     "workbench.page.holdings_risk_day": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Forecast daily volatility", "zh-CN": "预测单日波动"}},
     "workbench.page.holdings_risk_most": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk sources", "zh-CN": "风险来源"}},
     "workbench.page.holdings_risk_share": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Share of risk", "zh-CN": "风险占比"}},
@@ -9363,6 +9364,11 @@
     "report.today.without.ask": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name"], "words": {"en": "Update {name} to the latest trading day", "zh-CN": "将{name}更新至最新交易日"}},
     "report.today.line_ours": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Portfolio", "zh-CN": "组合"}},
     "report.today.line_index": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "S&P 500", "zh-CN": "标普 500"}},
+    "report.today.line_list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["list"], "words": {"en": "Equal weight, {list}", "zh-CN": "等权：{list}"}},
+    "report.today.list_came": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["companies", "held"], "words": {"en": "That day the list came to {companies} companies, {held} of them held here.", "zh-CN": "当日名单共有 {companies} 家公司，其中 {held} 家在本工作区有数据。"}, "one": {"by": "companies", "en": "That day the list came to {companies} company, {held} of them held here."}},
+    "report.today.list_told": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "It is the index list of {day}.", "zh-CN": "所用的是 {day} 的指数名单。"}},
+    "report.today.list_out": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["names"], "words": {"en": "Without prices or factors here that day, these stayed out of the book: {names}.", "zh-CN": "以下公司当日在本工作区没有价格或因子，因此未进入投资组合：{names}。"}},
+    "report.today.list_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The list fell short of what its judge asks of one, so the file was not asked and the book of the day before stays.", "zh-CN": "名单当日未达到评判时要求的条件，因此未向该文件询问，沿用前一日的投资组合。"}},
     "report.today.exited": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Exited", "zh-CN": "退出"}},
     "report.today.rule.in": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Entered the top {n}", "zh-CN": "进入前 {n} 名"}},
     "report.today.rule.out": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Left the top {n}", "zh-CN": "跌出前 {n} 名"}},
@@ -9395,6 +9401,7 @@
     "report.strategy.ours": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy", "zh-CN": "策略"}},
     "report.strategy.index": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "S&P 500", "zh-CN": "标普 500"}},
     "report.strategy.list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Equal-weight benchmark", "zh-CN": "等权基准"}},
+    "report.strategy.list_named": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["list"], "words": {"en": "Equal weight, {list}", "zh-CN": "等权：{list}"}},
     "report.strategy.in_use": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "in use", "zh-CN": "在用"}},
     "report.strategy.trial": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "trial", "zh-CN": "试用"}},
     "report.strategy.saved": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "saved", "zh-CN": "已保存"}},
@@ -11150,13 +11157,77 @@
         "zh-CN": "{subject} 没有跑完评判：文件本身在某一天出错。它的评分卡说明是哪一天、需要改什么；请先检查并重新评判。"
       }
     },
-    "strategy_deploy.list_of_its_own": {
-      "owner": "alphalattice.control.product_host.composition",
+    "strategy_deploy.list_falls_short": {
+      "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This file is judged on a list of its own. Only a file on the workspace's own list can be put to work: change its `universe` line and judge it again.",
-        "zh-CN": "这个文件评判时用的是自选名单。目前只有使用工作区名单的文件可以投入运行：请修改 `universe` 一行，再评判一次。"
+        "en": "The list this file names lacks too much here to run on today. Nothing was started.",
+        "zh-CN": "这个文件指定的名单目前在本工作区缺少的数据过多，无法据以运行。没有启动任何策略。"
+      }
+    },
+    "strategy_deploy.list_today": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "companies",
+        "held"
+      ],
+      "words": {
+        "en": "Today that list comes to {companies} companies, {held} of them held here.",
+        "zh-CN": "这份名单今天共有 {companies} 家公司，其中 {held} 家在本工作区有数据。"
+      },
+      "never_one": "A list of fewer than thirty companies is refused before the question is asked."
+    },
+    "strategy_deploy.list_told": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "told"
+      ],
+      "words": {
+        "en": "It is the index list of {told}.",
+        "zh-CN": "所用的是 {told} 的指数名单。"
+      }
+    },
+    "strategy_deploy.list_left_out": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "missing"
+      ],
+      "words": {
+        "en": "Without prices or factors here today, these stay out of the book: {missing}.",
+        "zh-CN": "以下公司今天在本工作区没有价格或因子，因此不进入投资组合：{missing}。"
+      }
+    },
+    "strategy_deploy.replaces_or_beside": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "replaced"
+      ],
+      "words": {
+        "en": "Running now: {replaced}. In place of one, it takes over, and what that one has decided still settles under its own name. Beside what runs, each keeps its own book and record, and each has the whole capital on paper.",
+        "zh-CN": "现在运行的有：{replaced}。若取代其中一个，由它接替，被取代者已作出的决定仍以它自己的名义结算；若并行运行，各自保留自己的投资组合与记录，且各自按全部账面资金计算。"
+      }
+    },
+    "strategy_deploy.beside": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Yes: beside what runs now.",
+        "zh-CN": "是：与现有策略并行运行。"
+      }
+    },
+    "person_answer.button.beside": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Beside it",
+        "zh-CN": "并行运行"
       }
     },
     "strategy_deploy.prices_behind": {

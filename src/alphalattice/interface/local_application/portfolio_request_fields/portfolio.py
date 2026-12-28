@@ -36,7 +36,9 @@ class RequestFields(RequestFieldModel):
     strategy_name: ProductName | None = Field(default=None, min_length=1, max_length=160)
     """The strategy to put to work, by its name."""
     strategy_replaced: ProductName | None = Field(default=None, min_length=1, max_length=160)
-    """The strategy that goes, by its name, where more than one runs."""
+    """The strategy that goes, by its name, where the question asks which."""
+    strategy_beside: bool | None = Field(default=None, strict=True)
+    """true: the strategy file runs beside what runs, and nothing goes."""
     largest_name: float | None = Field(default=None, gt=0, le=1)
     """The most one company may be of each strategy's book, as a share: 0.1 is a tenth."""
     largest_sector: float | None = Field(default=None, gt=0, le=1)

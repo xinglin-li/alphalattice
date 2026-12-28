@@ -1087,7 +1087,7 @@ Stops the strategy that runs, or the one named; its history stays readable; a pe
 Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.
 
 - Required `<strategy-name>`.
-- Optional `--dir`, `--person-said`, `--in-place-of`.
+- Optional `--dir`, `--person-said`, `--beside`, `--in-place-of`.
 
 ### strategy install
 

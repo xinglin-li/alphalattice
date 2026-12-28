@@ -10,6 +10,8 @@ import pytest
 
 from alphalattice.control.product_host.composition import decision_advancement, strategy_file_daily
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.interface.local_application.questions import REPLACES
 from tests._support.asked_persons import Agent, click, starts
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.judged_strategies import ENTRY, finished, judge, written
@@ -29,9 +31,11 @@ def identities_read_no_source(patch: pytest.MonkeyPatch) -> None:
         patch.setattr(owner, "source_rule_closure_hash", lambda **_: own)
 
 
-def judged(live: LocalPortfolioWebSession, name: str, body: str, above: str = "") -> dict[str, Any]:
+def judged(
+    live: LocalPortfolioWebSession, name: str, body: str, above: str = "", universe: str = LIST
+) -> dict[str, Any]:
     """A file's scorecard, judged now."""
-    written(live, name, body, above)
+    written(live, name, body, above, universe)
     return dict(finished(live, judge(live, name, **ENTRY))["scorecard"])
 
 
@@ -47,10 +51,17 @@ def asked(live: LocalPortfolioWebSession, name: str) -> dict[str, Any]:
     return dict(question)
 
 
-def say_yes(live: LocalPortfolioWebSession, question: dict[str, Any]) -> dict[str, Any]:
+def yes_to(question: dict[str, Any]) -> str:
+    """The choice that starts a strategy: in the place of what runs, where something does."""
+    return next((one for one in question["choices"] if one.startswith(REPLACES)), "approve")
+
+
+def say_yes(
+    live: LocalPortfolioWebSession, question: dict[str, Any], choice: str | None = None
+) -> dict[str, Any]:
     """The person's click, and the start's Task once it has ended."""
     before = {task.task_id for task in starts(live)}
-    assert click(live, question, "approve")["status"] == "DECISION_ANSWERED"
+    assert click(live, question, choice or yes_to(question))["status"] == "DECISION_ANSWERED"
     [task] = [task for task in starts(live) if task.task_id not in before]
     live.dispatcher.drain_for_tests(timeout=300)
     return dict(live.operations.status(task.task_id, wait_seconds=0.0))

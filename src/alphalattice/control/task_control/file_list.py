@@ -26,6 +26,8 @@ FORMS: Final = (
     f'"{OWN_LIST}", "index: SP500", "industry: Energy", "names: AAPL, MSFT, ..." or "largest: 200"'
 )
 """Each form, as a refusal shows it."""
+_SHOWN: Final = 5
+"""How many names written by hand a sentence says."""
 _TICKER: Final = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)?")
 
 
@@ -50,6 +52,13 @@ class FileList:
     def line(self) -> str:
         """The line in its one spelling, which is what the list is called."""
         return f"{self.form}: {self.value}"
+
+    @property
+    def shown(self) -> str:
+        """The line as a sentence says it: many names by the first of them and how many they are."""
+        if len(self.names) <= _SHOWN:
+            return self.line
+        return f"{self.form}: {', '.join(self.names[:_SHOWN])}, … ({len(self.names)})"
 
     @property
     def names(self) -> tuple[str, ...]:

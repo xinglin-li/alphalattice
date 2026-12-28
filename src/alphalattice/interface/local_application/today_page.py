@@ -54,7 +54,8 @@ def today_page(
         names: Each company's name on this page, by its ticker.
 
     Returns:
-        `result`, the last settled day with both figures and the line, and `waits`, what stands in
+        `list`, for a file on a list of its own, what that list came to on the day; `result`, the
+        last settled day with both figures and the line, and `waits`, what stands in
         its place: the close that brings the first one or, once that has passed, how far the
         prices go and that an update brings it (`owed`); `top` with how far it moved; `moved`, how
         much the day turned over, how much each kind of change moved and what went `across` from
@@ -77,7 +78,9 @@ def today_page(
     owed = not result and facts["due"] <= now
     put_off = _put_off(facts["put_off"], sectors, names, language)
     word, at = ("owed", facts["picked"]) if owed else ("first", first)
+    on_list = facts.get("list")
     return {
+        **({} if on_list is None else {"list": _list(on_list, language)}),
         "result": _result(result, language),
         "waits": "" if result else _word(word, language, day=day_words(at, language)),
         "owed": owed,
@@ -222,6 +225,22 @@ def _reason(row: Mapping[str, Any], ranks: Mapping[str, Any], language: Language
     return _word(f"reason.{key}", language, score=score_word(score, language), rank=rank)
 
 
+def _list(on_list: Mapping[str, Any], language: Language) -> dict[str, str]:
+    """The list a file names as it was that day: what it came to, who stays out, and why the book
+    stays as it was where the list fell short."""
+    out = sorted({*on_list["not_held"], *on_list["lacking"]})
+    names = ("、" if language == "zh" else ", ").join(out)
+    held = on_list["held"]
+    said = [_word("list_came", language, companies=held + len(on_list["not_held"]), held=held)]
+    if on_list["told"]:
+        said.append(_word("list_told", language, day=on_list["told"]))
+    if names:
+        said.append(_word("list_out", language, names=names))
+    if on_list["short"]:
+        said.append(_word("list_short", language))
+    return {"line": on_list["line"], "said": ("" if language == "zh" else " ").join(said)}
+
+
 def _result(result: Mapping[str, Any] | None, language: Language) -> dict[str, Any] | None:
     if result is None:
         return None
@@ -238,7 +257,12 @@ def _result(result: Mapping[str, Any] | None, language: Language) -> dict[str, A
         **{side: days[-1][side] for side in ("ours", "index", "excess")},
         "days": days,
         "total": {**_beside(line[-1]), "since": line[0]["date"]} if len(line) > 2 else None,
-        "names": [_word("line_ours", language), _word("line_index", language)],
+        "names": [
+            _word("line_ours", language),
+            _word("line_list", language, list=result["against"])
+            if "against" in result
+            else _word("line_index", language),
+        ],
         "line": line,
     }
 

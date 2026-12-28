@@ -111,6 +111,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "spec": "portfolio",
     "strategy_package_id": "portfolio",
     "strategy_name": "portfolio",
+    "strategy_beside": "portfolio",
     "strategy_replaced": "portfolio",
     "largest_name": "portfolio",
     "largest_sector": "portfolio",

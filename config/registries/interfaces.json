@@ -5811,6 +5811,7 @@
           "allowed": [
             "bundle_directory",
             "person_confirmation",
+            "strategy_beside",
             "strategy_name",
             "strategy_replaced"
           ],

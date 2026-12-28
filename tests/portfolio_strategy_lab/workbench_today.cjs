@@ -42,6 +42,11 @@ run('workbench_today',async()=>{
     assert.ok(words(own).startsWith('Calm names '),words(own).slice(0,80));assert.deepEqual([...new Set(of('portfolio',own).map(to=>[to.get('strategy'),to.get('book')].join()))],['try-9,']);
     const held=reader({hash:HELD+'&strategy=try-9',strategies,day:{...RAN,book_task_id:'try-9',strategy:'Calm names',file:true}});let opened=0;held.p.Data.openPortfolio=()=>{opened++;};assert.ok(words(await held.open()).includes('Calm names'));assert.equal(opened,0,'there is no whole book to read after it');
   });
+  await check('a day on a list of the file\'s own names it beside the strategy, on the holdings and the rebalance, and says that the risk is measured on the workspace\'s',async()=>{
+    const list={line:'largest: 100',said:'That day the list came to 100 companies, 99 of them held here.'},on=async(hash,day)=>String(await reader({hash,day}).open());
+    for(const hash of [HELD,REBALANCE]){const own=await on(hash,{...RAN,list});assert.ok(words(own).includes('Trend Rebound largest: 100'),words(own).slice(0,200));assert.ok(own.includes(list.said));assert.ok(!(await on(hash,RAN)).includes('largest: 100'));}
+    assert.match(await on(HELD,{...RAN,list}),/measured on the workspace&#39;s own list, not on largest: 100|measured on the workspace's own list, not on largest: 100/);assert.doesNotMatch(await on(HELD,RAN),/workspace(&#39;|')s own list/);
+  });
   await check('a new workspace is one line and what to say to the agent; while its first prices come it is the agent\'s line and what has come so far, and none of the record',async()=>{
     const TASK='00000000-0000-0000-0000-000000000001',stages=['freeze_sources','prepare_data','prepare_features','publish_inputs','verify_inputs'],none={status:'NO_BOOK',date:null},unprepared={status:'INITIALIZATION_REQUIRED',task_id:null,inputs:[],profile:'us-current-index-research',sources:['yfinance'],limits:[]};
     const fresh=reader({day:none,strategies:[],backtests:[],record:{entries:[],next:null},done:{status:'DONE',days:[]},decisions:[{kind:'WORKSPACE_PREPARATION',waits_on:'PERSON'}],first:{'/api/workspace/preparation':unprepared}});

@@ -160,7 +160,7 @@ const DataTable = (() => {
    * others are measured again then, since the room between the columns has changed, and where all of them are more than the table has, the
    * name gives it. In a narrow table a name without room for its words on two lines, or for what came of it beside it, has a line of its own,
    * and the rest of its row stands under it; its last figure ends the name's line where the rest is still too wide. */
-  const NARROW = 450, LINES = 2, DAY = /^[\d-]+$/; // a day is never broken
+  const NARROW = 450, LINES = 2, DAY = /^[\d\s\u2013-]+$/; // a day is never broken, and neither are two with a dash between
   const crowded = (table) => table.offsetWidth > table.parentElement.clientWidth + 1 || Boolean(table.querySelector('col.is-said')) || [...table.querySelectorAll('td > .table-name .table-cell, td > .table-name .table-coded > span, td.is-state > .table-cell, td.is-state :is(.kind, .state-mark) > span')].some((cell) => cell.offsetParent && (cell.scrollWidth > cell.clientWidth + 1 || cell.offsetHeight > (DAY.test(cell.textContent.trim()) ? 1 : LINES) * parseFloat(getComputedStyle(cell).lineHeight) + 1));
   function stack(table) {
     const beside = [...table.rows[0]?.cells || []].filter((cell, i) => i && cell.offsetWidth), own = beside.filter((cell) => !cell.matches('.is-said')).length;
@@ -175,7 +175,7 @@ const DataTable = (() => {
   function fit() {
     for (const table of $$('table.is-sheet')) {
       table.classList.remove('is-stacked', 'is-paired');
-      const cols = [...table.querySelectorAll('col')], figures = [...table.querySelectorAll('td:is(.is-number, .is-count, .is-figures) > .table-cell')], words = [...table.querySelectorAll('th:is(.is-number, .is-count, .is-figures) > .table-order > span')];
+      const cols = [...table.querySelectorAll('col')], figures = [...table.querySelectorAll('td:is(.is-number, .is-count, .is-figures, .is-bar) > .table-cell')], words = [...table.querySelectorAll('th:is(.is-number, .is-count, .is-figures, .is-bar) > .table-order > span')];
       for (let turn = 0; turn < cols.length; turn++) {
         const held = new Map(), needs = (cell, more) => { if (more > 0) held.set(cell.cellIndex, Math.max(held.get(cell.cellIndex) || 0, cell.offsetWidth + more + 1)); };
         for (const cell of figures) needs(cell.parentElement, cell.scrollWidth - cell.clientWidth - 1);

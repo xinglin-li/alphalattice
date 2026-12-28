@@ -17,15 +17,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition import strategy_documents
+from alphalattice.control.product_host.composition.data_question import names_told
 from alphalattice.control.product_host.composition.strategy_activation import Opening
 from alphalattice.control.product_host.composition.strategy_judge_task import checked_file
+from alphalattice.control.product_host.research_authoring.feature_activations import (
+    workspace_feature_catalog,
+)
 from alphalattice.control.task_control.authored_file import kept
-from alphalattice.control.task_control.file_list import read_list
+from alphalattice.control.task_control.file_list import FileList, Form, read_list
 from alphalattice.control.task_control.strategy_authoring import (
     EXAMPLE,
     check_example,
@@ -43,14 +48,22 @@ from alphalattice.foundation.data_layer.history_file_results import (
 )
 from alphalattice.foundation.data_layer.history_file_tries import entry_of, ledger
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST, sessions_held
+from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage.coverage import written_names
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.goals import target_sessions
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_day import DayList
+from alphalattice.investment.portfolio_strategy_lab.application.list_day import list_of_day
+from alphalattice.investment.portfolio_strategy_lab.application.list_trial import by_the_whole
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
+from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
@@ -133,16 +146,15 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
             else asks here.
 
     Raises:
-        ValueError: `strategy_deploy.list_of_its_own`: it names another list than the
-            workspace's own; it already runs; `strategy_deploy.not_judged`, or
+        DataError: `strategy_deploy.list_falls_short`: the list it names is today not one its judge
+            would take, with what it lacks.
+        ValueError: It already runs; `strategy_deploy.not_judged`, or
             `strategy_deploy.file_did_not_run`, with its name; `strategy_deploy.prices_behind`,
             when its run could not reach the last session; or work of a daily update that needs
             what the start would change.
     """
     activations = host.activations
     assert activations is not None
-    if read_list(file.strategy.universe) is not None:
-        raise ValueError("strategy_deploy.list_of_its_own")
     if file.runs_as in activations.running():
         raise ValueError("strategy_activation.already_active")
     trial, standing = _judged(file)
@@ -180,13 +192,16 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
         )
         year = (date.fromisoformat(card["span"]["last"]), settled)
     decides_on, enters_on, closes_after, behind = activations.first_days(since)
+    of = read_list(file.strategy.universe)
+    judged_on = None if of is None else _list_today(host, of, trial)
     return Opening(
         book_task_id=None,
         trial=trial,
-        list_revision=_listed(host, file.strategy).revision_sha256,
+        list_revision=_revision(_listed(host), judged_on),
+        judged_on=judged_on,
         opened=date.fromisoformat(shut["opened"]) if "opened" in shut else None,
         package_hash=file.strategy.hash,
-        universe=file.strategy.universe,
+        universe=file.strategy.universe if of is None else of.shown,
         decides_on=decides_on,
         enters_on=enters_on,
         closes_after=closes_after,
@@ -241,7 +256,7 @@ def example_opening(host: FileHost, *, asked: bool = False) -> Opening:
     return Opening(
         book_task_id=None,
         trial=trial,
-        list_revision=_listed(host, strategy).revision_sha256,
+        list_revision=_listed(host).revision_sha256,
         package_hash=strategy.hash,
         universe=strategy.universe,
         decides_on=begins,
@@ -287,7 +302,7 @@ def start_example(
             entry=str(opening.trial),
             opening_hash=opened,
             last=last,
-            listings=_names(host, list_revision),
+            listings=_names(_listed(host)),
             source_hash=list_revision,
             now=now,
         ),
@@ -334,45 +349,85 @@ def start_file(
     activations.between_updates(file.runs_as)
     takeover(None)
     digest, later = host.judge_task.open_the_year(trial, standing.scorecard, list_revision)
+    entered = entry_of(ledger()[0], trial)
     if file.strategy.tables:
         from alphalattice.control.product_host.strategies import (  # lazy: a file that names tables
             kept_tables,
         )
 
-        kept_tables.keep_for_good(entry_of(ledger()[0], trial).params["tables"])
-    learned = later.get("learned")
-    answer = activations.start_file(
-        file.runs_as,
-        lambda now: running_file(
+        kept_tables.keep_for_good(entered.params["tables"])
+    learned, of = later.get("learned"), read_list(file.strategy.universe)
+    across = of is not None and by_the_whole(entered)
+    written = () if of is None else of.names
+
+    def opened(now: datetime) -> PortfolioFileCheckpoint:
+        listed = _listed(host)  # the yes was given on it, as `takeover` has just found
+        market = MarketDataRepository(host.workspace_session.workspace)
+        return running_file(
             file.strategy,
             strategy_id=file.runs_as,
             entry=trial,
             opening_hash=digest,
             last=LastBook.read(later["last_book"]),
-            listings=_names(host, list_revision),
-            source_hash=list_revision,
+            listings=written_names(written, market, listed) | _names(listed),
+            source_hash=listed.revision_sha256,
             now=now,
             learned=None if learned is None else LEARNT.validate_python(learned),
-        ),
+            ranks_across=across,
+        )
+
+    answer = activations.start_file(
+        file.runs_as,
+        opened,
         takeover,
     )
     return answer | _what_the_year_showed(later)
 
 
-def _listed(host: FileHost, strategy: StrategyFile) -> UniverseManifest:
-    """The names the file's list holds now."""
+def _list_today(host: FileHost, of: FileList, trial: str) -> DayList:
+    """What the list a file names comes to on the last session held here, ranked as its judge
+    ranked it in `trial`.
+
+    Raises:
+        DataError: `strategy_deploy.list_falls_short`.
+    """
+    if of.form is Form.INDEX:
+        names_told(cast(Any, host))  # the question says of which day the list is
+    workspace = host.workspace_session.workspace
+    _, judged_on, short = list_of_day(
+        *(workspace, workspace_feature_catalog(workspace), of, sessions_held(workspace)[1]),
+        now_us=world_reads.cutoff(utc_now()),
+        across=by_the_whole(entry_of(ledger()[0], trial)),
+    )
+    if short is not None:
+        raise DataError(
+            f"{short.words} Name a list with prices here for nine in ten of its companies, or add"
+            " the missing ones to the workspace's own list, and judge the file again",
+            code="strategy_deploy.list_falls_short",
+        )
+    return judged_on
+
+
+def _revision(listed: UniverseManifest, judged_on: DayList | None) -> str:
+    """The version of a file's list: the workspace's own, or with it who is on the one it names."""
+    own: str = listed.revision_sha256
+    if judged_on is None:
+        return own
+    return str(tagged_blake3(identity_blake3(f"{own} {judged_on.members}".encode())))
+
+
+def _listed(host: FileHost) -> UniverseManifest:
+    """The names the workspace's own list holds now."""
     listed = MarketDataRepository(
         host.workspace_session.workspace
-    ).current_quality_filtered_research_manifest(market_profile_id=strategy.universe)
+    ).current_quality_filtered_research_manifest(market_profile_id=LIST)
     if listed is None:
         raise ValueError("portfolio_update.checkpoint_listing_authority_mismatch")
     return listed
 
 
-def _names(host: FileHost, list_revision: str) -> dict[str, str]:
-    """Each listing's symbol in that version of the list."""
-    markets = MarketDataRepository(host.workspace_session.workspace)
-    listed = markets.load_universe_manifest_revision(list_revision)
+def _names(listed: UniverseManifest) -> dict[str, str]:
+    """Each listing's symbol in a version of the workspace's own list."""
     return {listing.listing_id: listing.symbol for listing in listed.listings}
 
 

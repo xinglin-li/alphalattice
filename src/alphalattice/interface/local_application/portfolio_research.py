@@ -354,6 +354,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_package_id: str | None = None
     strategy_name: str | None = None
     strategy_replaced: str | None = None
+    strategy_beside: bool | None = None
     largest_name: float | None = None
     largest_sector: float | None = None
     traded_a_day: float | None = None

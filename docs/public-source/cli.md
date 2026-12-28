@@ -493,10 +493,11 @@ and backups. See [storage and workspace care](data-and-care.md#storage).
 
 ## Put another strategy to work
 
-While one strategy runs, another starts only in its place, and `strategy activate` is refused.
+While one strategy runs, `strategy activate` is refused, and another starts by a question.
 For example, `alphalattice strategy deploy my-strategy` asks one question:
 what starts, what stops, from which session, what the daily schedule does and how the strategy's
-own run did. Nothing starts before their yes, given on the page or relayed with
+own run did. An installed strategy starts in the place of the one that runs; a judged strategy file
+may also start beside it. Nothing starts before their yes, given on the page or relayed with
 `--person-said` and the question's `--question-id`. If anything the question states has changed by
 then, nothing starts and the question is asked again as it now stands.
 
@@ -513,8 +514,9 @@ The same command takes a judged strategy file by its name, as in `strategy deplo
 `strategies/my-idea.py`: [Put it to work](extending.md#put-it-to-work) says what its question adds,
 the year kept from the judge among it, which is run before the file's first day.
 
-A workspace that already runs two strategies keeps both. The question then asks which one goes;
-a relayed answer names it with `--in-place-of`.
+A workspace that runs two strategies keeps both. The question then asks which one goes; a relayed
+answer names it with `--in-place-of`. For a strategy file the answer may be `--beside` instead, and
+nothing goes.
 
 `alphalattice strategy deactivate` stops whatever runs. There is no daily update until a strategy
 is put to work again.

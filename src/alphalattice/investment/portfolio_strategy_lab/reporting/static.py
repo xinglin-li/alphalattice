@@ -307,6 +307,13 @@ def standing_words(stands: OldAnswer) -> str:
         else f"for {stands.sessions} sessions in a row, since {stands.since}"
     )
     held = "the judged run's last book" if stands.answered is None else str(stands.answered)
+    if stands.cause.of_the_list:
+        return (
+            f"The strategy file was not asked {days}, since the list it names fell short. The"
+            f" book stands on {'' if stands.answered is None else 'the answer of '}{held} and"
+            f" trades nothing meanwhile. {stands.cause.words} It is asked again on the first"
+            " session its list is whole."
+        )
     return (
         f"The strategy file gave no answer {days}. The book stands on "
         f"{'' if stands.answered is None else 'the answer of '}{held} and trades nothing "

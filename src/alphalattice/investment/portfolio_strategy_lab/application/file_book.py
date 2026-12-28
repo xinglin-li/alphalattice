@@ -43,6 +43,9 @@ class PortfolioFileCheckpoint(RunningBook):
     """The judge's run whose last book opens this one."""
     universe: str = Field(min_length=1)
     parts: int = Field(ge=1)
+    ranks_across: bool = Field(default=False, exclude_if=lambda value: not value)
+    """Whether it was judged with its names ranked across the whole list it names, and not inside
+    their industries: its days are given to it so."""
     largest_name: float = Field(gt=0, le=1)
     ordered_listing_ids: tuple[str, ...] = Field(min_length=1)
     listing_labels: tuple[str, ...]

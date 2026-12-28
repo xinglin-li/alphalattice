@@ -54,6 +54,11 @@ class Lacks(NamedTuple):
     called: Mapping[str, str] = {}
     """What each is called where it is said."""
 
+    @property
+    def names(self) -> tuple[str, ...]:
+        """What they are called, in order."""
+        return tuple(sorted(self.called.get(one, one) for one in self.days))
+
 
 @dataclass(frozen=True, eq=False)
 class NamedList:
@@ -81,6 +86,11 @@ class NamedList:
     unpriced: Lacks | None = None
     """Which of its names have no price on some of their days, where they were priced as they were
     read."""
+
+    @property
+    def not_held(self) -> Lacks:
+        """The companies of it the workspace does not hold."""
+        return Lacks(self.absent, self.called)
 
     @property
     def union(self) -> frozenset[str]:
@@ -115,7 +125,7 @@ def members_of(
             name, with those it holds.
     """
     if of.form is Form.NAMES:
-        held = tickers(market, manifest)
+        held = coverage.tickers(market, manifest)
         listings = sorted({held[name] for name in of.names if name in held})
         return by_names(own, held, of.names, _there(own, known, market, listings))
     if of.form is Form.INDEX:
@@ -162,12 +172,6 @@ def require_enough(named: NamedList) -> None:
 def traded_from(first: date) -> date:
     """A day early enough for the sessions before `first` that say who was largest on it."""
     return first - timedelta(days=_CALENDAR * TRADED_OVER)
-
-
-def tickers(market: MarketDataRepository, manifest: UniverseManifest) -> dict[str, str]:
-    """The listing each ticker is of today: the list's own, else the last company's to bear it."""
-    ever = coverage.every_listing(market, manifest.profile)
-    return ever | {item.provider_symbol: item.listing_id for item in manifest.listings}
 
 
 def by_names(
@@ -325,6 +329,5 @@ __all__ = [
     "market_then",
     "members_of",
     "require_enough",
-    "tickers",
     "traded_from",
 ]

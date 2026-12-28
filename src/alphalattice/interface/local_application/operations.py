@@ -1573,6 +1573,7 @@ FLAGS: Final[dict[str, str]] = {
     "decision_id": "decision",
     "decision_answer": "answer",
     "strategy_replaced": "in-place-of",
+    "strategy_beside": "beside",
     "limit_removed": "remove",
     "limit_opens": "open-again",
     "table_names": "names",

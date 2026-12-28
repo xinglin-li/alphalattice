@@ -538,7 +538,7 @@ requirements = {
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DEPLOY": (
         frozenset({"strategy_name"}),
-        frozenset({"strategy_name", "strategy_replaced", "bundle_directory"}),
+        frozenset({"strategy_name", "strategy_replaced", "strategy_beside", "bundle_directory"}),
     ),
     "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
     "STRATEGY_JUDGE": (

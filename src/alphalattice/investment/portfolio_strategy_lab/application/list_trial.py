@@ -155,7 +155,7 @@ def as_entered(named: NamedList, trial: RunningTry, sessions: Sequence[date]) ->
         )
 
 
-def by_the_whole(trial: RunningTry) -> bool:
+def by_the_whole(trial: Entered | RunningTry) -> bool:
     """Whether a try was entered with its names ranked across the whole list."""
     return bool(trial.spec.get("ranks") == "list")
 
@@ -173,7 +173,7 @@ def list_facts(of: FileList, named: NamedList, lacks: Lacks) -> dict[str, Any]:
         "known_from": None if named.known_from is None else named.known_from.isoformat(),
         "stood_in": named.stood_in,
         "roster_held": named.roster_held,
-        "not_held": _counted(Lacks(named.absent, named.called)),
+        "not_held": _counted(named.not_held),
         "lacking": _counted(lacks),
     }
 
@@ -241,19 +241,26 @@ def require_whole(named: NamedList, lacks: Lacks) -> None:
     Raises:
         DataError: `strategy_judge.list_not_prepared` or `strategy_judge.list_too_short`.
     """
-    held = int(np.sum([len(names) for names in named.members.values()]))
-    without = Counter(lacks.days) + Counter(named.absent)
-    if sum(without.values()) > MOST_LACKING * (held + sum(named.absent.values())):
-        called = {**named.called, **lacks.called}
-        names = [str(called.get(name, name)) for name, _ in without.most_common()]
-        more = f" and {len(names) - _SHOWN} more" if len(names) > _SHOWN else ""
+    if missing := too_many_lacking(named, lacks):
         raise DataError(
-            "more than a tenth of the list has no price or no factor here:"
-            f" {', '.join(names[:_SHOWN])}{more}. Take them off the line, or judge the file"
-            " in a workspace whose own list has them",
+            f"more than a tenth of the list has no price or no factor here: {missing}. Take them"
+            " off the line, or judge the file in a workspace whose own list has them",
             code="strategy_judge.list_not_prepared",
         )
     require_enough(named)
+
+
+def too_many_lacking(named: NamedList, lacks: Lacks) -> str:
+    """The names a list is without, the most missed first, where they are too many of its days
+    for it to be judged or run on; empty where they are not."""
+    held = int(np.sum([len(names) for names in named.members.values()]))
+    without = Counter(lacks.days) + Counter(named.absent)
+    if sum(without.values()) <= MOST_LACKING * (held + sum(named.absent.values())):
+        return ""
+    called = {**named.called, **lacks.called}
+    names = [str(called.get(name, name)) for name, _ in without.most_common()]
+    more = f" and {len(names) - _SHOWN} more" if len(names) > _SHOWN else ""
+    return f"{', '.join(names[:_SHOWN])}{more}"
 
 
 __all__ = [
@@ -266,4 +273,5 @@ __all__ = [
     "require_industries",
     "require_whole",
     "still_the_same",
+    "too_many_lacking",
 ]

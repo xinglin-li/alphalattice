@@ -49,6 +49,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
 )
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.foundation.data_layer.history_file_research import files_of
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, file_result
@@ -352,7 +353,8 @@ def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strate
     if (traded := ours.get("traded_a_year")) is not None:  # said only of a year or more
         figures["turnover"] = traded / TRADING_SESSIONS_PER_YEAR
     figures["excess"] = result.lead
-    days, rule = judged["days"], scorecard.get("rule")
+    days, rule, own = judged["days"], scorecard.get("rule"), scorecard.get("judged_on")
+    of = None if own is None else read_list(own["line"])
     came = zip(days, *(judged["came_to"][book] for book in ("strategy", "list")), strict=True)
     return Strategy(
         key="",
@@ -377,6 +379,7 @@ def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strate
         beside={name: listed.get(own) for name, own in _JUDGED.items()},
         cost=ours.get("costs_a_year"),
         against="list",
+        on_list="" if of is None else of.shown,
         side=scorecard["costs"]["basis_points_a_side"],
         priced=scorecard.get("priced"),
         shut=scorecard["span"].get("prices_through", ""),

@@ -163,6 +163,42 @@ def strategy_days(
         DataError: A day is no closed session, has no factor values, or can no longer be read
             as it was known; the refusal names the day and the input.
     """
+    for read in _days_read(workspace, catalog, days, now_us=now_us, lived=lived, on=on):
+        yield read.on(read.ready.run.members)
+
+
+def read_day(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    day: date,
+    *,
+    now_us: int,
+    besides: Collection[str] = (),
+) -> DayRead:
+    """One closed session as known at the moment `strategy_days` reads it at, read once for every
+    list: the names of the workspace's own on that day, and those `besides`, by their listings.
+
+    Raises:
+        DataError: As `strategy_days`.
+    """
+    market = MarketDataRepository(workspace)
+    known = known_at(workspace, (day,), now_us=now_us, lived={})
+    own = _members(market, workspace_manifest(market), (day,), known[day])
+    everyone = tuple(sorted({*own.members(day), *besides}))
+    on = NamedList({day: everyone}, {})
+    (read,) = _days_read(workspace, catalog, (day,), now_us=now_us, lived={}, on=on)
+    return replace(read, own=own)
+
+
+def _days_read(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    on: NamedList | None,
+) -> Iterator[DayRead]:
     market = MarketDataRepository(workspace)
     manifest = workspace_manifest(market)
     begins, _through = _held(market, manifest)
@@ -239,7 +275,7 @@ def _read(
     runs: Sequence[_Run],
     known: Mapping[date, tuple[int, bool]],
     now_us: int,
-) -> Iterator[StrategyDay]:
+) -> Iterator[DayRead]:
     """The runs' days: one read of the market and the sectors for all their moments, and one of
     factor rows for each stretch of days."""
     listings = tuple(sorted({name for run in runs for name in run.members.union}))
@@ -272,7 +308,7 @@ def _read(
                 feature, manifest, connection, stretch, listings, now_us, held=held_rows
             )
         for (day, run), factors in zip(stretch, values, strict=False):
-            yield run.day(day, factors, feature, listings, lived=known[day][1])
+            yield DayRead(day, run, factors, feature, listings, known[day][1])
         if unread is not None:
             raise unread
     if refused is not None:
@@ -351,6 +387,31 @@ class _Ready:
                 code=catalog.binding.formula_implementation_hash,
             ),
         )
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class DayRead:
+    """One closed session with all that was read of its names: the table of any list of them is
+    taken from it, and nothing is read again."""
+
+    day: date
+    ready: _Ready
+    factors: FloatArray
+    """By each of `listings` and by factor."""
+    feature: FeatureStateRepository
+    listings: tuple[str, ...]
+    lived: bool
+    own: MembershipSchedule | None = None
+    """The workspace's own list on that day, where it was read for every list (`read_day`)."""
+
+    def on(self, members: MembershipSchedule | NamedList) -> StrategyDay:
+        """The day of one list, all of whose names were read."""
+        ready = replace(self.ready, run=replace(self.ready.run, members=members))
+        return ready.day(self.day, self.factors, self.feature, self.listings, lived=self.lived)
+
+    def holds(self, names: Collection[str]) -> bool:
+        """Whether each of `names`, by its listing, was read."""
+        return set(names) <= set(self.listings)
 
 
 type _Stretch = list[tuple[date, _Ready]]
@@ -846,6 +907,7 @@ def _departure(kept: DayTable, read: DayTable) -> str | None:
 __all__ = [
     "LIST",
     "RETURNS",
+    "DayRead",
     "DayRevisions",
     "StrategyDay",
     "close_returns",
@@ -860,6 +922,7 @@ __all__ = [
     "open_returns",
     "own_list_since",
     "read_at",
+    "read_day",
     "sectors_over",
     "sessions_held",
     "strategy_days",

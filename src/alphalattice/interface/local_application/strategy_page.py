@@ -63,6 +63,7 @@ class Strategy:
         cost: What trading cost it a year, as a fraction; None where its record does not say.
         named: What its own file names it; empty for one that is no file.
         against: What it stands beside: the index, or for a file its own list held.
+        on_list: The list a file names, as a sentence says it; empty where it is the workspace's.
         word: What its judge says of it today; `too_few` for a file whose list has too few years
             to judge, and `none` for one not judged yet and for an installed strategy and a study
             of one's own policy, which never are.
@@ -105,6 +106,7 @@ class Strategy:
     cost: float | None
     named: str = ""
     against: Literal["index", "list"] = "index"
+    on_list: str = ""
     word: str = "none"
     priced: Mapping[str, Any] | None = None
     shut: str = ""
@@ -165,7 +167,9 @@ def _card(one: Strategy, language: Language) -> dict[str, Any]:
         "name": _name(one, language),
         "state": one.state,
         "standing": _word(one.state, language),
-        "against": _word(one.against, language),
+        "against": _word("list_named", language, list=one.on_list)
+        if one.on_list
+        else _word(one.against, language),
         **({"file": True} if one.named else {}),
         **one.robust,
         "judged": _judged(one),

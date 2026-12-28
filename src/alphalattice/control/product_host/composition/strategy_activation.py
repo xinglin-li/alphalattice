@@ -101,6 +101,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_day import DayList
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     FrozenStrategyPackage,
 )
@@ -188,6 +189,8 @@ class Opening:
     """A file's judged try, in place of a book's run."""
     list_revision: str | None = None
     """The names a file's list holds now, by that version's hash: its running book's own."""
+    judged_on: DayList | None = None
+    """What the list a file names comes to now; None where it is the workspace's own."""
     opened: date | None = None
     """The day an earlier yes opened the prices a file was not judged on."""
     year: tuple[date, date] | None = None
